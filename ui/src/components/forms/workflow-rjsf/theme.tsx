@@ -125,7 +125,7 @@ const FieldTemplate = ({
   if (hidden) return <div className="hidden">{children}</div>;
   if (fieldPathId.path.length === 0) {
     return (
-      <div className="space-y-6">
+      <div className="space-y-legacy-6">
         {children}
         {rawErrors && rawErrors.length > 0 ? (
           <FormErrors errors={rawErrors} />
@@ -142,7 +142,7 @@ const FieldTemplate = ({
     schema.type === "boolean" && checkboxHelpText(uiSchema) !== undefined;
   const fieldOwnsErrors = uiSchema?.["ui:field"] === "device";
   return (
-    <div className="space-y-2">
+    <div className="space-y-legacy-2">
       {showLabel ? (
         <Label htmlFor={id}>{label}</Label>
       ) : null}
@@ -162,7 +162,7 @@ const FieldErrorTemplate = ({
   fieldPathId: { $id: string };
 }) =>
   errors && errors.length > 0 ? (
-    <div id={`${fieldPathId.$id}__error`} className="space-y-1">
+    <div id={`${fieldPathId.$id}__error`} className="space-y-legacy-1">
       {errors.map((error, index) => (
         <p key={index} className="text-sm font-medium text-destructive">
           {error}
@@ -227,7 +227,7 @@ const ObjectFieldTemplate = ({
     registry.globalUiOptions
   );
   return (
-    <fieldset className="space-y-6 rounded-md border p-4">
+    <fieldset className="space-y-legacy-6 rounded-md border p-4">
       {title ? (
         <legend className="px-1 text-sm font-semibold">{title}</legend>
       ) : null}
@@ -254,7 +254,7 @@ const ArrayFieldTemplate = ({
     registry.globalUiOptions
   );
   return (
-    <div className="space-y-3">
+    <div className="space-y-legacy-3">
       {title ? (
         <Label>{title}</Label>
       ) : null}
@@ -430,7 +430,7 @@ const CheckboxWidget = ({
   );
   const help = checkboxHelpText(uiSchema);
   return (
-    <div className="flex flex-row items-start space-x-3 space-y-0">
+    <div className="flex flex-row items-start space-x-legacy-3 space-y-legacy-0">
       <Checkbox
         id={id}
         checked={value === true}
@@ -438,7 +438,7 @@ const CheckboxWidget = ({
         aria-describedby={ariaDescribedByIds(id)}
         onCheckedChange={(checked) => onChange(checked === true)}
       />
-      <div className="space-y-1 leading-none">
+      <div className="space-y-legacy-1 leading-none">
         <Label htmlFor={id}>{label}</Label>
         {description ? (
           <Muted id={descriptionId(id)}>{description}</Muted>

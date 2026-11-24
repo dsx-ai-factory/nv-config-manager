@@ -113,7 +113,7 @@ function ServiceSection({ title, services }: Readonly<ServiceSectionProps>) {
   if (services.length === 0) return null;
 
   return (
-    <section className="space-y-4">
+    <section className="space-y-legacy-4">
       <h2 className="text-2xl font-semibold tracking-tight">{title}</h2>
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
         {services.map((service) => (
@@ -239,7 +239,7 @@ export default function HomePage() {
     <div className="container py-8">
       <div className="flex flex-col gap-8">
         {/* Header */}
-        <div className="space-y-2">
+        <div className="space-y-legacy-2">
           <h1 className="text-4xl font-bold tracking-tight">NVIDIA Config Manager</h1>
           <p className="text-xl text-muted-foreground">
             Network automation and configuration management platform

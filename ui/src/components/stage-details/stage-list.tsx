@@ -64,13 +64,13 @@ export const StagesList: React.FC<StagesListProps> = ({
                 <div className="relative">
                   <button
                     type="button"
-                    className="absolute inset-0 w-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                    className="absolute inset-0 w-full cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                     aria-label={`Select ${stage.description}`}
                     aria-pressed={selectedName === stage.name}
                     onClick={() => handleSelect(stage)}
                   />
                   <div className="pointer-events-none relative py-4">
-                    <div className="space-y-3">
+                    <div className="space-y-legacy-3">
                       <div>
                         <h3 className="font-semibold text-base text-foreground">
                           {stage.description}
@@ -84,7 +84,7 @@ export const StagesList: React.FC<StagesListProps> = ({
                           )}
                         </p>
                       </div>
-                      <div className="flex space-x-2 justify-center">
+                      <div className="flex space-x-legacy-2 justify-center">
                         <Badge
                           className={handleBadgeClassName(
                             stage.state as StateHistory["state"],

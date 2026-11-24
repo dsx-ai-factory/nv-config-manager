@@ -154,7 +154,7 @@ const SelectBox = React.forwardRef<HTMLInputElement, SelectBoxProps>(
               disabled={disabled}
               aria-label={`Remove ${option.key}`}
               onClick={() => handleSelect(option.value)}
-              className="pointer-events-auto flex items-center rounded-sm px-[1px] text-muted-foreground/60 hover:bg-accent hover:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="pointer-events-auto flex items-center rounded-sm px-[1px] text-muted-foreground/60 hover:bg-accent hover:text-muted-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
             >
               <XIcon aria-hidden="true" />
             </button>
@@ -196,14 +196,14 @@ const SelectBox = React.forwardRef<HTMLInputElement, SelectBoxProps>(
               aria-expanded={isOpen}
               aria-required={required || undefined}
               aria-invalid={invalid || undefined}
-              className="absolute inset-0 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              className="absolute inset-0 rounded-md focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             />
           </PopoverTrigger>
           <div
             className={cn(
               "pointer-events-none relative z-10 items-center gap-1 overflow-hidden text-sm",
               multiple
-                ? "flex flex-grow flex-wrap "
+                ? "flex grow flex-wrap "
                 : "inline-flex whitespace-nowrap"
             )}
           >
@@ -215,7 +215,7 @@ const SelectBox = React.forwardRef<HTMLInputElement, SelectBoxProps>(
                 type="button"
                 disabled={disabled}
                 aria-label="Clear selection"
-                className="pointer-events-auto flex items-center self-stretch focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="pointer-events-auto flex items-center self-stretch focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                 onClick={handleClear}
               >
                 <XIcon className="size-4" aria-hidden="true" />

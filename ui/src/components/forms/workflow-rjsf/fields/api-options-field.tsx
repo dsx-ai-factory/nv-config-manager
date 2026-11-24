@@ -142,7 +142,7 @@ const GroupedOption = ({
           )
         }
       />
-      <div className="space-y-1">
+      <div className="space-y-legacy-1">
         <Label htmlFor={optionId}>{item.label}</Label>
         {showDescriptions && item.description ? (
           <p className="text-sm text-muted-foreground">{item.description}</p>
@@ -177,7 +177,7 @@ const GroupedOptionsContent = ({
   }
   if (loaded.missingDependencies.length > 0) {
     return waitingText ? (
-      <div className="space-y-2 rounded-md border p-3">
+      <div className="space-y-legacy-2 rounded-md border p-3">
         <p id={`${id}__waiting`} className="text-sm text-muted-foreground">
           {waitingText}
         </p>
@@ -201,7 +201,7 @@ const GroupedOptionsContent = ({
   return [...groups.entries()].map(([group, items], groupIndex) => (
     <fieldset
       key={group || "ungrouped"}
-      className="space-y-2 rounded-md border p-3"
+      className="space-y-legacy-2 rounded-md border p-3"
     >
       {group ? (
         <legend className="px-1 text-sm font-semibold">{group}</legend>
@@ -249,7 +249,7 @@ const GroupedOptions = ({
 
   return (
     <div
-      className="space-y-3"
+      className="space-y-legacy-3"
       id={id}
       role="group"
       aria-labelledby={labelId}
@@ -614,7 +614,7 @@ export const SourceOptionsField = ({
       }
     />
   ) : (
-    <div className="space-y-2">
+    <div className="space-y-legacy-2">
       <Picker
         id={fieldPathId.$id}
         label={label}

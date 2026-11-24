@@ -59,7 +59,7 @@ export const PageCard = ({ title, children }: { title: string; children: React.R
       <CardHeader>
         <CardTitle>{title}</CardTitle>
       </CardHeader>
-      <CardContent className="space-y-4">{children}</CardContent>
+      <CardContent className="space-y-legacy-4">{children}</CardContent>
     </Card>
   </div>
 );

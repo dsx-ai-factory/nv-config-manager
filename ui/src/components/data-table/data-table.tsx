@@ -333,7 +333,7 @@ function Filter({ column }: { column: Column<Workflow, unknown> }) {
       value={columnFilterValue}
       onChange={(value) => column.setFilterValue(value)}
       placeholder={`Search...`}
-      className="h-9 w-full min-w-0 rounded border shadow"
+      className="h-9 w-full min-w-0 rounded-[0.25rem] border shadow-sm"
     />
   );
 }
@@ -350,7 +350,7 @@ function ColumnVisibilityMenu({
         </Button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-64">
-        <div className="space-y-2">
+        <div className="space-y-legacy-2">
           {table
             .getAllLeafColumns()
             .filter((column) => column.getCanHide())
@@ -717,9 +717,9 @@ export function DataTable<TData, TValue>({
 
   return (
     <>
-      <div className="mb-4 mt-2 rounded-md border border-border/70 bg-card p-2 shadow-sm">
+      <div className="mb-4 mt-2 rounded-md border border-border/70 bg-card p-2 shadow-xs">
         <div className="flex w-full flex-wrap items-center justify-end gap-1.5">
-          <label className="flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-input bg-background px-2 text-sm font-medium shadow-sm">
+          <label className="flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-input bg-background px-2 text-sm font-medium shadow-xs">
             <Checkbox
               aria-label="Hide completed workflows"
               onCheckedChange={handleToggleHideCompleted}
@@ -734,14 +734,14 @@ export function DataTable<TData, TValue>({
               </span>
               <Input
                 aria-label="Start date"
-                className="h-9 w-36 shrink-0 bg-background px-2 shadow-sm"
+                className="h-9 w-36 shrink-0 bg-background px-2 shadow-xs"
                 onChange={(event) => setWorkflowStartDate(event.target.value)}
                 type="date"
                 value={workflowStartDate}
               />
               <Input
                 aria-label="Start time"
-                className="h-9 w-28 shrink-0 bg-background px-2 shadow-sm"
+                className="h-9 w-28 shrink-0 bg-background px-2 shadow-xs"
                 onChange={(event) => setWorkflowStartClock(event.target.value)}
                 type="time"
                 value={workflowStartClock}
@@ -753,14 +753,14 @@ export function DataTable<TData, TValue>({
               </span>
               <Input
                 aria-label="End date"
-                className="h-9 w-36 shrink-0 bg-background px-2 shadow-sm"
+                className="h-9 w-36 shrink-0 bg-background px-2 shadow-xs"
                 onChange={(event) => setWorkflowEndDate(event.target.value)}
                 type="date"
                 value={workflowEndDate}
               />
               <Input
                 aria-label="End time"
-                className="h-9 w-28 shrink-0 bg-background px-2 shadow-sm"
+                className="h-9 w-28 shrink-0 bg-background px-2 shadow-xs"
                 onChange={(event) => setWorkflowEndClock(event.target.value)}
                 type="time"
                 value={workflowEndClock}
@@ -794,7 +794,7 @@ export function DataTable<TData, TValue>({
           <ColumnVisibilityMenu table={table} />
         </div>
       </div>
-      <div className="overflow-hidden rounded-md border border-border/70 bg-card shadow-sm">
+      <div className="overflow-hidden rounded-md border border-border/70 bg-card shadow-xs">
         <Table>
           <TableHeader className="bg-muted/40">
             {table.getHeaderGroups().map((headerGroup) => (
@@ -883,7 +883,7 @@ export function DataTable<TData, TValue>({
           </TableBody>
         </Table>
         <div className="flex items-center justify-between w-full border-t border-border/70 bg-muted/20 p-4">
-          <div className="flex items-center space-x-2">
+          <div className="flex items-center space-x-legacy-2">
             <Select
               value={String(table.getState().pagination.pageSize)}
               onValueChange={handlePageSizeChange}
@@ -901,7 +901,7 @@ export function DataTable<TData, TValue>({
             </Select>
           </div>
 
-          <div className="flex flex-grow flex-col items-center text-center">
+          <div className="flex grow flex-col items-center text-center">
             <div className="text-sm font-medium">
               {pageLabel}
             </div>
@@ -910,13 +910,13 @@ export function DataTable<TData, TValue>({
             </div>
           </div>
 
-          <div className="flex items-center space-x-2">
+          <div className="flex items-center space-x-legacy-2">
             <Button
               variant="outline"
               size="sm"
               onClick={() => table.previousPage()}
               disabled={!table.getCanPreviousPage()}
-              className="px-4 py-2 border rounded"
+              className="px-4 py-2 border rounded-[0.25rem]"
             >
               Previous
             </Button>
@@ -925,7 +925,7 @@ export function DataTable<TData, TValue>({
               size="sm"
               onClick={handleNextPage}
               disabled={isFetchingNextPage || !hasNextPage}
-              className="px-4 py-2 border rounded"
+              className="px-4 py-2 border rounded-[0.25rem]"
             >
               {isFetchingNextPage ? "Loading..." : "Next"}
             </Button>

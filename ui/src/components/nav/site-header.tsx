@@ -187,14 +187,14 @@ const UserRolesMenu = () => {
         </Button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-80">
-        <div className="space-y-4">
-          <div className="space-y-1">
+        <div className="space-y-legacy-4">
+          <div className="space-y-legacy-1">
             <div className="text-xs font-medium text-muted-foreground">
               Username
             </div>
             <div className="break-all text-sm font-medium">{username}</div>
           </div>
-          <div className="space-y-2">
+          <div className="space-y-legacy-2">
             <div className="text-xs font-medium text-muted-foreground">
               Roles
             </div>
@@ -229,10 +229,10 @@ const UserRolesMenu = () => {
 export function SiteHeader() {
   return (
     <header className="bg-background sticky top-0 z-40 w-full border-b">
-      <div className="container flex h-16 items-center space-x-4 sm:justify-between sm:space-x-0">
+      <div className="container flex h-16 items-center space-x-legacy-4 sm:justify-between sm:space-x-legacy-0">
         <MainNav items={siteConfig.mainNav} />
-        <div className="flex flex-1 items-center justify-end space-x-4">
-          <nav className="flex items-center space-x-1">
+        <div className="flex flex-1 items-center justify-end space-x-legacy-4">
+          <nav className="flex items-center space-x-legacy-1">
             <NewWorkflowChooser />
             <UserRolesMenu />
             <ThemeToggle />

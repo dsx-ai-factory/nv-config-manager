@@ -283,7 +283,7 @@ export default function ConfigHistoryPage({
                             {version.commit_message}
                           </TableCell>
                           <TableCell>
-                            <code className="text-xs bg-muted px-1 py-0.5 rounded">
+                            <code className="text-xs bg-muted px-1 py-0.5 rounded-[0.25rem]">
                               {version.content_hash.substring(0, 8)}
                             </code>
                           </TableCell>
@@ -302,7 +302,7 @@ export default function ConfigHistoryPage({
 
           <TabsContent value="diff" className="mt-4">
             {diffData && (
-              <div className="space-y-4">
+              <div className="space-y-legacy-4">
                 <Card>
                   <CardHeader>
                     <CardTitle>Diff Statistics</CardTitle>

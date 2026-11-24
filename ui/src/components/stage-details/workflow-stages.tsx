@@ -174,7 +174,7 @@ const StageOutput = ({ stage }: { stage: WorkflowStage }) => {
 
   if (stage.state === "FAILED") {
     return (
-      <div className="space-y-4">
+      <div className="space-y-legacy-4">
         {output && (
           <Markdown
             className="stageMarkdown"
@@ -379,7 +379,7 @@ export const WorkflowClientComponent: React.FC<
     if (state == "PENDING_APPROVAL") {
       const isReviewed = reviewedStage === stage?.name;
       return (
-        <div className="space-x-4">
+        <div className="space-x-legacy-4">
           <Button
             className="w-32"
             variant="approval"
@@ -419,7 +419,7 @@ export const WorkflowClientComponent: React.FC<
     <div className="h-screen">
       <ResizablePanelGroup className="h-full" direction="horizontal">
         <ResizablePanel defaultSize={25} className="flex flex-col">
-          <div className="flex flex-col items-center my-3 flex-shrink-0">
+          <div className="flex flex-col items-center my-3 shrink-0">
             <h1 className="text-center font-semibold text-2xl">
               Workflow Details
             </h1>
@@ -461,7 +461,7 @@ export const WorkflowClientComponent: React.FC<
           </div>
           <WorkflowSummary workflow={workflow} />
           <div className="flex flex-col items-center overflow-hidden flex-1 mt-4">
-            <span className="font-bold text-lg mb-2 flex-shrink-0">Stages</span>
+            <span className="font-bold text-lg mb-2 shrink-0">Stages</span>
             <div className="w-full overflow-y-auto">
               <StagesList
                 stages={visibleStages}
@@ -481,7 +481,7 @@ export const WorkflowClientComponent: React.FC<
               >
                 <CardHeader>
                   <CardTitle>{stage.description}</CardTitle>
-                  <div className="flex space-x-2">
+                  <div className="flex space-x-legacy-2">
                     <Badge
                       className={handleBadgeClassName(
                         stage.state as StateHistory["state"]
@@ -552,11 +552,11 @@ export const WorkflowClientComponent: React.FC<
               </Card>
             ) : (
               <Card className="w-full h-fit">
-                <CardContent className="flex flex-col items-center justify-center py-16 px-6 space-y-4">
+                <CardContent className="flex flex-col items-center justify-center py-16 px-6 space-y-legacy-4">
                   <div className="rounded-full bg-muted p-4">
                     <Layers className="h-8 w-8 text-muted-foreground" />
                   </div>
-                  <div className="text-center space-y-2">
+                  <div className="text-center space-y-legacy-2">
                     <h3 className="text-lg font-semibold text-foreground">
                       No Stages Available
                     </h3>

@@ -89,7 +89,7 @@ export function CodeBlock({
           variant="outline"
           size="sm"
           onClick={handleCopy}
-          className="h-8 px-2 bg-background/80 backdrop-blur-sm hover:bg-background/90"
+          className="h-8 px-2 bg-background/80 backdrop-blur-xs hover:bg-background/90"
         >
           {copied ? (
             <>

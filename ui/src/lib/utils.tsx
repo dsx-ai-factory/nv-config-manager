@@ -16,10 +16,24 @@
  */
 import * as React from "react";
 import { type ClassValue, clsx } from "clsx";
-import { twMerge } from "tailwind-merge";
+import { extendTailwindMerge, validators } from "tailwind-merge";
 import { badgeVariants, BadgeProps } from "@/components/ui/badge";
 import { StateHistory, Workflow, WorkflowStage } from "@/types/data-table.types";
 import { Link } from "@/components/ui/link";
+
+// Preserve existing component and caller overrides during the Tailwind upgrade.
+const twMerge = extendTailwindMerge({
+  extend: {
+    classGroups: {
+      "space-x": [{ "space-x-legacy": [validators.isNumber] }],
+      "space-y": [{ "space-y-legacy": [validators.isNumber] }],
+    },
+    // Keep font-size overrides resetting a component's default line height.
+    conflictingClassGroups: {
+      "font-size": ["leading"],
+    },
+  },
+});
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));

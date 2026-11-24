@@ -28,13 +28,13 @@ const WorkflowsListSkeleton = () => {
   return (
     <div className="w-full px-8 py-6">
       <div className="mb-4 flex flex-row items-center justify-between">
-        <div className="space-y-4">
+        <div className="space-y-legacy-4">
           <Skeleton className="h-8 w-36" />
           <Skeleton className="h-5 w-48" />
         </div>
         <Skeleton className="h-10 w-32" />
       </div>
-      <div className="mb-4 mt-2 rounded-md border border-border/70 bg-card p-2 shadow-sm">
+      <div className="mb-4 mt-2 rounded-md border border-border/70 bg-card p-2 shadow-xs">
         <div className="flex flex-wrap items-center justify-end gap-1.5">
           <Skeleton className="h-9 w-36" />
           <Skeleton className="h-9 w-[32rem] max-w-full" />

@@ -222,7 +222,7 @@ function EmptyState({ message }: Readonly<{ message: string }>) {
 /** Render a compact loading state for a lazily fetched dashboard tab. */
 function CollectionLoading() {
   return (
-    <div className="space-y-3 rounded-md border p-4">
+    <div className="space-y-legacy-3 rounded-md border p-4">
       {[0, 1, 2].map((item) => (
         <Skeleton key={item} className="h-10 w-full" />
       ))}
@@ -411,8 +411,8 @@ function DashboardError({
 
   return (
     <Card className="border-dashed" data-testid="dhcp-dashboard-error">
-      <CardHeader className="flex-row items-start justify-between space-y-0">
-        <div className="space-y-1.5">
+      <CardHeader className="flex-row items-start justify-between space-y-legacy-0">
+        <div className="space-y-legacy-1.5">
           <CardTitle className="flex items-center gap-2 text-xl">
             <Network className="h-5 w-5" /> DHCP leases
           </CardTitle>

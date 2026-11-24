@@ -1,6 +1,9 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import "tailwindcss" source("../");
+@import "./tailwind-compat.css";
+@config "../../tailwind.config.ts";
+
+/* Preserve the existing hover behavior on touch devices as well as mice. */
+@custom-variant hover (&:hover);
 
 @layer base {
   :root {
@@ -81,7 +84,7 @@
 
 @layer components {
   .btn-primary {
-    @apply inline-block px-4 py-2 bg-primary text-white font-semibold text-center rounded-lg shadow-md focus:outline-none focus:ring-2 focus:ring-offset-2 hover:shadow-md transition-all transform active:scale-95;
+    @apply inline-block px-4 py-2 bg-primary text-white font-semibold text-center rounded-lg shadow-md focus:outline-hidden focus:ring-2 focus:ring-offset-2 hover:shadow-md transition-all transform active:scale-95;
   }
 }
 

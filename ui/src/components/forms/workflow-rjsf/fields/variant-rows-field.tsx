@@ -303,9 +303,9 @@ export const VariantRowsField = (props: FieldProps) => {
       role="group"
       aria-label={label}
       aria-describedby={ariaDescribedByIds(id)}
-      className="space-y-6"
+      className="space-y-legacy-6"
     >
-      <div className="space-y-3">
+      <div className="space-y-legacy-3">
         <Label>Input method</Label>
         <RadioGroup
           value={mode.id}
@@ -322,7 +322,7 @@ export const VariantRowsField = (props: FieldProps) => {
         </RadioGroup>
       </div>
 
-      <div className="space-y-2">
+      <div className="space-y-legacy-2">
         <Label>{mode.label}</Label>
         {rows.map((row, index) => (
           <div key={index} className="flex items-start gap-2">

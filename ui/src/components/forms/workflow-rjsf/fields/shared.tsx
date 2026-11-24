@@ -155,11 +155,11 @@ export const Picker = ({
     error ? ` ${loadErrorId}` : ""
   }`;
   return (
-    <div className="space-y-2" data-testid={`picker-${id}`}>
+    <div className="space-y-legacy-2" data-testid={`picker-${id}`}>
       <Label id={labelId} htmlFor={id}>
         {label}
       </Label>
-      <div className="flex items-center space-x-2">
+      <div className="flex items-center space-x-legacy-2">
         <SelectBox
           id={id}
           accessibleLabel={label}
@@ -187,7 +187,7 @@ export const Picker = ({
         </p>
       ) : null}
       {validationErrors && validationErrors.length > 0 ? (
-        <div id={validationErrorId} className="space-y-1">
+        <div id={validationErrorId} className="space-y-legacy-1">
           {validationErrors.map((validationError, index) => (
             <p key={index} className="text-sm font-medium text-destructive">
               {validationError}

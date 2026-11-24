@@ -185,7 +185,7 @@ export default function ConfigsPage() {
             <TabsTrigger value="backup">Backup Configs</TabsTrigger>
           </TabsList>
 
-          <TabsContent value={fileType} className="space-y-6">
+          <TabsContent value={fileType} className="space-y-legacy-6">
             {/* Search Bar */}
             <Card>
               <CardHeader>
@@ -332,7 +332,7 @@ export default function ConfigsPage() {
                         </TableCell>
                         <TableCell>
                           <div className="flex items-center gap-1">
-                            <Link href={`/device/${device.uuid}?file_type=${fileType}`} className="!border-b-0">
+                            <Link href={`/device/${device.uuid}?file_type=${fileType}`} className="border-b-0!">
                               <ChevronRight className="h-4 w-4 text-muted-foreground group-hover:text-foreground" />
                             </Link>
                             {!device.active && (

@@ -76,7 +76,7 @@ const WorkflowLoadingPage = () => {
                 <CardTitle>
                   <Skeleton className="h-6 w-40" />
                 </CardTitle>
-                <div className="flex space-x-2">
+                <div className="flex space-x-legacy-2">
                   <Skeleton className="h-6 w-20" />{" "}
                   <Skeleton className="h-6 w-32" />
                 </div>

@@ -174,7 +174,7 @@ const RjsfForm = ({ entry, form, searchParams }: WorkflowRjsfFormProps) => {
       validator={workflowValidator}
       experimental_defaultFormStateBehavior={RJSF_DEFAULT_STATE_BEHAVIOR}
       {...workflowTheme}
-      className="space-y-6"
+      className="space-y-legacy-6"
       noHtml5Validate
       showErrorList={false}
       // Validate on submit; after a failed submit, re-validate on every data update.

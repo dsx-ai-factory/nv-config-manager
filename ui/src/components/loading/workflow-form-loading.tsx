@@ -26,8 +26,8 @@ export const WorkflowFormSkeleton: React.FC = () => {
           <Skeleton className="h-8 w-3/4 rounded-md" />
         </CardHeader>
         <CardContent>
-          <div className="space-y-6">
-            <div className="space-y-2">
+          <div className="space-y-legacy-6">
+            <div className="space-y-legacy-2">
               <Skeleton className="h-4 w-24 rounded-md" />{" "}
               <Skeleton className="h-10 w-full rounded-md" />
             </div>
