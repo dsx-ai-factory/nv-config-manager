@@ -22,7 +22,15 @@ import pytest
 import yaml
 
 CHART = Path(__file__).resolve().parents[3] / "deploy/helm"
-ALEMBIC_UPGRADE = ["alembic", "-c", "db/alembic.ini", "upgrade", "head"]
+ALEMBIC_UPGRADE = [
+    "alembic",
+    "-c",
+    "db/alembic.ini",
+    "-x",
+    "allow_newer_schema=true",
+    "upgrade",
+    "head",
+]
 
 
 def render(*values_files: str) -> list[dict]:
@@ -69,4 +77,4 @@ def test_no_post_rollout_migration_hook() -> None:
         if document.get("kind") != "Job":
             continue
         for container in document["spec"]["template"]["spec"]["containers"]:
-            assert container.get("command") != ALEMBIC_UPGRADE
+            assert container.get("command", [])[:1] != ["alembic"]

@@ -67,13 +67,15 @@ spec:
           echo "Config-store postgres is ready"
       # The schema must be at head before this image serves; a post-install/
       # post-upgrade hook would run only after the rollout finishes. Replicas
-      # serialize on the advisory lock in db/migrations/env.py.
+      # serialize on the advisory lock in db/migrations/env.py. After a rollback
+      # the database can be at a revision this image does not have;
+      # allow_newer_schema leaves it as is instead of failing the pod.
       - name: migrate
         image: "{{ include "nv-config-manager.image" (dict "root" . "image" .Values.global.images.nvConfigManager) }}"
         imagePullPolicy: {{ .Values.global.images.nvConfigManager.pullPolicy }}
         {{- include "nv-config-manager.containerSecurityContext" . | nindent 8 }}
         workingDir: /code/nv-config-manager
-        command: ["alembic", "-c", "db/alembic.ini", "upgrade", "head"]
+        command: ["alembic", "-c", "db/alembic.ini", "-x", "allow_newer_schema=true", "upgrade", "head"]
         env:
         - name: NV_CONFIG_MANAGER_INI
           value: {{ include "nv-config-manager.vaultAgent.configManagerIniPathApp" . | quote }}

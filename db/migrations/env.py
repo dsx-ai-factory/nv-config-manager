@@ -15,9 +15,11 @@
 """Alembic environment configuration."""
 
 import asyncio
+import logging
 from logging.config import fileConfig
 
 from alembic import context
+from alembic.script import ScriptDirectory
 from sqlalchemy import pool, text
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import create_async_engine
@@ -48,6 +50,14 @@ target_metadata = Base.metadata
 # The lock makes concurrent runners wait, so only the first applies revisions
 # and the rest see the schema already at head.
 MIGRATION_LOCK_ID = 0x6E76636D  # "nvcm"
+
+logger = logging.getLogger("alembic.env")
+
+
+def revisions_ahead_of_image() -> list[str]:
+    """Return the database revisions that this image's migration files do not have."""
+    known = {revision.revision for revision in ScriptDirectory.from_config(config).walk_revisions()}
+    return [head for head in context.get_context().get_current_heads() if head not in known]
 
 
 def run_migrations_offline() -> None:
@@ -81,6 +91,18 @@ def do_run_migrations(connection: Connection) -> None:
             connection.execute(
                 text("SELECT pg_advisory_xact_lock(:lock_id)"), {"lock_id": MIGRATION_LOCK_ID}
             )
+        # `-x allow_newer_schema=true`: an image rolled back behind the schema
+        # cannot migrate it, but must still start. Without the flag Alembic
+        # fails with "Can't locate revision".
+        if context.get_x_argument(as_dictionary=True).get("allow_newer_schema") == "true":
+            ahead = revisions_ahead_of_image()
+            if ahead:
+                logger.warning(
+                    "Database is at revision %s, which this image does not have; "
+                    "leaving the schema unchanged",
+                    ", ".join(ahead),
+                )
+                return
         context.run_migrations()
 
 
