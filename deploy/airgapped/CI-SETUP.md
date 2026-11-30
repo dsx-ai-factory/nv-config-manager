@@ -10,14 +10,12 @@ The GitLab CI/CD pipeline provides **manual** airgapped bundle builds:
 - ✅ Creates releases with artifacts for tags
 - ✅ Validates package integrity
 - ✅ Includes an OCI registry upload helper for images and the packaged chart
-- ✅ Uploads to S3 for distribution
 
 ## Prerequisites
 
 1. GitLab repository with CI/CD enabled
 2. GitLab Runner with Docker executor
 3. NGC API Key from NVIDIA (for pulling NVCR images)
-4. AWS credentials (for S3 uploads)
 
 ## Setup Steps
 
@@ -37,8 +35,6 @@ Go to your GitLab project: **Settings > CI/CD > Variables**
 | Key | Value | Type | Protected | Masked |
 |-----|-------|------|-----------|--------|
 | `NGC_REGISTRY_TOKEN` | Your NGC API key | Variable | ✓ | ✓ |
-| `AWS_ACCESS_KEY_ID` | AWS access key | Variable | ✓ | ✓ |
-| `AWS_SECRET_ACCESS_KEY` | AWS secret key | Variable | ✓ | ✓ |
 
 **Important:**
 - ✅ **Check "Masked"** - Prevents the key from appearing in logs
@@ -49,8 +45,6 @@ Go to your GitLab project: **Settings > CI/CD > Variables**
 
 | Key | Value | Description |
 |-----|-------|-------------|
-| `S3_BUCKET` | `nv-config-manager-tarballs` | Override S3 bucket name |
-| `S3_REGION` | `us-west-2` | Override AWS region |
 | `VERSION` | Custom version | Override automatic version detection |
 
 ### 3. Runner Configuration
@@ -91,7 +85,6 @@ Ensure your GitLab Runner has:
 
 ### Stage 2: Build (MANUAL)
 - `build:airgapped` - **Manual** - Creates the airgapped tarballs (amd64 + arm64)
-- `publish:s3` - Uploads to S3 after build completes
 
 ### Stage 3: Test
 - `test:extract` - Validates package structure
@@ -101,7 +94,7 @@ Ensure your GitLab Runner has:
 
 ### Stage 4: Publish
 - `prepare:release-info` - Extracts chart info for release notes
-- `publish:release` - Creates GitLab Release with S3 links
+- `publish:release` - Creates GitLab Release
 
 ## Triggering Builds
 
@@ -123,50 +116,13 @@ git push --tags
 
 ## Downloading Artifacts
 
-### From S3 (Primary)
-
-Artifacts are uploaded to S3 after the manual build completes:
-
-```bash
-# Latest (main branch or tags)
-https://nv-config-manager-tarballs.s3.us-west-2.amazonaws.com/latest/nv-config-manager-airgapped-latest-amd64.tar.gz
-https://nv-config-manager-tarballs.s3.us-west-2.amazonaws.com/latest/nv-config-manager-airgapped-latest-arm64.tar.gz
-
-# Specific version
-https://nv-config-manager-tarballs.s3.us-west-2.amazonaws.com/v1.0.0/nv-config-manager-airgapped-v1.0.0-amd64.tar.gz
-https://nv-config-manager-tarballs.s3.us-west-2.amazonaws.com/v1.0.0/nv-config-manager-airgapped-v1.0.0-arm64.tar.gz
-
-# Commit SHA version
-https://nv-config-manager-tarballs.s3.us-west-2.amazonaws.com/a1b2c3d4/nv-config-manager-airgapped-a1b2c3d4-amd64.tar.gz
-```
-
 ### From Releases Page (Tags)
 
 1. Go to **Deployments > Releases**
 2. Find your version
 3. Click the download link
 
-### Using AWS CLI
-
-```bash
-# Download specific version
-aws s3 cp s3://nv-config-manager-tarballs/v1.0.0/nv-config-manager-airgapped-v1.0.0-amd64.tar.gz .
-
-# Download latest
-aws s3 cp s3://nv-config-manager-tarballs/latest/nv-config-manager-airgapped-latest-amd64.tar.gz .
-```
-
 ## Customizing the Pipeline
-
-### Change S3 Bucket
-
-Edit `.gitlab-ci.yml` or set CI/CD variable:
-
-```yaml
-variables:
-  S3_BUCKET: "my-custom-bucket"
-  S3_REGION: "eu-west-1"
-```
 
 ### Change Artifact Retention
 
@@ -234,20 +190,6 @@ docker pull nvcr.io/nvidian/cfa/nv-config-manager-dcim-deployment:latest
 
 **Solution:** Check **Settings > CI/CD > Runners** and verify runner status
 
-### S3 Upload Fails
-
-**Possible causes:**
-1. AWS credentials not set or incorrect
-2. S3 bucket doesn't exist
-3. IAM permissions insufficient
-
-**Solution:**
-```bash
-# Test AWS credentials locally
-aws sts get-caller-identity
-aws s3 ls s3://nv-config-manager-tarballs/
-```
-
 ### Large Tarball Size
 
 The tarball can be several GB. To reduce size:
@@ -304,12 +246,6 @@ test:security:
   only:
     - tags
 ```
-
-### 5. S3 Bucket Security
-- Enable versioning
-- Configure lifecycle policies
-- Restrict public access (use signed URLs if needed)
-- Enable server-side encryption
 
 ## Support
 
