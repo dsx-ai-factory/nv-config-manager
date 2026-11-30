@@ -329,15 +329,6 @@ Project settings required (GitLab UI):
   deploy-state / rollback / release jobs use
   `NV_CONFIG_MANAGER_VALUES_PUSH_TOKEN`, and only they write.
 
-## Air-Gapped Bundles
-
-| Variable | Purpose |
-| -------- | ------- |
-| `AWS_ACCESS_KEY_ID` | AWS access key for air-gapped bundle uploads |
-| `AWS_SECRET_ACCESS_KEY` | AWS secret key for air-gapped bundle uploads |
-| `NVCM_AIRGAPPED_S3_BUCKET` | S3 bucket for air-gapped bundles |
-| `NVCM_AIRGAPPED_S3_REGION` | AWS region for air-gapped bundle uploads |
-
 ### Deploy a main build
 
 After a protected main push builds successfully, start `deploy-main-to-test`,
