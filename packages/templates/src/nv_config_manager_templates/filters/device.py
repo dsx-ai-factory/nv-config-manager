@@ -19,6 +19,7 @@ import ipaddress
 import re
 from typing import Any
 
+import netaddr
 from jinja2 import Undefined
 from nv_config_manager_dcim import DeviceRenderData, LocationRenderData
 from packaging.version import InvalidVersion, Version
@@ -799,14 +800,11 @@ def evpn_esi_mac(value: DeviceRenderData, local_id: int | str) -> str:
         value,
     )
     try:
-        octets = base_mac.split(":")
-        if len(octets) != 6 or any(not re.fullmatch(r"[0-9a-fA-F]{2}", octet) for octet in octets):
-            raise ValueError("MAC address must contain six two-digit octets.")
-        base_mac_int = int("".join(f"{int(octet, 16):02x}" for octet in octets), 16)
+        base_mac_int = int(netaddr.EUI(base_mac, version=48))
         if isinstance(local_id, bool) or not isinstance(local_id, (str, int)) or int(local_id) < 0:
             raise ValueError("Local ID must be a nonnegative integer.")
         esi_mac_int = base_mac_int + int(local_id)
-    except (AttributeError, TypeError, ValueError) as exc:
+    except (netaddr.core.AddrFormatError, TypeError, ValueError) as exc:
         raise FilterException(
             f"Invalid EVPN ESI MAC inputs for device {hostname_val}: "
             f"base_mac={base_mac}, local_id={local_id}"
@@ -818,7 +816,7 @@ def evpn_esi_mac(value: DeviceRenderData, local_id: int | str) -> str:
             f"base_mac={base_mac}, local_id={local_id}"
         )
 
-    return ":".join(f"{(esi_mac_int >> offset) & 0xFF:02x}" for offset in range(40, -1, -8))
+    return str(netaddr.EUI(esi_mac_int, version=48, dialect=netaddr.mac_unix_expanded))
 
 
 def global_fabric_mac(value: DeviceRenderData, fail_if_missing: bool = True) -> str:

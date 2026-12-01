@@ -808,6 +808,23 @@ def test_evpn_esi_mac(public_tor_data: dict) -> None:
         evpn_esi_mac(overflow_data, 1)
 
 
+@pytest.mark.parametrize(
+    "mac", ["00:00:00:00:00:ff", "00-00-00-00-00-FF", "0000.0000.00ff", "0000000000ff"]
+)
+def test_evpn_esi_mac_accepts_standard_mac_notations(mac) -> None:
+    """The shared MAC parser normalizes supported formats and preserves carry behavior."""
+    device = _render_device(routing=RenderRoutingData(evpn={"esi_base_mac": mac}))
+    assert evpn_esi_mac(device, 1) == "00:00:00:00:01:00"
+
+
+@pytest.mark.parametrize("mac", ["not-a-mac", "00:00:00:00:00:00:00:01", "ff:ff:ff:ff:ff:100"])
+def test_evpn_esi_mac_requires_a_valid_48_bit_address(mac) -> None:
+    """Malformed and EUI-64 addresses remain actionable filter input errors."""
+    device = _render_device(routing=RenderRoutingData(evpn={"esi_base_mac": mac}))
+    with pytest.raises(FilterException, match="Invalid EVPN ESI MAC inputs"):
+        evpn_esi_mac(device, 1)
+
+
 def test_evpn_helpers(public_tor_data: dict) -> None:
     """Small EVPN helper filters expose defaults from public fixtures."""
     assert evpn_df_preference(public_tor_data) == 50000
