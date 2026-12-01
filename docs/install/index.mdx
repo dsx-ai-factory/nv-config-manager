@@ -357,7 +357,11 @@ kubectl logs -n <namespace> -l component=consumer-device -c consumer -f --tail=5
 kubectl logs -n <namespace> -l component=consumer-nautobot -c consumer -f --tail=500
 ```
 
-Search log output for `RenderException`, `Error processing event`, or Python tracebacks to identify the failing device and cause.
+Search log output for `FilterException` (missing or invalid render input),
+`TemplateConfigurationException` (template service setup), `RenderException`,
+`Error processing event`, or Python tracebacks to identify the failing device
+and cause. Manual input failures also return HTTP 422 with the device and reason
+in the response's `detail` string. Correct the indicated input before retrying.
 
 To verify that devices have DHCP reservations, call the DHCP config endpoint, usually `https://dhcp.<your-hostname>/config?ip_version=4`, and search for the device by hostname, IP address, or device UUID.
 

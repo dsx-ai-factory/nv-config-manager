@@ -232,6 +232,31 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "RenderErrorResponse": {
+        "description": "Error detail for template input or FastAPI request-body validation.",
+        "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              }
+            ],
+            "title": "Detail"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "RenderErrorResponse",
+        "type": "object"
+      },
       "RenderRequest": {
         "description": "Request body for a render operation.",
         "properties": {
@@ -721,11 +746,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/RenderErrorResponse"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Invalid template render input or request body"
+          },
+          "500": {
+            "description": "Render dependency or unexpected service failure"
           }
         },
         "security": [
