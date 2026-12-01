@@ -198,10 +198,10 @@ Changes since 1.4.2.
 - The Config Store, DHCP, MCP, render, and Temporal APIs now keep idle HTTP
   connections open for 75 seconds, as the ZTP API already did, instead of
   Uvicorn's 5-second default. The gateway reuses idle upstream connections for
-  up to 60 seconds, so a request could arrive on a connection the API was
-  closing and the gateway answered it with an occasional 503. Raise this
-  setting if you raise `gateway.timeout.connectionIdleTimeout` to 75 seconds or
-  more.
+  up to 60 seconds, so it could send a request on a connection the API was
+  closing and return an occasional 503. Keep
+  `gateway.timeout.connectionIdleTimeout` below 75 seconds: the API keep-alive
+  is set in code, not by a deployment setting.
 - Switch OS upgrades keep polling during temporary device outages instead of
   letting transport retries stall the workflow heartbeat. Image verification
   polls for up to 55 minutes per attempt, with at most two attempts and a
