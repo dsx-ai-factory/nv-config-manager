@@ -945,7 +945,9 @@ def test_asdot_supported_consistently_in_routing_filters(public_leaf_data) -> No
     assert bgp_routing_instance(device).asn == 65537
 
 
-def test_device_aggregate_rejects_mixed_address_families() -> None:
+@pytest.mark.parametrize("connected", [False, True])
+@pytest.mark.parametrize("aggregate", ["2001:db8::/64", "192.0.2.0/24"])
+def test_device_aggregate_validates_address_families(connected, aggregate) -> None:
     """Inconsistent prefix ancestry reports input context instead of subnet_of TypeError."""
     data = _render_device(
         interfaces=(
@@ -960,19 +962,24 @@ def test_device_aggregate_rejects_mixed_address_families() -> None:
                             "address": "192.0.2.0/31",
                             "host": "192.0.2.0",
                             "version": 4,
-                            "parent_prefixes": ["192.0.2.0/31", "2001:db8::/64"],
+                            "parent_prefixes": ["192.0.2.0/31", aggregate],
                         }
                     ],
                     "connected_interface": {
                         "name": "swp2",
                         "device": {"name": "peer", "role": "Leaf"},
-                    },
+                    }
+                    if connected
+                    else None,
                 }
             ),
         )
     )
-    with pytest.raises(FilterException, match="test-device interface swp1.*IPv4.*IPv6"):
-        device_aggregate(data, "Leaf")
+    if aggregate == "192.0.2.0/24":
+        assert device_aggregate(data, "Leaf") == aggregate
+    else:
+        with pytest.raises(FilterException, match="test-device interface swp1.*IPv4.*IPv6"):
+            device_aggregate(data, "Leaf")
 
 
 @pytest.mark.parametrize(

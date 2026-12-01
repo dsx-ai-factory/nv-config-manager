@@ -901,13 +901,17 @@ def device_aggregate(
             continue
         if not intf.addresses:
             continue
-        supernets.update(
-            {
-                ip_entry.parent_prefixes[1]
-                for ip_entry in intf.addresses
-                if ip_entry.version == ip_version and len(ip_entry.parent_prefixes) >= 2
-            }
-        )
+        for ip_entry in intf.addresses:
+            if ip_entry.version != ip_version or len(ip_entry.parent_prefixes) < 2:
+                continue
+            supernet = ip_entry.parent_prefixes[1]
+            if supernet.version != ip_version:
+                raise FilterException(
+                    f"Device {hostname(value)} interface {intf.name} has an IPv"
+                    f"{ip_version} address but its downlink aggregate {supernet} "
+                    f"is IPv{supernet.version}. Check the parent-prefix hierarchy."
+                )
+            supernets.add(supernet)
 
     if not supernets:
         raise FilterException("Found zero P2P aggregates on downlinks.")
