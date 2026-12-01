@@ -21,6 +21,8 @@ from nv_config_manager_templates.filters import FilterException
 
 def asplain(value: str) -> int:
     """Convert an asdot ASN to asplain."""
+    if not isinstance(value, (str, int)) or isinstance(value, bool):
+        raise FilterException("Invalid BGP ASN supplied; expected ASPLAIN or ASDOT notation.")
     # Check for asplain ASN, no conversion needed
     try:
         asn = int(value)
@@ -36,6 +38,9 @@ def asplain(value: str) -> int:
         raise FilterException("Invalid ASDOT BGP ASN supplied.")
     left = int(match.group(1))
     right = int(match.group(3))
+
+    if left > 65535 or right > 65535:
+        raise FilterException("Invalid ASDOT BGP ASN supplied.")
 
     conv = left * 65536 + right
     if conv < 1 or conv > 4294967295:

@@ -190,6 +190,39 @@ Templates should:
 - Use blocks and includes for composition.
 - Fail loudly by letting wrapper exceptions propagate.
 
+Validate required values before calling methods or formatting them. For example,
+an interface can exist without an IPv4 address; calling `.split()` on that
+address would produce an unhelpful Jinja error. Use `required` to identify the
+device and missing field instead:
+
+```jinja
+{% set address = (device_data|interface_by_name("eth0")).primary_ipv4
+  | required("device.interfaces[name=eth0].primary_ipv4", device_data) %}
+{% set management_address = address.split("/") %}
+```
+
+`required` raises `FilterException` for `None`, Jinja undefined values, and blank
+strings. It preserves zero, `False`, and empty collections; domain filters must
+check explicitly when a collection must be nonempty. Optional fields should
+remain optional, with an explicit guard or valid fallback in the template.
+Do not convert dependency, connectivity, or unexpected implementation errors
+into `FilterException`.
+
+Use `FilterException` consistently for invalid ASN values, missing required
+fields, inconsistent prefix relationships, and invalid hashing inputs. Catch
+only the known input-validation errors at the operation that validates the
+value; avoid wrapping an entire render or a dependency call. Include device and
+field context when available, and never include password or salt values in a
+diagnostic or a chained hashing-library exception.
+
+`TemplateConfigurationException` identifies service setup failures such as a
+missing Vault address, an unreadable configured secrets file, or conflicting
+filter registrations. It is separate from `FilterException`. Vault connection,
+authentication, and token-file failures retain their original exception types.
+A missing key in a valid secret payload is `FilterException`; a malformed Vault
+response is an operational failure. Custom filters should follow the same
+distinction so API callers can separate input remediation from service issues.
+
 ### Namespace Common Templates
 
 Common templates should be named for the domain they serve. Built-in generic

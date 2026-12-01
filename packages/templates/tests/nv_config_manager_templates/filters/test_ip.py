@@ -128,3 +128,33 @@ def test_host_range() -> None:
         FilterException, match="host_range filter is only valid against CIDR strings."
     ):
         host_range("noncidrtext")
+
+
+@pytest.mark.parametrize("filter_function", [subnet, supernet])
+@pytest.mark.parametrize("prefixlen", [None, "24", True])
+def test_prefix_length_type_errors_are_input_errors(filter_function, prefixlen) -> None:
+    """Prefix arguments are validated before comparing them to integers."""
+    with pytest.raises(FilterException, match="prefix length must be an integer"):
+        filter_function("192.0.2.0/24", prefixlen)
+
+
+@pytest.mark.parametrize(
+    "network,next_hop", [("2001:db8::/64", "192.0.2.1"), ("192.0.2.0/24", "2001:db8::1")]
+)
+def test_rfc3442_requires_ipv4(network, next_hop) -> None:
+    """DHCPv4 routes cannot silently encode IPv6 addresses."""
+    with pytest.raises(FilterException, match="IPv4 network and next hop"):
+        rfc3442_classless_static_route(network, next_hop)
+
+
+def test_peer_ip_rejects_ipv6_slash_31() -> None:
+    """The prefix length alone does not identify an IPv4 point-to-point link."""
+    with pytest.raises(FilterException, match="IPv4 /31"):
+        get_peer_ip("2001:db8::/31")
+
+
+@pytest.mark.parametrize("network", ["192.0.2.0/31", "192.0.2.1/32"])
+def test_host_range_rejects_subnets_without_reserved_address_space(network) -> None:
+    """Skipping gateway/broadcast must not produce reversed or out-of-subnet ranges."""
+    with pytest.raises(FilterException, match="at least four addresses"):
+        host_range(network)

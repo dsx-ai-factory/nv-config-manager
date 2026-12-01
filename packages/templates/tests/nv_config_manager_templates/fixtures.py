@@ -51,7 +51,7 @@ hash_salt: H0QFj2rx
 hash_salt_t7: 0
 """
         self.read_string(ini)
-        return []
+        return [str(filenames)]
 
     monkeypatch.setattr(configparser.ConfigParser, "read", mock_read)
 
