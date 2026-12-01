@@ -24,11 +24,14 @@ from pydantic import BaseModel, Field
 from nv_config_manager.common.auth import get_sso_user
 from nv_config_manager.common.client.render import FileCommit
 from nv_config_manager.common.config.environment import is_aggregate_environment
+from nv_config_manager.common.log import LogCategory, get_logger
 from nv_config_manager.dcim import dcim_client_session
 from nv_config_manager.render.events.util import queue_render_batch
 from nv_config_manager.render.exceptions import RenderScopeMismatch
 from nv_config_manager.render.lock import create_lock
 from nv_config_manager.render.render import execute_render
+
+logger = get_logger(__name__, category=LogCategory.RENDER)
 
 responses: dict[int | str, dict[str, Any]] = {
     200: {"description": "Render produced no diff"},
@@ -135,6 +138,7 @@ async def render(
     except RenderScopeMismatch as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except FilterException as exc:
+        logger.exception("Invalid render input for device %s", device_uuid)
         raise HTTPException(
             status_code=422, detail=f"Failed to render device {device_uuid}: {exc}"
         ) from exc

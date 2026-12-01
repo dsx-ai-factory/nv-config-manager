@@ -185,7 +185,6 @@ async def execute_render(device_uuid: str, commit_message: str, user: str) -> li
                 return []
             files = {key.split("/")[-1].replace(".j2", ""): value for key, value in files.items()}
         except FilterException:
-            logger.exception("Invalid render input for device %s", device_uuid)
             raise
         except Exception as exc:
             raise RenderException(f"Failed to render entrypoints for {device_uuid}: {exc}") from exc

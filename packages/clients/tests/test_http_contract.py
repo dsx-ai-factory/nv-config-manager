@@ -18,7 +18,7 @@ import ssl
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from aiohttp import web
@@ -273,9 +273,32 @@ async def test_render_input_error_is_not_retried(server: Server) -> None:
     """422 is actionable and must not consume the server-error retry budget."""
     server.responses = [(422, {"detail": "Missing device.services.ztp"})]
     async with RenderClient(server.url) as client:
-        with pytest.raises(RenderClientException, match="device.services.ztp"):
+        with pytest.raises(RenderClientException, match="device.services.ztp") as caught:
             await client.execute_render("device", "wf")
     assert len(server.requests) == 1
+    assert caught.value.status_code == 422
+
+
+async def test_render_server_error_retries_and_preserves_status(server: Server) -> None:
+    """Exhausted transient retries retain structured HTTP status for activity callers."""
+    server.responses = [(500, {"detail": "temporary failure"})] * 5
+    async with RenderClient(server.url) as client:
+        client.retry_options._start_timeout = 0.001
+        with pytest.raises(RenderClientException) as caught:
+            await client.execute_render("device", "wf")
+    assert len(server.requests) == 5
+    assert caught.value.status_code == 500
+
+
+async def test_render_transport_error_has_no_http_status() -> None:
+    """A non-HTTP dependency failure is not mistaken for a validation response."""
+    failure = ConnectionError("backend unavailable")
+    async with RenderClient("https://render.example.test") as client:
+        with patch.object(client, "_call", AsyncMock(side_effect=failure)):
+            with pytest.raises(RenderClientException) as caught:
+                await client.execute_render("device", "wf")
+    assert caught.value.status_code is None
+    assert caught.value.__cause__ is failure
 
 
 async def test_dhcp_and_temporal_operations(server: Server) -> None:

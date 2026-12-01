@@ -38,6 +38,12 @@ failures continue to return HTTP 500. Scope rejection remains 403 and lock
 contention remains 409. Bulk and batch endpoints report queue acceptance;
 errors from their subsequent renders are recorded in service logs.
 
+The render client exposes the HTTP status on `RenderClientException.status_code`.
+HTTP 422 input failures are not retried by the client or the Temporal render
+activity; the activity raises a non-retryable `RenderInputError`. Transient
+failures retain their existing retry behavior. Each input failure is logged
+once at its API, dispatcher, or template-updater entry boundary.
+
 ### Event Consumers
 
 Two specialized pull-based consumers process NATS JetStream events:

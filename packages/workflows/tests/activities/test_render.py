@@ -21,7 +21,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from nv_config_manager_clients._types import ConfigStoreType
 from nv_config_manager_clients.config_store import ConfigStoreClient, ConfigStoreFileNotFound
-from nv_config_manager_clients.render import FileCommit, RenderClient
+from nv_config_manager_clients.render import FileCommit, RenderClient, RenderClientException
 from nv_config_manager_dcim.workflow_models import NetworkDeviceData, Platform
 from pytest_mock import MockerFixture
 from temporalio.exceptions import ApplicationError
@@ -380,6 +380,44 @@ async def test_validate_password_change_timeout_does_not_expose_password(
     )
     assert "hashed-password secret" not in exc_info.value.message
     client.load_file.assert_not_awaited()
+
+
+async def test_execute_render_marks_422_non_retryable(mocker: MockerFixture) -> None:
+    """Temporal must stop retrying input failures even though it can retry server failures."""
+    render_client = _async_client(RenderClient)
+    failure = RenderClientException("Missing device.services.ztp", status_code=422)
+    render_client.execute_render = AsyncMock(side_effect=failure)
+    mocker.patch.object(render_activities, "get_render_client", return_value=render_client)
+    config_store = mocker.patch.object(render_activities, "get_config_store_runtime")
+
+    with pytest.raises(ApplicationError) as caught:
+        await execute_render(ExecuteRenderInput(device_id="device-id", workflow_id="workflow-id"))
+
+    assert caught.value.type == "RenderInputError"
+    assert caught.value.non_retryable is True
+    assert "device-id" in caught.value.message
+    assert "device.services.ztp" in caught.value.message
+    assert caught.value.__cause__ is failure
+    config_store.assert_not_called()
+
+
+@pytest.mark.parametrize("status_code", [None, 409, 500, 502, 503, 504])
+async def test_execute_render_preserves_retryable_failures(
+    mocker: MockerFixture,
+    status_code: int | None,
+) -> None:
+    """Only 422 changes the activity retry contract; other failures pass through unchanged."""
+    render_client = _async_client(RenderClient)
+    failure = RenderClientException("Temporary render failure", status_code=status_code)
+    render_client.execute_render = AsyncMock(side_effect=failure)
+    mocker.patch.object(render_activities, "get_render_client", return_value=render_client)
+    config_store = mocker.patch.object(render_activities, "get_config_store_runtime")
+
+    with pytest.raises(RenderClientException) as caught:
+        await execute_render(ExecuteRenderInput(device_id="device-id", workflow_id="workflow-id"))
+
+    assert caught.value is failure
+    config_store.assert_not_called()
 
 
 def test_firmware_storage_protocol_remains_narrow() -> None:

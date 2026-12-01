@@ -29,7 +29,7 @@ from nv_config_manager_dcim import (
     RenderFirmwareData,
     RenderLocation,
 )
-from nv_config_manager_templates.filters import TemplateConfigurationException
+from nv_config_manager_templates.filters import FilterException, TemplateConfigurationException
 from nv_config_manager_templates.render import Renderer
 
 from nv_config_manager.dcim import (
@@ -39,6 +39,8 @@ from nv_config_manager.dcim import (
 )
 from nv_config_manager.render.api.main import app
 from nv_config_manager.render.api.render_v1 import RenderErrorResponse
+from nv_config_manager.render.dispatch import EventDispatcher
+from nv_config_manager.render.producer import update_stale_renders
 
 ENTRYPOINT = "cumulus-linux/leaf/test/entrypoint/startup.yaml.j2"
 
@@ -104,7 +106,9 @@ def render_pipeline(monkeypatch):
         ("{{ device_data|ztp_servers }}", "device.services.ztp"),
     ],
 )
-def test_template_input_failure_returns_422_without_persisting(render_pipeline, template, missing):
+def test_template_input_failure_returns_422_without_persisting(
+    render_pipeline, template, missing, caplog
+):
     """The two reported errors retain their reason through Jinja, execution, and HTTP."""
     pipeline = render_pipeline
     pipeline.renderer.environment.loader = DictLoader({ENTRYPOINT: template})
@@ -116,6 +120,13 @@ def test_template_input_failure_returns_422_without_persisting(render_pipeline, 
     assert RenderErrorResponse.model_validate(response.json()).detail == detail
     pipeline.storage_factory.assert_not_called()
     pipeline.lock.release.assert_awaited_once()
+    input_logs = [
+        record
+        for record in caplog.records
+        if record.exc_info and isinstance(record.exc_info[1], FilterException)
+    ]
+    assert len(input_logs) == 1
+    assert input_logs[0].name == "nv_config_manager.render.api.render_v1"
 
 
 @pytest.mark.parametrize(
@@ -193,3 +204,49 @@ def test_request_body_validation_still_returns_error_list(render_pipeline):
     assert isinstance(response.json()["detail"], list)
     RenderErrorResponse.model_validate(response.json())
     pipeline.lock.acquire.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("entrypoint", ["dispatcher", "updater"])
+async def test_background_render_input_is_logged_once_at_entry_boundary(
+    render_pipeline,
+    monkeypatch,
+    caplog,
+    entrypoint,
+):
+    """Real renderer failures produce one diagnostic through each background entrypoint."""
+    pipeline = render_pipeline
+    pipeline.renderer.environment.loader = DictLoader({ENTRYPOINT: "{{ device_data|ztp_servers }}"})
+    if entrypoint == "dispatcher":
+        provider = SimpleNamespace(register_render_event_handlers=lambda registry: None)
+        dispatcher = EventDispatcher(provider)
+        await dispatcher.nautobot_change_dispatch(
+            {
+                "device_id": "device-1",
+                "user": "test",
+                "commit_message": "test render",
+            }
+        )
+        expected_logger = "nv_config_manager.render.dispatch"
+    else:
+        monkeypatch.setattr(
+            "nv_config_manager.render.producer.load_stale_renders",
+            AsyncMock(return_value=["device-1"]),
+        )
+        monkeypatch.setattr(
+            "nv_config_manager.render.producer.create_lock", AsyncMock(return_value=pipeline.lock)
+        )
+        assert (
+            await update_stale_renders(
+                desired_version="engine=nv-config-manager-templates:1.0.0;plugins=none"
+            )
+            == 0
+        )
+        expected_logger = "nv_config_manager.render.producer"
+
+    error_logs = [record for record in caplog.records if record.levelname == "ERROR"]
+    assert len(error_logs) == 1
+    assert error_logs[0].name == expected_logger
+    assert error_logs[0].exc_info is not None
+    assert isinstance(error_logs[0].exc_info[1], FilterException)
+    pipeline.storage_factory.assert_not_called()

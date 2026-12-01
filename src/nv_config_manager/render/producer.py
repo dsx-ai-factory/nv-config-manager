@@ -109,9 +109,6 @@ async def _render_stale_device(
                 f"Template version change: {desired_version}",
                 "template-updater",
             )
-        except Exception:
-            logger.exception("Template update render failed for %s", device_uuid)
-            raise
         finally:
             await lock.release()
 
@@ -161,7 +158,12 @@ async def update_stale_renders(
     ]
     if failures:
         for device_uuid, exc in failures:
-            logger.error("Template update render failed for %s: %s", device_uuid, exc)
+            logger.error(
+                "Template update render failed for %s: %s",
+                device_uuid,
+                exc,
+                exc_info=(type(exc), exc, exc.__traceback__),
+            )
         logger.warning(
             "Template update completed with %s failed renders out of %s stale devices.",
             len(failures),
