@@ -9,6 +9,13 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ## Unreleased
 
+### Changed
+
+- The template `asn` filter now returns an ASPLAIN decimal string, including
+  when the device ASN is supplied in ASDOT notation. Templates using
+  `device_data|asn` no longer need to chain `|asplain`. The `asplain` filter
+  remains available for raw ASDOT values, including connected-peer ASNs.
+
 ## 1.4.3
 
 Changes since 1.4.2.
