@@ -15,6 +15,7 @@
 """Device filter tests."""
 
 import pytest
+from jinja2 import StrictUndefined, Undefined
 from nv_config_manager_dcim import (
     DeviceRenderData,
     LocationRenderData,
@@ -51,6 +52,7 @@ from nv_config_manager_templates.filters.device import (
     connected_devices,
     default_gateways,
     desired_firmware,
+    device_aggregate,
     device_tags,
     dhcp_servers,
     dns_servers,
@@ -85,6 +87,7 @@ from nv_config_manager_templates.filters.device import (
     nv_os_version,
     platform,
     provisioning_servers,
+    required,
     role,
     router_id,
     site_name,
@@ -808,3 +811,159 @@ def test_evpn_esi_mac(public_tor_data: dict) -> None:
 def test_evpn_helpers(public_tor_data: dict) -> None:
     """Small EVPN helper filters expose defaults from public fixtures."""
     assert evpn_df_preference(public_tor_data) == 50000
+
+
+@pytest.mark.parametrize("value", [None, "", "  ", Undefined(), StrictUndefined()])
+def test_required_rejects_missing_values_with_device_and_field(value) -> None:
+    """Null and undefined inputs fail before a template accesses their methods."""
+    with pytest.raises(FilterException) as caught:
+        required(value, "device.example", _render_device(name="leaf01"))
+
+    assert str(caught.value) == (
+        "Device leaf01 is missing required render field 'device.example'. "
+        "Set the corresponding value in the DCIM provider."
+    )
+
+
+@pytest.mark.parametrize("value", [0, False, [], {}, (), "192.0.2.1/24"])
+def test_required_preserves_present_values(value) -> None:
+    """Optional empty collections and false/zero values are not globally rejected."""
+    assert required(value, "device.example", _render_device()) is value
+
+
+@pytest.mark.parametrize("version", [None, "", "  "])
+def test_desired_firmware_rejects_blank_values(version) -> None:
+    """An empty firmware string must not silently select no entrypoints."""
+    device = _render_device(firmware=RenderFirmwareData(desired_version=version))
+    with pytest.raises(FilterException, match="device.firmware.desired_version"):
+        desired_firmware(device)
+
+
+@pytest.mark.parametrize(
+    "endpoints",
+    [
+        None,
+        RenderEndpointSet(),
+        RenderEndpointSet(ipv6=("2001:db8::1",)),
+        RenderEndpointSet(ipv4=("",)),
+        RenderEndpointSet(ipv4=("192.0.2.1", " ")),
+    ],
+)
+@pytest.mark.parametrize("service", ["ztp", "firmware_cache", "provisioning", "dns", "dhcp"])
+def test_required_service_rejects_missing_ipv4_endpoints(service, endpoints) -> None:
+    """A required service must supply usable endpoints before templates index it."""
+    if service == "dhcp":
+        services = RenderServicesData(
+            dhcp=()
+            if endpoints is None
+            else (RenderNamedEndpointSet(name="test", endpoints=endpoints),)
+        )
+        field = "device.services.dhcp[test]"
+    else:
+        services = RenderServicesData(**{service: endpoints})
+        field = f"device.services.{service}"
+    device = _render_device(services=services)
+    filters = {
+        "ztp": lambda: ztp_servers(device),
+        "firmware_cache": lambda: firmware_cache(device),
+        "provisioning": lambda: provisioning_servers(device),
+        "dns": lambda: dns_servers(device, optional=False),
+        "dhcp": lambda: dhcp_servers(device, "test", optional=False),
+    }
+    # An absent cache explicitly falls back to the (also absent) ZTP service.
+    if service == "firmware_cache" and endpoints is None:
+        field = "device.services.ztp"
+    with pytest.raises(FilterException) as caught:
+        filters[service]()
+    assert "test-device" in str(caught.value)
+    assert field in str(caught.value)
+
+
+@pytest.mark.parametrize("endpoints", [None, RenderEndpointSet()])
+def test_optional_services_still_allow_empty_endpoints(endpoints) -> None:
+    """Explicitly optional services remain valid when no endpoints are supplied."""
+    device = _render_device(services=RenderServicesData(dns=endpoints, provisioning=endpoints))
+    assert dns_servers(device) == []
+    assert provisioning_servers(device, fail_if_missing=False) == []
+    assert dhcp_servers(device, "absent") == []
+
+
+@pytest.mark.parametrize("bad_asn", [None, "", "invalid", "0", "4294967296", "1.65536"])
+@pytest.mark.parametrize("source", ["instance", "peer", "default"])
+def test_routing_asn_errors_identify_device_and_field(public_leaf_data, bad_asn, source) -> None:
+    """All local/peer/default ASN conversion errors share the input-error contract."""
+    routing = public_leaf_data.routing
+    instance = routing.bgp_instances[0]
+    if source == "default":
+        routing = routing.model_copy(update={"bgp_instances": (), "default_asn": bad_asn})
+        field = "device.routing.default_asn"
+    elif source == "instance":
+        instance = instance.model_copy(update={"asn": bad_asn})
+        routing = routing.model_copy(update={"bgp_instances": (instance,)})
+        field = "device.routing.bgp_instances[].asn"
+    else:
+        peer = instance.peers[0].model_copy(update={"asn": bad_asn})
+        instance = instance.model_copy(update={"peers": (peer,)})
+        routing = routing.model_copy(update={"bgp_instances": (instance,)})
+        field = f"device.routing.bgp_instances[].peers[name={peer.name}].asn"
+    device = public_leaf_data.model_copy(update={"routing": routing})
+    with pytest.raises(FilterException) as caught:
+        bgp_routing_instance(device)
+    assert device.identity.name in str(caught.value)
+    assert field in str(caught.value)
+    if source != "peer":
+        with pytest.raises(FilterException):
+            asn(device)
+
+
+def test_asdot_supported_consistently_in_routing_filters(public_leaf_data) -> None:
+    """The ASN filter and local BGP configuration agree on ASDOT conversion."""
+    instance = public_leaf_data.routing.bgp_instances[0].model_copy(update={"asn": "1.1"})
+    device = public_leaf_data.model_copy(
+        update={
+            "routing": public_leaf_data.routing.model_copy(update={"bgp_instances": (instance,)}),
+        }
+    )
+    assert asn(device) == "65537"
+    assert bgp_routing_instance(device).asn == 65537
+
+
+def test_device_aggregate_rejects_mixed_address_families() -> None:
+    """Inconsistent prefix ancestry reports input context instead of subnet_of TypeError."""
+    data = _render_device(
+        interfaces=(
+            RenderInterface.model_validate(
+                {
+                    "name": "swp1",
+                    "enabled": True,
+                    "type": "1000base-t",
+                    "role": "Downlink",
+                    "addresses": [
+                        {
+                            "address": "192.0.2.0/31",
+                            "host": "192.0.2.0",
+                            "version": 4,
+                            "parent_prefixes": ["192.0.2.0/31", "2001:db8::/64"],
+                        }
+                    ],
+                    "connected_interface": {
+                        "name": "swp2",
+                        "device": {"name": "peer", "role": "Leaf"},
+                    },
+                }
+            ),
+        )
+    )
+    with pytest.raises(FilterException, match="test-device interface swp1.*IPv4.*IPv6"):
+        device_aggregate(data, "Leaf")
+
+
+@pytest.mark.parametrize(
+    "mac,local_id",
+    [("ff:ff:ff:ff:ff:100", 1), ("00:00:00:00:00:00", -1), ("00:00:00:00:00:00", None)],
+)
+def test_evpn_esi_classifies_invalid_mac_and_local_id(mac, local_id) -> None:
+    """Malformed octets and missing/negative bond IDs cannot silently produce a MAC."""
+    device = _render_device(routing=RenderRoutingData(evpn={"esi_base_mac": mac}))
+    with pytest.raises(FilterException, match="Invalid EVPN ESI MAC inputs for device test-device"):
+        evpn_esi_mac(device, local_id)

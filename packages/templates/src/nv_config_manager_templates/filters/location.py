@@ -56,7 +56,13 @@ def site_aggregates(
         raise FilterException(exception_message)
 
     # Dedup for cases where we have duplicate prefixes across CIN fabrics
-    return sorted(set(aggregates), key=ipaddress.ip_network)
+    return [
+        str(network)
+        for network in sorted(
+            {ipaddress.ip_network(aggregate) for aggregate in aggregates},
+            key=lambda network: (network.version, int(network.network_address), network.prefixlen),
+        )
+    ]
 
 
 def location_has_tag(value: LocationRenderData, tag_name: str) -> bool:

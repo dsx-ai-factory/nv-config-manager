@@ -19,6 +19,7 @@ import ipaddress
 import re
 from typing import Any
 
+from jinja2 import Undefined
 from nv_config_manager_dcim import DeviceRenderData, LocationRenderData
 from packaging.version import InvalidVersion, Version
 
@@ -27,17 +28,31 @@ from nv_config_manager_templates.dataclasses.consoleport import ConsoleServerPor
 from nv_config_manager_templates.dataclasses.interface import ConnectedDevice, Interface
 from nv_config_manager_templates.dataclasses.vrf import VRF
 from nv_config_manager_templates.filters import FilterException
+from nv_config_manager_templates.filters.bgp import asplain as _asplain
 from nv_config_manager_templates.filters.ip import gateway as gateway_filter
 
 
 def _required(value: Any, field: str, device: DeviceRenderData) -> Any:
     """Return a required modeled field or raise a template-actionable error."""
-    if value is None:
+    if (
+        value is None
+        or isinstance(value, Undefined)
+        or (isinstance(value, str) and not value.strip())
+    ):
         raise FilterException(
             f"Device {device.identity.name} is missing required render field '{field}'. "
             "Set the corresponding value in the DCIM provider."
         )
     return value
+
+
+def required(value: Any, field: str, device: DeviceRenderData) -> Any:
+    """Require a value before accessing it in a template, with device/field context.
+
+    Empty collections, zero, and False remain valid. Filters that require a
+    nonempty collection must validate that requirement explicitly.
+    """
+    return _required(value, field, device)
 
 
 def hostname(value: DeviceRenderData) -> str:
@@ -125,8 +140,20 @@ def asn(value: DeviceRenderData, vrf: str = "default") -> str:
     """Return the ASN for the device."""
     for instance in value.routing.bgp_instances:
         if vrf in instance.vrfs:
-            return instance.asn
-    return _required(value.routing.default_asn, "device.routing.default_asn", value)
+            return str(_routing_asn(instance.asn, "device.routing.bgp_instances[].asn", value))
+    return str(_routing_asn(value.routing.default_asn, "device.routing.default_asn", value))
+
+
+def _routing_asn(asn_value: str | None, field: str, device: DeviceRenderData) -> int:
+    """Validate only the ASN input, preserving unrelated rendering failures."""
+    asn_value = _required(asn_value, field, device)
+    try:
+        return _asplain(asn_value)
+    except FilterException as exc:
+        raise FilterException(
+            f"Device {hostname(device)} has invalid BGP ASN in render field '{field}'. "
+            "Expected ASPLAIN (1-4294967295) or ASDOT (0-65535.0-65535, excluding 0.0)."
+        ) from exc
 
 
 def interface_by_name(
@@ -356,7 +383,7 @@ def bgp_routing_instance(value: DeviceRenderData, vrf: str = "default") -> BGPLo
         )
         return BGPLocalConfig(
             status=instance.status,
-            asn=int(instance.asn),
+            asn=_routing_asn(instance.asn, "device.routing.bgp_instances[].asn", value),
             interface=interface,
             vrf=vrf,
             peers=[
@@ -366,7 +393,11 @@ def bgp_routing_instance(value: DeviceRenderData, vrf: str = "default") -> BGPLo
                     description=peer.description,
                     peer_group=peer.peer_group,
                     peer_role=peer.peer_role,
-                    asn=int(peer.asn),
+                    asn=_routing_asn(
+                        peer.asn,
+                        f"device.routing.bgp_instances[].peers[name={peer.name}].asn",
+                        value,
+                    ),
                     peer_ipv4=str(peer.peer_ipv4) if peer.peer_ipv4 else None,
                     peer_ipv6=str(peer.peer_ipv6) if peer.peer_ipv6 else None,
                     source_interface=peer.source_interface,
@@ -382,7 +413,7 @@ def bgp_routing_instance(value: DeviceRenderData, vrf: str = "default") -> BGPLo
             f"Device {hostname(value)} has no BGP routing instance for VRF '{vrf}'."
         )
 
-    instance_asn = _required(value.routing.default_asn, "device.routing.default_asn", value)
+    instance_asn = _routing_asn(value.routing.default_asn, "device.routing.default_asn", value)
     if platform(value) == "Cumulus Linux":
         loopback = interface_by_name(value, "lo")
     elif platform(value) == "Arista EOS":
@@ -391,7 +422,7 @@ def bgp_routing_instance(value: DeviceRenderData, vrf: str = "default") -> BGPLo
         raise FilterException(f"Unsupported platform: {platform(value)}")
     return BGPLocalConfig(
         status="Active",
-        asn=int(instance_asn),
+        asn=instance_asn,
         interface=loopback.name,
         vrf=vrf,
         peers=[],
@@ -412,7 +443,13 @@ def _service_endpoints(
             f"Device {hostname(value)} is missing required render field "
             f"'device.services.{service_name.lower().replace('+', '')}'."
         )
-    return [str(address) for address in endpoints.ipv4]
+    addresses = [str(address) for address in endpoints.ipv4]
+    if not optional and (not addresses or any(not address.strip() for address in addresses)):
+        raise FilterException(
+            f"Device {hostname(value)} requires at least one IPv4 endpoint in render field "
+            f"'device.services.{service_name.lower().replace('+', '')}.ipv4'."
+        )
+    return addresses
 
 
 def dns_servers(value: DeviceRenderData, optional: bool = True) -> list[str]:
@@ -463,7 +500,9 @@ def firmware_cache(value: DeviceRenderData) -> list[str]:
     """Return a list of firmware cache servers, fall back to ZTP servers."""
     if value.services.firmware_cache is None:
         return ztp_servers(value)
-    return [str(address) for address in value.services.firmware_cache.ipv4]
+    return _service_endpoints(
+        value, value.services.firmware_cache, "firmware_cache", optional=False
+    )
 
 
 def nvlink_topology(value: DeviceRenderData) -> str:
@@ -761,9 +800,11 @@ def evpn_esi_mac(value: DeviceRenderData, local_id: int | str) -> str:
     )
     try:
         octets = base_mac.split(":")
-        if len(octets) != 6:
-            raise ValueError("MAC address must contain six octets.")
+        if len(octets) != 6 or any(not re.fullmatch(r"[0-9a-fA-F]{2}", octet) for octet in octets):
+            raise ValueError("MAC address must contain six two-digit octets.")
         base_mac_int = int("".join(f"{int(octet, 16):02x}" for octet in octets), 16)
+        if isinstance(local_id, bool) or not isinstance(local_id, (str, int)) or int(local_id) < 0:
+            raise ValueError("Local ID must be a nonnegative integer.")
         esi_mac_int = base_mac_int + int(local_id)
     except (AttributeError, TypeError, ValueError) as exc:
         raise FilterException(
@@ -891,6 +932,12 @@ def device_aggregate(
         peer_net_if = ipaddress.ip_interface(peer_address)
         contained = False
         for supernet in supernets:
+            if peer_net_if.version != supernet.version:
+                raise FilterException(
+                    f"Device {hostname(value)} interface {peer_intf.name} has an IPv"
+                    f"{peer_net_if.version} address but its downlink aggregate {supernet} "
+                    f"is IPv{supernet.version}. Check the parent-prefix hierarchy."
+                )
             if peer_net_if.network.subnet_of(supernet):
                 contained = True
         if not contained:
@@ -900,7 +947,17 @@ def device_aggregate(
             )
 
     if allow_multiple:
-        return [str(supernet) for supernet in sorted(supernets)]
+        return [
+            str(supernet)
+            for supernet in sorted(
+                supernets,
+                key=lambda network: (
+                    network.version,
+                    int(network.network_address),
+                    network.prefixlen,
+                ),
+            )
+        ]
     return str(supernets.pop())
 
 
@@ -947,14 +1004,7 @@ def dhcp_servers(value: DeviceRenderData, provider: str, optional: bool = True) 
     endpoints = next(
         (entry.endpoints for entry in value.services.dhcp if entry.name == provider), None
     )
-    if endpoints is None:
-        if optional:
-            return []
-        raise FilterException(
-            f"Device {hostname(value)} is missing required render field "
-            f"'device.services.dhcp[{provider}]'."
-        )
-    return [str(address) for address in endpoints.ipv4]
+    return _service_endpoints(value, endpoints, f"dhcp[{provider}]", optional)
 
 
 def management_prefixes(value: DeviceRenderData) -> list[str]:
@@ -969,15 +1019,9 @@ def management_prefixes(value: DeviceRenderData) -> list[str]:
 
 def provisioning_servers(value: DeviceRenderData, fail_if_missing: bool = True) -> list[str]:
     """Return a list of provisioning servers."""
-    endpoints = value.services.provisioning
-    if endpoints is None:
-        if fail_if_missing:
-            raise FilterException(
-                f"Device {hostname(value)} is missing required render field "
-                "'device.services.provisioning'."
-            )
-        return []
-    return [str(address) for address in endpoints.ipv4]
+    return _service_endpoints(
+        value, value.services.provisioning, "provisioning", optional=not fail_if_missing
+    )
 
 
 def l2vni_vrfs(value: DeviceRenderData) -> list[dict[str, Any]]:

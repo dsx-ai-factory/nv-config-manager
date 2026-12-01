@@ -39,6 +39,8 @@ def gateway(value: str) -> str:
 
 def subnet(value: str, prefixlen: int) -> list[str]:
     """Divide a prefix into a list of subnets."""
+    if not isinstance(prefixlen, int) or isinstance(prefixlen, bool):
+        raise FilterException("subnet prefix length must be an integer.")
     try:
         net = ipaddress.ip_network(value)
         if prefixlen < net.prefixlen:
@@ -50,6 +52,8 @@ def subnet(value: str, prefixlen: int) -> list[str]:
 
 def supernet(value: str, prefixlen: int) -> str:
     """Return the supernet containing this subnet."""
+    if not isinstance(prefixlen, int) or isinstance(prefixlen, bool):
+        raise FilterException("supernet prefix length must be an integer.")
     try:
         net = ipaddress.ip_network(value)
         if prefixlen > net.prefixlen:
@@ -85,7 +89,9 @@ def rfc3442_classless_static_route(value: str, next_hop: str) -> str:
     try:
         net = ipaddress.ip_network(value)
         # Purely for validation
-        _ = ipaddress.ip_address(next_hop)
+        hop = ipaddress.ip_address(next_hop)
+        if net.version != 4 or hop.version != 4:
+            raise FilterException("RFC3442 routes require an IPv4 network and next hop.")
         octets = str(net.network_address).split(".")
         # Only include significant octets
         significant_octet_count = ceil(net.prefixlen / 8)
@@ -100,8 +106,8 @@ def get_peer_ip(cidr: str) -> str:
     """Given a CIDR notation string, return the other IP address in the subnet."""
     try:
         ip_interface = ipaddress.ip_interface(cidr)
-        if ip_interface.network.prefixlen != 31:
-            raise FilterException("get_peer_ip filter requires a /31 CIDR.")
+        if ip_interface.version != 4 or ip_interface.network.prefixlen != 31:
+            raise FilterException("get_peer_ip filter requires an IPv4 /31 CIDR.")
         if ip_interface.ip == ip_interface.network.network_address:
             return str(ip_interface.network.broadcast_address)
         return str(ip_interface.network.network_address)
@@ -123,6 +129,10 @@ def host_range(value: str) -> tuple[str, str]:
     """Return the host range for the given subnet."""
     try:
         network = ipaddress.ip_network(value)
+        if network.num_addresses < 4:
+            raise FilterException(
+                "host_range requires at least four addresses to exclude the gateway and broadcast."
+            )
         # network +2 to broadcast -1
         return str(network.network_address + 2), str(network.broadcast_address - 1)
     except ValueError as exc:

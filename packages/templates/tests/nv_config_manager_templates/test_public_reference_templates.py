@@ -18,6 +18,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from nv_config_manager_dcim import RenderData
+
+from nv_config_manager_templates.render import Renderer
+
 TEMPLATE_ROOT = (
     Path(__file__).resolve().parents[2] / "src" / "nv_config_manager_templates" / "templates"
 )
@@ -57,12 +61,24 @@ def test_mlnx_os_ib_reference_templates_are_present() -> None:
     assert entrypoints == EXPECTED_MLNX_ENTRYPOINTS
 
 
-def test_mlnx_os_role_common_uses_current_interface_dataclass() -> None:
-    template = TEMPLATE_ROOT / "mlnx-os/role-common/base/full-config.j2"
-
-    assert '(device_data|interface_by_name("eth0")).primary_ipv4.split("/")' in (
-        template.read_text(encoding="utf-8")
+def test_mlnx_os_role_common_uses_current_interface_dataclass(
+    public_leaf_data,
+    public_location_data,
+    monkeypatch,
+) -> None:
+    """The management address renders from the current provider-neutral model."""
+    monkeypatch.setenv("NV_CONFIG_MANAGER_SKIP_VAULT", "1")
+    device = public_leaf_data.model_copy(
+        update={
+            "identity": public_leaf_data.identity.model_copy(update={"platform": "MLNX-OS"}),
+        }
     )
+    output = Renderer(enable_plugins=False).render(
+        "mlnx-os/role-common/base/full-config.j2",
+        RenderData(device=device, location=public_location_data),
+    )
+    assert "interface mgmt0 ip address 192.0.2.18 /23" in output
+    assert "ip route 0.0.0.0/0 192.0.2.1" in output
 
 
 def test_nv_os_nvswitch_reference_templates_are_present() -> None:
