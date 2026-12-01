@@ -18,6 +18,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request, Response
+from nv_config_manager_templates.filters import FilterException
 from pydantic import BaseModel, Field
 
 from nv_config_manager.common.auth import get_sso_user
@@ -62,6 +63,12 @@ class RenderResponse(BaseModel):
     )
 
 
+class RenderErrorResponse(BaseModel):
+    """Error detail for template input or FastAPI request-body validation."""
+
+    detail: str | list[dict[str, Any]]
+
+
 class FailedDevice(BaseModel):
     """A device that failed to queue for rendering."""
 
@@ -95,7 +102,16 @@ async def get_render_enabled_devices() -> list[str]:
         ) from exc
 
 
-@router.post("/{device_uuid}/render")
+@router.post(
+    "/{device_uuid}/render",
+    responses={
+        422: {
+            "model": RenderErrorResponse,
+            "description": "Invalid template render input or request body",
+        },
+        500: {"description": "Render dependency or unexpected service failure"},
+    },
+)
 async def render(
     device_uuid: str,
     request: Request,
@@ -118,6 +134,10 @@ async def render(
         return RenderResponse(updated_files=updated_files)
     except RenderScopeMismatch as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except FilterException as exc:
+        raise HTTPException(
+            status_code=422, detail=f"Failed to render device {device_uuid}: {exc}"
+        ) from exc
     finally:
         await lock.release()
 
