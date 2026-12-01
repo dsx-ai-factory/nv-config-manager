@@ -96,21 +96,25 @@ async def _render_stale_device(
 ) -> None:
     """Render one stale device while holding its per-device render lock."""
     async with semaphore:
-        lock = await create_lock(device_uuid, blocking=True, blocking_timeout=lock_timeout)
-        acquired = await lock.acquire()
-        if not acquired:
-            raise RuntimeError(
-                f"Could not acquire render lock for {device_uuid} within {lock_timeout}s."
-            )
-
         try:
-            await execute_render(
-                device_uuid,
-                f"Template version change: {desired_version}",
-                "template-updater",
-            )
-        finally:
-            await lock.release()
+            lock = await create_lock(device_uuid, blocking=True, blocking_timeout=lock_timeout)
+            acquired = await lock.acquire()
+            if not acquired:
+                raise RuntimeError(
+                    f"Could not acquire render lock for {device_uuid} within {lock_timeout}s."
+                )
+
+            try:
+                await execute_render(
+                    device_uuid,
+                    f"Template version change: {desired_version}",
+                    "template-updater",
+                )
+            finally:
+                await lock.release()
+        except Exception:
+            logger.exception("Template update render failed for %s", device_uuid)
+            raise
 
 
 async def update_stale_renders(
@@ -157,13 +161,6 @@ async def update_stale_renders(
         if isinstance(result, Exception)
     ]
     if failures:
-        for device_uuid, exc in failures:
-            logger.error(
-                "Template update render failed for %s: %s",
-                device_uuid,
-                exc,
-                exc_info=(type(exc), exc, exc.__traceback__),
-            )
         logger.warning(
             "Template update completed with %s failed renders out of %s stale devices.",
             len(failures),
