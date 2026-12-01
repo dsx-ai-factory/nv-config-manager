@@ -114,6 +114,13 @@ DEFAULT_SHUTDOWN_GRACE_SECONDS = 30.0
 # cleanly, before the grace period above runs out.
 SERVICE_DRAIN_SECONDS = 25
 
+# How long an API server keeps an idle HTTP connection open. The gateway reuses
+# idle upstream connections for up to gateway.timeout.connectionIdleTimeout
+# (60s by default), so the server must hold them longer than that. Otherwise
+# the server can close a connection just as the gateway sends a request on it,
+# and the gateway answers 503 with an upstream connection reset.
+SERVICE_KEEP_ALIVE_SECONDS = 75
+
 # Distinguishes a forced stop from the clean exit a SIGTERM handler produces.
 FORCED_EXIT_CODE = 1
 
