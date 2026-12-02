@@ -205,7 +205,7 @@ async def _process_single_device_enqueue(
             subject=subject,
             payload=json.dumps(message).encode("utf-8"),
             stream=stream,
-            **({"headers": {"Nats-Msg-Id": stable_enqueue_id}} if stable_enqueue_id else {}),
+            headers={"Nats-Msg-Id": stable_enqueue_id} if stable_enqueue_id else None,
         )
         if acknowledgement.duplicate is True:
             # No new work was queued: do not leave a fresh flag suppressing a

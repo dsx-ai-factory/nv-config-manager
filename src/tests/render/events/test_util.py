@@ -597,7 +597,7 @@ async def test_batch_without_event_ids_keeps_manual_enqueue_behavior(
     assert (queued, failed) == (2, [])
     assert batch_nats.jetstream.return_value.publish.await_count == 2
     assert all(
-        "headers" not in call.kwargs
+        call.kwargs["headers"] is None
         for call in batch_nats.jetstream.return_value.publish.await_args_list
     )
 
