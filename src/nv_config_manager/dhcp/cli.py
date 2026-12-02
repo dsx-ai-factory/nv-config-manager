@@ -103,11 +103,11 @@ KEA_OP_TIMEOUT_SECONDS = float(os.environ.get("CONFIG_SYNC_KEA_TIMEOUT", "15"))
 SYNC_TIMEOUT_OPTION = "sync_timeout_seconds"
 
 # One monitoring iteration runs a Redis read and up to three Kea calls (drift
-# hash check, apply, verify), each under its own deadline, then sleeps for the
-# refresh interval before the next touch. The slack covers that sleep (10s in
-# the chart) plus scheduling jitter.
+# hash check, apply, verify), each under its own deadline. Between two touches
+# the loop also sleeps for the refresh interval. The slack covers scheduling
+# jitter only.
 _KEA_CALLS_PER_SYNC_ITERATION = 3
-_HEARTBEAT_SLACK_SECONDS = 30.0
+_HEARTBEAT_SLACK_SECONDS = 20.0
 
 # The client already retries each cancelled request. A cycle-level attempt
 # re-reads the whole inventory, so one extra is the useful maximum: it usually
@@ -622,18 +622,20 @@ def _kea_op_timeout(config: ConfigParser) -> float:
     return timeout_option(config, SYNC_TIMEOUT_OPTION, KEA_OP_TIMEOUT_SECONDS)
 
 
-def _heartbeat_max_age(kea_timeout: float) -> float:
-    """Return a staleness threshold longer than one legitimate sync iteration.
+def _heartbeat_max_age(kea_timeout: float, refresh_interval: int) -> float:
+    """Return a staleness threshold longer than the longest gap between two touches.
 
-    Never below ``DEFAULT_MAX_AGE_SECONDS``, so the default deadline keeps the
-    historical threshold.
+    That gap is one refresh-interval sleep followed by one legitimate sync
+    iteration. Never below ``DEFAULT_MAX_AGE_SECONDS``, so the chart's defaults
+    keep the historical threshold.
     """
-    iteration = (
-        REDIS_OP_TIMEOUT_SECONDS
+    gap = (
+        refresh_interval
+        + REDIS_OP_TIMEOUT_SECONDS
         + _KEA_CALLS_PER_SYNC_ITERATION * kea_timeout
         + _HEARTBEAT_SLACK_SECONDS
     )
-    return max(DEFAULT_MAX_AGE_SECONDS, iteration)
+    return max(DEFAULT_MAX_AGE_SECONDS, gap)
 
 
 async def _load_kea_config_with_timeout(
@@ -737,7 +739,7 @@ async def _sync_kea_configuration_async(
         # progress, not a wedged loop, so the probe must not fail during it --
         # otherwise a cold start with no published config restart-loops the
         # sidecar once the probe's grace period expires.
-        record_heartbeat_max_age(_heartbeat_max_age(kea_timeout), heartbeat_file)
+        record_heartbeat_max_age(_heartbeat_max_age(kea_timeout, refresh_interval), heartbeat_file)
         touch_heartbeat(heartbeat_file)
         config = None
         while config is None:
@@ -1096,7 +1098,7 @@ def sync_kea_configuration(
     help=(
         "maximum allowed heartbeat age in seconds before it is considered stale. "
         "Defaults to the threshold recorded by the running sync loop, which covers "
-        f"one sync iteration at its [dhcp.kea] {SYNC_TIMEOUT_OPTION}, or "
+        f"its refresh interval plus one sync iteration at its [dhcp.kea] {SYNC_TIMEOUT_OPTION}, or "
         f"{DEFAULT_MAX_AGE_SECONDS:.0f} when none is recorded."
     ),
 )

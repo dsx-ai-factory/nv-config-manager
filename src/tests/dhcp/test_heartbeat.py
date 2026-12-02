@@ -349,6 +349,27 @@ async def test_check_keeps_the_running_loops_threshold_after_an_ini_change(
     assert result.exit_code == 0, result.output
 
 
+async def test_loop_threshold_covers_a_long_refresh_interval(
+    sync_env, monkeypatch, kea_ini
+) -> None:
+    """A heartbeat older than the default but within one sleep plus iteration is fresh."""
+    monkeypatch.delenv("CONFIG_SYNC_HEARTBEAT_MAX_AGE", raising=False)
+    kea_ini(sync_timeout_seconds="15")
+    sync_env.redis.load_kea_config = AsyncMock(side_effect=[CONFIG, CONFIG])
+
+    with pytest.raises(_StopLoop):
+        await cli._sync_kea_configuration_async(4, 300, False, sync_env.hb)
+
+    assert heartbeat.recorded_heartbeat_max_age(sync_env.hb) == 375.0
+    _age_heartbeat(sync_env.hb, 350)
+
+    result = CliRunner().invoke(
+        cli_group, ["check-sync-heartbeat", "--heartbeat-file", sync_env.hb]
+    )
+
+    assert result.exit_code == 0, result.output
+
+
 async def test_loop_advances_heartbeat_after_recoverable_error(sync_env) -> None:
     before = _error_count()
     # Initial load OK; the loop's load raises a recoverable error.

@@ -1815,7 +1815,8 @@ networkDhcp:
     # failure and re-sends the full payload on the next pass. The sidecar reads
     # this at startup, so restart the DHCP pod after changing it. When this is
     # large, the sidecar's heartbeat probe raises its staleness threshold
-    # (90 seconds by default) to cover one full sync iteration.
+    # (90 seconds by default) to cover its refresh interval plus one full sync
+    # iteration.
     configSyncTimeoutSeconds: 15
     # Total HTTP timeout (seconds) for Kea control requests made by the api and
     # config-refresh containers (e.g. config-test of a large config), rendered

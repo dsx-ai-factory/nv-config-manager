@@ -35,7 +35,8 @@ The promotion workflow extracts GitHub release notes from that commit.
   Kea request timeout for the `api` and `config-refresh-v4` containers. Both
   are written to the shared `[dhcp.kea]` INI section. The `/livez` and
   `/healthcheck` probes keep a fixed 10-second Kea timeout, and the config-sync
-  heartbeat probe allows for one full sync iteration at the configured deadline.
+  heartbeat probe allows for the refresh interval plus one full sync iteration
+  at the configured deadline.
   See [Kea Control Timeouts](docs/dhcp/index.mdx#kea-control-timeouts).
 
 ## 1.4.3

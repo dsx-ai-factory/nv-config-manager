@@ -650,10 +650,15 @@ async def test_ini_sync_timeout_sets_client_and_apply_deadlines(mocker: Any, kea
     assert apply.await_args.args[3] == 40.0
 
 
-@pytest.mark.parametrize(("kea_timeout", "expected"), [(15.0, 90.0), (60.0, 220.0)])
-def test_heartbeat_max_age_covers_one_sync_iteration(kea_timeout: float, expected: float) -> None:
-    """The threshold keeps 90s by default and grows to cover a long sync iteration."""
-    assert cli._heartbeat_max_age(kea_timeout) == expected
+@pytest.mark.parametrize(
+    ("kea_timeout", "refresh_interval", "expected"),
+    [(15.0, 10, 90.0), (60.0, 10, 220.0), (60.0, 60, 270.0), (15.0, 300, 375.0)],
+)
+def test_heartbeat_max_age_covers_one_sync_iteration(
+    kea_timeout: float, refresh_interval: int, expected: float
+) -> None:
+    """The threshold keeps 90s by default and covers the sleep plus a long sync iteration."""
+    assert cli._heartbeat_max_age(kea_timeout, refresh_interval) == expected
 
 
 async def test_startup_survives_a_kea_outage(mocker: Any) -> None:
