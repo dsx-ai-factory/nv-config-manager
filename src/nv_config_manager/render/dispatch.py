@@ -16,7 +16,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import os
 from collections import defaultdict
 from datetime import UTC, datetime
@@ -38,7 +37,7 @@ from nv_config_manager.dcim import (
     dcim_client_session,
     get_dcim_provider,
 )
-from nv_config_manager.render.events.util import queue_render_batch, renew_published
+from nv_config_manager.render.events.util import queue_render_batch
 from nv_config_manager.render.exceptions import (
     RenderException,
     RenderScopeMismatch,
@@ -132,21 +131,6 @@ NAUTOBOT_CHANGE_FAILED_COUNTER = Counter(
 )
 
 
-def _event_retry_key(event: DCIMChangeEvent) -> str:
-    """Return a key that is the same for every delivery of one change event."""
-    identity = "\x1f".join(
-        (
-            event.provider,
-            event.object_type,
-            event.object_id,
-            event.operation,
-            event.timestamp,
-            event.correlation_id or "",
-        )
-    )
-    return hashlib.sha256(identity.encode()).hexdigest()
-
-
 class EventDispatcher(DCIMRenderEventRegistry):  # pylint: disable=too-few-public-methods
     """Provider-neutral dispatcher for render-triggering DCIM events."""
 
@@ -185,10 +169,14 @@ class EventDispatcher(DCIMRenderEventRegistry):  # pylint: disable=too-few-publi
     ) -> None:
         """Queue provider-identified render requests in commit-message batches."""
         requests_by_message: dict[str, list[str]] = defaultdict(list)
+        enqueue_ids: dict[tuple[str, str], str] = {}
         for request in requests:
             requests_by_message[request.commit_message].append(request.device_id)
+            enqueue_ids[request.commit_message, request.device_id] = (
+                request.stable_enqueue_id
+                or event.stable_enqueue_id(request.device_id, request.commit_message)
+            )
 
-        retry_key = _event_retry_key(event)
         transient_error: Exception | None = None
         for commit_message, device_ids in requests_by_message.items():
             try:
@@ -199,7 +187,10 @@ class EventDispatcher(DCIMRenderEventRegistry):  # pylint: disable=too-few-publi
                     event.timestamp,
                     dcim_client=dcim_client,
                     raise_transient_errors=True,
-                    retry_key=retry_key,
+                    stable_enqueue_ids={
+                        device_id: enqueue_ids[commit_message, device_id]
+                        for device_id in device_ids
+                    },
                 )
             except Exception as exc:
                 if not is_transient_dependency_error(exc):
@@ -243,14 +234,7 @@ class EventDispatcher(DCIMRenderEventRegistry):  # pylint: disable=too-few-publi
         try:
             with EVENT_PROCESSING_TIME.labels(model, self.instance, self.namespace).time():
                 async with dcim_client_session() as dcim_client:
-                    try:
-                        requests = tuple(await handler(event, dcim_client))
-                    except Exception as exc:
-                        # This delivery never reaches the batches that renew the
-                        # record of devices an earlier delivery queued.
-                        if is_transient_dependency_error(exc):
-                            await renew_published(_event_retry_key(event))
-                        raise
+                    requests = tuple(await handler(event, dcim_client))
                     await self._queue_requests(requests, event, dcim_client)
                 EVENT_PROCESSED_COUNTER.labels(model, self.instance, self.namespace).inc()
         except DCIMError as exc:

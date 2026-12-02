@@ -121,7 +121,11 @@ def _requests(
     """Create one deduplicated render request for each affected device."""
     commit_message = _commit_message(event, name)
     return tuple(
-        RenderEventRequest(device_id=device_id, commit_message=commit_message)
+        RenderEventRequest(
+            device_id=device_id,
+            commit_message=commit_message,
+            stable_enqueue_id=event.stable_enqueue_id(device_id, commit_message),
+        )
         for device_id in dict.fromkeys(device_ids)
     )
 

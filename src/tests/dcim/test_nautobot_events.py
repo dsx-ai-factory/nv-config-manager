@@ -107,10 +107,18 @@ async def test_cable_handler_resolves_compact_nautobot_terminations():
         RenderEventRequest(
             device_id="leaf-1",
             commit_message="Triggered from nb dcim.cable create on uplink by test-user at 2026-07-20T00:00:00Z",
+            stable_enqueue_id=event.stable_enqueue_id(
+                "leaf-1",
+                "Triggered from nb dcim.cable create on uplink by test-user at 2026-07-20T00:00:00Z",
+            ),
         ),
         RenderEventRequest(
             device_id="leaf-2",
             commit_message="Triggered from nb dcim.cable create on uplink by test-user at 2026-07-20T00:00:00Z",
+            stable_enqueue_id=event.stable_enqueue_id(
+                "leaf-2",
+                "Triggered from nb dcim.cable create on uplink by test-user at 2026-07-20T00:00:00Z",
+            ),
         ),
     )
     assert client.get_cable_termination_device_id.await_count == 2

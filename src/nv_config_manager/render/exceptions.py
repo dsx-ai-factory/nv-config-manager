@@ -39,6 +39,8 @@ def is_transient_dependency_error(exc: BaseException) -> bool:
     """
     if isinstance(exc, aiohttp.ClientResponseError):
         return exc.status == 429 or exc.status >= 500
+    if isinstance(exc, nats.js.errors.APIError):
+        return exc.code == 429 or (exc.code is not None and exc.code >= 500)
     return isinstance(
         exc,
         (

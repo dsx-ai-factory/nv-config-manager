@@ -16,6 +16,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 from collections.abc import Mapping
 from enum import StrEnum
 from typing import Annotated, Any
@@ -217,6 +219,7 @@ class RenderEventRequest(DCIMModel):
 
     device_id: str
     commit_message: str
+    stable_enqueue_id: str | None = None
 
 
 class FirmwareComponent(DCIMModel):
@@ -421,6 +424,20 @@ class DCIMChangeEvent(DCIMModel):
     changed_fields: tuple[str, ...] = ()
     correlation_id: str | None = None
     contract_version: str = DCIM_EVENT_CONTRACT_VERSION
+
+    def stable_enqueue_id(self, device_id: str, commit_message: str) -> str:
+        """Identify one event's device request consistently across redelivery.
+
+        Include the original envelope, not just the object ID: later changes to
+        the same object must remain distinct. Commit messages distinguish multiple
+        requests for a device within the same event.
+        """
+        identity = json.dumps(
+            [self.model_dump(mode="json"), device_id, commit_message],
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        return "render:" + hashlib.sha256(identity.encode()).hexdigest()
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> DCIMChangeEvent:

@@ -30,6 +30,7 @@ from nv_config_manager.dcim import (
     DCIMChangeEvent,
     DCIMConnectivityError,
     DCIMInvalidDataError,
+    DCIMReadCancelledError,
     RenderEventRequest,
 )
 from nv_config_manager.render.dispatch import (
@@ -38,7 +39,6 @@ from nv_config_manager.render.dispatch import (
     HISTOGRAM_BUCKETS,
     NAUTOBOT_CHANGE_FAILED_COUNTER,
     EventDispatcher,
-    _event_retry_key,
 )
 from nv_config_manager.render.exceptions import RenderException, RenderScopeMismatch
 
@@ -93,7 +93,7 @@ async def test_dispatch_uses_provider_registered_handler():
         "2026-07-20T00:00:00Z",
         dcim_client=dcim_client,
         raise_transient_errors=True,
-        retry_key=_event_retry_key(event),
+        stable_enqueue_ids={"device-1": event.stable_enqueue_id("device-1", "synthetic change")},
     )
 
 
@@ -115,7 +115,10 @@ async def _dcim_session() -> AsyncIterator[AsyncMock]:
 
 
 @pytest.mark.asyncio
-async def test_dcim_event_dispatch_reraises_transient_dcim_failure() -> None:
+@pytest.mark.parametrize(
+    "failure", [DCIMConnectivityError("DCIM unreachable"), DCIMReadCancelledError("read cancelled")]
+)
+async def test_dcim_event_dispatch_reraises_transient_dcim_failure(failure: Exception) -> None:
     """A DCIM outage leaves the event for redelivery instead of dropping it."""
     dispatcher = EventDispatcher(SyntheticRenderEventProvider())
     with (
@@ -123,11 +126,11 @@ async def test_dcim_event_dispatch_reraises_transient_dcim_failure() -> None:
         patch(
             "nv_config_manager.render.dispatch.queue_render_batch",
             new_callable=AsyncMock,
-            side_effect=DCIMConnectivityError("DCIM unreachable"),
+            side_effect=failure,
         ),
         patch.object(dispatcher, "logger") as logger,
     ):
-        with pytest.raises(DCIMConnectivityError):
+        with pytest.raises(type(failure)):
             await dispatcher.dcim_event_dispatch(_synthetic_event())
     logger.exception.assert_not_called()
 
@@ -225,44 +228,64 @@ class FailingRenderEventProvider:
 
 
 @pytest.mark.asyncio
-async def test_dcim_event_dispatch_renews_retry_record_when_handler_is_retried() -> None:
-    """A delivery that fails before enqueue keeps the record of devices already queued."""
+async def test_dcim_event_dispatch_retries_handler_failure() -> None:
+    """Failure before device discovery still reaches the consumer retry path."""
     dispatcher = EventDispatcher(FailingRenderEventProvider(DCIMConnectivityError("down")))
     event = _synthetic_event()
     with (
         patch("nv_config_manager.render.dispatch.dcim_client_session", _dcim_session),
-        patch(
-            "nv_config_manager.render.dispatch.renew_published", new_callable=AsyncMock
-        ) as renew_published,
     ):
         with pytest.raises(DCIMConnectivityError):
             await dispatcher.dcim_event_dispatch(event)
 
-    renew_published.assert_awaited_once_with(_event_retry_key(event))
-
 
 @pytest.mark.asyncio
-async def test_dcim_event_dispatch_does_not_renew_retry_record_for_consumed_event() -> None:
-    """An event that is not retried has no record to keep."""
+async def test_dcim_event_dispatch_consumes_invalid_handler_data() -> None:
+    """Invalid handler input is not retried."""
     dispatcher = EventDispatcher(FailingRenderEventProvider(DCIMInvalidDataError("bad record")))
     with (
         patch("nv_config_manager.render.dispatch.dcim_client_session", _dcim_session),
-        patch(
-            "nv_config_manager.render.dispatch.renew_published", new_callable=AsyncMock
-        ) as renew_published,
     ):
         await dispatcher.dcim_event_dispatch(_synthetic_event())
 
-    renew_published.assert_not_awaited()
 
-
-def test_event_retry_key_is_stable_per_event() -> None:
-    """Redeliveries of one event share a key, and another event gets its own."""
+def test_enqueue_id_is_stable_per_event() -> None:
+    """Redeliveries share an ID; other events, devices and requests do not."""
     event = _synthetic_event()
-    assert _event_retry_key(event) == _event_retry_key(_synthetic_event())
-    assert _event_retry_key(event) != _event_retry_key(
-        event.model_copy(update={"timestamp": "2026-07-20T00:00:01Z"})
+    enqueue_id = event.stable_enqueue_id("a", "message")
+    assert enqueue_id == _synthetic_event().stable_enqueue_id("a", "message")
+    assert enqueue_id != event.stable_enqueue_id("b", "message")
+    assert enqueue_id != event.stable_enqueue_id("a", "another request")
+    assert enqueue_id != event.model_copy(
+        update={"timestamp": "2026-07-20T00:00:01Z"}
+    ).stable_enqueue_id("a", "message")
+    assert enqueue_id != event.model_copy(update={"provider": "another"}).stable_enqueue_id(
+        "a", "message"
     )
+    reordered = event.model_copy(update={"record": {"z": 1, "a": 2}})
+    assert reordered.stable_enqueue_id("a", "message") == reordered.model_copy(
+        update={"record": {"a": 2, "z": 1}}
+    ).stable_enqueue_id("a", "message")
+
+
+@pytest.mark.asyncio
+async def test_dispatch_preserves_provider_supplied_enqueue_id() -> None:
+    """Provider-specific change identities override the normalized-event fallback."""
+    dispatcher = EventDispatcher(SyntheticRenderEventProvider())
+    request = RenderEventRequest(
+        device_id="device-1",
+        commit_message="change",
+        stable_enqueue_id="synthetic:changelog-123:device-1",
+    )
+    with patch(
+        "nv_config_manager.render.dispatch.queue_render_batch",
+        new_callable=AsyncMock,
+        return_value=(1, []),
+    ) as queue:
+        await dispatcher._queue_requests((request,), _synthetic_event(), AsyncMock())
+    assert queue.await_args.kwargs["stable_enqueue_ids"] == {
+        "device-1": "synthetic:changelog-123:device-1"
+    }
 
 
 @pytest.mark.asyncio
@@ -380,6 +403,7 @@ _RENDER_MESSAGE = {
     "failure",
     [
         DCIMConnectivityError("DCIM unreachable"),
+        DCIMReadCancelledError("read cancelled"),
         ConfigStoreUnavailableError("unavailable"),
         TimeoutError(),
         aiohttp.ClientConnectionError("reset"),

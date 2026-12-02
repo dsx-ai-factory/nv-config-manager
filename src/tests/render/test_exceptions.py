@@ -28,11 +28,14 @@ from nv_config_manager.common.client.config_store import (
     ConfigStoreUnavailableError,
 )
 from nv_config_manager.dcim import (
+    DCIMAuthenticationError,
     DCIMAuthorizationError,
+    DCIMConflictError,
     DCIMConnectivityError,
     DCIMError,
     DCIMInvalidDataError,
     DCIMNotFoundError,
+    DCIMOperationNotSupportedError,
     DCIMReadCancelledError,
 )
 from nv_config_manager.render.exceptions import RenderException, is_transient_dependency_error
@@ -68,6 +71,8 @@ def _response_error(status: int) -> aiohttp.ClientResponseError:
         nats.js.errors.NoStreamResponseError(),
         nats.js.errors.ServiceUnavailableError(code=503),
         nats.js.errors.ServerError(code=500),
+        nats.js.errors.APIError(code=429),
+        nats.js.errors.APIError(code=503),
     ],
 )
 def test_failures_that_may_succeed_later_are_transient(exc: Exception) -> None:
@@ -81,6 +86,9 @@ def test_failures_that_may_succeed_later_are_transient(exc: Exception) -> None:
         DCIMInvalidDataError("no primary IP"),
         DCIMNotFoundError("missing"),
         DCIMAuthorizationError("denied"),
+        DCIMAuthenticationError("invalid credentials"),
+        DCIMConflictError("conflicting write"),
+        DCIMOperationNotSupportedError("unsupported operation"),
         ConfigStoreException("bad request"),
         ConfigStoreFileNotFound("missing"),
         RenderException("template failed"),
