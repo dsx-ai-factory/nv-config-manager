@@ -14,6 +14,9 @@
 # limitations under the License.
 """Tests for config store configuration."""
 
+import pytest
+
+from nv_config_manager.common.config.loader import clear_config_cache
 from nv_config_manager.config_store.config import Settings
 
 
@@ -56,3 +59,39 @@ def test_dcim_settings_override_legacy_nautobot_settings(custom_ini):
     assert settings.nautobot_token == "dcim-token"
     assert settings.nautobot_cache_refresh_interval == 120
     assert settings.nautobot_cache_ttl == 240
+
+
+@pytest.mark.parametrize("pinned", [False, True])
+def test_database_target_and_rotated_credentials(tmp_path, monkeypatch, pinned):
+    """Pinned chart targets survive stale INIs; credentials still follow the INI."""
+    overrides = {"HOST": "db.example.com", "PORT": "5433", "NAME": "config_store_v2"}
+    for key, value in overrides.items():
+        env = f"NV_CONFIG_MANAGER_CONFIG_STORE_DATABASE_{key}"
+        if pinned:
+            monkeypatch.setenv(env, value)
+        else:
+            monkeypatch.delenv(env, raising=False)
+    for generation in ("old", "new"):
+        path = tmp_path / "config.ini"
+        path.write_text(
+            f"""
+            [config_store]
+            database_host = {generation}.example.com
+            database_port = 5432
+            database = config_store_{generation}
+            database_user = user_{generation}
+            database_password = password_{generation}
+
+            [redis]
+            socket_timeout = 5
+            socket_connect_timeout = 5
+            """
+        )
+        monkeypatch.setenv("NV_CONFIG_MANAGER_INI", str(path))
+        clear_config_cache()
+        url = Settings().database_url_obj
+        assert url.host == ("db.example.com" if pinned else f"{generation}.example.com")
+        assert url.port == (5433 if pinned else 5432)
+        assert url.database == ("config_store_v2" if pinned else f"config_store_{generation}")
+        assert url.username == f"user_{generation}"
+        assert url.password == f"password_{generation}"

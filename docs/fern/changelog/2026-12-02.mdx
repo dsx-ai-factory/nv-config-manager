@@ -1,0 +1,39 @@
+---
+tags: ["deployment"]
+---
+
+## Unreleased: Config Store Migration Ordering
+
+These changes are not yet included in a stable release.
+
+### Fixed
+
+Config Store API pods apply schema migrations before starting the API container,
+instead of relying on a post-upgrade Job after the whole chart becomes healthy.
+This prevents new API code from serving against an older database schema.
+Concurrent replicas serialize migrations with a PostgreSQL advisory lock.
+
+The migration and API containers use the same image and INI. With Vault Agent,
+the injected configuration is prepared before migration runs. The chart also
+sets `NV_CONFIG_MANAGER_CONFIG_STORE_DATABASE_HOST`,
+`NV_CONFIG_MANAGER_CONFIG_STORE_DATABASE_PORT` and
+`NV_CONFIG_MANAGER_CONFIG_STORE_DATABASE_NAME` identically in both containers.
+These override the corresponding INI connection-target fields, so a Helm target
+change replaces the pod and migrates the intended database even if ESO has not
+yet refreshed the Secret. Credentials still come from the INI. Change
+chart-managed database targets through Helm rather than editing the Secret.
+Standalone deployments without these environment variables continue using
+the INI for the connection target.
+
+### Upgrade And Rollback Notes
+
+- Old API pods can still encounter a newer schema during a rolling update.
+  Schema changes must remain compatible with the previous application version
+  to avoid that window.
+- The chart passes `allow_newer_schema=true`: if a rollback image does not know
+  the database revision, migration logs a warning and leaves the schema alone.
+  This permits startup but does not guarantee compatibility. If necessary,
+  downgrade the schema using the newer release before rolling the API back.
+- Template-updater ordering is preserved under Argo CD PostSync and Helm
+  upgrades using `--wait`. A plain `helm upgrade` without `--wait` does not
+  guarantee that the updater waits for the API's migration init container.

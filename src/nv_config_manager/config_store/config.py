@@ -14,6 +14,8 @@
 # limitations under the License.
 """Configuration settings for the NVIDIA Config Manager Config Store Service."""
 
+import os
+
 from sqlalchemy.engine import URL
 
 from nv_config_manager.common.config.loader import load_config
@@ -26,10 +28,22 @@ class Settings:
         """Initialize settings from INI file."""
         self.config = load_config()
 
-        # Database configuration (from INI file)
-        db_host = self.config.get("config_store", "database_host")
-        db_port = self.config.getint("config_store", "database_port")
-        db_name = self.config.get("config_store", "database")
+        # The chart pins the target in both migration and API containers.
+        # Secret reconciliation may update the INI after the pod starts.
+        db_host = os.environ.get(
+            "NV_CONFIG_MANAGER_CONFIG_STORE_DATABASE_HOST",
+            self.config.get("config_store", "database_host"),
+        )
+        db_port = int(
+            os.environ.get(
+                "NV_CONFIG_MANAGER_CONFIG_STORE_DATABASE_PORT",
+                self.config.get("config_store", "database_port"),
+            )
+        )
+        db_name = os.environ.get(
+            "NV_CONFIG_MANAGER_CONFIG_STORE_DATABASE_NAME",
+            self.config.get("config_store", "database"),
+        )
         db_user = self.config.get("config_store", "database_user")
         db_password = self.config.get("config_store", "database_password")
         # Use SQLAlchemy URL object to properly handle special characters in passwords

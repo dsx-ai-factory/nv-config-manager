@@ -21,7 +21,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-CHART = Path(__file__).resolve().parents[3] / "deploy/helm"
+CHART = Path(__file__).resolve().parents[2] / "deploy" / "helm"
 ALEMBIC_UPGRADE = [
     "alembic",
     "-c",
@@ -33,13 +33,15 @@ ALEMBIC_UPGRADE = [
 ]
 
 
-def render(*values_files: str) -> list[dict]:
+def render(*values_files: str, set_values: tuple[str, ...] = ()) -> list[dict]:
     """Render the chart with the CI values and any extra values files."""
     if shutil.which("helm") is None or not (CHART / "charts").is_dir():
         pytest.skip("Helm and vendored chart dependencies are required")
     command = ["helm", "template", "test", str(CHART), "--values", str(CHART / "values-ci.yaml")]
     for values_file in values_files:
         command.extend(["--values", str(CHART / values_file)])
+    for value in set_values:
+        command.extend(["--set", value])
     result = subprocess.run(command, capture_output=True, text=True, check=True)
     return [document for document in yaml.safe_load_all(result.stdout) if document]
 
@@ -78,3 +80,67 @@ def test_no_post_rollout_migration_hook() -> None:
             continue
         for container in document["spec"]["template"]["spec"]["containers"]:
             assert container.get("command", [])[:1] != ["alembic"]
+
+
+def test_vault_agent_config_is_ready_before_migration() -> None:
+    """Vault's init runs first and both containers read the injected INI."""
+    documents = render(set_values=("secrets.method=vault-agent",))
+    deployment = next(
+        d
+        for d in documents
+        if d.get("kind") == "Deployment" and d["metadata"]["name"].endswith("config-store-api")
+    )
+    assert (
+        deployment["spec"]["template"]["metadata"]["annotations"][
+            "vault.hashicorp.com/agent-init-first"
+        ]
+        == "true"
+    )
+    pod = deployment["spec"]["template"]["spec"]
+    migrate = next(c for c in pod["initContainers"] if c["name"] == "migrate")
+    api = next(c for c in pod["containers"] if c["name"] == "api")
+    migrate_env = {e["name"]: e.get("value") for e in migrate["env"]}
+    api_env = {e["name"]: e.get("value") for e in api["env"]}
+    assert migrate_env["NV_CONFIG_MANAGER_INI"] == api_env["NV_CONFIG_MANAGER_INI"]
+    assert migrate_env["NV_CONFIG_MANAGER_INI"].startswith("/vault/secrets/")
+
+
+@pytest.mark.parametrize("method", ["eso", "kubernetes", "vault-agent"])
+def test_database_switch_replaces_pod_and_pins_both_containers(method: str) -> None:
+    """A same-host DB change rolls the pod without relying on Secret timing."""
+    before = config_store_api(render(set_values=(f"secrets.method={method}",)))
+    after = config_store_api(
+        render(
+            set_values=(
+                f"secrets.method={method}",
+                "externalServices.postgres.configStore.database=config_store_v2",
+            )
+        )
+    )
+    assert before != after
+    targets = []
+    for pod in (before, after):
+        migrate = next(c for c in pod["initContainers"] if c["name"] == "migrate")
+        api = next(c for c in pod["containers"] if c["name"] == "api")
+        identity = []
+        for container in (migrate, api):
+            identity.append(
+                {
+                    e["name"]: e["value"]
+                    for e in container["env"]
+                    if e["name"].startswith("NV_CONFIG_MANAGER_CONFIG_STORE_DATABASE_")
+                }
+            )
+        assert identity[0] == identity[1]
+        assert set(identity[0]) == {
+            "NV_CONFIG_MANAGER_CONFIG_STORE_DATABASE_HOST",
+            "NV_CONFIG_MANAGER_CONFIG_STORE_DATABASE_PORT",
+            "NV_CONFIG_MANAGER_CONFIG_STORE_DATABASE_NAME",
+        }
+        targets.append(identity[0])
+    assert (
+        targets[0]["NV_CONFIG_MANAGER_CONFIG_STORE_DATABASE_HOST"]
+        == targets[1]["NV_CONFIG_MANAGER_CONFIG_STORE_DATABASE_HOST"]
+    )
+    assert targets[0]["NV_CONFIG_MANAGER_CONFIG_STORE_DATABASE_NAME"] != "config_store_v2"
+    assert targets[1]["NV_CONFIG_MANAGER_CONFIG_STORE_DATABASE_NAME"] == "config_store_v2"

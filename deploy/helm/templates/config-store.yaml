@@ -81,6 +81,12 @@ spec:
           value: {{ include "nv-config-manager.vaultAgent.configManagerIniPathApp" . | quote }}
         - name: ENVIRONMENT
           value: {{ .Values.global.environment }}
+        - name: NV_CONFIG_MANAGER_CONFIG_STORE_DATABASE_HOST
+          value: {{ tpl .Values.externalServices.postgres.configStore.host . | quote }}
+        - name: NV_CONFIG_MANAGER_CONFIG_STORE_DATABASE_PORT
+          value: {{ .Values.externalServices.postgres.port | quote }}
+        - name: NV_CONFIG_MANAGER_CONFIG_STORE_DATABASE_NAME
+          value: {{ .Values.externalServices.postgres.configStore.database | quote }}
         volumeMounts:
         {{- include "nv-config-manager.vaultAgent.configManagerIniVolumeMount" . | nindent 8 }}
       containers:
@@ -103,6 +109,12 @@ spec:
           value: {{ include "nv-config-manager.vaultAgent.configManagerIniPathApp" . | quote }}
         - name: NV_CONFIG_MANAGER_SERVICE
           value: "config_store.api"
+        - name: NV_CONFIG_MANAGER_CONFIG_STORE_DATABASE_HOST
+          value: {{ tpl .Values.externalServices.postgres.configStore.host . | quote }}
+        - name: NV_CONFIG_MANAGER_CONFIG_STORE_DATABASE_PORT
+          value: {{ .Values.externalServices.postgres.port | quote }}
+        - name: NV_CONFIG_MANAGER_CONFIG_STORE_DATABASE_NAME
+          value: {{ .Values.externalServices.postgres.configStore.database | quote }}
         {{- include "nv-config-manager.dcimProviderPythonPath" . | nindent 8 }}
         {{- if .Values.observability.enabled }}
         {{- include "nv-config-manager.otelAppEnv" (dict "root" . "serviceName" "nv-config-manager-config-store") | nindent 8 }}

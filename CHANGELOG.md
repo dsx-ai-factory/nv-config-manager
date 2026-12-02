@@ -38,6 +38,10 @@ The promotion workflow extracts GitHub release notes from that commit.
   newer than the image knows, as after rolling back to an earlier release, the
   init container leaves the schema unchanged and the API starts. Downgrade the
   schema with the newer release first if the earlier release cannot read it.
+  The chart pins the database host, port and name in both containers, so changing
+  the target through Helm replaces the pod and migrates that target even while
+  ESO is still updating the INI. Credentials continue to come from the INI.
+  Change chart-managed database targets through Helm, not by editing the Secret.
 
 ## 1.4.3
 
