@@ -143,27 +143,14 @@ An administrator-provisioned consumer should use the configured stream and filte
 
 The render consumers follow the `max_deliver` of the durable they find and recheck it about every 15 seconds, so an edited limit takes effect without a restart. If handling still fails or the device lock is still unavailable on the final delivery, a consumer logs that it is giving up and terminates the message. A lower limit shortens how long a render keeps retrying, and `max_deliver=-1` retries indefinitely. A limit below 9 cannot outlast another render's 180-second device lock, so it can discard a render that was only waiting for that lock; keep the default unless you have a reason to lower it. A message whose handler raises, for example because Redis or NATS is unavailable, is redelivered after a delay that doubles from 1 second up to 60 seconds, so the default limit rides out about 14 minutes of such failures. DCIM and Config Store failures that may succeed later, such as a connection error, a timeout, a response cut off before its body is complete, an HTTP 429 or 5xx response, or a cancelled DCIM read, are retried the same way.
 
-When a change event affects several devices and a transient enqueue failure occurs,
-the consumer retries the original event. Publications carry a stable `Nats-Msg-Id`
-for the event, device, and request. JetStream suppresses repeated publications
-within the render stream's deduplication window, including when a publish succeeded
-but its acknowledgement was lost. Providers may supply `RenderEventRequest.stable_enqueue_id`;
-otherwise the dispatcher derives it from the original normalized event, device ID,
-and commit message. Different change events must have distinct identities.
+When a change event affects several devices, each device is queued on its own. If the DCIM or Redis fails while one device is being queued, only the failed step is skipped and the device is queued anyway:
 
-Bundled streams use a 120-second deduplication window. This is shorter than the
-default consumer's roughly 14-minute retry horizon, so later retries can publish
-duplicates. Administrators of external streams should size `duplicate_window`
-for their expected retry horizon, including batch processing time. The application
-does not inspect or modify external stream settings. Deduplication does not prevent
-redelivery of an already accepted device message.
+- A failed render status lookup skips the enqueue-time check that the device is enabled. The render consumer checks the device again before rendering, retries while the DCIM is unavailable, and skips a device that is not enabled or is outside this deployment's scope.
+- A failed queued-flag check or claim publishes the render without the flag, so another request for the same device can queue a second render. A claim that Redis may have stored without replying is cleared if the publish then fails.
 
-The existing Redis device-wide queued flag still coalesces requests from different
-events. It is not a durable publication record: a crash between claiming the flag
-and publishing can leave a flag without a message until its expiry. The new
-publication IDs do not eliminate that pre-existing limitation.
+Devices that already queued are therefore not queued again. The change event itself is retried only when publishing to NATS fails, or when the DCIM fails before the affected devices are known; a retry after a publish failure can queue devices from the earlier delivery again. The queued flag is still claimed before publishing, so a crash between the claim and the publish can leave a flag without a message until it expires.
 
-Other DCIM and Config Store errors, such as invalid or missing data, are not retried: the dispatcher logs and counts them, and the message is acknowledged. A data error during the per-device render status check at enqueue is logged but not counted, so the failed counter does not show that device. A render that waits on another render's device lock is retried after a delay that doubles from 5 seconds up to 30 seconds. Those retries count toward the same limit, and the default limit waits about 8 minutes, longer than a device lock can be held. A render that gives up because its data is bad is not lost for good: correcting the data triggers a new render.
+Other DCIM and Config Store errors, such as invalid or missing data, are not retried: the dispatcher logs and counts them, and the message is acknowledged. A data error during the per-device render status check at enqueue is logged but not counted, so the failed counter does not show that device. It is still logged when another device in the same event fails to publish and the event is retried. A render that waits on another render's device lock is retried after a delay that doubles from 5 seconds up to 30 seconds. Those retries count toward the same limit, and the default limit waits about 8 minutes, longer than a device lock can be held. A render that gives up because its data is bad is not lost for good: correcting the data triggers a new render.
 
 A render consumer whose fetch loop keeps failing exits, and Kubernetes
 restarts its container. The consumer exits when a fetch cycle fails and no
@@ -255,7 +242,7 @@ The chart exposes it to these workloads as `NV_CONFIG_MANAGER_DOMAIN`.
 
 **Exception types**:
 
-- `DCIMError` - DCIM provider API errors. Failures that may succeed later, such as `DCIMConnectivityError`, are counted and retried. Other errors are logged and counted, ACK (not retried). An error from the event handler's own lookups increments the event failed counter. A data error while checking one device's render status during enqueue only skips that device: it is logged and the event still counts as processed, so the failed counter does not show it. A failure that may succeed later during that check, including a Redis outage, is counted and the event is retried
+- `DCIMError` - DCIM provider API errors. Failures that may succeed later, such as `DCIMConnectivityError`, are counted and retried. Other errors are logged and counted, ACK (not retried). An error from the event handler's own lookups increments the event failed counter. A data error while checking one device's render status during enqueue only skips that device: it is logged and the event still counts as processed, so the failed counter does not show it. A failure that may succeed later during that check, including a Redis outage, queues the device anyway; its render checks the device again and retries
 - `RenderException` - Template rendering failures, ACK (do not retry)
 - `FilterException` - Missing or invalid template inputs, HTTP 422 for manual renders and ACK for queued renders
 - `DeviceNotEnabledError` - Device not enabled for rendering, ACK

@@ -14,12 +14,12 @@ These changes are proposed and are not included in a stable release.
   with the render consumers' backoff until the delivery limit. Previously the
   message was acknowledged and the device kept its old configuration until its
   next change. Errors a retry cannot fix, such as invalid DCIM data, are still
-  acknowledged. Retried change events reuse stable event/device publication IDs
-  through `Nats-Msg-Id`, so JetStream suppresses repeat publications within the
-  render stream's deduplication window (120 seconds for bundled streams).
-  Later retries can repeat renders; administrators of external streams can
-  configure a window covering their retry horizon. Existing Redis device-wide
-  queue coalescing remains in place and is not proof of durable publication.
+  acknowledged. When a change event affects several devices and the DCIM or
+  Redis fails while one device is being queued, that device is queued anyway
+  and its render rechecks and retries it, so devices that already queued are
+  not queued again. The change event is retried only when publishing to NATS
+  fails. Queued renders now skip a device that is not enabled for
+  configuration renders; manual renders are unchanged.
   `nv_config_manager_events_failed` and
   `nv_config_manager_nautobot_change_messages_failed` now count these failures
   on every delivery under their own `exception_class`, so alerts on those

@@ -24,7 +24,7 @@ import nats.js.errors
 import pytest
 import redis.exceptions
 
-from nv_config_manager.dcim import DCIMConnectivityError, RenderDeviceStatus
+from nv_config_manager.dcim import DCIMConnectivityError, DCIMInvalidDataError, RenderDeviceStatus
 from nv_config_manager.render.events.util import (
     DeviceNotEnabledError,
     EnqueueResult,
@@ -287,19 +287,41 @@ async def test_enqueue_failure_keeps_another_producers_flag(mock_dcim_client, cu
 
 
 @pytest.mark.asyncio
-async def test_enqueue_reraises_transient_dcim_failure(
+async def test_enqueue_queues_device_when_status_lookup_is_unavailable(
     mock_dcim_client: AsyncMock, custom_ini: Callable[[str], None]
 ) -> None:
-    """A DCIM outage during the status check is raised so the event can be retried."""
+    """A DCIM outage during the status check queues the device; its render rechecks."""
     custom_ini("[nats]\n")
     mock_dcim_client.get_render_device_status.side_effect = DCIMConnectivityError("down")
     redis = _enqueue_redis(claimed=True)
+    jetstream = _jetstream()
 
-    with pytest.raises(DCIMConnectivityError):
-        await _process_single_device_enqueue(
-            "device", "msg", "user", "ts", _jetstream(), MagicMock(), redis, mock_dcim_client
-        )
-    redis.redis.set.assert_not_awaited()
+    result = await _process_single_device_enqueue(
+        "device", "msg", "user", "ts", jetstream, MagicMock(), redis, mock_dcim_client
+    )
+
+    assert result is EnqueueResult.PUBLISHED
+    redis.redis.set.assert_awaited_once_with("device_queued", 1, nx=True, ex=60)
+    jetstream.publish.assert_awaited_once()
+    redis.delete.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_enqueue_still_reports_device_data_errors(
+    mock_dcim_client: AsyncMock, custom_ini: Callable[[str], None]
+) -> None:
+    """Only temporary lookup failures are queued anyway."""
+    custom_ini("[nats]\n")
+    mock_dcim_client.get_render_device_status.side_effect = DCIMInvalidDataError("bad")
+    redis = _enqueue_redis(claimed=True)
+    jetstream = _jetstream()
+
+    result = await _process_single_device_enqueue(
+        "device", "msg", "user", "ts", jetstream, MagicMock(), redis, mock_dcim_client
+    )
+
+    assert result == {"device_uuid": "device", "error": "bad"}
+    jetstream.publish.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -345,75 +367,43 @@ async def test_enqueue_keeps_publish_error_when_clearing_the_claim_fails(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("command", ["exists", "set"])
-async def test_enqueue_reraises_redis_outage(
+async def test_enqueue_queues_device_when_redis_is_unavailable(
     command: str, mock_dcim_client: AsyncMock, custom_ini: Callable[[str], None]
 ) -> None:
-    """A Redis outage during the queued check or claim is raised so the event is retried."""
+    """A Redis outage skips the queued flag rather than holding back the render."""
     custom_ini("[nats]\n")
     _enable_device(mock_dcim_client)
     redis_client = _enqueue_redis(claimed=True)
     getattr(redis_client.redis, command).side_effect = redis.exceptions.ConnectionError("down")
     jetstream = _jetstream()
 
-    with pytest.raises(redis.exceptions.ConnectionError):
-        await _process_single_device_enqueue(
-            "device", "msg", "user", "ts", jetstream, MagicMock(), redis_client, mock_dcim_client
-        )
-    jetstream.publish.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-async def test_enqueue_with_nats_id_keeps_existing_queued_flag_behavior(
-    mock_dcim_client: AsyncMock, custom_ini: Callable[[str], None]
-) -> None:
-    """NATS publication IDs do not change the pre-existing device-wide flag."""
-    custom_ini("[nats]\n")
-    _enable_device(mock_dcim_client)
-    redis_client = _enqueue_redis(claimed=True, queued=True)
-    jetstream = _jetstream()
-
     result = await _process_single_device_enqueue(
-        "device",
-        "msg",
-        "user",
-        "ts",
-        jetstream,
-        MagicMock(),
-        redis_client,
-        mock_dcim_client,
-        stable_enqueue_id="event",
-    )
-
-    assert result is EnqueueResult.ALREADY_QUEUED
-    jetstream.publish.assert_not_awaited()
-    redis_client.redis.set.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-async def test_nats_duplicate_ack_does_not_leave_a_new_queued_flag(
-    mock_dcim_client: AsyncMock, custom_ini: Callable[[str], None]
-) -> None:
-    """A suppressed publication must not block a later, genuinely new event."""
-    custom_ini("[nats]\n")
-    _enable_device(mock_dcim_client)
-    redis_client = _enqueue_redis(claimed=True)
-    jetstream = _jetstream()
-    jetstream.publish.return_value = MagicMock(duplicate=True)
-
-    result = await _process_single_device_enqueue(
-        "device",
-        "msg",
-        "user",
-        "ts",
-        jetstream,
-        MagicMock(),
-        redis_client,
-        mock_dcim_client,
-        stable_enqueue_id="event/device",
+        "device", "msg", "user", "ts", jetstream, MagicMock(), redis_client, mock_dcim_client
     )
 
     assert result is EnqueueResult.PUBLISHED
-    assert jetstream.publish.await_args.kwargs["headers"] == {"Nats-Msg-Id": "event/device"}
+    jetstream.publish.assert_awaited_once()
+    if command == "exists":
+        redis_client.redis.set.assert_not_awaited()
+    redis_client.delete.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_enqueue_clears_unanswered_claim_when_publish_fails(
+    mock_dcim_client: AsyncMock, custom_ini: Callable[[str], None]
+) -> None:
+    """A flag Redis may have set without replying cannot outlive a failed publish."""
+    custom_ini("[nats]\n")
+    _enable_device(mock_dcim_client)
+    redis_client = _enqueue_redis(claimed=True)
+    redis_client.redis.set.side_effect = redis.exceptions.TimeoutError("no reply")
+    jetstream = _jetstream()
+    jetstream.publish.side_effect = nats.errors.TimeoutError()
+
+    with pytest.raises(nats.errors.TimeoutError):
+        await _process_single_device_enqueue(
+            "device", "msg", "user", "ts", jetstream, MagicMock(), redis_client, mock_dcim_client
+        )
     redis_client.delete.assert_awaited_once_with("device_queued")
 
 
@@ -437,169 +427,9 @@ def _status_or_outage(device_uuid: str) -> RenderDeviceStatus:
     return RenderDeviceStatus(render_enabled=True, is_aggregate_managed=False)
 
 
-@pytest.mark.asyncio
-async def test_batch_reports_transient_failure_by_device(
-    batch_nats: MagicMock, mock_dcim_client: AsyncMock, custom_ini: Callable[[str], None]
-) -> None:
-    """Callers that do not retry see the failed device rather than an exception."""
-    custom_ini("[nats]\n")
-    mock_dcim_client.get_render_device_status.side_effect = _status_or_outage
-
-    queued, failed = await queue_render_batch(
-        ["device-a", "device-b"], "msg", "user", "ts", dcim_client=mock_dcim_client
-    )
-
-    assert queued == 1
-    assert failed == [{"device_uuid": "device-b", "error": "DCIM unreachable"}]
-
-
-@pytest.mark.asyncio
-async def test_batch_raises_transient_failure_when_asked(
-    batch_nats: MagicMock, mock_dcim_client: AsyncMock, custom_ini: Callable[[str], None]
-) -> None:
-    """The event dispatcher has the whole batch retried after a DCIM outage."""
-    custom_ini("[nats]\n")
-    mock_dcim_client.get_render_device_status.side_effect = _status_or_outage
-
-    with pytest.raises(DCIMConnectivityError):
-        await queue_render_batch(
-            ["device-a", "device-b"],
-            "msg",
-            "user",
-            "ts",
-            dcim_client=mock_dcim_client,
-            raise_transient_errors=True,
-        )
-    batch_nats.jetstream.return_value.publish.assert_awaited_once()
-
-
-def _batch_redis() -> MagicMock:
-    """Provide queue flags without any per-event progress storage."""
-    redis_client = _enqueue_redis(claimed=True)
-    redis_client.redis.get = AsyncMock(return_value=None)
-    redis_client.close = AsyncMock()
-    return redis_client
-
-
-@pytest.mark.asyncio
-async def test_batch_supplies_stable_id_before_raising_transient_failure(
-    batch_nats: MagicMock, mock_dcim_client: AsyncMock, custom_ini: Callable[[str], None]
-) -> None:
-    """Successful publications carry an ID even when another device fails."""
-    custom_ini("[nats]\n")
-    mock_dcim_client.get_render_device_status.side_effect = _status_or_outage
-    redis_client = _batch_redis()
-
-    with (
-        patch(
-            "nv_config_manager.render.events.util._get_queue_redis_client",
-            return_value=redis_client,
-        ),
-        pytest.raises(DCIMConnectivityError),
-    ):
-        await queue_render_batch(
-            ["device-a", "device-b"],
-            "msg",
-            "user",
-            "ts",
-            dcim_client=mock_dcim_client,
-            raise_transient_errors=True,
-            stable_enqueue_ids={"device-a": "event/a", "device-b": "event/b"},
-        )
-
-    publish = batch_nats.jetstream.return_value.publish
-    assert publish.await_args.kwargs["headers"] == {"Nats-Msg-Id": "event/a"}
-    redis_client.redis.pipeline.assert_not_called()
-
-
-@pytest.mark.asyncio
-async def test_batch_keeps_other_requests_device_wide_queue_suppression(
-    batch_nats: MagicMock, mock_dcim_client: AsyncMock, custom_ini: Callable[[str], None]
-) -> None:
-    """A flag belonging to another request still coalesces pending work."""
-    custom_ini("[nats]\n")
-    mock_dcim_client.get_render_device_status.side_effect = _status_or_outage
-    redis_client = _batch_redis()
-    redis_client.redis.exists.side_effect = lambda key: int(key == "device-a_queued")
-
-    with (
-        patch(
-            "nv_config_manager.render.events.util._get_queue_redis_client",
-            return_value=redis_client,
-        ),
-        pytest.raises(DCIMConnectivityError),
-    ):
-        await queue_render_batch(
-            ["device-a", "device-b"],
-            "msg",
-            "user",
-            "ts",
-            dcim_client=mock_dcim_client,
-            raise_transient_errors=True,
-            stable_enqueue_ids={"device-a": "event/a", "device-b": "event/b"},
-        )
-
-    batch_nats.jetstream.return_value.publish.assert_not_awaited()
-    redis_client.redis.pipeline.assert_not_called()
-
-
-@pytest.mark.asyncio
-async def test_batch_publishes_all_devices_with_distinct_stable_ids(
-    batch_nats: MagicMock, mock_dcim_client: AsyncMock, custom_ini: Callable[[str], None]
-) -> None:
-    """NATS, not a Redis progress set, decides whether publications duplicate."""
-    custom_ini("[nats]\n")
-    _enable_device(mock_dcim_client)
-    redis_client = _batch_redis()
-
-    with patch(
-        "nv_config_manager.render.events.util._get_queue_redis_client", return_value=redis_client
-    ):
-        queued, failed = await queue_render_batch(
-            ["device-a", "device-b"],
-            "msg",
-            "user",
-            "ts",
-            dcim_client=mock_dcim_client,
-            raise_transient_errors=True,
-            stable_enqueue_ids={"device-a": "event/a", "device-b": "event/b"},
-        )
-
-    assert (queued, failed) == (2, [])
-    publish = batch_nats.jetstream.return_value.publish
-    assert [call.kwargs["headers"] for call in publish.await_args_list] == [
-        {"Nats-Msg-Id": "event/a"},
-        {"Nats-Msg-Id": "event/b"},
-    ]
-    redis_client.redis.pipeline.assert_not_called()
-
-
-@pytest.mark.asyncio
-async def test_batch_without_event_ids_keeps_manual_enqueue_behavior(
-    batch_nats: MagicMock, mock_dcim_client: AsyncMock, custom_ini: Callable[[str], None]
-) -> None:
-    """Manual batch requests do not accidentally share event publication IDs."""
-    custom_ini("[nats]\n")
-    _enable_device(mock_dcim_client)
-    redis_client = _batch_redis()
-
-    with patch(
-        "nv_config_manager.render.events.util._get_queue_redis_client", return_value=redis_client
-    ):
-        queued, failed = await queue_render_batch(
-            ["device-a", "device-b"],
-            "msg",
-            "user",
-            "ts",
-            dcim_client=mock_dcim_client,
-        )
-
-    assert (queued, failed) == (2, [])
-    assert batch_nats.jetstream.return_value.publish.await_count == 2
-    assert all(
-        call.kwargs["headers"] is None
-        for call in batch_nats.jetstream.return_value.publish.await_args_list
-    )
+async def _publish_fails_for_device_b(subject: str, payload: bytes, stream: str) -> None:
+    if json.loads(payload)["device_id"] == "device-b":
+        raise nats.errors.TimeoutError()
 
 
 def _published_devices(connection: MagicMock) -> list[str]:
@@ -608,80 +438,93 @@ def _published_devices(connection: MagicMock) -> list[str]:
 
 
 @pytest.mark.asyncio
-async def test_batch_retry_reuses_ids_after_successful_publish(
+async def test_event_batch_queues_every_device_through_a_dcim_outage(
     batch_nats: MagicMock, mock_dcim_client: AsyncMock, custom_ini: Callable[[str], None]
 ) -> None:
-    """Replaying a successful batch uses the same IDs, including after flags clear."""
+    """A device whose status lookup fails is queued, so the event is not retried."""
     custom_ini("[nats]\n")
-    _enable_device(mock_dcim_client)
-    # No pending flag remains, as if the render consumer already started work.
-    for _ in range(2):
-        assert await queue_render_batch(
-            ["device-a"],
-            "first",
-            "user",
-            "ts",
-            dcim_client=mock_dcim_client,
-            stable_enqueue_ids={"device-a": "event/a"},
-        ) == (1, [])
+    mock_dcim_client.get_render_device_status.side_effect = _status_or_outage
 
-    assert _published_devices(batch_nats) == ["device-a", "device-a"]
-    assert [
-        c.kwargs["headers"]["Nats-Msg-Id"]
-        for c in batch_nats.jetstream.return_value.publish.await_args_list
-    ] == ["event/a", "event/a"]
+    queued, failed = await queue_render_batch(
+        ["device-a", "device-b"],
+        "msg",
+        "user",
+        "ts",
+        dcim_client=mock_dcim_client,
+        raise_transient_errors=True,
+    )
+
+    assert (queued, failed) == (2, [])
+    assert _published_devices(batch_nats) == ["device-a", "device-b"]
 
 
 @pytest.mark.asyncio
-async def test_partial_batch_replay_reuses_ids_when_publish_ack_is_lost(
+async def test_batch_reports_transient_failure_by_device(
     batch_nats: MagicMock, mock_dcim_client: AsyncMock, custom_ini: Callable[[str], None]
 ) -> None:
-    """An ambiguous publication retries with the same ID as all successful handoffs."""
+    """Callers that do not retry see the failed device rather than an exception."""
     custom_ini("[nats]\n")
     _enable_device(mock_dcim_client)
-    publish = batch_nats.jetstream.return_value.publish
-    accepted: dict[str, bytes] = {}
-    lose_ack = True
+    batch_nats.jetstream.return_value.publish.side_effect = _publish_fails_for_device_b
 
-    async def accept(
-        subject: str, payload: bytes, stream: str, headers: dict[str, str]
-    ) -> MagicMock:
-        nonlocal lose_ack
-        message_id = headers["Nats-Msg-Id"]
-        if message_id in accepted:
-            assert accepted[message_id] == payload
-        accepted[message_id] = payload
-        if json.loads(payload)["device_id"] == "c" and lose_ack:
-            lose_ack = False
-            raise nats.errors.TimeoutError()
-        return MagicMock(duplicate=False)
+    queued, failed = await queue_render_batch(
+        ["device-a", "device-b"], "msg", "user", "ts", dcim_client=mock_dcim_client
+    )
 
-    publish.side_effect = accept
-    ids = {"a": "event/a", "b": "event/b", "c": "event/c"}
+    assert queued == 1
+    assert [failure["device_uuid"] for failure in failed] == ["device-b"]
 
-    async def deliver() -> tuple[int, list[dict[str, str]]]:
-        return await queue_render_batch(
-            ["a", "b", "c"],
+
+@pytest.mark.asyncio
+async def test_batch_raises_transient_failure_when_asked(
+    batch_nats: MagicMock, mock_dcim_client: AsyncMock, custom_ini: Callable[[str], None]
+) -> None:
+    """The event dispatcher has the batch retried when a publish may succeed later."""
+    custom_ini("[nats]\n")
+    _enable_device(mock_dcim_client)
+    batch_nats.jetstream.return_value.publish.side_effect = _publish_fails_for_device_b
+
+    with pytest.raises(nats.errors.TimeoutError):
+        await queue_render_batch(
+            ["device-a", "device-b"],
             "msg",
             "user",
             "ts",
             dcim_client=mock_dcim_client,
             raise_transient_errors=True,
-            stable_enqueue_ids=ids,
+        )
+    assert _published_devices(batch_nats) == ["device-a", "device-b"]
+
+
+@pytest.mark.asyncio
+async def test_batch_logs_data_failures_before_raising(
+    batch_nats: MagicMock, mock_dcim_client: AsyncMock, custom_ini: Callable[[str], None]
+) -> None:
+    """A device a retry will not fix is still reported when the batch raises."""
+    custom_ini("[nats]\n")
+    mock_dcim_client.get_render_device_status.side_effect = lambda device_uuid: (
+        None
+        if device_uuid == "device-a"
+        else RenderDeviceStatus(render_enabled=True, is_aggregate_managed=False)
+    )
+    batch_nats.jetstream.return_value.publish.side_effect = _publish_fails_for_device_b
+    logger = MagicMock()
+
+    with (
+        patch("nv_config_manager.render.events.util.get_logger", return_value=logger),
+        pytest.raises(nats.errors.TimeoutError),
+    ):
+        await queue_render_batch(
+            ["device-a", "device-b"],
+            "msg",
+            "user",
+            "ts",
+            dcim_client=mock_dcim_client,
+            raise_transient_errors=True,
         )
 
-    with pytest.raises(nats.errors.TimeoutError):
-        await deliver()
-    assert set(accepted) == set(ids.values())
-    assert await deliver() == (3, [])
-    assert [c.kwargs["headers"]["Nats-Msg-Id"] for c in publish.await_args_list] == [
-        "event/a",
-        "event/b",
-        "event/c",
-        "event/a",
-        "event/b",
-        "event/c",
-    ]
+    reported = [c.args[1] for c in logger.info.call_args_list if "was not queued" in c.args[0]]
+    assert reported == ["device-a"]
 
 
 @pytest.mark.asyncio

@@ -40,6 +40,7 @@ from nv_config_manager.dcim import (
 )
 from nv_config_manager.render.exceptions import (
     RenderException,
+    RenderNotEnabled,
     RenderScopeMismatch,
     is_transient_dependency_error,
 )
@@ -154,8 +155,19 @@ async def _persist_rendered_files(
         return []
 
 
-async def execute_render(device_uuid: str, commit_message: str, user: str) -> list[FileCommit]:
-    """Execute a render for a device."""
+async def execute_render(
+    device_uuid: str,
+    commit_message: str,
+    user: str,
+    *,
+    require_render_enabled: bool = False,
+) -> list[FileCommit]:
+    """Execute a render for a device.
+
+    Queued renders set ``require_render_enabled``: a device can be queued
+    without the enqueue-time status check when the DCIM was briefly unavailable.
+    Manual renders keep rendering devices that are not enabled.
+    """
     logger.info(
         "Rendering configuration for %s with commit message '%s'",
         device_uuid,
@@ -171,6 +183,10 @@ async def execute_render(device_uuid: str, commit_message: str, user: str) -> li
             raise RenderScopeMismatch(
                 f"Device {device_uuid} is outside this deployment's render scope; "
                 f"only {scope} devices can render here."
+            )
+        if require_render_enabled and not status.render_enabled:
+            raise RenderNotEnabled(
+                f"Device {device_uuid} is not enabled for configuration renders."
             )
         try:
             renderer = Renderer()

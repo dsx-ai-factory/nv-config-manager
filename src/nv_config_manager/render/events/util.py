@@ -139,6 +139,18 @@ async def should_run(device_uuid: str, dcim_client: DCIMClient) -> bool:
     return env_aggregate_managed == device.is_aggregate_managed
 
 
+def _queue_despite(
+    exc: Exception,
+    logger: logging.Logger | logging.LoggerAdapter,
+    device_uuid: str,
+    step: str,
+) -> None:
+    """Re-raise ``exc`` unless it is temporary, in which case the device is queued anyway."""
+    if not is_transient_dependency_error(exc):
+        raise exc
+    logger.warning("Could not %s for %s, queueing it anyway: %s", step, device_uuid, exc)
+
+
 def _log_duplicate(logger: logging.Logger | logging.LoggerAdapter, device_uuid: str) -> None:
     logger.info(
         "Device %s already has a pending render, skipping duplicate queue request", device_uuid
@@ -154,7 +166,6 @@ async def _process_single_device_enqueue(
     logger: logging.Logger | logging.LoggerAdapter,
     queue_client: RedisClient | None,
     dcim_client: DCIMClient,
-    stable_enqueue_id: str | None = None,
 ) -> EnqueueResult | dict[str, str]:
     """
     Process a single device render operation.
@@ -166,31 +177,51 @@ async def _process_single_device_enqueue(
         timestamp: Timestamp for the render
         jetstream: NATS JetStream instance to use for publishing
         logger: Logger instance
-        stable_enqueue_id: NATS publication identity reused across redelivery.
 
     Returns:
         The outcome if successful, dict with error details if failed
     """
+    # A temporary DCIM or Redis failure before the publish skips only the step
+    # that failed: the render consumer checks the device again and retries it
+    # on its own, so the change event is not retried for every device.
+    use_flag = True
     claimed = False
+    claim_uncertain = False
     try:
         # Skips known duplicates without a DCIM lookup. The claim below still
         # decides between producers that both pass this check.
-        if await is_queued(device_uuid, queue_client):
-            _log_duplicate(logger, device_uuid)
-            return EnqueueResult.ALREADY_QUEUED
+        try:
+            if await is_queued(device_uuid, queue_client):
+                _log_duplicate(logger, device_uuid)
+                return EnqueueResult.ALREADY_QUEUED
+        except Exception as exc:
+            _queue_despite(exc, logger, device_uuid, "check its queued flag")
+            use_flag = False
 
+        try:
+            enabled = await should_run(device_uuid, dcim_client)
+        except Exception as exc:
+            _queue_despite(exc, logger, device_uuid, "look up its render status")
+            enabled = True
         # Checked before claiming: a claim that is then dropped would make a
         # concurrent request for a newly enabled device skip as a duplicate.
-        if not await should_run(device_uuid, dcim_client):
+        if not enabled:
             return {
                 "device_uuid": device_uuid,
                 "error": f"{device_uuid} is not enabled for configuration renders.",
             }
 
-        claimed = await claim_queued(device_uuid, queue_client)
-        if not claimed:
-            _log_duplicate(logger, device_uuid)
-            return EnqueueResult.ALREADY_QUEUED
+        if use_flag:
+            try:
+                claimed = await claim_queued(device_uuid, queue_client)
+            except Exception as exc:
+                _queue_despite(exc, logger, device_uuid, "claim its queued flag")
+                # Redis may have set the flag without replying.
+                claim_uncertain = True
+            else:
+                if not claimed:
+                    _log_duplicate(logger, device_uuid)
+                    return EnqueueResult.ALREADY_QUEUED
 
         # Publish message using provided jetstream connection
         message = {
@@ -201,23 +232,20 @@ async def _process_single_device_enqueue(
         }
 
         stream, subject = nats_render_change_config()
-        acknowledgement = await jetstream.publish(
+        await jetstream.publish(
             subject=subject,
             payload=json.dumps(message).encode("utf-8"),
             stream=stream,
-            headers={"Nats-Msg-Id": stable_enqueue_id} if stable_enqueue_id else None,
         )
-        if acknowledgement.duplicate is True:
-            # No new work was queued: do not leave a fresh flag suppressing a
-            # later event after the original render already finished.
-            await clear_queued(device_uuid, queue_client)
 
         logger.debug(f"Successfully queued device {device_uuid}")
         return EnqueueResult.PUBLISHED
 
     except Exception as exc:
-        # Another producer's flag still stands for its own pending render.
-        if claimed:
+        # Another producer's flag still stands for its own pending render. A
+        # flag whose claim went unanswered is cleared too: a stray flag without
+        # a message would make the retry skip this device.
+        if claimed or claim_uncertain:
             try:
                 await clear_queued(device_uuid, queue_client)
             except Exception as clear_exc:  # pylint: disable=broad-exception-caught
@@ -314,7 +342,6 @@ async def queue_render_batch(
     max_concurrency: int = 20,
     dcim_client: DCIMClient | None = None,
     raise_transient_errors: bool = False,
-    stable_enqueue_ids: dict[str, str] | None = None,
 ) -> tuple[int, list[dict[str, str]]]:
     """
     Queue renders for multiple devices in parallel with controlled concurrency.
@@ -325,11 +352,10 @@ async def queue_render_batch(
         user: User initiating the renders
         timestamp: Timestamp for all renders
         max_concurrency: Maximum number of concurrent operations
-        raise_transient_errors: Raise the first transient dependency
-            failure after the batch completes, so the caller can retry it,
-            instead of reporting it as a failed device
-        stable_enqueue_ids: Publication IDs by device, reused on retries so
-            JetStream suppresses duplicates within its deduplication window.
+        raise_transient_errors: Raise the first publish that may succeed if
+            retried, after the batch completes, instead of reporting it as a
+            failed device. Temporary DCIM and Redis failures do not raise:
+            those devices are queued anyway and the render consumer retries them.
 
     Returns:
         Tuple of (queued_count, failed_devices)
@@ -375,11 +401,11 @@ async def queue_render_batch(
                     logger,
                     queue_client,
                     session_client,
-                    stable_enqueue_id=(stable_enqueue_ids or {}).get(device_uuid),
                 )
 
-        failed_devices = []
+        failed_devices: list[dict[str, str]] = []
         transient_errors: list[BaseException] = []
+        transient_devices: set[str] = set()
 
         try:
             if dcim_client is None:
@@ -399,6 +425,7 @@ async def queue_render_batch(
                 if isinstance(result, BaseException):
                     if is_transient_dependency_error(result):
                         transient_errors.append(result)
+                        transient_devices.add(device_uuid)
                     failed_devices.append({"device_uuid": device_uuid, "error": str(result)})
                 elif isinstance(result, dict):
                     # Failed device (result is dict[str, str])
@@ -411,6 +438,15 @@ async def queue_render_batch(
             f"Batch operation completed: {queued_count} queued, {len(failed_devices)} failed"
         )
         if raise_transient_errors and transient_errors:
+            # The caller never sees the failures returned below, so report the
+            # ones a retry will not fix before raising.
+            for failure in failed_devices:
+                if failure["device_uuid"] not in transient_devices:
+                    logger.info(
+                        "Render request for %s was not queued: %s",
+                        failure["device_uuid"],
+                        failure["error"],
+                    )
             raise transient_errors[0]
         return queued_count, failed_devices
 

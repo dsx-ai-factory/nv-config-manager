@@ -29,9 +29,14 @@ from nv_config_manager.dcim import (
     DCIMReadCancelledError,
     IntendedConfigurationUpdate,
     RenderDeviceIdentity,
+    RenderDeviceStatus,
     RenderLocation,
 )
-from nv_config_manager.render.exceptions import RenderException, RenderScopeMismatch
+from nv_config_manager.render.exceptions import (
+    RenderException,
+    RenderNotEnabled,
+    RenderScopeMismatch,
+)
 from nv_config_manager.render.render import execute_render
 
 TEMPLATE_VERSION = "engine=nv-config-manager-templates:0.0.1;plugins=none"
@@ -91,6 +96,35 @@ async def test_render_accepts_devices_owned_by_environment(aggregate):
         renderer.return_value.render_entrypoints.return_value = {}
         assert await execute_render("device-id", "message", "user") == []
     client.get_render_data.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("required", [True, False])
+async def test_render_checks_enablement_only_when_required(required: bool) -> None:
+    """Queued renders skip a disabled device; manual renders still render it."""
+    client = AsyncMock()
+    client.get_render_device_status.return_value = RenderDeviceStatus(
+        render_enabled=False, is_aggregate_managed=False
+    )
+    client.get_render_data.return_value = _render_data()
+
+    @asynccontextmanager
+    async def session():
+        yield client
+
+    with (
+        patch("nv_config_manager.render.render.dcim_client_session", session),
+        patch("nv_config_manager.render.render.is_aggregate_environment", return_value=False),
+        patch("nv_config_manager.render.render.Renderer") as renderer,
+    ):
+        renderer.return_value.plugin_data_requirements = {}
+        renderer.return_value.render_entrypoints.return_value = {}
+        if required:
+            with pytest.raises(RenderNotEnabled, match="not enabled"):
+                await execute_render("device-id", "message", "user", require_render_enabled=True)
+        else:
+            assert await execute_render("device-id", "message", "user") == []
+    assert client.get_render_data.await_count == int(not required)
 
 
 def _render_data() -> RenderData:

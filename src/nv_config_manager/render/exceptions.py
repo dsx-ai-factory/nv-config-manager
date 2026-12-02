@@ -31,6 +31,10 @@ class RenderScopeMismatch(RenderException):
     """The device is outside this deployment's aggregate-management scope."""
 
 
+class RenderNotEnabled(RenderScopeMismatch):
+    """A queued render's device is not enabled for configuration renders."""
+
+
 def is_transient_dependency_error(exc: BaseException) -> bool:
     """Return whether a DCIM, Config Store, NATS, or Redis failure may succeed if retried.
 

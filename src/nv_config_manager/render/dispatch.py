@@ -169,13 +169,8 @@ class EventDispatcher(DCIMRenderEventRegistry):  # pylint: disable=too-few-publi
     ) -> None:
         """Queue provider-identified render requests in commit-message batches."""
         requests_by_message: dict[str, list[str]] = defaultdict(list)
-        enqueue_ids: dict[tuple[str, str], str] = {}
         for request in requests:
             requests_by_message[request.commit_message].append(request.device_id)
-            enqueue_ids[request.commit_message, request.device_id] = (
-                request.stable_enqueue_id
-                or event.stable_enqueue_id(request.device_id, request.commit_message)
-            )
 
         transient_error: Exception | None = None
         for commit_message, device_ids in requests_by_message.items():
@@ -187,10 +182,6 @@ class EventDispatcher(DCIMRenderEventRegistry):  # pylint: disable=too-few-publi
                     event.timestamp,
                     dcim_client=dcim_client,
                     raise_transient_errors=True,
-                    stable_enqueue_ids={
-                        device_id: enqueue_ids[commit_message, device_id]
-                        for device_id in device_ids
-                    },
                 )
             except Exception as exc:
                 if not is_transient_dependency_error(exc):
@@ -259,6 +250,7 @@ class EventDispatcher(DCIMRenderEventRegistry):  # pylint: disable=too-few-publi
                     data["device_id"],
                     data["commit_message"],
                     data["user"],
+                    require_render_enabled=True,
                 )
                 e2e_time = (
                     datetime.now(UTC) - datetime.fromisoformat(data["@timestamp"])
@@ -270,7 +262,7 @@ class EventDispatcher(DCIMRenderEventRegistry):  # pylint: disable=too-few-publi
                 NAUTOBOT_CHANGE_PROCESSED_COUNTER.labels(self.instance, self.namespace).inc()
 
         except RenderScopeMismatch as exc:
-            self.logger.info("Skipping render outside aggregate scope: %s", exc)
+            self.logger.info("Skipping queued render: %s", exc)
         except (FilterException, RenderException, ConfigStoreException, DCIMError) as exc:
             NAUTOBOT_CHANGE_FAILED_COUNTER.labels(
                 self.instance, exc.__class__.__name__, self.namespace

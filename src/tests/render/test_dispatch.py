@@ -40,7 +40,11 @@ from nv_config_manager.render.dispatch import (
     NAUTOBOT_CHANGE_FAILED_COUNTER,
     EventDispatcher,
 )
-from nv_config_manager.render.exceptions import RenderException, RenderScopeMismatch
+from nv_config_manager.render.exceptions import (
+    RenderException,
+    RenderNotEnabled,
+    RenderScopeMismatch,
+)
 
 
 class SyntheticRenderEventProvider:
@@ -93,7 +97,6 @@ async def test_dispatch_uses_provider_registered_handler():
         "2026-07-20T00:00:00Z",
         dcim_client=dcim_client,
         raise_transient_errors=True,
-        stable_enqueue_ids={"device-1": event.stable_enqueue_id("device-1", "synthetic change")},
     )
 
 
@@ -249,45 +252,6 @@ async def test_dcim_event_dispatch_consumes_invalid_handler_data() -> None:
         await dispatcher.dcim_event_dispatch(_synthetic_event())
 
 
-def test_enqueue_id_is_stable_per_event() -> None:
-    """Redeliveries share an ID; other events, devices and requests do not."""
-    event = _synthetic_event()
-    enqueue_id = event.stable_enqueue_id("a", "message")
-    assert enqueue_id == _synthetic_event().stable_enqueue_id("a", "message")
-    assert enqueue_id != event.stable_enqueue_id("b", "message")
-    assert enqueue_id != event.stable_enqueue_id("a", "another request")
-    assert enqueue_id != event.model_copy(
-        update={"timestamp": "2026-07-20T00:00:01Z"}
-    ).stable_enqueue_id("a", "message")
-    assert enqueue_id != event.model_copy(update={"provider": "another"}).stable_enqueue_id(
-        "a", "message"
-    )
-    reordered = event.model_copy(update={"record": {"z": 1, "a": 2}})
-    assert reordered.stable_enqueue_id("a", "message") == reordered.model_copy(
-        update={"record": {"a": 2, "z": 1}}
-    ).stable_enqueue_id("a", "message")
-
-
-@pytest.mark.asyncio
-async def test_dispatch_preserves_provider_supplied_enqueue_id() -> None:
-    """Provider-specific change identities override the normalized-event fallback."""
-    dispatcher = EventDispatcher(SyntheticRenderEventProvider())
-    request = RenderEventRequest(
-        device_id="device-1",
-        commit_message="change",
-        stable_enqueue_id="synthetic:changelog-123:device-1",
-    )
-    with patch(
-        "nv_config_manager.render.dispatch.queue_render_batch",
-        new_callable=AsyncMock,
-        return_value=(1, []),
-    ) as queue:
-        await dispatcher._queue_requests((request,), _synthetic_event(), AsyncMock())
-    assert queue.await_args.kwargs["stable_enqueue_ids"] == {
-        "device-1": "synthetic:changelog-123:device-1"
-    }
-
-
 @pytest.mark.asyncio
 async def test_dcim_event_dispatch_consumes_dcim_data_error() -> None:
     """Bad DCIM data will not render on retry, so the event is consumed."""
@@ -363,7 +327,9 @@ async def test_nautobot_change_dispatch(mock_render):
 
     await dispatcher.nautobot_change_dispatch(message)
 
-    mock_render.assert_called_once_with("device-1", "test commit message", "test")
+    mock_render.assert_called_once_with(
+        "device-1", "test commit message", "test", require_render_enabled=True
+    )
 
 
 def test_end_to_end_buckets_extend_past_processing_buckets():
@@ -375,10 +341,14 @@ def test_end_to_end_buckets_extend_past_processing_buckets():
 
 @patch("nv_config_manager.render.dispatch.execute_render", new_callable=AsyncMock)
 @pytest.mark.asyncio
-async def test_queued_device_outside_aggregate_scope_is_skipped(mock_render):
-    """Old queue entries for another cell are consumed without render failures."""
+@pytest.mark.parametrize(
+    "skip",
+    [RenderScopeMismatch("Device is not aggregate-managed"), RenderNotEnabled("not enabled")],
+)
+async def test_queued_device_outside_aggregate_scope_is_skipped(mock_render, skip):
+    """Queue entries for another cell or a disabled device are consumed without failures."""
     dispatcher = EventDispatcher(SyntheticRenderEventProvider())
-    mock_render.side_effect = RenderScopeMismatch("Device is not aggregate-managed")
+    mock_render.side_effect = skip
     message = {
         "device_id": "device-1",
         "commit_message": "message",
