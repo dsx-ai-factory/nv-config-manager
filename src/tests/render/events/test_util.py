@@ -29,9 +29,9 @@ from nv_config_manager.render.events.util import (
     DeviceNotEnabledError,
     EnqueueResult,
     _process_single_device_enqueue,
-    claim_queued,
     clear_queued,
     is_queued,
+    mark_queued,
     queue_render,
     queue_render_batch,
     should_run,
@@ -119,7 +119,7 @@ is_aggregate_environment=false
         render_enabled=True, is_aggregate_managed=False
     )
     with patch("nv_config_manager.render.events.util._get_queue_redis_client") as redis_getter:
-        redis_getter.return_value = _enqueue_redis(claimed=True)
+        redis_getter.return_value = _enqueue_redis()
 
         await queue_render("test-device", "message", "user", "2024-01-16T21:46:05Z")
 
@@ -141,10 +141,10 @@ async def test_queue_render_reports_disabled_device(mock_dcim_client, mock_nats_
 
 
 @pytest.mark.asyncio
-async def test_queue_render_clears_queued_flag_when_publish_fails(
+async def test_queue_render_does_not_mark_device_when_publish_fails(
     mock_dcim_client, mock_nats_connection, custom_ini
 ):
-    """A failed publish clears the temporary queue marker."""
+    """The queued flag is set only after a publish, so a failed one leaves none behind."""
     custom_ini("""
 [aggregate]
 is_aggregate_environment=false
@@ -156,43 +156,42 @@ is_aggregate_environment=false
     )
     mock_nats_connection.jetstream.return_value.publish.side_effect = RuntimeError("NATS error")
     with patch("nv_config_manager.render.events.util._get_queue_redis_client") as redis_getter:
-        redis = _enqueue_redis(claimed=True)
+        redis = _enqueue_redis()
         redis_getter.return_value = redis
 
         with pytest.raises(Exception, match="NATS error"):
             await queue_render("test-device", "message", "user", "2024-01-16T21:46:05Z")
 
-    redis.delete.assert_awaited_once_with("test-device_queued")
+    redis.redis.set.assert_not_awaited()
+    redis.delete.assert_not_awaited()
 
 
 @pytest.mark.asyncio
-async def test_redis_deduplication_functions():
-    """The queued flag is checked and set in one Redis command."""
+async def test_queued_flag_functions():
+    """The flag is set with its expiry, read back, and cleared."""
     with patch("nv_config_manager.render.events.util._get_queue_redis_client") as redis_getter:
-        redis = MagicMock()
-        redis.redis.set = AsyncMock(side_effect=[True, None])
-        redis.delete = AsyncMock()
+        redis = _enqueue_redis(queued=True)
         redis_getter.return_value = redis
 
-        assert await claim_queued("device") is True
-        assert await claim_queued("device") is False
+        await mark_queued("device")
+        assert await is_queued("device") is True
         await clear_queued("device")
 
-    redis.redis.set.assert_awaited_with("device_queued", 1, nx=True, ex=60)
+    redis.redis.set.assert_awaited_once_with("device_queued", 1, ex=60)
     redis.delete.assert_awaited_once_with("device_queued")
 
 
 @pytest.mark.asyncio
-async def test_claim_queued_always_claims_without_redis():
-    """Local environments have no Redis, so every request is published."""
+async def test_mark_queued_is_a_no_op_without_redis():
+    """Local environments have no Redis, so nothing is marked."""
     with patch("nv_config_manager.render.events.util._get_queue_redis_client", return_value=None):
-        assert await claim_queued("device") is True
+        await mark_queued("device")
 
 
-def _enqueue_redis(claimed: bool, queued: bool = False) -> MagicMock:
+def _enqueue_redis(queued: bool = False) -> MagicMock:
     redis = MagicMock()
     redis.redis.exists = AsyncMock(return_value=int(queued))
-    redis.redis.set = AsyncMock(return_value=True if claimed else None)
+    redis.redis.set = AsyncMock(return_value=True)
     redis.delete = AsyncMock()
     return redis
 
@@ -214,7 +213,7 @@ async def test_enqueue_skips_known_duplicate_before_dcim_lookup(mock_dcim_client
     """A device that is already queued is skipped without a DCIM status lookup."""
     custom_ini("[nats]\n")
     _enable_device(mock_dcim_client)
-    redis = _enqueue_redis(claimed=True, queued=True)
+    redis = _enqueue_redis(queued=True)
     jetstream = _jetstream()
 
     result = await _process_single_device_enqueue(
@@ -236,27 +235,30 @@ async def test_is_queued_is_false_without_redis():
 
 
 @pytest.mark.asyncio
-async def test_enqueue_skips_device_already_queued(mock_dcim_client, custom_ini):
-    """A producer that loses the claim to a concurrent one does not publish again."""
+async def test_enqueue_marks_device_only_after_publishing(mock_dcim_client, custom_ini):
+    """The flag stands for a render that is already in the queue."""
     custom_ini("[nats]\n")
     _enable_device(mock_dcim_client)
-    redis = _enqueue_redis(claimed=False)
+    redis = _enqueue_redis()
     jetstream = _jetstream()
+    order: list[str] = []
+    jetstream.publish.side_effect = lambda **_: order.append("publish")
+    redis.redis.set.side_effect = lambda *_, **__: order.append("mark")
 
     result = await _process_single_device_enqueue(
         "device", "msg", "user", "ts", jetstream, MagicMock(), redis, mock_dcim_client
     )
 
-    assert result is EnqueueResult.ALREADY_QUEUED
-    jetstream.publish.assert_not_awaited()
-    redis.delete.assert_not_awaited()
+    assert result is EnqueueResult.PUBLISHED
+    assert order == ["publish", "mark"]
+    redis.redis.set.assert_awaited_once_with("device_queued", 1, ex=60)
 
 
 @pytest.mark.asyncio
-async def test_enqueue_does_not_claim_disabled_device(mock_dcim_client, custom_ini):
+async def test_enqueue_does_not_mark_disabled_device(mock_dcim_client, custom_ini):
     """A disabled device never takes the flag, so it cannot suppress a concurrent request."""
     custom_ini("[nats]\n")
-    redis = _enqueue_redis(claimed=True)
+    redis = _enqueue_redis()
     jetstream = _jetstream()
 
     result = await _process_single_device_enqueue(
@@ -267,22 +269,23 @@ async def test_enqueue_does_not_claim_disabled_device(mock_dcim_client, custom_i
     assert "not enabled" in result["error"]
     jetstream.publish.assert_not_awaited()
     redis.redis.set.assert_not_awaited()
-    redis.delete.assert_not_awaited()
 
 
 @pytest.mark.asyncio
-async def test_enqueue_failure_keeps_another_producers_flag(mock_dcim_client, custom_ini):
-    """An error before this producer claimed the device leaves the existing flag alone."""
+async def test_enqueue_failure_leaves_existing_flags_alone(mock_dcim_client, custom_ini):
+    """A failed publish never clears a flag, which may belong to another producer."""
     custom_ini("[nats]\n")
     _enable_device(mock_dcim_client)
-    redis = _enqueue_redis(claimed=True)
-    redis.redis.set.side_effect = ConnectionError("redis down")
+    redis = _enqueue_redis()
+    jetstream = _jetstream()
+    jetstream.publish.side_effect = RuntimeError("rejected")
 
     result = await _process_single_device_enqueue(
-        "device", "msg", "user", "ts", _jetstream(), MagicMock(), redis, mock_dcim_client
+        "device", "msg", "user", "ts", jetstream, MagicMock(), redis, mock_dcim_client
     )
 
     assert isinstance(result, dict)
+    redis.redis.set.assert_not_awaited()
     redis.delete.assert_not_awaited()
 
 
@@ -293,7 +296,7 @@ async def test_enqueue_queues_device_when_status_lookup_is_unavailable(
     """A DCIM outage during the status check queues the device; its render rechecks."""
     custom_ini("[nats]\n")
     mock_dcim_client.get_render_device_status.side_effect = DCIMConnectivityError("down")
-    redis = _enqueue_redis(claimed=True)
+    redis = _enqueue_redis()
     jetstream = _jetstream()
 
     result = await _process_single_device_enqueue(
@@ -301,9 +304,8 @@ async def test_enqueue_queues_device_when_status_lookup_is_unavailable(
     )
 
     assert result is EnqueueResult.PUBLISHED
-    redis.redis.set.assert_awaited_once_with("device_queued", 1, nx=True, ex=60)
     jetstream.publish.assert_awaited_once()
-    redis.delete.assert_not_awaited()
+    redis.redis.set.assert_awaited_once_with("device_queued", 1, ex=60)
 
 
 @pytest.mark.asyncio
@@ -313,7 +315,7 @@ async def test_enqueue_still_reports_device_data_errors(
     """Only temporary lookup failures are queued anyway."""
     custom_ini("[nats]\n")
     mock_dcim_client.get_render_device_status.side_effect = DCIMInvalidDataError("bad")
-    redis = _enqueue_redis(claimed=True)
+    redis = _enqueue_redis()
     jetstream = _jetstream()
 
     result = await _process_single_device_enqueue(
@@ -328,13 +330,13 @@ async def test_enqueue_still_reports_device_data_errors(
 @pytest.mark.parametrize(
     "error", [TimeoutError, nats.js.errors.NoStreamResponseError, nats.errors.ConnectionClosedError]
 )
-async def test_enqueue_releases_claim_before_reraising_transient_failure(
+async def test_enqueue_reraises_transient_publish_failure_without_a_flag(
     error: type[Exception], mock_dcim_client: AsyncMock, custom_ini: Callable[[str], None]
 ) -> None:
-    """A publish NATS cannot complete releases this producer's claim so a retry can publish."""
+    """A publish NATS cannot complete is retried, and no flag makes the retry skip it."""
     custom_ini("[nats]\n")
     _enable_device(mock_dcim_client)
-    redis = _enqueue_redis(claimed=True)
+    redis = _enqueue_redis()
     jetstream = _jetstream()
     jetstream.publish.side_effect = error()
 
@@ -342,39 +344,39 @@ async def test_enqueue_releases_claim_before_reraising_transient_failure(
         await _process_single_device_enqueue(
             "device", "msg", "user", "ts", jetstream, MagicMock(), redis, mock_dcim_client
         )
-    redis.delete.assert_awaited_once_with("device_queued")
+    redis.redis.set.assert_not_awaited()
 
 
 @pytest.mark.asyncio
-async def test_enqueue_keeps_publish_error_when_clearing_the_claim_fails(
+async def test_enqueue_reports_publish_when_marking_fails(
     mock_dcim_client: AsyncMock, custom_ini: Callable[[str], None]
 ) -> None:
-    """A failed cleanup does not replace the publish failure the caller retries on."""
+    """A render already in the queue is not retried because its flag could not be set."""
     custom_ini("[nats]\n")
     _enable_device(mock_dcim_client)
-    redis_client = _enqueue_redis(claimed=True)
-    redis_client.delete.side_effect = redis.exceptions.ConnectionError("redis down")
+    redis_client = _enqueue_redis()
+    redis_client.redis.set.side_effect = redis.exceptions.TimeoutError("no reply")
     jetstream = _jetstream()
-    jetstream.publish.side_effect = TimeoutError()
     logger = MagicMock()
 
-    with pytest.raises(TimeoutError):
-        await _process_single_device_enqueue(
-            "device", "msg", "user", "ts", jetstream, logger, redis_client, mock_dcim_client
-        )
+    result = await _process_single_device_enqueue(
+        "device", "msg", "user", "ts", jetstream, logger, redis_client, mock_dcim_client
+    )
+
+    assert result is EnqueueResult.PUBLISHED
+    jetstream.publish.assert_awaited_once()
     logger.warning.assert_called_once()
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("command", ["exists", "set"])
-async def test_enqueue_queues_device_when_redis_is_unavailable(
-    command: str, mock_dcim_client: AsyncMock, custom_ini: Callable[[str], None]
+async def test_enqueue_queues_device_when_redis_check_is_unavailable(
+    mock_dcim_client: AsyncMock, custom_ini: Callable[[str], None]
 ) -> None:
     """A Redis outage skips the queued flag rather than holding back the render."""
     custom_ini("[nats]\n")
     _enable_device(mock_dcim_client)
-    redis_client = _enqueue_redis(claimed=True)
-    getattr(redis_client.redis, command).side_effect = redis.exceptions.ConnectionError("down")
+    redis_client = _enqueue_redis()
+    redis_client.redis.exists.side_effect = redis.exceptions.ConnectionError("down")
     jetstream = _jetstream()
 
     result = await _process_single_device_enqueue(
@@ -383,28 +385,7 @@ async def test_enqueue_queues_device_when_redis_is_unavailable(
 
     assert result is EnqueueResult.PUBLISHED
     jetstream.publish.assert_awaited_once()
-    if command == "exists":
-        redis_client.redis.set.assert_not_awaited()
-    redis_client.delete.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-async def test_enqueue_clears_unanswered_claim_when_publish_fails(
-    mock_dcim_client: AsyncMock, custom_ini: Callable[[str], None]
-) -> None:
-    """A flag Redis may have set without replying cannot outlive a failed publish."""
-    custom_ini("[nats]\n")
-    _enable_device(mock_dcim_client)
-    redis_client = _enqueue_redis(claimed=True)
-    redis_client.redis.set.side_effect = redis.exceptions.TimeoutError("no reply")
-    jetstream = _jetstream()
-    jetstream.publish.side_effect = nats.errors.TimeoutError()
-
-    with pytest.raises(nats.errors.TimeoutError):
-        await _process_single_device_enqueue(
-            "device", "msg", "user", "ts", jetstream, MagicMock(), redis_client, mock_dcim_client
-        )
-    redis_client.delete.assert_awaited_once_with("device_queued")
+    redis_client.redis.set.assert_not_awaited()
 
 
 @pytest.fixture
@@ -538,7 +519,7 @@ async def test_queue_render_does_not_report_skipped_duplicate_as_published(
     with (
         patch(
             "nv_config_manager.render.events.util._get_queue_redis_client",
-            return_value=_enqueue_redis(claimed=False),
+            return_value=_enqueue_redis(queued=True),
         ),
         patch("nv_config_manager.render.events.util.get_logger", return_value=logger),
     ):

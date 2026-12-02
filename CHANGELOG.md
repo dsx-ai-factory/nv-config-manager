@@ -38,7 +38,10 @@ The promotion workflow extracts GitHub release notes from that commit.
   Redis fails while one device is being queued, that device is queued anyway
   and its render rechecks and retries it, so devices that already queued are
   not queued again. The change event is retried only when publishing to NATS
-  fails. Queued renders now skip a device that is not enabled for
+  fails. The Redis queued flag is now set after the render is published rather
+  than claimed before it, so an interrupted publish no longer leaves a flag that
+  skips the device; two concurrent requests can occasionally queue an extra
+  render instead. Queued renders now skip a device that is not enabled for
   configuration renders; manual renders are unchanged.
   `nv_config_manager_events_failed` and
   `nv_config_manager_nautobot_change_messages_failed` now count these failures

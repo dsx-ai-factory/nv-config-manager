@@ -146,9 +146,11 @@ The render consumers follow the `max_deliver` of the durable they find and reche
 When a change event affects several devices, each device is queued on its own. If the DCIM or Redis fails while one device is being queued, only the failed step is skipped and the device is queued anyway:
 
 - A failed render status lookup skips the enqueue-time check that the device is enabled. The render consumer checks the device again before rendering, retries while the DCIM is unavailable, and skips a device that is not enabled or is outside this deployment's scope.
-- A failed queued-flag check or claim publishes the render without the flag, so another request for the same device can queue a second render. A claim that Redis may have stored without replying is cleared if the publish then fails.
+- A failed queued-flag check publishes the render without setting the flag.
 
-Devices that already queued are therefore not queued again. The change event itself is retried only when publishing to NATS fails, or when the DCIM fails before the affected devices are known; a retry after a publish failure can queue devices from the earlier delivery again. The queued flag is still claimed before publishing, so a crash between the claim and the publish can leave a flag without a message until it expires.
+Devices that already queued are therefore not queued again. The change event itself is retried only when publishing to NATS fails, or when the DCIM fails before the affected devices are known; a retry after a publish failure can queue devices from the earlier delivery again.
+
+The queued flag is set only after the render is published, so it always stands for a render in the queue and a failed or interrupted publish leaves no flag behind. Two requests that check the flag at the same moment can both publish, and a flag that could not be set does not suppress later requests. Either case queues an extra render of the same configuration rather than dropping one.
 
 Other DCIM and Config Store errors, such as invalid or missing data, are not retried: the dispatcher logs and counts them, and the message is acknowledged. A data error during the per-device render status check at enqueue is logged but not counted, so the failed counter does not show that device. It is still logged when another device in the same event fails to publish and the event is retried. A render that waits on another render's device lock is retried after a delay that doubles from 5 seconds up to 30 seconds. Those retries count toward the same limit, and the default limit waits about 8 minutes, longer than a device lock can be held. A render that gives up because its data is bad is not lost for good: correcting the data triggers a new render.
 

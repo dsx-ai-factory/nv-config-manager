@@ -79,7 +79,7 @@ async def _close_queue_redis_client(client: RedisClient | None) -> None:
 
 
 async def is_queued(device_uuid: str, client: RedisClient | None = None) -> bool:
-    """Return whether a device already has a pending render, without claiming it."""
+    """Return whether a device already has a pending render."""
     owned_client = client is None
     client = client or _get_queue_redis_client()
     if client is None:
@@ -93,21 +93,21 @@ async def is_queued(device_uuid: str, client: RedisClient | None = None) -> bool
             await _close_queue_redis_client(client)
 
 
-async def claim_queued(device_uuid: str, client: RedisClient | None = None) -> bool:
-    """Mark a device as queued for rendering unless it already is.
+async def mark_queued(device_uuid: str, client: RedisClient | None = None) -> None:
+    """Mark a device as having a render waiting in the queue.
 
-    Returns whether this caller set the flag. Checking and setting in one
-    command keeps two concurrent producers from both publishing a render.
+    Set only after the render is published, so the flag never stands for a
+    render that does not exist. Two producers that both pass the queued check
+    can each publish a render; the extra one renders the same configuration.
     """
     owned_client = client is None
     client = client or _get_queue_redis_client()
     if client is None:
-        # Local environment, never consider as queued
-        return True
+        # Local environment, skip Redis operations
+        return
 
     try:
-        queue_key = f"{device_uuid}_queued"
-        return bool(await client.redis.set(queue_key, 1, nx=True, ex=QUEUED_FLAG_TTL_SECONDS))
+        await client.redis.set(f"{device_uuid}_queued", 1, ex=QUEUED_FLAG_TTL_SECONDS)
     finally:
         if owned_client:
             await _close_queue_redis_client(client)
@@ -181,15 +181,12 @@ async def _process_single_device_enqueue(
     Returns:
         The outcome if successful, dict with error details if failed
     """
-    # A temporary DCIM or Redis failure before the publish skips only the step
-    # that failed: the render consumer checks the device again and retries it
-    # on its own, so the change event is not retried for every device.
+    # A temporary DCIM or Redis failure skips only the step that failed: the
+    # render consumer checks the device again and retries it on its own, so the
+    # change event is not retried for every device.
     use_flag = True
-    claimed = False
-    claim_uncertain = False
     try:
-        # Skips known duplicates without a DCIM lookup. The claim below still
-        # decides between producers that both pass this check.
+        # Skips known duplicates without a DCIM lookup.
         try:
             if await is_queued(device_uuid, queue_client):
                 _log_duplicate(logger, device_uuid)
@@ -203,25 +200,11 @@ async def _process_single_device_enqueue(
         except Exception as exc:
             _queue_despite(exc, logger, device_uuid, "look up its render status")
             enabled = True
-        # Checked before claiming: a claim that is then dropped would make a
-        # concurrent request for a newly enabled device skip as a duplicate.
         if not enabled:
             return {
                 "device_uuid": device_uuid,
                 "error": f"{device_uuid} is not enabled for configuration renders.",
             }
-
-        if use_flag:
-            try:
-                claimed = await claim_queued(device_uuid, queue_client)
-            except Exception as exc:
-                _queue_despite(exc, logger, device_uuid, "claim its queued flag")
-                # Redis may have set the flag without replying.
-                claim_uncertain = True
-            else:
-                if not claimed:
-                    _log_duplicate(logger, device_uuid)
-                    return EnqueueResult.ALREADY_QUEUED
 
         # Publish message using provided jetstream connection
         message = {
@@ -237,30 +220,23 @@ async def _process_single_device_enqueue(
             payload=json.dumps(message).encode("utf-8"),
             stream=stream,
         )
-
-        logger.debug(f"Successfully queued device {device_uuid}")
-        return EnqueueResult.PUBLISHED
-
     except Exception as exc:
-        # Another producer's flag still stands for its own pending render. A
-        # flag whose claim went unanswered is cleared too: a stray flag without
-        # a message would make the retry skip this device.
-        if claimed or claim_uncertain:
-            try:
-                await clear_queued(device_uuid, queue_client)
-            except Exception as clear_exc:  # pylint: disable=broad-exception-caught
-                logger.warning(
-                    "Could not clear the queued flag for %s, so requests in the next "
-                    "%d seconds are skipped as duplicates: %s",
-                    device_uuid,
-                    QUEUED_FLAG_TTL_SECONDS,
-                    clear_exc,
-                )
         if is_transient_dependency_error(exc):
             raise
         error_msg = str(exc)
         logger.warning(f"Failed to queue device {device_uuid}: {error_msg}")
         return {"device_uuid": device_uuid, "error": error_msg}
+
+    # The render is queued whether or not the flag is set: a missing flag only
+    # lets another request queue an extra render.
+    if use_flag:
+        try:
+            await mark_queued(device_uuid, queue_client)
+        except Exception as exc:  # pylint: disable=broad-exception-caught
+            logger.warning("Could not mark %s as queued: %s", device_uuid, exc)
+
+    logger.debug(f"Successfully queued device {device_uuid}")
+    return EnqueueResult.PUBLISHED
 
 
 async def queue_render(
