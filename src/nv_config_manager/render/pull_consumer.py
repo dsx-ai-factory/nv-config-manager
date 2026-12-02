@@ -34,6 +34,7 @@ from nats.js import JetStreamContext
 from nats.js.api import AckPolicy, ConsumerConfig, ConsumerInfo, DeliverPolicy
 from nats.js.errors import FetchTimeoutError, NotFoundError
 from nv_config_manager_infrastructure.nats import DEFAULT_NATS_API_PREFIX
+from nv_config_manager_templates.filters import FilterException
 from prometheus_client import Counter, Gauge, Histogram, start_http_server
 
 from nv_config_manager.common.config.loader import load_config
@@ -914,7 +915,7 @@ class PullDeviceChangeConsumer(PullConsumer):
             # Dispatch is now async, so we can await it directly
             await self.dispatcher.nautobot_change_dispatch(data)
             await self.ack(msg)
-        except RenderException:
+        except (FilterException, RenderException):
             # No need to redeliver render exceptions, they won't succeed on retry
             await self.ack(msg)
         except Exception as e:

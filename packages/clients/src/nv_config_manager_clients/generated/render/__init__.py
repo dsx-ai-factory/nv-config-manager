@@ -50,10 +50,12 @@ __all__ = [
     "ConsumerListResponse",
     "ConsumerResetResponse",
     "ConsumerType",
+    "Detail",
     "FailedDevice",
     "FileCommit",
     "HTTPValidationError",
     "LocationInner",
+    "RenderErrorResponse",
     "RenderRequest",
     "RenderResponse",
     "ValidationError",
@@ -83,10 +85,12 @@ from nv_config_manager_clients.generated.render.models.consumer_info import Cons
 from nv_config_manager_clients.generated.render.models.consumer_list_response import ConsumerListResponse as ConsumerListResponse
 from nv_config_manager_clients.generated.render.models.consumer_reset_response import ConsumerResetResponse as ConsumerResetResponse
 from nv_config_manager_clients.generated.render.models.consumer_type import ConsumerType as ConsumerType
+from nv_config_manager_clients.generated.render.models.detail import Detail as Detail
 from nv_config_manager_clients.generated.render.models.failed_device import FailedDevice as FailedDevice
 from nv_config_manager_clients.generated.render.models.file_commit import FileCommit as FileCommit
 from nv_config_manager_clients.generated.render.models.http_validation_error import HTTPValidationError as HTTPValidationError
 from nv_config_manager_clients.generated.render.models.location_inner import LocationInner as LocationInner
+from nv_config_manager_clients.generated.render.models.render_error_response import RenderErrorResponse as RenderErrorResponse
 from nv_config_manager_clients.generated.render.models.render_request import RenderRequest as RenderRequest
 from nv_config_manager_clients.generated.render.models.render_response import RenderResponse as RenderResponse
 from nv_config_manager_clients.generated.render.models.validation_error import ValidationError as ValidationError

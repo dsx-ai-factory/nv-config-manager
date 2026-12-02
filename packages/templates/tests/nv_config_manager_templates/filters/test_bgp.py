@@ -42,3 +42,12 @@ def test_asplain_invalid() -> None:
 
     with pytest.raises(FilterException):
         asplain("0")
+
+
+@pytest.mark.parametrize(
+    "value", [None, True, 1.5, "", "-1", "4294967296", "1.65536", "65536.0", "0.0"]
+)
+def test_asplain_classifies_invalid_values(value) -> None:
+    """Missing values, lossy coercions, and out-of-range ASDOT parts are input errors."""
+    with pytest.raises(FilterException):
+        asplain(value)

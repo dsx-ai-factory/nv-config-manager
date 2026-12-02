@@ -9,6 +9,23 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ## Unreleased
 
+### Changed
+
+- The template `asn` filter now returns an ASPLAIN decimal string, including
+  when the device ASN is supplied in ASDOT notation. Templates using
+  `device_data|asn` no longer need to chain `|asplain`. The `asplain` filter
+  remains available for raw ASDOT values, including connected-peer ASNs.
+- Manual renders return HTTP 422 with an actionable device/input diagnostic
+  for template `FilterException` failures. The render client and Temporal render
+  activity do not retry these input errors; transient failures retain their
+  existing retry behavior. Input failures are logged once at the API, queued
+  dispatcher, or template-updater entry boundary.
+- Input failures in the
+  `nv_config_manager_nautobot_change_messages_failed_total` metric now use
+  `exception_class="FilterException"` rather than `exception_class="RenderException"`.
+  The metric name and label names are unchanged. Update dashboards and alerts
+  that filter specifically on the previous exception-class value.
+
 ### Fixed
 
 - Config Store schema migrations now run in a `migrate` init container on each
