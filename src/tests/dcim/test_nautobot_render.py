@@ -585,13 +585,14 @@ async def test_intended_configuration_retries_patch_on_concurrent_create():
         "commit_message": "render",
         "template_version": "version",
     }
-    client.patch.assert_has_awaits(
-        [
-            call("plugins/nv-config-manager/intendedconfig/device-id/", expected_patch),
-            call("plugins/nv-config-manager/intendedconfig/device-id/", expected_patch),
-        ]
+    assert client.patch.await_args_list == [
+        call("plugins/nv-config-manager/intendedconfig/device-id/", expected_patch),
+        call("plugins/nv-config-manager/intendedconfig/device-id/", expected_patch),
+    ]
+    client.post.assert_awaited_once_with(
+        "plugins/nv-config-manager/intendedconfig/",
+        {"device_id": "device-id", **expected_patch},
     )
-    client.post.assert_awaited_once()
 
 
 @pytest.mark.asyncio
@@ -620,6 +621,18 @@ async def test_intended_configuration_propagates_non_404_patch_error():
     with pytest.raises(NautobotException, match="returned 500"):
         await client.upsert_intended_configuration(update)
 
+    client.patch.assert_awaited_once_with(
+        "plugins/nv-config-manager/intendedconfig/device-id/",
+        {
+            "config_store_instance": "https://config-store/",
+            "path": "startup.yaml",
+            "commit_id": "commit-id",
+            "updated": "2026-07-20T00:00:00+00:00",
+            "updated_by": "user",
+            "commit_message": "render",
+            "template_version": "version",
+        },
+    )
     client.post.assert_not_awaited()
 
 
