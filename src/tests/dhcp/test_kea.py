@@ -91,7 +91,7 @@ def test_blank_ini_timeout_uses_the_default() -> None:
     assert client.timeout_seconds == DEFAULT_TIMEOUT_SECONDS
 
 
-def test_from_config_passes_timeout_to_client(monkeypatch) -> None:
+def test_from_config_passes_timeout_to_client(monkeypatch: pytest.MonkeyPatch) -> None:
     """from_config forwards timeout_seconds, for attached and non-attached clients."""
     monkeypatch.delenv(KEA_SERVER_ENV, raising=False)
     monkeypatch.delenv(KEA_PORT_ENV, raising=False)

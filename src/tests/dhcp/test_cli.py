@@ -19,7 +19,7 @@ import contextlib
 import logging
 import os
 import signal
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, call, patch
@@ -628,7 +628,9 @@ async def test_sync_client_timeout_follows_kea_op_timeout(mocker: Any) -> None:
     assert from_config.call_args.kwargs["attached"] is True
 
 
-async def test_ini_sync_timeout_sets_client_and_apply_deadlines(mocker: Any, kea_ini) -> None:
+async def test_ini_sync_timeout_sets_client_and_apply_deadlines(
+    mocker: Any, kea_ini: Callable[..., None]
+) -> None:
     """[dhcp.kea] sync_timeout_seconds overrides the default for every Kea deadline."""
     kea_ini(sync_timeout_seconds="40")
     config = {"Dhcp4": {"subnet4": []}}

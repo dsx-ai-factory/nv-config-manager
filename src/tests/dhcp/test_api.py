@@ -16,9 +16,11 @@ import asyncio
 import json
 import os
 import time
+from collections.abc import Callable
 from configparser import ConfigParser
 from copy import deepcopy
 from pathlib import Path
+from typing import Any
 from unittest.mock import AsyncMock, call, patch
 
 import jwt as pyjwt
@@ -543,13 +545,13 @@ def test_livez_reports_timeout():
     assert rsp.json() == {"detail": "KEA Request timed out"}
 
 
-def test_probes_ignore_the_configured_client_timeout(kea_ini) -> None:
+def test_probes_ignore_the_configured_client_timeout(kea_ini: Callable[..., None]) -> None:
     """Probe clients keep the default timeout; other routes use client_timeout_seconds."""
     kea_ini(client_timeout_seconds="0.5")
     created: list[KeaClient] = []
     real_from_config = KeaClient.from_config
 
-    def record(*args, **kwargs) -> KeaClient:
+    def record(*args: Any, **kwargs: Any) -> KeaClient:
         kea_client = real_from_config(*args, **kwargs)
         created.append(kea_client)
         return kea_client

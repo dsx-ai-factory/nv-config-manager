@@ -27,6 +27,8 @@ import asyncio
 import os
 import stat
 import time
+from collections.abc import Callable
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -213,12 +215,12 @@ def test_check_sync_heartbeat_missing_exits_nonzero(tmp_path) -> None:
     assert "missing" in result.output
 
 
-def _age_heartbeat(hb, seconds: float) -> None:
+def _age_heartbeat(hb: str | Path, seconds: float) -> None:
     old = time.time() - seconds
     os.utime(hb, (old, old))
 
 
-def test_record_heartbeat_max_age_survives_touches(tmp_path) -> None:
+def test_record_heartbeat_max_age_survives_touches(tmp_path: Path) -> None:
     """The recorded threshold is owner-only and kept by later mtime-only touches."""
     hb = str(tmp_path / "hb")
     heartbeat.record_heartbeat_max_age(220.0, hb)
@@ -232,14 +234,14 @@ def test_record_heartbeat_max_age_survives_touches(tmp_path) -> None:
 
 
 @pytest.mark.parametrize("contents", ["", "abc", "0", "-5", "inf", "nan"])
-def test_recorded_heartbeat_max_age_ignores_invalid_contents(tmp_path, contents: str) -> None:
+def test_recorded_heartbeat_max_age_ignores_invalid_contents(tmp_path: Path, contents: str) -> None:
     hb = tmp_path / "hb"
     hb.write_text(contents)
 
     assert heartbeat.recorded_heartbeat_max_age(str(hb)) is None
 
 
-def test_recorded_heartbeat_max_age_ignores_unsafe_files(tmp_path) -> None:
+def test_recorded_heartbeat_max_age_ignores_unsafe_files(tmp_path: Path) -> None:
     """Missing, symlinked, and publicly writable files are not trusted."""
     assert heartbeat.recorded_heartbeat_max_age(str(tmp_path / "missing")) is None
 
@@ -255,7 +257,7 @@ def test_recorded_heartbeat_max_age_ignores_unsafe_files(tmp_path) -> None:
 
 @pytest.mark.parametrize(("recorded", "exit_code"), [(None, 1), (220.0, 0)])
 def test_check_sync_heartbeat_default_max_age_uses_recorded_value(
-    tmp_path, monkeypatch, recorded: float | None, exit_code: int
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, recorded: float | None, exit_code: int
 ) -> None:
     """Without --max-age, a 150s-old heartbeat is stale only at the 90s fallback."""
     monkeypatch.delenv("CONFIG_SYNC_HEARTBEAT_MAX_AGE", raising=False)
@@ -270,7 +272,9 @@ def test_check_sync_heartbeat_default_max_age_uses_recorded_value(
     assert result.exit_code == exit_code, result.output
 
 
-def test_check_sync_heartbeat_env_max_age_beats_recorded_value(tmp_path, monkeypatch) -> None:
+def test_check_sync_heartbeat_env_max_age_beats_recorded_value(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """An explicit CONFIG_SYNC_HEARTBEAT_MAX_AGE is not raised by the recorded threshold."""
     monkeypatch.setenv("CONFIG_SYNC_HEARTBEAT_MAX_AGE", "60")
     hb = tmp_path / "hb"
@@ -328,7 +332,7 @@ async def test_loop_advances_heartbeat_on_success(sync_env) -> None:
 
 
 async def test_check_keeps_the_running_loops_threshold_after_an_ini_change(
-    sync_env, monkeypatch, kea_ini
+    sync_env: MagicMock, monkeypatch: pytest.MonkeyPatch, kea_ini: Callable[..., None]
 ) -> None:
     """Lowering sync_timeout_seconds in the live INI does not shrink a running loop's threshold."""
     monkeypatch.delenv("CONFIG_SYNC_HEARTBEAT_MAX_AGE", raising=False)
@@ -350,7 +354,7 @@ async def test_check_keeps_the_running_loops_threshold_after_an_ini_change(
 
 
 async def test_loop_threshold_covers_a_long_refresh_interval(
-    sync_env, monkeypatch, kea_ini
+    sync_env: MagicMock, monkeypatch: pytest.MonkeyPatch, kea_ini: Callable[..., None]
 ) -> None:
     """A heartbeat older than the default but within one sleep plus iteration is fresh."""
     monkeypatch.delenv("CONFIG_SYNC_HEARTBEAT_MAX_AGE", raising=False)
