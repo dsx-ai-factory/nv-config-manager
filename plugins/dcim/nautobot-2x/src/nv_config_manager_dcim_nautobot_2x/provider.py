@@ -136,18 +136,17 @@ _INTENDED_CONFIGURATION_PATH = "plugins/nv-config-manager/intendedconfig/"
 
 def _is_missing_intended_configuration_error(error: NautobotException) -> bool:
     """Return whether Nautobot reported that no intended-configuration record exists yet."""
-    if error.status_code is not None:
-        return error.status_code == 404
-    return "returned 404" in str(error)
+    return error.status_code == 404
 
 
 def _is_existing_intended_configuration_error(error: NautobotException) -> bool:
-    """Return whether Nautobot rejected a create for its one-per-device record."""
+    """Return whether Nautobot rejected a create for its one-per-device record.
+
+    Matches the field-level uniqueness error on ``device_id`` rather than Django's
+    full message text, which depends on the model's verbose names.
+    """
     message = str(error)
-    is_bad_request = (
-        error.status_code == 400 if error.status_code is not None else "returned 400" in message
-    )
-    return is_bad_request and "Intended Config Settings with this Device id" in message
+    return error.status_code == 400 and "device_id" in message and "already exists" in message
 
 
 def _render_peer_devices(device: Mapping[str, Any]) -> list[dict[str, Any]]:

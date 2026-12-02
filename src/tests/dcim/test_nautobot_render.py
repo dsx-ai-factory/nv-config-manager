@@ -596,6 +596,42 @@ async def test_intended_configuration_retries_patch_on_concurrent_create():
 
 
 @pytest.mark.asyncio
+async def test_intended_configuration_propagates_other_post_validation_error():
+    """A POST 400 that is not the duplicate-device error surfaces without a PATCH retry."""
+    client = _client()
+    client.patch = AsyncMock(
+        side_effect=NautobotException(
+            "Nautobot API error: PATCH plugins/nv-config-manager/intendedconfig/device-id/ "
+            "returned 404: {'detail': 'Not found.'}",
+            status_code=404,
+        )
+    )
+    client.post = AsyncMock(
+        side_effect=NautobotException(
+            "Nautobot API error: POST plugins/nv-config-manager/intendedconfig/ returned 400: "
+            "{'config_store_instance': ['Enter a valid URL.']}",
+            status_code=400,
+        )
+    )
+    update = IntendedConfigurationUpdate(
+        device_id="device-id",
+        config_store_instance="not-a-url",
+        path="startup.yaml",
+        commit_id="commit-id",
+        updated="2026-07-20T00:00:00+00:00",
+        updated_by="user",
+        commit_message="render",
+        template_version="version",
+    )
+
+    with pytest.raises(NautobotException, match="Enter a valid URL"):
+        await client.upsert_intended_configuration(update)
+
+    client.patch.assert_awaited_once()
+    client.post.assert_awaited_once()
+
+
+@pytest.mark.asyncio
 async def test_intended_configuration_propagates_non_404_patch_error():
     """Non-404 PATCH failures surface immediately without falling back to POST."""
     client = _client()
