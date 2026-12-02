@@ -69,17 +69,17 @@ test("keeps the page header fluid, centered, and padded across desktop widths", 
         };
       });
 
-      const expectedWidth = Math.min(bounds.viewportWidth, 1400);
+      const expectedWidth = Math.min(bounds.viewportWidth, 1280);
       expect(bounds.width).toBeCloseTo(expectedWidth, 1);
       expect(bounds.left).toBeCloseTo((bounds.viewportWidth - expectedWidth) / 2, 1);
-      expect(bounds.paddingLeft).toBe(32);
-      expect(bounds.paddingRight).toBe(32);
-      expect(bounds.contentLeft - bounds.left).toBeCloseTo(32, 1);
+      expect(bounds.paddingLeft).toBe(24);
+      expect(bounds.paddingRight).toBe(24);
+      expect(bounds.contentLeft - bounds.left).toBeCloseTo(24, 1);
     });
   }
 });
 
-test("keeps the DHCP card title at its caller's normal heading line height", async ({
+test("uses the Foundations title/md typography for the DHCP card heading", async ({
   page,
 }) => {
   await page.goto("/dhcp");
@@ -94,9 +94,13 @@ test("keeps the DHCP card title at its caller's normal heading line height", asy
   ).toBeVisible();
   await page.evaluate(async () => { await document.fonts.ready; });
 
-  // Reapplying the title's font size must retain its normal line box rather
-  // than compressing the title and shifting every metric and table row upward.
+  // The title recipe sets size, weight and line height as a single override.
+  const typography = await title.evaluate((element) => {
+    const style = getComputedStyle(element);
+    return { size: style.fontSize, weight: style.fontWeight, lineHeight: style.lineHeight };
+  });
+  expect(typography).toEqual({ size: "24px", weight: "700", lineHeight: "30px" });
   const bounds = await title.boundingBox();
   expect(bounds).not.toBeNull();
-  expect(bounds!.height).toBeCloseTo(32, 1);
+  expect(bounds!.height).toBeCloseTo(30, 1);
 });

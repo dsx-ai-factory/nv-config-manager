@@ -34,7 +34,7 @@ const WorkflowsListSkeleton = () => {
         </div>
         <Skeleton className="h-10 w-32" />
       </div>
-      <div className="mb-4 mt-2 rounded-md border border-border/70 bg-card p-2 shadow-xs">
+      <div className="mb-4 mt-2 rounded-md border border-base bg-surface-raised p-2 shadow-sm">
         <div className="flex flex-wrap items-center justify-end gap-1.5">
           <Skeleton className="h-9 w-36" />
           <Skeleton className="h-9 w-[32rem] max-w-full" />
@@ -53,7 +53,7 @@ const SkeletonDataTable = () => {
   const rows = ["Row 1", "Row 2", "Row 3", "Row 4", "Row 5"];
 
   return (
-    <div className="rounded-md border">
+    <div className="rounded-md border border-base">
       <Table>
       <TableHeader>
         <TableRow>

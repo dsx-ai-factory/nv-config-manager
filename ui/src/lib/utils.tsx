@@ -17,20 +17,28 @@
 import * as React from "react";
 import { type ClassValue, clsx } from "clsx";
 import { extendTailwindMerge, validators } from "tailwind-merge";
-import { badgeVariants, BadgeProps } from "@/components/ui/badge";
-import { StateHistory, Workflow, WorkflowStage } from "@/types/data-table.types";
+import { badgeVariants, type BadgeVariant } from "@/lib/badge-variants";
+import type { StateHistory, Workflow, WorkflowStage } from "@/types/data-table.types";
 import { Link } from "@/components/ui/link";
 
-// Preserve existing component and caller overrides during the Tailwind upgrade.
-const twMerge = extendTailwindMerge({
+// Literal recipes take precedence over tailwind-merge's catch-all text colors.
+const typographySizes = ["xs", "sm", "md", "lg", "xl", "2xl", "3xl"];
+const typography = [
+  ...["body", "label"].flatMap((kind) =>
+    ["light", "regular", "semibold", "bold", "italic"].flatMap((weight) =>
+      typographySizes.map((size) => `${kind}-${weight}-${size}`))),
+  ...["display", "title", "mono"].flatMap((kind) =>
+    typographySizes.map((size) => `${kind}-${size}`)),
+];
+const twMerge = extendTailwindMerge<"foundations-typography">({
   extend: {
     classGroups: {
+      "foundations-typography": [{ text: typography }],
       "space-x": [{ "space-x-legacy": [validators.isNumber] }],
       "space-y": [{ "space-y-legacy": [validators.isNumber] }],
     },
-    // Keep font-size overrides resetting a component's default line height.
     conflictingClassGroups: {
-      "font-size": ["leading"],
+      "foundations-typography": ["font-family", "font-size", "font-weight", "leading"],
     },
   },
 });
@@ -77,7 +85,7 @@ export function getInitialStage(stages: WorkflowStage[]): WorkflowStage | null {
   return inProgress ?? failed ?? lastCompleted ?? stages[0];
 }
 
-const stateToVariant: Record<StateHistory["state"], BadgeProps["variant"]> = {
+const stateToVariant: Record<StateHistory["state"], BadgeVariant> = {
   NOT_STARTED: "NOT_STARTED",
   IN_PROGRESS: "IN_PROGRESS",
   PENDING_APPROVAL: "PENDING_APPROVAL",

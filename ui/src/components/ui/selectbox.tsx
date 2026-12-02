@@ -146,7 +146,7 @@ const SelectBox = React.forwardRef<HTMLInputElement, SelectBoxProps>(
         .map((option) => (
           <span
             key={option.value}
-            className="inline-flex items-center gap-1 rounded-md border py-0.5 pl-2 pr-1 text-xs font-medium text-foreground transition-colors"
+            className="inline-flex items-center gap-1 rounded-md border py-0.5 pl-2 pr-1 text-body-regular-sm text-primary transition-colors border-base"
           >
             <span aria-hidden="true">{option.key}</span>
             <button
@@ -154,7 +154,7 @@ const SelectBox = React.forwardRef<HTMLInputElement, SelectBoxProps>(
               disabled={disabled}
               aria-label={`Remove ${option.key}`}
               onClick={() => handleSelect(option.value)}
-              className="pointer-events-auto flex items-center rounded-sm px-[1px] text-muted-foreground/60 hover:bg-accent hover:text-muted-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+              className="pointer-events-auto flex items-center rounded-sm px-[1px] text-secondary/60 hover:bg-interaction-hover hover:text-secondary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[var(--border-color-brand)]"
             >
               <XIcon aria-hidden="true" />
             </button>
@@ -168,7 +168,7 @@ const SelectBox = React.forwardRef<HTMLInputElement, SelectBoxProps>(
       );
     } else {
       selectedContent = (
-        <span className="mr-auto text-muted-foreground" aria-hidden="true">
+        <span className="mr-auto text-secondary" aria-hidden="true">
           {placeholder}
         </span>
       );
@@ -178,8 +178,8 @@ const SelectBox = React.forwardRef<HTMLInputElement, SelectBoxProps>(
       <Popover open={isOpen} onOpenChange={setIsOpen}>
         <div
           className={cn(
-            "relative flex min-h-[36px] h-full w-full cursor-pointer items-center justify-between rounded-md border border-input bg-background px-3 py-1 text-sm font-medium text-foreground ring-offset-background transition-colors hover:bg-accent hover:text-accent-foreground",
-            isOpen && "border-ring",
+            "relative flex min-h-[36px] h-full w-full cursor-pointer items-center justify-between rounded-md border border-interaction-base bg-surface-base px-3 py-1 text-body-regular-md text-primary ring-offset-[color:var(--background-color-surface-base)] transition-colors hover:bg-interaction-hover hover:text-primary",
+            isOpen && "border-brand",
             disabled && "pointer-events-none opacity-50",
             className
           )}
@@ -196,12 +196,12 @@ const SelectBox = React.forwardRef<HTMLInputElement, SelectBoxProps>(
               aria-expanded={isOpen}
               aria-required={required || undefined}
               aria-invalid={invalid || undefined}
-              className="absolute inset-0 rounded-md focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              className="absolute inset-0 rounded-md focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[var(--border-color-brand)] focus-visible:ring-offset-2"
             />
           </PopoverTrigger>
           <div
             className={cn(
-              "pointer-events-none relative z-10 items-center gap-1 overflow-hidden text-sm",
+              "pointer-events-none relative z-10 items-center gap-1 overflow-hidden text-body-regular-md",
               multiple
                 ? "flex grow flex-wrap "
                 : "inline-flex whitespace-nowrap"
@@ -209,13 +209,13 @@ const SelectBox = React.forwardRef<HTMLInputElement, SelectBoxProps>(
           >
             {selectedContent}
           </div>
-          <div className="pointer-events-none relative z-10 flex items-center self-stretch pl-1 text-muted-foreground/60 hover:text-foreground">
+          <div className="pointer-events-none relative z-10 flex items-center self-stretch pl-1 text-secondary/60 hover:text-primary">
             {hasSelection ? (
               <button
                 type="button"
                 disabled={disabled}
                 aria-label="Clear selection"
-                className="pointer-events-auto flex items-center self-stretch focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                className="pointer-events-auto flex items-center self-stretch focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[var(--border-color-brand)]"
                 onClick={handleClear}
               >
                 <XIcon className="size-4" aria-hidden="true" />
@@ -249,7 +249,7 @@ const SelectBox = React.forwardRef<HTMLInputElement, SelectBoxProps>(
                   <button
                     type="button"
                     aria-label="Clear search"
-                    className="absolute inset-y-0 right-0 flex cursor-pointer items-center pr-3 text-muted-foreground hover:text-foreground"
+                    className="absolute inset-y-0 right-0 flex cursor-pointer items-center pr-3 text-secondary hover:text-primary"
                     onClick={() => setSearchTerm("")}
                   >
                     <XIcon className="size-4" aria-hidden="true" />
@@ -276,9 +276,9 @@ const SelectBox = React.forwardRef<HTMLInputElement, SelectBoxProps>(
                       {multiple && (
                         <div
                           className={cn(
-                            "mr-2 flex h-4 w-4 items-center justify-center rounded-sm border border-primary",
+                            "mr-2 flex h-4 w-4 items-center justify-center rounded-sm border border-brand",
                             isSelected
-                              ? "bg-primary text-primary-foreground"
+                              ? "bg-interaction-primary-base text-accent-black"
                               : "opacity-50 [&_svg]:invisible"
                           )}
                         >
@@ -288,7 +288,7 @@ const SelectBox = React.forwardRef<HTMLInputElement, SelectBoxProps>(
                       <span className="flex min-w-0 flex-col">
                         <span>{option.key}</span>
                         {option.description ? (
-                          <span className="text-xs font-normal text-muted-foreground">
+                          <span className="text-body-regular-sm text-secondary">
                             {option.description}
                           </span>
                         ) : null}

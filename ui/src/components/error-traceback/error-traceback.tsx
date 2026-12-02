@@ -214,16 +214,16 @@ const getErrorKey = (error: ParsedError) =>
 
 const ErrorFrame = ({ frame }: { frame: TracebackFrame }) => (
   <div className="mb-3">
-    <div className="text-xs text-slate-500 dark:text-slate-400 font-mono">
-      File <span className="text-slate-700 dark:text-slate-300">{frame.file}</span>, line{" "}
-      <span className="text-slate-700 dark:text-slate-300">{frame.line}</span>, in{" "}
-      <span className="text-blue-600 dark:text-blue-400">{frame.function}</span>
+    <div className="text-mono-sm text-secondary">
+      File <span className="text-primary">{frame.file}</span>, line{" "}
+      <span className="text-primary">{frame.line}</span>, in{" "}
+      <span className="text-feedback-info">{frame.function}</span>
     </div>
 
     {frame.code && (
-      <div className="mt-1 pl-4 font-mono text-xs">
-        <div className="text-slate-800 dark:text-slate-200">{frame.code}</div>
-        {frame.pointer && <div className="text-red-500">{frame.pointer}</div>}
+      <div className="mt-1 pl-4 text-mono-sm">
+        <div className="text-primary">{frame.code}</div>
+        {frame.pointer && <div className="text-feedback-danger">{frame.pointer}</div>}
       </div>
     )}
   </div>
@@ -231,18 +231,18 @@ const ErrorFrame = ({ frame }: { frame: TracebackFrame }) => (
 
 const ErrorWithCauses = ({ error }: { error: ParsedError }) => (
   <div className="mb-4">
-    <div className="bg-red-50/50 dark:bg-red-950/10 p-4 border-l-4 border-red-500">
+    <div className="bg-feedback-danger p-4 border-l-4 border-feedback-danger">
       <div
         data-testid="error-traceback-type"
-        className="font-semibold text-red-700 dark:text-red-400 font-mono"
+        className="text-mono-md text-primary"
       >
         {error.type}
       </div>
-      <div className="font-mono text-sm whitespace-pre-wrap mt-1">{error.message}</div>
+      <div className="text-mono-sm whitespace-pre-wrap mt-1">{error.message}</div>
     </div>
 
     {error.frames.length > 0 && (
-      <div className="mt-2 pl-4 border-l border-l-slate-200 dark:border-l-slate-700">
+      <div className="mt-2 pl-4 border-l border-l-base border-base ">
         {getKeyedFrames(error.frames).map(({ frame, key }) => (
           <ErrorFrame key={key} frame={frame} />
         ))}
@@ -251,7 +251,7 @@ const ErrorWithCauses = ({ error }: { error: ParsedError }) => (
 
     {error.cause && (
       <div className="mt-4">
-        <div className="text-xs text-slate-500 italic mb-2">Caused by:</div>
+        <div className="text-body-italic-sm text-secondary mb-2">Caused by:</div>
         <ErrorWithCauses error={error.cause} />
       </div>
     )}
@@ -273,9 +273,9 @@ export function ErrorTracebackViewer({
 
   return (
     <Card data-testid="error-traceback-card" className={cn("w-full overflow-hidden", className)}>
-      <CardHeader className="bg-red-50 dark:bg-red-950/20 border-b">
+      <CardHeader className="bg-feedback-danger border-b border-base">
         <div className="flex items-center justify-between">
-          <CardTitle className="text-red-700 dark:text-red-400">
+          <CardTitle className="text-primary">
             <span>Traceback</span>
           </CardTitle>
           <Button variant="outline" size="sm" onClick={copyToClipboard} className="h-8 gap-1">
@@ -288,7 +288,7 @@ export function ErrorTracebackViewer({
         {parsedErrors.length > 0 ? (
           parsedErrors.map((error) => <ErrorWithCauses key={getErrorKey(error)} error={error} />)
         ) : (
-          <div className="text-slate-500 italic">No traceback information available</div>
+          <div className="text-secondary text-body-italic-md">No traceback information available</div>
         )}
       </CardContent>
     </Card>

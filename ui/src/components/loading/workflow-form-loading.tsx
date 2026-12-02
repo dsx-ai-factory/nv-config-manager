@@ -21,7 +21,7 @@ import { Card, CardContent, CardHeader } from "@/components/ui/card";
 export const WorkflowFormSkeleton: React.FC = () => {
   return (
     <div className="flex items-center justify-center p-6">
-      <Card className="h-full w-full max-w-md border-2 shadow-md p-6">
+      <Card className="h-full w-full max-w-md border-2 shadow-md p-6 border-base">
         <CardHeader>
           <Skeleton className="h-8 w-3/4 rounded-md" />
         </CardHeader>

@@ -85,9 +85,9 @@ export default function DevicePage({ params }: Readonly<{ params: Promise<{ uuid
   if (error) {
     return (
       <div className="container py-6">
-        <Card className="border-destructive">
+        <Card className="border-feedback-danger">
           <CardHeader>
-            <CardTitle className="text-destructive">Error Loading Configs</CardTitle>
+            <CardTitle className="text-feedback-danger">Error Loading Configs</CardTitle>
             <CardDescription>{error.message}</CardDescription>
           </CardHeader>
         </Card>
@@ -101,7 +101,7 @@ export default function DevicePage({ params }: Readonly<{ params: Promise<{ uuid
         <div>
           <div className="flex items-center justify-between">
             <div>
-              <h1 className="text-3xl font-bold tracking-tight">
+              <h1 className="text-display-lg">
                 {device?.name || uuid}
               </h1>
               {device && (
@@ -127,8 +127,8 @@ export default function DevicePage({ params }: Readonly<{ params: Promise<{ uuid
               </Button>
             )}
           </div>
-          <p className="text-muted-foreground mt-2">
-            UUID: <code className="text-xs bg-muted px-1 py-0.5 rounded-[0.25rem]">{uuid}</code>
+          <p className="text-secondary mt-2">
+            UUID: <code className="text-mono-sm bg-background-subtle px-1 py-0.5 rounded-[0.25rem]">{uuid}</code>
           </p>
         </div>
 
@@ -176,18 +176,18 @@ export default function DevicePage({ params }: Readonly<{ params: Promise<{ uuid
                   {configs.map((config) => (
                     <TableRow
                       key={config.id}
-                      className="cursor-pointer hover:bg-muted/50"
+                      className="cursor-pointer hover:bg-background-subtle"
                       onClick={() => navigateToConfig(config.filename)}
                     >
-                      <TableCell className="font-mono text-sm">
+                      <TableCell className="text-mono-sm">
                         <FileText className="inline mr-2 h-4 w-4" />
                         {config.filename}
                       </TableCell>
                       <TableCell>
                         <Badge variant="secondary">v{config.version}</Badge>
                       </TableCell>
-                      <TableCell className="text-sm">{config.author}</TableCell>
-                      <TableCell className="text-sm text-muted-foreground">
+                      <TableCell className="text-body-regular-md">{config.author}</TableCell>
+                      <TableCell className="text-body-regular-md text-secondary">
                         {formatRelativeTime(config.created_at)}
                       </TableCell>
                       <TableCell onClick={(e) => e.stopPropagation()}>
@@ -216,7 +216,7 @@ export default function DevicePage({ params }: Readonly<{ params: Promise<{ uuid
                 </TableBody>
               </Table>
             ) : (
-              <p className="text-center text-muted-foreground py-8">
+              <p className="text-center text-secondary py-8">
                 No configuration files found for this device
               </p>
             )}

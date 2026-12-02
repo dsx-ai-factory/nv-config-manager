@@ -171,11 +171,11 @@ function Metric({
   return (
     <fieldset
       aria-label={label}
-      className="rounded-lg border bg-background/60 p-4"
+      className="rounded-lg border bg-surface-base p-4 border-base"
     >
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-1.5">
-          <p className="text-sm font-medium text-muted-foreground">{label}</p>
+          <p className="text-body-regular-md text-secondary">{label}</p>
           {tooltip && (
             <TooltipProvider delayDuration={0}>
               <Tooltip>
@@ -183,7 +183,7 @@ function Metric({
                   <button
                     type="button"
                     aria-label={`About ${label.toLowerCase()}`}
-                    className="cursor-help text-muted-foreground hover:text-foreground"
+                    className="cursor-help text-secondary hover:text-primary"
                   >
                     <CircleHelp className="h-3.5 w-3.5" />
                   </button>
@@ -195,17 +195,17 @@ function Metric({
             </TooltipProvider>
           )}
         </div>
-        <div className="rounded-md bg-primary/10 p-2 text-primary">{icon}</div>
+        <div className="rounded-md bg-background-subtle p-2 text-primary">{icon}</div>
       </div>
       <p
         className={cn(
-          "mt-3 text-2xl font-semibold tracking-tight",
+          "mt-3 text-body-semibold-2xl",
           valueClassName,
         )}
       >
         {value}
       </p>
-      <p className="mt-1 text-xs text-muted-foreground">{detail}</p>
+      <p className="mt-1 text-body-regular-sm text-secondary">{detail}</p>
     </fieldset>
   );
 }
@@ -213,7 +213,7 @@ function Metric({
 /** Render a consistent empty state for a dashboard tab. */
 function EmptyState({ message }: Readonly<{ message: string }>) {
   return (
-    <div className="flex min-h-32 items-center justify-center rounded-md border border-dashed p-6 text-sm text-muted-foreground">
+    <div className="flex min-h-32 items-center justify-center rounded-md border border-dashed p-6 text-body-regular-md text-secondary border-base">
       {message}
     </div>
   );
@@ -222,7 +222,7 @@ function EmptyState({ message }: Readonly<{ message: string }>) {
 /** Render a compact loading state for a lazily fetched dashboard tab. */
 function CollectionLoading() {
   return (
-    <div className="space-y-legacy-3 rounded-md border p-4">
+    <div className="space-y-legacy-3 rounded-md border p-4 border-base">
       {[0, 1, 2].map((item) => (
         <Skeleton key={item} className="h-10 w-full" />
       ))}
@@ -258,10 +258,10 @@ function formatConfigSyncAge(ageSeconds: number | null): string {
 function getConfigSyncAgeClassName(ageSeconds: number | null): string {
   if (ageSeconds == null) return "";
   if (ageSeconds > CONFIG_SYNC_ERROR_AGE_SECONDS) {
-    return "text-red-600 dark:text-red-400";
+    return "text-feedback-danger";
   }
   if (ageSeconds > CONFIG_SYNC_WARNING_AGE_SECONDS) {
-    return "text-yellow-600 dark:text-yellow-400";
+    return "text-feedback-warning";
   }
   return "";
 }
@@ -359,11 +359,11 @@ function InfiniteScrollStatus({
     <output
       ref={sentinelRef}
       aria-live="polite"
-      className="mt-4 block border-t pt-4 text-center text-sm"
+      className="mt-4 block border-t pt-4 text-center text-body-regular-md border-base"
     >
-      <span className="block text-xs text-muted-foreground">{summary}</span>
+      <span className="block text-body-regular-sm text-secondary">{summary}</span>
       {loadErrorMessage && (
-        <span className="mt-1 block text-xs text-destructive">
+        <span className="mt-1 block text-body-regular-sm text-feedback-danger">
           {loadErrorMessage}
         </span>
       )}
@@ -413,7 +413,7 @@ function DashboardError({
     <Card className="border-dashed" data-testid="dhcp-dashboard-error">
       <CardHeader className="flex-row items-start justify-between space-y-legacy-0">
         <div className="space-y-legacy-1.5">
-          <CardTitle className="flex items-center gap-2 text-xl">
+          <CardTitle className="flex items-center gap-2 text-title-md">
             <Network className="h-5 w-5" /> DHCP leases
           </CardTitle>
           <CardDescription>{description}</CardDescription>
@@ -442,10 +442,10 @@ function DashboardHeader({
   const reloadIconClassName = `mr-2 h-4 w-4${isReloading ? " animate-spin" : ""}`;
 
   return (
-    <CardHeader className="border-b bg-card/70">
+    <CardHeader className="border-b bg-surface-raised border-base">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <CardTitle className="flex items-center gap-2 text-2xl">
+          <CardTitle className="flex items-center gap-2 text-title-md">
             <Network className="h-6 w-6 text-primary" /> DHCP lease activity
           </CardTitle>
           <CardDescription className="mt-2">
@@ -512,7 +512,7 @@ function LeaseSubnet({ subnet }: Readonly<{ subnet?: string | null }>) {
 
   return (
     <span
-      className="text-sm text-muted-foreground"
+      className="text-body-regular-md text-secondary"
       title="This lease's subnet ID is not present in the current DHCP configuration."
     >
       Removed
@@ -554,11 +554,11 @@ function LeasesTab({
         <TableBody>
           {leases.map((lease) => (
             <TableRow key={lease.ip_address}>
-              <TableCell className="font-mono font-medium">
+              <TableCell className="text-mono-md">
                 {lease.ip_address}
               </TableCell>
               <TableCell>{lease.hostname || "Unknown device"}</TableCell>
-              <TableCell className="font-mono text-xs">
+              <TableCell className="text-mono-sm">
                 {lease.hw_address || lease.client_id || lease.duid || "—"}
               </TableCell>
               <TableCell>
@@ -575,7 +575,7 @@ function LeasesTab({
                   size="icon"
                   onClick={() => onClearLease(lease)}
                 >
-                  <Trash2 className="h-4 w-4 text-destructive" />
+                  <Trash2 className="h-4 w-4 text-feedback-danger" />
                 </Button>
               </TableCell>
             </TableRow>
@@ -646,12 +646,12 @@ function ReservationsTab({
             <TableRow
               key={`${reservation.ip_address || "reservation"}-${index}`}
             >
-              <TableCell className="font-mono font-medium">
+              <TableCell className="text-mono-md">
                 {reservation.ip_address || "—"}
               </TableCell>
               <TableCell>{reservation.hostname || "—"}</TableCell>
               <TableCell>{reservation.identifier_type || "—"}</TableCell>
-              <TableCell className="font-mono text-xs">
+              <TableCell className="text-mono-sm">
                 {reservation.identifier || "—"}
               </TableCell>
               <TableCell>{reservation.subnet || "Global"}</TableCell>
@@ -718,8 +718,8 @@ function PoolsTab({
         <TableBody>
           {pools.map((pool) => (
             <TableRow key={`${pool.subnet}-${pool.pool}`}>
-              <TableCell className="font-medium">{pool.subnet}</TableCell>
-              <TableCell className="font-mono text-xs">{pool.pool}</TableCell>
+              <TableCell className="text-body-regular-md">{pool.subnet}</TableCell>
+              <TableCell className="text-mono-sm">{pool.pool}</TableCell>
             </TableRow>
           ))}
         </TableBody>
@@ -764,7 +764,7 @@ function ClearLeaseDialog({
           <DialogTitle>Clear DHCP lease?</DialogTitle>
           <DialogDescription>
             Delete the lease for{" "}
-            <span className="font-mono font-medium text-foreground">
+            <span className="text-mono-md text-primary">
               {lease?.ip_address}
             </span>
             {". The address can be assigned again immediately."}
@@ -941,7 +941,7 @@ export function LeaseDashboard({ dhcpUrl, grafanaUrl }: LeaseDashboardProps) {
       <CardContent className="p-6">
         <div className="relative mb-4 max-w-xl">
           <Search
-            className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+            className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-secondary"
             aria-hidden="true"
           />
           <Input

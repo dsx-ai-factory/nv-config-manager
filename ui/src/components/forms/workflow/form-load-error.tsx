@@ -55,7 +55,7 @@ const errorHint = (error: FormLoadError): string | null => {
 /** Shared card chrome for workflow-form states that show no form. */
 export const PageCard = ({ title, children }: { title: string; children: React.ReactNode }) => (
   <div className="flex items-center justify-center p-6">
-    <Card className="w-full max-w-3xl border-2 shadow-md">
+    <Card className="w-full max-w-3xl border-2 shadow-md border-base">
       <CardHeader>
         <CardTitle>{title}</CardTitle>
       </CardHeader>
@@ -100,7 +100,7 @@ export const FormUnavailable = ({
           <p>{error.message}</p>
           {hint ? <p>{hint}</p> : null}
           {error.kind === "unavailable" && error.diagnostic ? (
-            <pre className="mt-2 whitespace-pre-wrap break-words text-xs">{error.diagnostic}</pre>
+            <pre className="mt-2 whitespace-pre-wrap break-words text-mono-sm">{error.diagnostic}</pre>
           ) : null}
           {error.kind === "malformed" && error.issues.length > 0 ? (
             <ul className="mt-2 list-disc pl-5">

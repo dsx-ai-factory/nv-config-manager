@@ -14,18 +14,17 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { cn } from "@/lib/utils"
+import * as React from "react";
+import { Skeleton as FoundationsSkeleton } from "@nvidia/foundations-react-core/Skeleton";
 
-function Skeleton({
-  className,
-  ...props
-}: React.HTMLAttributes<HTMLDivElement>) {
+import { cn } from "@/lib/utils";
+
+function Skeleton({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
   return (
-    <div
-      className={cn("animate-pulse rounded-md bg-muted", className)}
-      {...props}
-    />
-  )
+    <FoundationsSkeleton asChild>
+      <div {...props} className={cn("block", className)} />
+    </FoundationsSkeleton>
+  );
 }
 
-export { Skeleton }
+export { Skeleton };

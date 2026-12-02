@@ -24,8 +24,8 @@ export function SiteFooter() {
   const version = config?.version;
 
   return (
-    <footer className="border-t py-4">
-      <div className="container flex h-10 items-center justify-between text-sm text-muted-foreground">
+    <footer className="border-t py-4 border-base">
+      <div className="container flex h-10 items-center justify-between text-body-regular-md text-secondary">
         <span>{siteConfig.name}</span>
         {version && <span>v{version}</span>}
       </div>

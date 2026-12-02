@@ -36,10 +36,11 @@ export default function Body({ children }: Readonly<BodyProps>) {
     return (
       <body
         className={cn(
-          "min-h-screen bg-background font-sans antialiased"
+          "min-h-screen bg-surface-base text-body-regular-md text-primary"
         )}
       >
-        <ThemeProvider attribute="class" defaultTheme="system" enableSystem>
+        <ThemeProvider attribute="class" defaultTheme="system" enableSystem
+          value={{ light: "nv-light", dark: "nv-dark" }}>
           <div className="relative flex min-h-screen flex-col">
             <HeaderContext.Provider value={headerContextValue}>
               <SiteHeader />

@@ -30,7 +30,7 @@ export function MainNav({ items }: Readonly<MainNavProps>) {
     <div className="flex gap-6 md:gap-10">
       <Link
         href="/"
-        className="flex items-center font-bold"
+        className="flex items-center text-body-bold-md"
         aria-label={siteConfig.name}
       >
         <span className="sm:hidden">NVIDIA</span>
@@ -45,7 +45,7 @@ export function MainNav({ items }: Readonly<MainNavProps>) {
                   key={item.href}
                   href={item.href}
                   className={cn(
-                    "flex items-center text-sm font-medium text-muted-foreground",
+                    "flex items-center text-body-regular-md text-secondary",
                     item.disabled && "cursor-not-allowed opacity-80"
                   )}
                 >

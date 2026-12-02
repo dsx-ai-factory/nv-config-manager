@@ -64,7 +64,7 @@ const WorkflowLoadingPage = () => {
       <ResizablePanelGroup className="h-full" direction="horizontal">
         <ResizablePanel defaultSize={25}>
           <div className="flex flex-col h-full items-center overflow-auto">
-            <span className="font-bold text-lg mb-2">Stages</span>
+            <span className="text-body-bold-lg mb-2">Stages</span>
             <SkeletonDataTable />
           </div>
         </ResizablePanel>

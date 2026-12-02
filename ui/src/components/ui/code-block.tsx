@@ -83,13 +83,13 @@ export function CodeBlock({
   };
   
   return (
-    <div className="relative rounded-lg overflow-hidden border">
+    <div className="relative rounded-lg overflow-hidden border text-mono-md border-base">
       <div className="absolute top-2 right-2 z-10">
         <Button
           variant="outline"
           size="sm"
           onClick={handleCopy}
-          className="h-8 px-2 bg-background/80 backdrop-blur-xs hover:bg-background/90"
+          className="backdrop-blur-[4px]"
         >
           {copied ? (
             <>
@@ -109,9 +109,10 @@ export function CodeBlock({
         style={currentTheme === "dark" ? oneDark : oneLight}
         customStyle={{
           margin: 0,
-          padding: '1rem',
-          fontSize: '0.875rem',
-          lineHeight: '1.5',
+          padding: 'var(--spacing-density-xl)',
+          fontFamily: 'inherit',
+          fontSize: 'inherit',
+          lineHeight: 'inherit',
         }}
         showLineNumbers
         wrapLines

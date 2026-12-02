@@ -167,7 +167,9 @@ test.describe("IB PKey Creation Form", () => {
         .getByTestId("form-errors")
     ).toContainText(DETAIL);
     await expect(
-      page.locator("div.text-sm.font-semibold", { hasText: "Workflow Failed" })
+      page
+        .getByRole("region", { name: "Notifications (F8)", exact: true })
+        .getByText("Workflow Failed", { exact: true })
     ).toHaveCount(0);
     await expect(page.getByRole("button", { name: SUBMIT })).toBeEnabled();
 

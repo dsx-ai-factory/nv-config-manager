@@ -1,0 +1,219 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { generateFoundationsStyles } from "../../scripts/fetch-kui-styles.mjs";
+
+const VERSION = "1.31.2";
+const CDN = `https://webassets.nvidia.com/kaizen-ui-foundations/${VERSION}`;
+const FONT = "https://assets.example.test/fonts/regular.woff2";
+const FONT_BYTES = new Uint8Array(Buffer.from("wOF2test-font"));
+const LICENSE_URL = "https://raw.githubusercontent.com/JetBrains/JetBrainsMono/61cf0cedc2d9d29efcab968e97707d6899133e68/OFL.txt";
+const LICENSE_TEXT = "Copyright 2020 The JetBrains Mono Project Authors\nSIL OPEN FONT LICENSE Version 1.1\nFixture license text.";
+const temporaryDirectories: string[] = [];
+
+afterEach(async () => {
+  await Promise.all(temporaryDirectories.splice(0).map((directory) =>
+    rm(directory, { recursive: true, force: true })
+  ));
+});
+
+async function fixture() {
+  const directory = await mkdtemp(path.join(tmpdir(), "foundations-styles-"));
+  temporaryDirectories.push(directory);
+  const packageDirectory = path.join(directory, "installed-package");
+  const outputDirectory = path.join(directory, "generated");
+  await mkdir(packageDirectory);
+  const packageJsonPath = path.join(packageDirectory, "package.json");
+  await writeFile(packageJsonPath, JSON.stringify({
+    name: "@nvidia/foundations-react-core", version: VERSION,
+  }));
+  for (const filename of ["LICENSE.md", "LICENSES.txt", "NOTICE.md"]) {
+    await writeFile(path.join(packageDirectory, filename), `Package notice: ${filename}`);
+  }
+  return { packageJsonPath, outputDirectory };
+}
+
+function mockFetch(base: string, components = ".nv-button{color:green}") {
+  return vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url === LICENSE_URL) return new Response(LICENSE_TEXT);
+    if (url === `${CDN}/base-external.css`) return new Response(base, { headers: { "content-type": "text/css" } });
+    if (url === `${CDN}/components.css`) return new Response(components, { headers: { "content-type": "text/css" } });
+    if (url === FONT) return new Response(FONT_BYTES, { headers: { "content-type": "font/woff2" } });
+    throw new Error(`Unexpected download: ${url}`);
+  });
+}
+
+describe("Foundations stylesheet generation", () => {
+  it("uses the installed exact version, preserves stylesheet order/data/notices, and bundles deduplicated fonts", async () => {
+    const options = await fixture();
+    const embedded = 'url("data:image/svg+xml,%3Csvg%3E(test)%3C/svg%3E")';
+    const base = `/* Keep vendor attribution */ @font-face{src:url('${FONT}')} .icon{mask:${embedded}}`;
+    const fetchImpl = mockFetch(base, `.nv-button{src:url(${FONT})}`);
+
+    const result = await generateFoundationsStyles({ ...options, fetchImpl });
+
+    expect(result.version).toBe(VERSION);
+    expect(fetchImpl.mock.calls.map(([url]) => url)).toEqual([
+      `${CDN}/base-external.css`, `${CDN}/components.css`, LICENSE_URL, FONT,
+    ]);
+    expect(result.assets).toBe(1);
+    const css = await readFile(result.stylesheet, "utf8");
+    expect(css.indexOf("base-external.css")).toBeLessThan(css.indexOf("components.css"));
+    expect(css).toContain("Keep vendor attribution");
+    expect(css).toContain("/*! Generated from");
+    expect(css).toContain(LICENSE_TEXT);
+    expect(css).toContain(embedded);
+    expect(css).not.toContain(FONT);
+    const urls = [...css.matchAll(/url\("(\.\/kui-assets\/[^\"]+)"\)/g)].map((match) => match[1]);
+    expect(urls).toHaveLength(2);
+    expect(urls[0]).toBe(urls[1]);
+    expect(await readFile(path.join(options.outputDirectory, urls[0]))).toEqual(Buffer.from(FONT_BYTES));
+    expect(await readFile(path.join(result.assetDirectory, "licenses/NOTICE.md"), "utf8")).toBe("Package notice: NOTICE.md");
+    expect(await readFile(path.join(result.assetDirectory, "licenses/JetBrainsMono-OFL.txt"), "utf8")).toBe(LICENSE_TEXT);
+    const manifest = JSON.parse(await readFile(path.join(result.assetDirectory, "manifest.json"), "utf8"));
+    expect(manifest.stylesheets.map((stylesheet: { url: string }) => stylesheet.url)).toEqual([
+      `${CDN}/base-external.css`, `${CDN}/components.css`,
+    ]);
+    expect(manifest.assets[0].url).toBe(FONT);
+    expect(manifest.licenses.find((license: { filename: string }) => license.filename === "JetBrainsMono-OFL.txt").source).toBe(LICENSE_URL);
+  });
+
+  it("keeps base before components even when components finishes downloading first", async () => {
+    const options = await fixture();
+    let releaseBase!: (response: Response) => void;
+    const base = new Promise<Response>((resolve) => { releaseBase = resolve; });
+    const stylesheetFetch = mockFetch("unused", ".components{color:green}");
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) =>
+      String(input).endsWith("base-external.css") ? base : stylesheetFetch(input)
+    );
+    const generation = generateFoundationsStyles({ ...options, fetchImpl });
+    await vi.waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(3));
+    releaseBase(new Response(".base{color:blue}"));
+    const result = await generation;
+    const css = await readFile(result.stylesheet, "utf8");
+    expect(css.indexOf(".base{")).toBeLessThan(css.indexOf(".components{"));
+  });
+
+  it.each(["http", "empty", "markup", "timeout"])("fails generation on a %s download without replacing previous complete output", async (failure) => {
+    const options = await fixture();
+    await mkdir(options.outputDirectory);
+    const previous = "/* previous complete output */";
+    await writeFile(path.join(options.outputDirectory, "kui-styles.css"), previous);
+    const fetchImpl = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      if (failure === "http") return new Response("Unavailable", { status: 503 });
+      if (failure === "empty") return new Response("");
+      if (failure === "markup") return new Response("<html>CDN error</html>");
+      return new Promise<Response>((_resolve, reject) => {
+        init!.signal!.addEventListener("abort", () => reject(init!.signal!.reason), { once: true });
+      });
+    });
+
+    await expect(generateFoundationsStyles({ ...options, fetchImpl, timeoutMs: 5 })).rejects.toThrow();
+
+    expect(await readFile(path.join(options.outputDirectory, "kui-styles.css"), "utf8")).toBe(previous);
+    expect(await readdir(options.outputDirectory)).toEqual(["kui-styles.css"]);
+  });
+
+  it("fails when a font cannot be fetched or is a non-font response, before publishing CSS", async () => {
+    const options = await fixture();
+    const stylesheetFetch = mockFetch(`@font-face{src:url(${FONT})}`);
+    for (const fontResponse of [
+      new Response("Missing", { status: 404 }),
+      new Response("<html>not a font</html>"),
+    ]) {
+      const fetchImpl = vi.fn(async (input: RequestInfo | URL) =>
+        String(input) === FONT ? fontResponse : stylesheetFetch(input)
+      );
+      await expect(generateFoundationsStyles({ ...options, fetchImpl })).rejects.toThrow();
+      await expect(readFile(path.join(options.outputDirectory, "kui-styles.css"))).rejects.toThrow();
+    }
+  });
+
+  it.each(["http", "empty", "markup", "timeout"])("fails on a %s license download without replacing complete output", async (failure) => {
+    const options = await fixture();
+    await mkdir(options.outputDirectory);
+    const output = path.join(options.outputDirectory, "kui-styles.css");
+    await writeFile(output, "previous complete output");
+    const stylesheetFetch = mockFetch(".base{}");
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) !== LICENSE_URL) return stylesheetFetch(input);
+      if (failure === "http") return new Response("Unavailable", { status: 503 });
+      if (failure === "empty") return new Response("");
+      if (failure === "markup") return new Response("<html>upstream error</html>");
+      return new Promise<Response>((_resolve, reject) => {
+        init!.signal!.addEventListener("abort", () => reject(init!.signal!.reason), { once: true });
+      });
+    });
+
+    await expect(generateFoundationsStyles({ ...options, fetchImpl, timeoutMs: 5 })).rejects.toThrow(LICENSE_URL);
+    expect(await readFile(output, "utf8")).toBe("previous complete output");
+    expect(await readdir(options.outputDirectory)).toEqual(["kui-styles.css"]);
+  });
+
+  it("does not publish the new stylesheet until its last resource is complete", async () => {
+    const options = await fixture();
+    await mkdir(options.outputDirectory);
+    const output = path.join(options.outputDirectory, "kui-styles.css");
+    await writeFile(output, "old complete stylesheet");
+    let releaseFont!: (response: Response) => void;
+    const font = new Promise<Response>((resolve) => { releaseFont = resolve; });
+    const stylesheetFetch = mockFetch(`@font-face{src:url(${FONT})}`);
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) =>
+      String(input) === FONT ? font : stylesheetFetch(input)
+    );
+    const generation = generateFoundationsStyles({ ...options, fetchImpl });
+    await vi.waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(4));
+    expect(await readFile(output, "utf8")).toBe("old complete stylesheet");
+    releaseFont(new Response(FONT_BYTES));
+    const result = await generation;
+    expect(await readFile(result.stylesheet, "utf8")).toContain(`@${VERSION}`);
+    expect((await readdir(options.outputDirectory)).some((name) => name.startsWith(".kui-generation-"))).toBe(false);
+  });
+
+  it("resolves relative resource URLs without colliding query variants and preserves fragments", async () => {
+    const options = await fixture();
+    const base = '@font-face{src:url("fonts/face.woff2?variant=one#face")} @font-face{src:url(fonts/face.woff2?variant=two)} .text{content:"url(https://never-fetch.test/text)"}';
+    const stylesheetFetch = mockFetch(base);
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) =>
+      String(input).includes("/fonts/face.woff2?") ? new Response(FONT_BYTES) : stylesheetFetch(input)
+    );
+
+    const result = await generateFoundationsStyles({ ...options, fetchImpl });
+
+    expect(result.assets).toBe(2);
+    expect(fetchImpl.mock.calls.map(([url]) => String(url))).toContain(`${CDN}/fonts/face.woff2?variant=one`);
+    expect(fetchImpl.mock.calls.some(([url]) => String(url).includes("#face"))).toBe(false);
+    const css = await readFile(result.stylesheet, "utf8");
+    expect(css).toContain('.woff2#face")');
+    expect(css).toContain('content:"url(https://never-fetch.test/text)"');
+    const manifest = JSON.parse(await readFile(path.join(result.assetDirectory, "manifest.json"), "utf8"));
+    expect(manifest.assets[0].filename).not.toBe(manifest.assets[1].filename);
+  });
+
+  it.each(['@import "nested.css";', '@IMPORT url("nested.css");'])("rejects unbundled nested imports: %s", async (base) => {
+    const options = await fixture();
+    await expect(generateFoundationsStyles({ ...options, fetchImpl: mockFetch(base) })).rejects.toThrow("Nested CSS @import");
+  });
+
+  it("generates reproducibly and detects corrupted existing assets instead of trusting a cache", async () => {
+    const options = await fixture();
+    const fetchImpl = mockFetch(`@font-face{src:url(${FONT})}`);
+    const first = await generateFoundationsStyles({ ...options, fetchImpl });
+    const expected = await readFile(first.stylesheet);
+    const second = await generateFoundationsStyles({ ...options, fetchImpl });
+    expect(second.assetDirectory).toBe(first.assetDirectory);
+    expect(await readFile(second.stylesheet)).toEqual(expected);
+    const manifest = JSON.parse(await readFile(path.join(second.assetDirectory, "manifest.json"), "utf8"));
+    await writeFile(path.join(second.assetDirectory, manifest.assets[0].filename), "damaged font");
+    await expect(generateFoundationsStyles({ ...options, fetchImpl })).rejects.toThrow("Generated Foundations asset is inconsistent");
+    expect(await readFile(second.stylesheet)).toEqual(expected);
+  });
+});

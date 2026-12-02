@@ -56,7 +56,7 @@ export const StagesList: React.FC<StagesListProps> = ({
               key={stage.name}
               className={`${
                 selectedName === stage.name
-                  ? "bg-blue-100 dark:bg-blue-700"
+                  ? "bg-feedback-info"
                   : ""
               }`}
             >
@@ -64,7 +64,7 @@ export const StagesList: React.FC<StagesListProps> = ({
                 <div className="relative">
                   <button
                     type="button"
-                    className="absolute inset-0 w-full cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                    className="absolute inset-0 w-full cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[var(--border-color-brand)] focus-visible:ring-offset-2"
                     aria-label={`Select ${stage.description}`}
                     aria-pressed={selectedName === stage.name}
                     onClick={() => handleSelect(stage)}
@@ -72,12 +72,12 @@ export const StagesList: React.FC<StagesListProps> = ({
                   <div className="pointer-events-none relative py-4">
                     <div className="space-y-legacy-3">
                       <div>
-                        <h3 className="font-semibold text-base text-foreground">
+                        <h3 className="text-title-md text-primary">
                           {stage.description}
                         </h3>
                       </div>
                       <div>
-                        <p className="text-sm text-muted-foreground">
+                        <p className="text-body-regular-md text-secondary">
                           {formatTimestamp(
                             stage.state_history[stage.state_history.length - 1]
                               .time,

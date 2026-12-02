@@ -42,7 +42,7 @@ export default function RootLayout({ children }: Readonly<RootLayoutProps>) {
   );
 
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html id="style-root" lang="en" className="nv-density-standard" suppressHydrationWarning>
       <head>
         <meta
           name="theme-color"

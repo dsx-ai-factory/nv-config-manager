@@ -58,26 +58,26 @@ function ServiceCard({ service }: Readonly<ServiceCardProps>) {
   const isExternal = service.type !== "internal";
   const iconBgClass =
     service.type === "api"
-      ? "bg-secondary/50 text-secondary-foreground"
-      : "bg-primary/10 text-primary";
+      ? "bg-background-subtle text-primary"
+      : "bg-background-subtle text-primary";
 
   const cardContent = (
-    <Card className="cursor-pointer transition-all hover:shadow-lg hover:border-primary h-full">
+    <Card className="cursor-pointer transition-all hover:shadow-lg hover:border-brand h-full">
       <CardHeader>
         <div className="flex items-center gap-3">
           <div className={`rounded-lg p-2 ${iconBgClass}`}>{service.icon}</div>
           <div className="flex-1">
             <div className="flex items-center gap-2">
-              <CardTitle className="text-lg">{service.name}</CardTitle>
+              <CardTitle className="text-title-md">{service.name}</CardTitle>
               {isExternal && (
-                <ExternalLink className="h-4 w-4 text-muted-foreground" />
+                <ExternalLink className="h-4 w-4 text-secondary" />
               )}
             </div>
           </div>
         </div>
       </CardHeader>
       <CardContent>
-        <CardDescription className="text-sm">
+        <CardDescription className="text-body-regular-md">
           {service.description}
         </CardDescription>
       </CardContent>
@@ -114,7 +114,7 @@ function ServiceSection({ title, services }: Readonly<ServiceSectionProps>) {
 
   return (
     <section className="space-y-legacy-4">
-      <h2 className="text-2xl font-semibold tracking-tight">{title}</h2>
+      <h2 className="text-title-md">{title}</h2>
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
         {services.map((service) => (
           <ServiceCard key={service.name} service={service} />
@@ -240,8 +240,8 @@ export default function HomePage() {
       <div className="flex flex-col gap-8">
         {/* Header */}
         <div className="space-y-legacy-2">
-          <h1 className="text-4xl font-bold tracking-tight">NVIDIA Config Manager</h1>
-          <p className="text-xl text-muted-foreground">
+          <h1 className="text-display-lg">NVIDIA Config Manager</h1>
+          <p className="text-body-regular-xl text-secondary">
             Network automation and configuration management platform
           </p>
         </div>

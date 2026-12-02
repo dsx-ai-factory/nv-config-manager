@@ -14,46 +14,60 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import * as React from "react"
+"use client";
 
-import { cn } from "@/lib/utils"
+import * as React from "react";
+import {
+  TableBody as FoundationsTableBody,
+  TableDataCell as FoundationsTableDataCell,
+  TableHead as FoundationsTableHead,
+  TableHeaderCell as FoundationsTableHeaderCell,
+  TableRoot as FoundationsTableRoot,
+  TableRow as FoundationsTableRow,
+} from "@nvidia/foundations-react-core/Table";
+
+import { cn } from "@/lib/utils";
 
 const Table = React.forwardRef<
   HTMLTableElement,
   React.HTMLAttributes<HTMLTableElement>
 >(({ className, children, ...props }, ref) => (
   <div className="relative w-full overflow-auto">
-    <table
+    <FoundationsTableRoot
+      background="none"
+      fullWidth
+      layout="auto"
       ref={ref}
-      className={cn("w-full caption-bottom text-sm", className)}
+      className={cn("caption-bottom", className)}
       {...props}
     >
       {children}
-    </table>
+    </FoundationsTableRoot>
   </div>
-))
-Table.displayName = "Table"
+));
+Table.displayName = "Table";
 
 const TableHeader = React.forwardRef<
   HTMLTableSectionElement,
   React.HTMLAttributes<HTMLTableSectionElement>
 >(({ className, ...props }, ref) => (
-  <thead ref={ref} className={cn("[&_tr]:border-b", className)} {...props} />
-))
-TableHeader.displayName = "TableHeader"
+  <FoundationsTableHead ref={ref} className={cn(className)} {...props} />
+));
+TableHeader.displayName = "TableHeader";
 
 const TableBody = React.forwardRef<
   HTMLTableSectionElement,
   React.HTMLAttributes<HTMLTableSectionElement>
 >(({ className, ...props }, ref) => (
-  <tbody
+  <FoundationsTableBody
     ref={ref}
-    className={cn("[&_tr:last-child]:border-0", className)}
+    className={cn("[&>tr:last-child>*]:border-b-0", className)}
     {...props}
   />
-))
-TableBody.displayName = "TableBody"
+));
+TableBody.displayName = "TableBody";
 
+// Foundations exposes no footer or caption primitive; retain their native tags.
 const TableFooter = React.forwardRef<
   HTMLTableSectionElement,
   React.HTMLAttributes<HTMLTableSectionElement>
@@ -61,55 +75,61 @@ const TableFooter = React.forwardRef<
   <tfoot
     ref={ref}
     className={cn(
-      "border-t bg-muted/50 font-medium last:[&>tr]:border-b-0",
+      "bg-background-subtle text-label-regular-sm [&>tr>*]:border-t [&>tr>*]:border-base [&>tr:last-child>*]:border-b-0",
       className
     )}
     {...props}
   />
-))
-TableFooter.displayName = "TableFooter"
+));
+TableFooter.displayName = "TableFooter";
 
 const TableRow = React.forwardRef<
   HTMLTableRowElement,
   React.HTMLAttributes<HTMLTableRowElement>
 >(({ className, ...props }, ref) => (
-  <tr
+  <FoundationsTableRow
     ref={ref}
     className={cn(
-      "border-b transition-colors hover:bg-muted/50 data-[state=selected]:bg-muted",
+      "transition-colors hover:bg-background-subtle data-[state=selected]:bg-background-subtle",
       className
     )}
     {...props}
   />
-))
-TableRow.displayName = "TableRow"
+));
+TableRow.displayName = "TableRow";
 
 const TableHead = React.forwardRef<
   HTMLTableCellElement,
   React.ThHTMLAttributes<HTMLTableCellElement>
->(({ className, ...props }, ref) => (
-  <th
-    ref={ref}
-    className={cn(
-      "h-12 px-4 text-left align-middle font-medium text-muted-foreground [&:has([role=checkbox])]:pr-0",
-      className
-    )}
-    {...props}
-  />
-))
-TableHead.displayName = "TableHead"
+>(({ align, className, ...props }, ref) => {
+  const classes = cn(
+    "align-middle text-label-semibold-sm text-secondary [&:has([role=checkbox])]:pr-0",
+    !className?.split(/\s+/).includes("truncate") && "whitespace-normal overflow-visible",
+    className
+  );
+  // The library narrows align; keep the existing native values without a cast.
+  if (align === "char" || align === "justify") {
+    return <th ref={ref} align={align} className={cn("nv-table-header-cell", classes)} {...props} />;
+  }
+  return <FoundationsTableHeaderCell ref={ref} align={align} className={classes} {...props} />;
+});
+TableHead.displayName = "TableHead";
 
 const TableCell = React.forwardRef<
   HTMLTableCellElement,
   React.TdHTMLAttributes<HTMLTableCellElement>
->(({ className, ...props }, ref) => (
-  <td
-    ref={ref}
-    className={cn("p-4 align-middle [&:has([role=checkbox])]:pr-0", className)}
-    {...props}
-  />
-))
-TableCell.displayName = "TableCell"
+>(({ align, className, ...props }, ref) => {
+  const classes = cn(
+    "align-middle [&:has([role=checkbox])]:pr-0",
+    !className?.split(/\s+/).includes("truncate") && "whitespace-normal overflow-visible",
+    className
+  );
+  if (align === "char" || align === "justify") {
+    return <td ref={ref} align={align} className={cn("nv-table-data-cell", classes)} {...props} />;
+  }
+  return <FoundationsTableDataCell ref={ref} align={align} className={classes} {...props} />;
+});
+TableCell.displayName = "TableCell";
 
 const TableCaption = React.forwardRef<
   HTMLTableCaptionElement,
@@ -117,11 +137,11 @@ const TableCaption = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <caption
     ref={ref}
-    className={cn("mt-4 text-sm text-muted-foreground", className)}
+    className={cn("mt-4 text-body-regular-md text-secondary", className)}
     {...props}
   />
-))
-TableCaption.displayName = "TableCaption"
+));
+TableCaption.displayName = "TableCaption";
 
 export {
   Table,
@@ -132,4 +152,4 @@ export {
   TableRow,
   TableCell,
   TableCaption,
-}
+};

@@ -15,7 +15,7 @@
  * limitations under the License.
  */
 import { expect } from "@playwright/test";
-import { test, TEST_TIMEOUT } from "./shared/utils";
+import { test } from "./shared/utils";
 import { Page } from "@playwright/test";
 
 const mockWorkflowWithUnreachableStages = {
@@ -306,7 +306,7 @@ test.describe("Stage List - UNREACHABLE State Filtering", () => {
     // Verify initial selection is on IN_PROGRESS stage
     await page.waitForTimeout(500);
     const initialRowClasses = await inProgressStageRow.getAttribute("class");
-    expect(initialRowClasses).toContain("bg-blue-100");
+    expect(initialRowClasses).toContain("bg-feedback-info");
 
     // Click on the Failed stage
     const failedStageCell = page.getByRole("cell", {
@@ -317,18 +317,18 @@ test.describe("Stage List - UNREACHABLE State Filtering", () => {
     // Wait for the selection to update
     await page.waitForTimeout(200);
 
-    // Verify that the clicked stage has the selected styling (blue background)
+    // Verify that the clicked stage has the selected styling
     const failedStageRow = page
       .getByRole("row")
       .filter({ has: failedStageCell });
     const failedRowClasses = await failedStageRow.getAttribute("class");
-    expect(failedRowClasses).toContain("bg-blue-100");
+    expect(failedRowClasses).toContain("bg-feedback-info");
 
     // Verify previous selection is no longer highlighted
     const inProgressRowClassesAfter = await inProgressStageRow.getAttribute(
       "class"
     );
-    expect(inProgressRowClassesAfter).not.toContain("bg-blue-100");
+    expect(inProgressRowClassesAfter).not.toContain("bg-feedback-info");
 
     // Click on the Complete stage
     const completeStageCell = page.getByRole("cell", {
@@ -344,11 +344,11 @@ test.describe("Stage List - UNREACHABLE State Filtering", () => {
       .getByRole("row")
       .filter({ has: completeStageCell });
     const completeRowClasses = await completeStageRow.getAttribute("class");
-    expect(completeRowClasses).toContain("bg-blue-100");
+    expect(completeRowClasses).toContain("bg-feedback-info");
 
     // Verify previous selection is no longer highlighted
     const failedRowClassesAfter = await failedStageRow.getAttribute("class");
-    expect(failedRowClassesAfter).not.toContain("bg-blue-100");
+    expect(failedRowClassesAfter).not.toContain("bg-feedback-info");
   });
 
   test("should correctly count only visible stages", async ({ page }) => {

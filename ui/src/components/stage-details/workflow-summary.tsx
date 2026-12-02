@@ -82,7 +82,7 @@ const WorkflowSummary: React.FC<WorkflowClientComponentProps> = ({
       <ul>
         {getSummaryData(workflow).map((item, index) => (
           <li key={index}>
-            <span className="font-semibold">{item.label}:</span> {item.value}
+            <span className="text-body-semibold-md">{item.label}:</span> {item.value}
           </li>
         ))}
       </ul>

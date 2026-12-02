@@ -197,7 +197,7 @@ const RjsfForm = ({ entry, form, searchParams }: WorkflowRjsfFormProps) => {
 /** Card chrome shared with the launcher's other states. */
 export const WorkflowRjsfForm = (props: WorkflowRjsfFormProps) => (
   <div className="flex items-center justify-center p-6">
-    <Card className="h-full w-full max-w-3xl border-2 shadow-md justify-center">
+    <Card className="h-full w-full max-w-3xl border-2 shadow-md justify-center border-base">
       <CardHeader>
         <CardTitle>{`New ${props.entry.display_name} Workflow`}</CardTitle>
       </CardHeader>

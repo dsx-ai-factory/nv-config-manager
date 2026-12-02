@@ -370,14 +370,14 @@ export const VariantRowsField = (props: FieldProps) => {
           Add Row
         </Button>
         {mode.description ? (
-          <p className="mt-1 text-sm text-muted-foreground">{mode.description}</p>
+          <p className="mt-1 text-body-regular-md text-secondary">{mode.description}</p>
         ) : null}
       </div>
 
       {config.warning ? (
         <div
           role="alert"
-          className="rounded-md border border-destructive/50 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+          className="rounded-md border border-feedback-danger bg-feedback-danger px-3 py-2 text-body-regular-md text-primary"
         >
           {config.warning}
         </div>

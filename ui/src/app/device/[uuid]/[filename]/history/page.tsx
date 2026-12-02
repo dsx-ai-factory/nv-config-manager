@@ -56,14 +56,14 @@ function DiffViewer({
 
   if (files.length === 0) {
     return (
-      <div className="p-4 text-center text-muted-foreground">
+      <div className="p-4 text-center text-secondary">
         No differences to display
       </div>
     );
   }
 
   return (
-    <div className={`border rounded-lg overflow-hidden ${currentTheme === "dark" ? "diff-dark" : "diff-light"}`}>
+    <div className={`border rounded-lg overflow-hidden border-base ${currentTheme === "dark" ? "diff-dark" : "diff-light"}`}>
       {files.map((file) => (
         <div key={`${file.oldPath ?? ""}-${file.newPath ?? ""}-${file.type}`}>
           <Diff
@@ -116,9 +116,9 @@ export default function ConfigHistoryPage({
   if (error) {
     return (
       <div className="container py-6">
-        <Card className="border-destructive">
+        <Card className="border-feedback-danger">
           <CardHeader>
-            <CardTitle className="text-destructive">Error Loading History</CardTitle>
+            <CardTitle className="text-feedback-danger">Error Loading History</CardTitle>
           </CardHeader>
         </Card>
       </div>
@@ -172,11 +172,11 @@ export default function ConfigHistoryPage({
               </Link>
             </Button>
           </div>
-          <h1 className="text-3xl font-bold tracking-tight">
+          <h1 className="text-display-lg">
             Version History: {decodedFilename}
           </h1>
           {device && (
-            <p className="text-muted-foreground mt-2">
+            <p className="text-secondary mt-2">
               {device.name} - {device.site}
             </p>
           )}
@@ -185,7 +185,7 @@ export default function ConfigHistoryPage({
         <TooltipProvider>
           <Tooltip>
             <TooltipTrigger asChild>
-              <span className="inline-flex w-fit cursor-help items-center gap-1.5 text-sm text-muted-foreground">
+              <span className="inline-flex w-fit cursor-help items-center gap-1.5 text-body-regular-md text-secondary">
                 <Info className="h-4 w-4" />
                 Stored versions, not a live device diff
               </span>
@@ -211,7 +211,7 @@ export default function ConfigHistoryPage({
               <CardHeader>
                 <CardTitle>All Versions</CardTitle>
                 {selectedVersions[0] !== null && selectedVersions[1] === null && (
-                  <p className="text-sm text-muted-foreground">
+                  <p className="text-body-regular-md text-secondary">
                     Selected v{selectedVersions[0]}. Select another version to compare.
                     <Button 
                       variant="link" 
@@ -243,7 +243,7 @@ export default function ConfigHistoryPage({
                           key={version.version}
                           className={
                             selectedVersions.includes(version.version)
-                              ? "bg-muted"
+                              ? "bg-background-subtle"
                               : ""
                           }
                         >
@@ -272,18 +272,18 @@ export default function ConfigHistoryPage({
                               </Badge>
                             </Link>
                           </TableCell>
-                          <TableCell className="text-sm">{version.author}</TableCell>
-                          <TableCell className="text-sm">
+                          <TableCell className="text-body-regular-md">{version.author}</TableCell>
+                          <TableCell className="text-body-regular-md">
                             <div>{formatDate(version.created_at)}</div>
-                            <div className="text-xs text-muted-foreground">
+                            <div className="text-body-regular-sm text-secondary">
                               {formatRelativeTime(version.created_at)}
                             </div>
                           </TableCell>
-                          <TableCell className="text-sm max-w-md truncate">
+                          <TableCell className="text-body-regular-md max-w-md truncate">
                             {version.commit_message}
                           </TableCell>
                           <TableCell>
-                            <code className="text-xs bg-muted px-1 py-0.5 rounded-[0.25rem]">
+                            <code className="text-mono-sm bg-background-subtle px-1 py-0.5 rounded-[0.25rem]">
                               {version.content_hash.substring(0, 8)}
                             </code>
                           </TableCell>
@@ -292,7 +292,7 @@ export default function ConfigHistoryPage({
                     </TableBody>
                   </Table>
                 ) : (
-                  <p className="text-center text-muted-foreground py-8">
+                  <p className="text-center text-secondary py-8">
                     No version history available
                   </p>
                 )}
@@ -310,24 +310,24 @@ export default function ConfigHistoryPage({
                   <CardContent>
                     <div className="grid grid-cols-4 gap-4 text-center">
                       <div>
-                        <div className="text-2xl font-bold">{diffData.diff_stats.from_lines}</div>
-                        <div className="text-sm text-muted-foreground">Old Lines</div>
+                        <div className="text-body-bold-2xl">{diffData.diff_stats.from_lines}</div>
+                        <div className="text-body-regular-md text-secondary">Old Lines</div>
                       </div>
                       <div>
-                        <div className="text-2xl font-bold">{diffData.diff_stats.to_lines}</div>
-                        <div className="text-sm text-muted-foreground">New Lines</div>
+                        <div className="text-body-bold-2xl">{diffData.diff_stats.to_lines}</div>
+                        <div className="text-body-regular-md text-secondary">New Lines</div>
                       </div>
                       <div>
-                        <div className="text-2xl font-bold text-green-600">
+                        <div className="text-body-bold-2xl text-feedback-success">
                           +{diffData.diff_stats.additions}
                         </div>
-                        <div className="text-sm text-muted-foreground">Additions</div>
+                        <div className="text-body-regular-md text-secondary">Additions</div>
                       </div>
                       <div>
-                        <div className="text-2xl font-bold text-red-600">
+                        <div className="text-body-bold-2xl text-feedback-danger">
                           -{diffData.diff_stats.deletions}
                         </div>
-                        <div className="text-sm text-muted-foreground">Deletions</div>
+                        <div className="text-body-regular-md text-secondary">Deletions</div>
                       </div>
                     </div>
                   </CardContent>

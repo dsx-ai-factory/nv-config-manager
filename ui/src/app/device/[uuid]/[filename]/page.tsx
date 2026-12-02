@@ -59,9 +59,9 @@ export default function ConfigFilePage({
   if (error) {
     return (
       <div className="container py-6">
-        <Card className="border-destructive">
+        <Card className="border-feedback-danger">
           <CardHeader>
-            <CardTitle className="text-destructive">Error Loading Config</CardTitle>
+            <CardTitle className="text-feedback-danger">Error Loading Config</CardTitle>
             <CardDescription>{error.message}</CardDescription>
           </CardHeader>
         </Card>
@@ -95,12 +95,12 @@ export default function ConfigFilePage({
           </div>
           <div className="flex items-center justify-between">
             <div>
-              <h1 className="text-3xl font-bold tracking-tight flex items-center gap-2">
+              <h1 className="text-display-lg flex items-center gap-2">
                 <FileText className="h-8 w-8" />
                 {decodedFilename}
               </h1>
               {config.device && (
-                <p className="text-muted-foreground mt-2">
+                <p className="text-secondary mt-2">
                   {config.device.name} - {config.device.site}
                 </p>
               )}
@@ -146,7 +146,7 @@ export default function ConfigFilePage({
             <CardTitle>File Metadata</CardTitle>
             {isViewingHistoricVersion && (
               <CardDescription className="flex items-center gap-2">
-                <Badge variant="outline" className="text-amber-600 border-amber-600">
+                <Badge variant="outline" className="text-feedback-warning border-feedback-warning">
                   Viewing Historic Version
                 </Badge>
               </CardDescription>
@@ -155,29 +155,29 @@ export default function ConfigFilePage({
           <CardContent>
             <div className="grid gap-4 md:grid-cols-2">
               <div>
-                <span className="text-sm text-muted-foreground">Version:</span>{" "}
+                <span className="text-body-regular-md text-secondary">Version:</span>{" "}
                 <Badge variant={isViewingHistoricVersion ? "outline" : "secondary"}>v{config.version}</Badge>
-                {isLatestVersion && <span className="text-xs text-muted-foreground ml-2">(latest)</span>}
+                {isLatestVersion && <span className="text-body-regular-sm text-secondary ml-2">(latest)</span>}
               </div>
               <div>
-                <span className="text-sm text-muted-foreground">Author:</span>{" "}
-                <span className="text-sm">{config.author}</span>
+                <span className="text-body-regular-md text-secondary">Author:</span>{" "}
+                <span className="text-body-regular-md">{config.author}</span>
               </div>
               <div>
-                <span className="text-sm text-muted-foreground">Modified:</span>{" "}
-                <span className="text-sm">{formatDate(config.created_at)}</span>
+                <span className="text-body-regular-md text-secondary">Modified:</span>{" "}
+                <span className="text-body-regular-md">{formatDate(config.created_at)}</span>
               </div>
               <div>
-                <span className="text-sm text-muted-foreground">Hash:</span>{" "}
-                <code className="text-xs bg-muted px-1 py-0.5 rounded-[0.25rem]">
+                <span className="text-body-regular-md text-secondary">Hash:</span>{" "}
+                <code className="text-mono-sm bg-background-subtle px-1 py-0.5 rounded-[0.25rem]">
                   {config.content_hash.substring(0, 12)}...
                 </code>
               </div>
             </div>
             {config.commit_message && (
               <div className="mt-4">
-                <span className="text-sm text-muted-foreground">Commit Message:</span>
-                <p className="text-sm mt-1 bg-muted p-2 rounded-[0.25rem]">
+                <span className="text-body-regular-md text-secondary">Commit Message:</span>
+                <p className="text-body-regular-md mt-1 bg-background-subtle p-2 rounded-[0.25rem]">
                   {config.commit_message}
                 </p>
               </div>

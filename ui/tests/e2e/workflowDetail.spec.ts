@@ -216,7 +216,8 @@ test.describe("Workflow Detail Page", () => {
     // Check for action buttons
     const tryAgainButton = page.getByRole("button", { name: "Try Again" });
     await expect(tryAgainButton).toBeVisible();
-    await expect(tryAgainButton).toHaveClass(/bg-primary/);
+    await expect(tryAgainButton).toHaveClass(/nv-button--kind-primary/);
+    await expect(tryAgainButton).toHaveClass(/nv-button--color-brand/);
 
     // Check for workflows link
     const workflowsLink = page.getByRole("link", { name: "Go to Workflows" });
@@ -452,11 +453,11 @@ test.describe("Workflow Detail Page", () => {
     let retryCalled = false;
     let fetches = 0;
 
-    // Freeze page timers so SWR's periodic refresh never runs; any later fetch must
-    // come from the 409 handler.
+    // Install the clock before navigation, allowing initial React hydration to run.
+    // Freeze polling after the retry control mounts; subsequent fetches must come
+    // from the 409 handler rather than SWR's periodic refresh.
     const frozenAt = new Date("2026-01-01T00:00:00Z");
     await page.clock.install({ time: frozenAt });
-    await page.clock.pauseAt(frozenAt);
 
     await page.route(`**/v1/workflow/${workflowId}`, async (route) => {
       fetches += 1;
@@ -490,6 +491,7 @@ test.describe("Workflow Detail Page", () => {
     await page.goto(`/workflows/${workflowId}`);
     const retry = page.getByRole("button", { name: "Retry" });
     await expect(retry).toBeVisible();
+    await page.clock.pauseAt(await page.evaluate(() => Date.now()) + 1000);
     const fetchesBeforeRetry = fetches;
     await retry.click();
 

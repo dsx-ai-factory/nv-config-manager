@@ -16,27 +16,31 @@
  * limitations under the License.
  */
 
-import * as React from "react"
-import * as LabelPrimitive from "@radix-ui/react-label"
-import { cva, type VariantProps } from "class-variance-authority"
+import * as React from "react";
+import { Label as FoundationsLabel } from "@nvidia/foundations-react-core/Label";
 
-import { cn } from "@/lib/utils"
+import { cn } from "@/lib/utils";
 
-const labelVariants = cva(
-  "text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70"
-)
+type LabelProps = React.ComponentPropsWithoutRef<"label"> & {
+  asChild?: boolean;
+};
 
-const Label = React.forwardRef<
-  React.ElementRef<typeof LabelPrimitive.Root>,
-  React.ComponentPropsWithoutRef<typeof LabelPrimitive.Root> &
-    VariantProps<typeof labelVariants>
->(({ className, ...props }, ref) => (
-  <LabelPrimitive.Root
-    ref={ref}
-    className={cn(labelVariants(), className)}
-    {...props}
-  />
-))
-Label.displayName = LabelPrimitive.Root.displayName
+const Label = React.forwardRef<HTMLLabelElement, LabelProps>(
+  ({ className, onMouseDown, ...props }, ref) => (
+    <FoundationsLabel
+      {...props}
+      ref={ref}
+      required={false}
+      className={cn("peer-disabled:cursor-not-allowed peer-disabled:opacity-70", className)}
+      onMouseDown={(event) => {
+        // Keep Radix's double-click selection guard without blocking nested controls.
+        if ((event.target as HTMLElement).closest("button, input, select, textarea")) return;
+        onMouseDown?.(event);
+        if (!event.defaultPrevented && event.detail > 1) event.preventDefault();
+      }}
+    />
+  )
+);
+Label.displayName = "Label";
 
-export { Label }
+export { Label };

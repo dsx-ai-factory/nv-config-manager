@@ -70,7 +70,7 @@ const WorkflowLauncherEntry = ({
   return permission.allowed ? (
     <Link
       href={item.href}
-      className="flex rounded-sm border-none px-3 py-2 hover:border-none hover:bg-accent hover:text-accent-foreground"
+      className="flex rounded-sm border-none px-3 py-2 hover:border-none hover:bg-interaction-hover hover:text-primary"
       onClick={onSelect}
       prefetch={false}
       onNavigate={() => {
@@ -91,7 +91,7 @@ const WorkflowLauncherEntry = ({
             aria-disabled="true"
             className={cn(
               "flex w-full cursor-not-allowed rounded-sm border-none bg-transparent px-3 py-2 text-left opacity-50",
-              "hover:border-none hover:bg-accent hover:text-accent-foreground"
+              "hover:border-none hover:bg-interaction-hover hover:text-primary"
             )}
             type="button"
           >
@@ -143,7 +143,7 @@ const NewWorkflowChooser = () => {
           {sections.map((section) => (
             <Fragment key={section.group}>
               {showSectionHeadings && (
-                <div className="px-3 pb-1 pt-2 text-xs font-medium text-muted-foreground">
+                <div className="px-3 pb-1 pt-2 text-body-regular-sm text-secondary">
                   {section.group}
                 </div>
               )}
@@ -186,16 +186,20 @@ const UserRolesMenu = () => {
           <UserCircle size={24} />
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-80">
+      <PopoverContent
+        align="end"
+        aria-label="User roles"
+        className="w-80"
+      >
         <div className="space-y-legacy-4">
           <div className="space-y-legacy-1">
-            <div className="text-xs font-medium text-muted-foreground">
+            <div className="text-body-regular-sm text-secondary">
               Username
             </div>
-            <div className="break-all text-sm font-medium">{username}</div>
+            <div className="break-all text-body-regular-md">{username}</div>
           </div>
           <div className="space-y-legacy-2">
-            <div className="text-xs font-medium text-muted-foreground">
+            <div className="text-body-regular-sm text-secondary">
               Roles
             </div>
             <div className="flex flex-wrap gap-2">
@@ -206,7 +210,7 @@ const UserRolesMenu = () => {
                   </Badge>
                 ))
               ) : (
-                <span className="text-sm text-muted-foreground">No roles</span>
+                <span className="text-body-regular-md text-secondary">No roles</span>
               )}
             </div>
           </div>
@@ -228,7 +232,7 @@ const UserRolesMenu = () => {
 
 export function SiteHeader() {
   return (
-    <header className="bg-background sticky top-0 z-40 w-full border-b">
+    <header className="bg-surface-navigation sticky top-0 z-40 w-full border-b border-base">
       <div className="container flex h-16 items-center space-x-legacy-4 sm:justify-between sm:space-x-legacy-0">
         <MainNav items={siteConfig.mainNav} />
         <div className="flex flex-1 items-center justify-end space-x-legacy-4">

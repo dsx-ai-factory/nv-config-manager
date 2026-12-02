@@ -401,7 +401,7 @@ export const WorkflowClientComponent: React.FC<
     } else if (state == "FAILED") {
       if (!stage!.retryable || workflow.status !== "RUNNING") {
         return (
-          <span className="text-sm text-muted-foreground">
+          <span className="text-body-regular-md text-secondary">
             This failed stage cannot be retried.
           </span>
         );
@@ -420,11 +420,11 @@ export const WorkflowClientComponent: React.FC<
       <ResizablePanelGroup className="h-full" direction="horizontal">
         <ResizablePanel defaultSize={25} className="flex flex-col">
           <div className="flex flex-col items-center my-3 shrink-0">
-            <h1 className="text-center font-semibold text-2xl">
+            <h1 className="text-center text-display-lg">
               Workflow Details
             </h1>
             {workflow.workflow_type && (
-              <h2 className="text-center text-lg text-muted-foreground">
+              <h2 className="text-center text-title-md text-secondary">
                 {workflow.workflow_type}
               </h2>
             )}
@@ -447,12 +447,12 @@ export const WorkflowClientComponent: React.FC<
                   {isTerminating ? <LoadingSpinner /> : "Terminate"}
                 </Button>
                 {terminateOutcome === "success" && (
-                  <span className="text-sm text-red-600">
+                  <span className="text-body-regular-md text-feedback-danger">
                     Workflow was successfully terminated.
                   </span>
                 )}
                 {terminateOutcome === "failed" && (
-                  <span className="text-sm text-red-600">
+                  <span className="text-body-regular-md text-feedback-danger">
                     Terminate failed. Check logs for details.
                   </span>
                 )}
@@ -461,7 +461,7 @@ export const WorkflowClientComponent: React.FC<
           </div>
           <WorkflowSummary workflow={workflow} />
           <div className="flex flex-col items-center overflow-hidden flex-1 mt-4">
-            <span className="font-bold text-lg mb-2 shrink-0">Stages</span>
+            <span className="text-body-bold-lg mb-2 shrink-0">Stages</span>
             <div className="w-full overflow-y-auto">
               <StagesList
                 stages={visibleStages}
@@ -497,7 +497,7 @@ export const WorkflowClientComponent: React.FC<
                 </CardHeader>
                 <CardContent>
                   <>
-                    <span className="font-bold">Description:</span>
+                    <span className="text-body-bold-md">Description:</span>
                     <span className="ml-2">{stage.description}</span>
                   </>
                   <Accordion type="multiple" defaultValue={["item-2"]}>
@@ -553,14 +553,14 @@ export const WorkflowClientComponent: React.FC<
             ) : (
               <Card className="w-full h-fit">
                 <CardContent className="flex flex-col items-center justify-center py-16 px-6 space-y-legacy-4">
-                  <div className="rounded-full bg-muted p-4">
-                    <Layers className="h-8 w-8 text-muted-foreground" />
+                  <div className="rounded-full bg-background-subtle p-4">
+                    <Layers className="h-8 w-8 text-secondary" />
                   </div>
                   <div className="text-center space-y-legacy-2">
-                    <h3 className="text-lg font-semibold text-foreground">
+                    <h3 className="text-title-md text-primary">
                       No Stages Available
                     </h3>
-                    <p className="text-sm text-muted-foreground max-w-sm">
+                    <p className="text-body-regular-md text-secondary max-w-sm">
                       All workflow stages are currently unreachable.
                     </p>
                   </div>
@@ -576,7 +576,7 @@ export const WorkflowClientComponent: React.FC<
             <DialogTitle>Terminate Workflow?</DialogTitle>
             <DialogDescription>
               This will terminate {workflow.workflow_type || "this workflow"}{" "}
-              <span className="font-semibold text-foreground">{workflow.id}</span>.
+              <span className="text-body-semibold-md text-primary">{workflow.id}</span>.
               Current status: {workflow.status}. This action cannot be undone.
             </DialogDescription>
           </DialogHeader>

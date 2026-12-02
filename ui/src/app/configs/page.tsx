@@ -172,8 +172,8 @@ export default function ConfigsPage() {
     <div className="container py-6">
       <div className="flex flex-col gap-6">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight">Device Configurations</h1>
-          <p className="text-muted-foreground mt-2">
+          <h1 className="text-display-lg">Device Configurations</h1>
+          <p className="text-secondary mt-2">
             Search and browse device configuration files
           </p>
         </div>
@@ -202,7 +202,7 @@ export default function ConfigsPage() {
                       checked={showInactive}
                       onCheckedChange={setShowInactive}
                     />
-                    <Label htmlFor="show-inactive" className="text-sm whitespace-nowrap cursor-pointer">
+                    <Label htmlFor="show-inactive" className="text-label-regular-sm whitespace-nowrap cursor-pointer">
                       Show inactive devices
                     </Label>
                   </div>
@@ -210,7 +210,7 @@ export default function ConfigsPage() {
               </CardHeader>
               <CardContent>
                 <div className="relative">
-                  <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                  <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-secondary" />
                   <Input
                     placeholder="Start typing to search devices..."
                     value={searchQuery}
@@ -223,9 +223,9 @@ export default function ConfigsPage() {
 
         {/* Error State */}
         {error && (
-          <Card className="border-destructive">
+          <Card className="border-feedback-danger">
             <CardHeader>
-              <CardTitle className="text-destructive">Error</CardTitle>
+              <CardTitle className="text-feedback-danger">Error</CardTitle>
               <CardDescription>{error}</CardDescription>
             </CardHeader>
           </Card>
@@ -265,14 +265,14 @@ export default function ConfigsPage() {
               </div>
             )}
             {!isLoading && filteredDevices.length === 0 && (
-              <div className="text-center py-8 text-muted-foreground">
+              <div className="text-center py-8 text-secondary">
                 {searchQuery 
                   ? `No devices found matching "${searchQuery}"`
                   : "No devices found"}
               </div>
             )}
             {!isLoading && filteredDevices.length > 0 && (
-              <div className="rounded-md border">
+              <div className="rounded-md border border-base">
                 <Table>
                   <TableHeader>
                     <TableRow>
@@ -290,7 +290,7 @@ export default function ConfigsPage() {
                     {filteredDevices.map((device) => (
                       <TableRow
                         key={device.uuid}
-                        className={`group cursor-pointer hover:bg-muted/50 ${!device.active ? "opacity-60" : ""}`}
+                        className={`group cursor-pointer hover:bg-background-subtle ${!device.active ? "opacity-60" : ""}`}
                         onClick={(e) => {
                           // The name and chevron links and the delete button handle their own clicks,
                           // and a click that ends a text selection is left for copying.
@@ -307,12 +307,12 @@ export default function ConfigsPage() {
                           <div className="flex items-center gap-2">
                             <Link 
                               href={`/device/${device.uuid}?file_type=${fileType}`}
-                              className="font-medium hover:underline"
+                              className="text-body-regular-md hover:underline"
                             >
                               {device.name}
                             </Link>
                             {!device.active && (
-                              <Badge variant="secondary" className="text-xs">
+                              <Badge variant="secondary" className="text-body-regular-sm">
                                 Inactive
                               </Badge>
                             )}
@@ -321,25 +321,25 @@ export default function ConfigsPage() {
                         <TableCell>
                           <Badge variant="outline">{device.site}</Badge>
                         </TableCell>
-                        <TableCell className="text-sm text-muted-foreground">
+                        <TableCell className="text-body-regular-md text-secondary">
                           {formatRelativeTime(device.latest_update)}
                         </TableCell>
-                        <TableCell className="text-sm">
+                        <TableCell className="text-body-regular-md">
                           {device.latest_author}
                         </TableCell>
-                        <TableCell className="text-sm text-muted-foreground max-w-md truncate">
+                        <TableCell className="text-body-regular-md text-secondary max-w-md truncate">
                           {device.latest_message}
                         </TableCell>
                         <TableCell>
                           <div className="flex items-center gap-1">
                             <Link href={`/device/${device.uuid}?file_type=${fileType}`} className="border-b-0!">
-                              <ChevronRight className="h-4 w-4 text-muted-foreground group-hover:text-foreground" />
+                              <ChevronRight className="h-4 w-4 text-secondary group-hover:text-primary" />
                             </Link>
                             {!device.active && (
                               <Button
                                 variant="ghost"
                                 size="icon"
-                                className="h-8 w-8 text-destructive hover:text-destructive"
+                                className="h-8 w-8 text-feedback-danger hover:text-feedback-danger"
                                 onClick={(e) => {
                                   e.preventDefault();
                                   setDeleteTarget(device);
@@ -369,7 +369,7 @@ export default function ConfigsPage() {
             <DialogTitle>Permanently Delete Device Configs?</DialogTitle>
             <DialogDescription>
               This will permanently delete all configuration files and version history for{" "}
-              <span className="font-semibold text-foreground">{deleteTarget?.name}</span>.
+              <span className="text-body-semibold-md text-primary">{deleteTarget?.name}</span>.
               This action cannot be undone.
             </DialogDescription>
           </DialogHeader>

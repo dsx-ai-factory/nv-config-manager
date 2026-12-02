@@ -365,12 +365,12 @@ test.describe("New SpX Overlay Deletion Workflow - Standard Tests", () => {
     await page.getByRole("button", { name: "Submit" }).click();
 
     // NOTE: While not ideal, firefox has a weird bug where the toast notification is not visible unless we force a viewport adjustment.
-    const errorTitle = page.locator("div.text-sm.font-semibold", {
-      hasText: "Workflow Failed",
-    });
-    const errorMessage = page.locator("div.text-sm.opacity-90", {
-      hasText: "Forbidden: You do not have permission to run this workflow",
-    });
+    const notifications = page.getByRole("region", { name: "Notifications (F8)", exact: true });
+    const errorTitle = notifications.getByText("Workflow Failed", { exact: true });
+    const errorMessage = notifications.getByText(
+      "Forbidden: You do not have permission to run this workflow",
+      { exact: true }
+    );
 
     await expect(errorTitle).toHaveText("Workflow Failed", {
       timeout: TEST_TIMEOUT,

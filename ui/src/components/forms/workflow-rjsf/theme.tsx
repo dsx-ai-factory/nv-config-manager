@@ -83,7 +83,7 @@ const Muted = ({
   id?: string;
   children: React.ReactNode;
 }) => (
-  <p id={id} className="text-sm text-muted-foreground">
+  <p id={id} className="text-body-regular-md text-secondary">
     {children}
   </p>
 );
@@ -164,7 +164,7 @@ const FieldErrorTemplate = ({
   errors && errors.length > 0 ? (
     <div id={`${fieldPathId.$id}__error`} className="space-y-legacy-1">
       {errors.map((error, index) => (
-        <p key={index} className="text-sm font-medium text-destructive">
+        <p key={index} className="text-body-regular-md text-feedback-danger">
           {error}
         </p>
       ))}
@@ -183,12 +183,12 @@ const FieldHelpTemplate = ({
   if (!help) return null;
   const variant = uiSchema?.["ui:helpVariant"];
   const variantClasses = {
-    info: "border-blue-500/50 bg-blue-500/10 text-blue-700 dark:text-blue-300",
+    info: "border-feedback-info bg-feedback-info text-primary",
     success:
-      "border-emerald-500/50 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
+      "border-feedback-success bg-feedback-success text-primary",
     warning:
-      "border-amber-500/50 bg-amber-500/10 text-amber-700 dark:text-amber-300",
-    destructive: "border-destructive/50 bg-destructive/10 text-destructive",
+      "border-feedback-warning bg-feedback-warning text-primary",
+    destructive: "border-feedback-danger bg-feedback-danger text-primary",
   } as const;
   const classes =
     typeof variant === "string"
@@ -199,7 +199,7 @@ const FieldHelpTemplate = ({
       <div
         id={`${fieldPathId.$id}__help`}
         role="alert"
-        className={`rounded-md border px-3 py-2 text-sm ${classes}`}
+        className={`rounded-md border px-3 py-2 text-body-regular-md ${classes}`}
       >
         {help}
       </div>
@@ -227,9 +227,9 @@ const ObjectFieldTemplate = ({
     registry.globalUiOptions
   );
   return (
-    <fieldset className="space-y-legacy-6 rounded-md border p-4">
+    <fieldset className="space-y-legacy-6 rounded-md border p-4 border-base">
       {title ? (
-        <legend className="px-1 text-sm font-semibold">{title}</legend>
+        <legend className="px-1 text-label-semibold-sm">{title}</legend>
       ) : null}
       {description ? <Muted>{description}</Muted> : null}
       {body}
@@ -438,7 +438,7 @@ const CheckboxWidget = ({
         aria-describedby={ariaDescribedByIds(id)}
         onCheckedChange={(checked) => onChange(checked === true)}
       />
-      <div className="space-y-legacy-1 leading-none">
+      <div className="space-y-legacy-1">
         <Label htmlFor={id}>{label}</Label>
         {description ? (
           <Muted id={descriptionId(id)}>{description}</Muted>

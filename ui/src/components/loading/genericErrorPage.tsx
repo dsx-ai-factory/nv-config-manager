@@ -75,15 +75,15 @@ export function ErrorPage({
   return (
     <div className="flex h-[calc(100vh-4rem)] items-center justify-center p-5 w-full">
       <div className="text-center">
-        <div className="inline-flex rounded-full bg-red-100 p-4">
-          <div className="rounded-full stroke-red-600 bg-red-200 p-4">
-            <AlertCircle className="w-16 h-16 text-red-600" />
+        <div className="inline-flex rounded-full bg-feedback-danger p-4">
+          <div className="rounded-full bg-feedback-danger p-4">
+            <AlertCircle className="w-16 h-16 text-primary" />
           </div>
         </div>
-        <h1 className="mt-5 text-[36px] font-bold text-slate-800 lg:text-[50px]">
+        <h1 className="mt-5 text-display-lg text-primary">
           {error.status} - {error.title}
         </h1>
-        <p className="text-slate-600 mt-5 lg:text-lg">{error.message}</p>
+        <p className="text-secondary mt-5 lg:text-body-regular-lg">{error.message}</p>
         <div className="mt-8 flex items-center justify-center gap-4">
           {showBackButton && (
             <Button

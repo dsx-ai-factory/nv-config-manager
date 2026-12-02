@@ -130,7 +130,7 @@ function FilterValueIcon({
   return (
     <Link
       aria-label={ariaLabel}
-      className="relative -top-1 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-sm border-b-0! align-super text-muted-foreground no-underline hover:border-b-0! hover:bg-accent hover:text-accent-foreground hover:no-underline focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring"
+      className="relative -top-1 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-sm border-b-0! align-super text-secondary no-underline hover:border-b-0! hover:bg-interaction-hover hover:text-primary hover:no-underline focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-[var(--border-color-brand)]"
       href={filterHref(searchParams, param, value)}
       title={ariaLabel}
     >
@@ -193,12 +193,12 @@ function WorkflowDateTimeCell({
 
   return (
     <time
-      className="block leading-tight"
+      className="block"
       dateTime={value}
       title={date.toLocaleString()}
     >
       <span className="block whitespace-nowrap">{dateText}</span>
-      <span className="block whitespace-nowrap text-xs text-muted-foreground">
+      <span className="block whitespace-nowrap text-body-regular-sm text-secondary">
         {timeText}
       </span>
     </time>

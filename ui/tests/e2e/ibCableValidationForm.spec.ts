@@ -138,7 +138,10 @@ test.describe("InfiniBand Cable Validation Form", () => {
     await choose(page, SELECT_DEVICE, forbiddenUfm.name);
     await pickSwitches(page, forbiddenSwitch.name);
     await submit(page);
-    await expectFailureToast(page, "Forbidden: You do not have permission");
+    await expectFailureToast(
+      page,
+      "Forbidden: You do not have permission to use this UFM device"
+    );
   });
 
   test("shows a 422 on a switch item inline", async ({ page }) => {

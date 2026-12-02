@@ -97,19 +97,22 @@ export const expectWorkflowDetails = (page: Page) =>
 
 /** The generic failure toast (non-validation errors). */
 export const expectFailureToast = async (page: Page, message: string) => {
+  const notifications = page.getByRole("region", { name: "Notifications (F8)", exact: true });
   await expect(
-    page.locator("div.text-sm.font-semibold", { hasText: "Workflow Failed" })
+    notifications.getByText("Workflow Failed", { exact: true })
   ).toBeVisible({
     timeout: TEST_TIMEOUT,
   });
   await expect(
-    page.locator("div.text-sm.opacity-90", { hasText: message })
+    notifications.getByText(message, { exact: true })
   ).toBeVisible();
 };
 
 export const noFailureToast = (page: Page) =>
   expect(
-    page.locator("div.text-sm.font-semibold", { hasText: "Workflow Failed" })
+    page
+      .getByRole("region", { name: "Notifications (F8)", exact: true })
+      .getByText("Workflow Failed", { exact: true })
   ).toHaveCount(0);
 
 /** The form-level error box (422 errors no field owns). */

@@ -330,9 +330,9 @@ describe("initial state and RJSF agreement", () => {
       "This workflow is destructive. It will replace all existing configuration on " +
         "the device with the intended configuration."
     );
-    expect(warning.className).toContain("border-destructive/50");
-    expect(warning.className).toContain("bg-destructive/10");
-    expect(warning.className).toContain("text-destructive");
+    expect(warning.className).toContain("border-feedback-danger");
+    expect(warning.className).toContain("bg-feedback-danger");
+    expect(warning.className).toContain("text-primary");
     expect(warning.parentElement?.textContent).toContain("Device");
 
     cleanup();
@@ -340,8 +340,8 @@ describe("initial state and RJSF agreement", () => {
     expect(screen.queryByRole("alert")).toBeNull();
     const help = screen.getByText(/Rollback if device becomes unreachable/);
     expect(help.tagName).toBe("P");
-    expect(help.className).toContain("text-sm");
-    expect(help.className).toContain("text-muted-foreground");
+    expect(help.className).toContain("text-body-regular-md");
+    expect(help.className).toContain("text-secondary");
     const label = screen.getByText("Use commit-confirm", {
       selector: "label",
     });
@@ -349,11 +349,11 @@ describe("initial state and RJSF agreement", () => {
   });
 
   it.each([
-    ["info", "border-blue-500/50", "text-blue-700"],
-    ["success", "border-emerald-500/50", "text-emerald-700"],
-    ["warning", "border-amber-500/50", "text-amber-700"],
-    ["destructive", "border-destructive/50", "text-destructive"],
-  ])("renders the %s help variant", async (variant, border, text) => {
+    ["info", "border-feedback-info", "bg-feedback-info"],
+    ["success", "border-feedback-success", "bg-feedback-success"],
+    ["warning", "border-feedback-warning", "bg-feedback-warning"],
+    ["destructive", "border-feedback-danger", "bg-feedback-danger"],
+  ])("renders the %s help variant", async (variant, border, background) => {
     const form = structuredClone(WORKFLOW_FORM_FIXTURES.DeployWorkflow);
     const help = form.ui_schema.commit_confirm as Record<string, unknown>;
     help["ui:helpVariant"] = variant;
@@ -363,7 +363,8 @@ describe("initial state and RJSF agreement", () => {
 
     const alert = screen.getByRole("alert");
     expect(alert.className).toContain(border);
-    expect(alert.className).toContain(text);
+    expect(alert.className).toContain(background);
+    expect(alert.className).toContain("text-primary");
   });
 
   it("starts a required minItems list as an empty list", async () => {

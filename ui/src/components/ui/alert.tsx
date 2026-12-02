@@ -1,3 +1,5 @@
+"use client";
+
 /*
  * SPDX-FileCopyrightText: Copyright (c) 2024-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
  * SPDX-License-Identifier: Apache-2.0
@@ -15,50 +17,49 @@
  * limitations under the License.
  */
 import * as React from "react"
-import { cva, type VariantProps } from "class-variance-authority"
+import { BannerRoot, BannerLayout, BannerContent, BannerHeader, BannerHeading } from "@nvidia/foundations-react-core/Banner"
 
 import { cn } from "@/lib/utils"
 
-const alertVariants = cva(
-  "relative w-full rounded-lg border p-4 [&>svg~*]:pl-7 [&>svg+div]:translate-y-[-3px] [&>svg]:absolute [&>svg]:left-4 [&>svg]:top-4 [&>svg]:text-foreground",
-  {
-    variants: {
-      variant: {
-        default: "bg-background text-foreground",
-        destructive:
-          "border-destructive/50 text-destructive dark:border-destructive [&>svg]:text-destructive",
-      },
-    },
-    defaultVariants: {
-      variant: "default",
-    },
-  }
-)
+type AlertProps = React.HTMLAttributes<HTMLDivElement> & {
+  variant?: "default" | "destructive" | null;
+};
 
-const Alert = React.forwardRef<
-  HTMLDivElement,
-  React.HTMLAttributes<HTMLDivElement> & VariantProps<typeof alertVariants>
->(({ className, variant, ...props }, ref) => (
-  <div
-    ref={ref}
-    role="alert"
-    className={cn(alertVariants({ variant }), className)}
-    {...props}
-  />
-))
+const Alert = React.forwardRef<HTMLDivElement, AlertProps>(
+  ({ className, variant, children, ...props }, ref) => (
+    <BannerRoot
+      ref={ref}
+      role="alert"
+      kind="inline"
+      status={variant === "destructive" ? "error" : "info"}
+      className={cn("w-full", className)}
+      {...props}
+    >
+      <BannerLayout>
+        <BannerContent>
+          <BannerHeader className="relative w-full [&>svg~*]:pl-7 [&>svg]:absolute [&>svg]:left-0 [&>svg]:top-1">
+            {children}
+          </BannerHeader>
+        </BannerContent>
+      </BannerLayout>
+    </BannerRoot>
+  )
+)
 Alert.displayName = "Alert"
 
 const AlertTitle = React.forwardRef<
   HTMLHeadingElement,
   React.HTMLAttributes<HTMLHeadingElement>
 >(({ className, children, ...props }, ref) => (
-  <h5
-    ref={ref}
-    className={cn("mb-1 font-medium leading-none tracking-tight", className)}
-    {...props}
-  >
-    {children}
-  </h5>
+  <BannerHeading asChild>
+    <h5
+      ref={ref}
+      className={cn("text-title-md", className)}
+      {...props}
+    >
+      {children}
+    </h5>
+  </BannerHeading>
 ))
 AlertTitle.displayName = "AlertTitle"
 
@@ -68,7 +69,7 @@ const AlertDescription = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <div
     ref={ref}
-    className={cn("text-sm [&_p]:leading-relaxed", className)}
+    className={cn("text-body-regular-md", className)}
     {...props}
   />
 ))

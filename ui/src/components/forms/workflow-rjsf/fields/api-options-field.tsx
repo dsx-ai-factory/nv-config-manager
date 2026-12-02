@@ -145,7 +145,7 @@ const GroupedOption = ({
       <div className="space-y-legacy-1">
         <Label htmlFor={optionId}>{item.label}</Label>
         {showDescriptions && item.description ? (
-          <p className="text-sm text-muted-foreground">{item.description}</p>
+          <p className="text-body-regular-md text-secondary">{item.description}</p>
         ) : null}
       </div>
     </div>
@@ -170,15 +170,15 @@ const GroupedOptionsContent = ({
 }: GroupedOptionsContentProps) => {
   if (isLoading(loaded)) {
     return (
-      <div className="flex items-center gap-2 text-sm text-muted-foreground">
+      <div className="flex items-center gap-2 text-body-regular-md text-secondary">
         <LoadingSpinner /> Loading {label}...
       </div>
     );
   }
   if (loaded.missingDependencies.length > 0) {
     return waitingText ? (
-      <div className="space-y-legacy-2 rounded-md border p-3">
-        <p id={`${id}__waiting`} className="text-sm text-muted-foreground">
+      <div className="space-y-legacy-2 rounded-md border p-3 border-base">
+        <p id={`${id}__waiting`} className="text-body-regular-md text-secondary">
           {waitingText}
         </p>
       </div>
@@ -186,11 +186,11 @@ const GroupedOptionsContent = ({
   }
   if (loaded.status === "error") {
     return (
-      <p className="text-sm text-destructive">Could not load {label} options.</p>
+      <p className="text-body-regular-md text-feedback-danger">Could not load {label} options.</p>
     );
   }
   if (loaded.status === "empty") {
-    return <p className="text-sm text-muted-foreground">No {label} found.</p>;
+    return <p className="text-body-regular-md text-secondary">No {label} found.</p>;
   }
 
   const groups = new Map<string, OptionSourceItem[]>();
@@ -201,10 +201,10 @@ const GroupedOptionsContent = ({
   return [...groups.entries()].map(([group, items], groupIndex) => (
     <fieldset
       key={group || "ungrouped"}
-      className="space-y-legacy-2 rounded-md border p-3"
+      className="space-y-legacy-2 rounded-md border p-3 border-base"
     >
       {group ? (
-        <legend className="px-1 text-sm font-semibold">{group}</legend>
+        <legend className="px-1 text-label-semibold-sm">{group}</legend>
       ) : null}
       {items.map((item, itemIndex) => (
         <GroupedOption
@@ -297,17 +297,17 @@ const GroupedOptions = ({
       />
 
       {description ? (
-        <p id={descriptionId(id)} className="text-sm text-muted-foreground">
+        <p id={descriptionId(id)} className="text-body-regular-md text-secondary">
           {description}
         </p>
       ) : null}
       {typeof count === "number" ? (
-        <p className="text-sm text-muted-foreground">
+        <p className="text-body-regular-md text-secondary">
           {metaText?.label}: {count}
         </p>
       ) : null}
       {(loaded.meta?.warnings ?? []).map((warning) => (
-        <p key={warning} className="text-sm text-amber-700 dark:text-amber-300">
+        <p key={warning} className="text-body-regular-md text-feedback-warning">
           {warning}
         </p>
       ))}
@@ -371,14 +371,14 @@ const SourceOptionsFeedback = ({
 }: SourceOptionsFeedbackProps) => (
   <>
     {loaded.status === "empty" && !hasNoMatchingDevices ? (
-      <p className="text-sm text-muted-foreground">No {label} found.</p>
+      <p className="text-body-regular-md text-secondary">No {label} found.</p>
     ) : null}
     {typeof matchingDeviceCount === "number" ? (
       <p
         className={
           matchingDeviceCount > 0
-            ? "text-sm text-green-600"
-            : "text-sm text-amber-600"
+            ? "text-body-regular-md text-feedback-success"
+            : "text-body-regular-md text-feedback-warning"
         }
       >
         {matchingDeviceCount > 0
@@ -388,12 +388,12 @@ const SourceOptionsFeedback = ({
           : "⚠ No devices found matching the selected criteria"}
       </p>
     ) : metaText && typeof loaded.meta?.[metaText.key] === "number" ? (
-      <p className="text-sm text-muted-foreground">
+      <p className="text-body-regular-md text-secondary">
         {metaText.label}: {loaded.meta[metaText.key]}
       </p>
     ) : null}
     {(loaded.meta?.warnings ?? []).map((warning) => (
-      <p key={warning} className="text-sm text-amber-700 dark:text-amber-300">
+      <p key={warning} className="text-body-regular-md text-feedback-warning">
         {warning}
       </p>
     ))}
