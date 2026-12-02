@@ -467,48 +467,7 @@ async def test_intended_configuration_writes_are_provider_owned():
     await client.upsert_intended_configuration(update)
     await client.update_render_template_version("device-id", "next-version")
 
-    client.post.assert_awaited_once_with(
-        "plugins/nv-config-manager/intendedconfig/",
-        {
-            "device_id": "device-id",
-            "config_store_instance": "https://config-store/",
-            "path": "startup.yaml",
-            "commit_id": "commit-id",
-            "updated": "2026-07-20T00:00:00+00:00",
-            "updated_by": "user",
-            "commit_message": "render",
-            "template_version": "version",
-        },
-    )
-    client.patch.assert_awaited_once_with(
-        "plugins/nv-config-manager/intendedconfig/device-id/", {"template_version": "next-version"}
-    )
-
-
-@pytest.mark.asyncio
-async def test_intended_configuration_updates_duplicate_record():
-    """The provider handles Nautobot versions whose create endpoint is not an upsert."""
-    client = _client()
-    client.post = AsyncMock(
-        side_effect=NautobotException(
-            "Nautobot API error: POST plugins/nv-config-manager/intendedconfig/ returned 400: "
-            "{'device_id': ['Intended Config Settings with this Device id already exists.']}"
-        )
-    )
-    client.patch = AsyncMock()
-    update = IntendedConfigurationUpdate(
-        device_id="device-id",
-        config_store_instance="https://config-store/",
-        path="startup.yaml",
-        commit_id="commit-id",
-        updated="2026-07-20T00:00:00+00:00",
-        updated_by="user",
-        commit_message="render",
-        template_version="version",
-    )
-
-    await client.upsert_intended_configuration(update)
-
+    client.post.assert_not_awaited()
     client.patch.assert_has_awaits(
         [
             call(
@@ -522,9 +481,146 @@ async def test_intended_configuration_updates_duplicate_record():
                     "commit_message": "render",
                     "template_version": "version",
                 },
-            )
+            ),
+            call(
+                "plugins/nv-config-manager/intendedconfig/device-id/",
+                {"template_version": "next-version"},
+            ),
         ]
     )
+
+
+@pytest.mark.asyncio
+async def test_intended_configuration_creates_record_when_patch_returns_404():
+    """First render falls back to POST when no intended-configuration record exists yet."""
+    client = _client()
+    client.patch = AsyncMock(
+        side_effect=NautobotException(
+            "Nautobot API error: PATCH plugins/nv-config-manager/intendedconfig/device-id/ "
+            "returned 404: {'detail': 'Not found.'}",
+            status_code=404,
+        )
+    )
+    client.post = AsyncMock()
+    update = IntendedConfigurationUpdate(
+        device_id="device-id",
+        config_store_instance="https://config-store/",
+        path="startup.yaml",
+        commit_id="commit-id",
+        updated="2026-07-20T00:00:00+00:00",
+        updated_by="user",
+        commit_message="render",
+        template_version="version",
+    )
+
+    await client.upsert_intended_configuration(update)
+
+    client.patch.assert_awaited_once_with(
+        "plugins/nv-config-manager/intendedconfig/device-id/",
+        {
+            "config_store_instance": "https://config-store/",
+            "path": "startup.yaml",
+            "commit_id": "commit-id",
+            "updated": "2026-07-20T00:00:00+00:00",
+            "updated_by": "user",
+            "commit_message": "render",
+            "template_version": "version",
+        },
+    )
+    client.post.assert_awaited_once_with(
+        "plugins/nv-config-manager/intendedconfig/",
+        {
+            "device_id": "device-id",
+            "config_store_instance": "https://config-store/",
+            "path": "startup.yaml",
+            "commit_id": "commit-id",
+            "updated": "2026-07-20T00:00:00+00:00",
+            "updated_by": "user",
+            "commit_message": "render",
+            "template_version": "version",
+        },
+    )
+
+
+@pytest.mark.asyncio
+async def test_intended_configuration_retries_patch_on_concurrent_create():
+    """If another render creates the record between 404 and POST, retry PATCH once."""
+    client = _client()
+    client.patch = AsyncMock(
+        side_effect=[
+            NautobotException(
+                "Nautobot API error: PATCH plugins/nv-config-manager/intendedconfig/device-id/ "
+                "returned 404: {'detail': 'Not found.'}",
+                status_code=404,
+            ),
+            {},
+        ]
+    )
+    client.post = AsyncMock(
+        side_effect=NautobotException(
+            "Nautobot API error: POST plugins/nv-config-manager/intendedconfig/ returned 400: "
+            "{'device_id': ['Intended Config Settings with this Device id already exists.']}",
+            status_code=400,
+        )
+    )
+    update = IntendedConfigurationUpdate(
+        device_id="device-id",
+        config_store_instance="https://config-store/",
+        path="startup.yaml",
+        commit_id="commit-id",
+        updated="2026-07-20T00:00:00+00:00",
+        updated_by="user",
+        commit_message="render",
+        template_version="version",
+    )
+
+    await client.upsert_intended_configuration(update)
+
+    expected_patch = {
+        "config_store_instance": "https://config-store/",
+        "path": "startup.yaml",
+        "commit_id": "commit-id",
+        "updated": "2026-07-20T00:00:00+00:00",
+        "updated_by": "user",
+        "commit_message": "render",
+        "template_version": "version",
+    }
+    client.patch.assert_has_awaits(
+        [
+            call("plugins/nv-config-manager/intendedconfig/device-id/", expected_patch),
+            call("plugins/nv-config-manager/intendedconfig/device-id/", expected_patch),
+        ]
+    )
+    client.post.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_intended_configuration_propagates_non_404_patch_error():
+    """Non-404 PATCH failures surface immediately without falling back to POST."""
+    client = _client()
+    client.patch = AsyncMock(
+        side_effect=NautobotException(
+            "Nautobot API error: PATCH plugins/nv-config-manager/intendedconfig/device-id/ "
+            "returned 500: Internal Server Error",
+            status_code=500,
+        )
+    )
+    client.post = AsyncMock()
+    update = IntendedConfigurationUpdate(
+        device_id="device-id",
+        config_store_instance="https://config-store/",
+        path="startup.yaml",
+        commit_id="commit-id",
+        updated="2026-07-20T00:00:00+00:00",
+        updated_by="user",
+        commit_message="render",
+        template_version="version",
+    )
+
+    with pytest.raises(NautobotException, match="returned 500"):
+        await client.upsert_intended_configuration(update)
+
+    client.post.assert_not_awaited()
 
 
 @pytest.mark.asyncio

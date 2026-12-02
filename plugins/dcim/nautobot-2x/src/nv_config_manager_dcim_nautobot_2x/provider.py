@@ -134,10 +134,20 @@ _NAUTOBOT_CONNECTION_KEYS = ("server", "token", "public_url", "verify", "timeout
 _INTENDED_CONFIGURATION_PATH = "plugins/nv-config-manager/intendedconfig/"
 
 
+def _is_missing_intended_configuration_error(error: NautobotException) -> bool:
+    """Return whether Nautobot reported that no intended-configuration record exists yet."""
+    if error.status_code is not None:
+        return error.status_code == 404
+    return "returned 404" in str(error)
+
+
 def _is_existing_intended_configuration_error(error: NautobotException) -> bool:
     """Return whether Nautobot rejected a create for its one-per-device record."""
     message = str(error)
-    return "returned 400" in message and "Intended Config Settings with this Device id" in message
+    is_bad_request = (
+        error.status_code == 400 if error.status_code is not None else "returned 400" in message
+    )
+    return is_bad_request and "Intended Config Settings with this Device id" in message
 
 
 def _render_peer_devices(device: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -877,9 +887,14 @@ class NautobotDCIMClient(NautobotDHCPOperations, NautobotWorkflowClient):
         ]
 
     async def upsert_intended_configuration(self, update: IntendedConfigurationUpdate) -> None:
-        """Persist render metadata through the Nautobot plugin's upsert endpoint."""
-        data = {
-            "device_id": update.device_id,
+        """Persist render metadata through the Nautobot plugin's intended-config endpoint.
+
+        Tries PATCH first so re-renders of already-tracked devices take one write
+        instead of a failing POST followed by a PATCH. Falls back to POST when no
+        record exists yet, and retries PATCH once if a concurrent create wins the
+        first-render race.
+        """
+        patch_data = {
             "config_store_instance": update.config_store_instance,
             "path": update.path,
             "commit_id": update.commit_id,
@@ -888,15 +903,19 @@ class NautobotDCIMClient(NautobotDHCPOperations, NautobotWorkflowClient):
             "commit_message": update.commit_message,
             "template_version": update.template_version,
         }
+        detail_path = f"{_INTENDED_CONFIGURATION_PATH}{update.device_id}/"
         try:
-            await self.post(_INTENDED_CONFIGURATION_PATH, data)
+            await self.patch(detail_path, patch_data)
         except NautobotException as exc:
-            if not _is_existing_intended_configuration_error(exc):
+            if not _is_missing_intended_configuration_error(exc):
                 raise
-            await self.patch(
-                f"{_INTENDED_CONFIGURATION_PATH}{update.device_id}/",
-                {key: value for key, value in data.items() if key != "device_id"},
-            )
+            create_data = {"device_id": update.device_id, **patch_data}
+            try:
+                await self.post(_INTENDED_CONFIGURATION_PATH, create_data)
+            except NautobotException as post_exc:
+                if not _is_existing_intended_configuration_error(post_exc):
+                    raise
+                await self.patch(detail_path, patch_data)
 
     async def update_render_template_version(self, device_id: str, template_version: str) -> None:
         """Update the template version stored by the Nautobot plugin."""
