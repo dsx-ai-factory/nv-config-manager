@@ -15,8 +15,9 @@
 """Render activity implementation."""
 
 from nv_config_manager_clients._types import ConfigStoreType
-from nv_config_manager_clients.render import FileCommit
+from nv_config_manager_clients.render import FileCommit, RenderClientException
 from temporalio import activity
+from temporalio.exceptions import ApplicationError
 
 from nv_config_manager_workflows.activities.render.models import (
     ExecuteRenderInput,
@@ -30,10 +31,19 @@ async def execute_render(
     activity_input: ExecuteRenderInput,
 ) -> ExecuteRenderOutput:
     """Execute a render and capture the resulting Config Store snapshot."""
-    async with get_render_client() as client:
-        updated_files = await client.execute_render(
-            activity_input.device_id, activity_input.workflow_id
-        )
+    try:
+        async with get_render_client() as client:
+            updated_files = await client.execute_render(
+                activity_input.device_id, activity_input.workflow_id
+            )
+    except RenderClientException as exc:
+        if exc.status_code == 422:
+            raise ApplicationError(
+                f"Invalid render input for device {activity_input.device_id}: {exc}",
+                type="RenderInputError",
+                non_retryable=True,
+            ) from exc
+        raise
 
     config_client = get_config_store_runtime().client(ConfigStoreType.INTENDED)
     async with config_client:

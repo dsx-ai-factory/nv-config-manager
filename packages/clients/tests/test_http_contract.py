@@ -33,6 +33,7 @@ from nv_config_manager_clients import (
     DHCPClient,
     DHCPClientException,
     RenderClient,
+    RenderClientException,
     TemporalClient,
     TemporalClientException,
     ZTPClient,
@@ -40,6 +41,9 @@ from nv_config_manager_clients import (
 )
 from nv_config_manager_clients.generated.config_store import ApiClient, Configuration
 from nv_config_manager_clients.generated.config_store.api.default_api import DefaultApi
+from nv_config_manager_clients.generated.render.models.render_error_response import (
+    RenderErrorResponse,
+)
 from nv_config_manager_clients.generated.ztp import ApiClient as ZTPApiClient
 from nv_config_manager_clients.generated.ztp import Configuration as ZTPConfiguration
 from nv_config_manager_clients.generated.ztp.api.files_api import FilesApi
@@ -255,6 +259,59 @@ async def test_render_retry_and_payload(server: Server) -> None:
     assert len(server.requests) == 2
     assert server.requests[0]["path"] == "/v1/render/device/render"
     assert server.requests[0]["body"]["commit_message"] == "Render triggered by workflow wf"
+
+
+@pytest.mark.parametrize(
+    "detail",
+    [
+        "Failed to render device device: Found no aggregates in role 'Loopback'",
+        [
+            {
+                "type": "string_type",
+                "loc": ["body", "commit_message"],
+                "msg": "Input should be a valid string",
+            }
+        ],
+    ],
+)
+def test_generated_render_error_model_preserves_detail_shapes(
+    detail: str | list[dict[str, Any]],
+) -> None:
+    """Generated bindings support both template and request-body validation details."""
+    payload = {"detail": detail}
+    assert RenderErrorResponse.from_dict(payload).to_dict() == payload
+
+
+async def test_render_input_error_is_not_retried(server: Server) -> None:
+    """422 is actionable and must not consume the server-error retry budget."""
+    server.responses = [(422, {"detail": "Missing device.services.ztp"})]
+    async with RenderClient(server.url) as client:
+        with pytest.raises(RenderClientException, match="device.services.ztp") as caught:
+            await client.execute_render("device", "wf")
+    assert len(server.requests) == 1
+    assert caught.value.status_code == 422
+
+
+async def test_render_server_error_retries_and_preserves_status(server: Server) -> None:
+    """Exhausted transient retries retain structured HTTP status for activity callers."""
+    server.responses = [(500, {"detail": "temporary failure"})] * 5
+    async with RenderClient(server.url) as client:
+        client.retry_options._start_timeout = 0.001
+        with pytest.raises(RenderClientException) as caught:
+            await client.execute_render("device", "wf")
+    assert len(server.requests) == 5
+    assert caught.value.status_code == 500
+
+
+async def test_render_transport_error_has_no_http_status() -> None:
+    """A non-HTTP dependency failure is not mistaken for a validation response."""
+    failure = ConnectionError("backend unavailable")
+    async with RenderClient("https://render.example.test") as client:
+        with patch.object(client, "_call", AsyncMock(side_effect=failure)):
+            with pytest.raises(RenderClientException) as caught:
+                await client.execute_render("device", "wf")
+    assert caught.value.status_code is None
+    assert caught.value.__cause__ is failure
 
 
 async def test_dhcp_and_temporal_operations(server: Server) -> None:

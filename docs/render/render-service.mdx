@@ -20,6 +20,30 @@ You can use the render service's API endpoints to trigger the rendering of netwo
 - `POST /v1/render/all` - Queue renders for all devices that are enabled for rendering
 - `POST /v1/render/batch` - Queue renders for a list of devices
 
+The single-device endpoint returns HTTP 422 when a template raises
+`FilterException` for missing or invalid render inputs. The JSON `detail` string
+identifies the requested device and the input problem, for example:
+
+```json
+{
+  "detail": "Failed to render device device-1: Found no aggregates in role 'Loopback'"
+}
+```
+
+Correct the indicated DCIM data or template input and retry. Request-body
+validation also returns 422, with FastAPI's existing list of validation errors
+in `detail`. Dependency failures (including DCIM connectivity/authentication),
+service configuration errors, unexpected template failures, and persistence
+failures continue to return HTTP 500. Scope rejection remains 403 and lock
+contention remains 409. Bulk and batch endpoints report queue acceptance;
+errors from their subsequent renders are recorded in service logs.
+
+The render client exposes the HTTP status on `RenderClientException.status_code`.
+HTTP 422 input failures are not retried by the client or the Temporal render
+activity; the activity raises a non-retryable `RenderInputError`. Transient
+failures retain their existing retry behavior. Each input failure is logged
+once at its API, dispatcher, or template-updater entry boundary.
+
 ### Event Consumers
 
 Two specialized pull-based consumers process NATS JetStream events:
@@ -211,6 +235,7 @@ The chart exposes it to these workloads as `NV_CONFIG_MANAGER_DOMAIN`.
 
 - `DCIMError` - DCIM provider API errors. Failures that may succeed later, such as `DCIMConnectivityError`, are counted and retried. Other errors are logged and counted, ACK (not retried). An error from the event handler's own lookups increments the event failed counter. A data error while checking one device's render status during enqueue only skips that device: it is logged and the event still counts as processed, so the failed counter does not show it. A failure that may succeed later during that check, including a Redis outage, is counted and the event is retried
 - `RenderException` - Template rendering failures, ACK (do not retry)
+- `FilterException` - Missing or invalid template inputs, HTTP 422 for manual renders and ACK for queued renders
 - `DeviceNotEnabledError` - Device not enabled for rendering, ACK
 - `EventParseError` - Malformed event data, fail counter incremented
 - `ConfigStoreException` - Config store persistence errors, logged and counted, ACK (not retried), except `ConfigStoreUnavailableError`, which is counted and retried

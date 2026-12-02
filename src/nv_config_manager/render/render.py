@@ -20,6 +20,7 @@ import asyncio
 import os
 from datetime import UTC, datetime
 
+from nv_config_manager_templates.filters import FilterException
 from nv_config_manager_templates.render import Renderer
 from nv_config_manager_templates.version import template_version_key
 
@@ -189,6 +190,8 @@ async def execute_render(device_uuid: str, commit_message: str, user: str) -> li
                 logger.info("No entrypoint templates matched for %s", device_uuid)
                 return []
             files = {key.split("/")[-1].replace(".j2", ""): value for key, value in files.items()}
+        except FilterException:
+            raise
         except Exception as exc:
             if is_transient_dependency_error(exc):
                 raise

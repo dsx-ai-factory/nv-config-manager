@@ -20,6 +20,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import aiohttp
 import pytest
+from nv_config_manager_templates.filters import FilterException
 
 from nv_config_manager.common.client.config_store import (
     ConfigStoreException,
@@ -422,3 +423,24 @@ async def test_nautobot_change_dispatch_consumes_data_errors(
     with patch.object(dispatcher, "logger") as logger:
         await dispatcher.nautobot_change_dispatch(dict(_RENDER_MESSAGE))
     logger.exception.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_queued_filter_exception_is_recorded_without_retrying():
+    """Preserving the input exception type retains queued-render failure metrics."""
+    dispatcher = EventDispatcher(SyntheticRenderEventProvider())
+    message = {"device_id": "device-1", "commit_message": "message", "user": "test"}
+    with (
+        patch(
+            "nv_config_manager.render.dispatch.execute_render",
+            AsyncMock(side_effect=FilterException("missing input")),
+        ),
+        patch("nv_config_manager.render.dispatch.NAUTOBOT_CHANGE_FAILED_COUNTER") as counter,
+        patch.object(dispatcher, "logger") as logger,
+    ):
+        await dispatcher.nautobot_change_dispatch(message)
+    logger.exception.assert_called_once()
+    counter.labels.assert_called_once_with(
+        dispatcher.instance, "FilterException", dispatcher.namespace
+    )
+    counter.labels.return_value.inc.assert_called_once()
