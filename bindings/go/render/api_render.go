@@ -359,7 +359,7 @@ func (a *RenderAPIService) RenderV1RenderDeviceUuidRenderPostExecute(r ApiRender
 			error: localVarHTTPResponse.Status,
 		}
 		if localVarHTTPResponse.StatusCode == 422 {
-			var v HTTPValidationError
+			var v RenderErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -367,6 +367,7 @@ func (a *RenderAPIService) RenderV1RenderDeviceUuidRenderPostExecute(r ApiRender
 			}
 			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
 			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		return localVarReturnValue, localVarHTTPResponse, newErr
 	}

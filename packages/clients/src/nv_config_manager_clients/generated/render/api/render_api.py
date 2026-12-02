@@ -695,7 +695,8 @@ class RenderApi:
             '202': None,
             '404': None,
             '409': None,
-            '422': "HTTPValidationError",
+            '422': "RenderErrorResponse",
+            '500': None,
         }
         response_data = await self.api_client.call_api(
             *_param,
@@ -771,7 +772,8 @@ class RenderApi:
             '202': None,
             '404': None,
             '409': None,
-            '422': "HTTPValidationError",
+            '422': "RenderErrorResponse",
+            '500': None,
         }
         response_data = await self.api_client.call_api(
             *_param,
@@ -847,7 +849,8 @@ class RenderApi:
             '202': None,
             '404': None,
             '409': None,
-            '422': "HTTPValidationError",
+            '422': "RenderErrorResponse",
+            '500': None,
         }
         response_data = await self.api_client.call_api(
             *_param,

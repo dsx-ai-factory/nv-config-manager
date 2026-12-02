@@ -14,8 +14,11 @@
 # limitations under the License.
 """Tests for DHCP sync hash reconciliation and reconcile-loop observability."""
 
+import asyncio
 import contextlib
 import logging
+import os
+import signal
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
@@ -23,9 +26,9 @@ from unittest.mock import AsyncMock, MagicMock, call, patch
 
 import click
 import pytest
-from aiohttp import ClientError
+from aiohttp import ClientConnectionError, ClientError, ClientResponseError
 
-from nv_config_manager.dcim import DCIMReadCancelledError
+from nv_config_manager.dcim import DCIMConnectivityError, DCIMReadCancelledError
 from nv_config_manager.dhcp import cli
 from nv_config_manager.dhcp.kea import KeaException
 from nv_config_manager.dhcp.metrics import (
@@ -39,6 +42,14 @@ from nv_config_manager.dhcp.metrics import (
     initialize_refresh_metrics,
     initialize_sync_metrics,
 )
+
+
+@pytest.fixture(autouse=True)
+def config_watch() -> Any:
+    """Keep the click commands from starting a real watcher thread."""
+    with patch.object(cli, "restart_on_config_change") as watch:
+        yield watch
+
 
 DESIRED_CONFIG: dict[str, Any] = {"Dhcp4": {"subnet4": ["desired"]}}
 CHANGED_CONFIG: dict[str, Any] = {"Dhcp4": {"subnet4": ["changed"]}}
@@ -978,6 +989,114 @@ def test_refresh_kea_configuration_check_mode_skips_metrics_server() -> None:
     start_http_server.assert_not_called()
 
 
+@pytest.mark.parametrize(("refresh_interval", "watched"), [(300, True), (0, False)])
+def test_refresh_kea_configuration_watches_the_ini_only_when_looping(
+    config_watch: MagicMock, refresh_interval: int, watched: bool
+) -> None:
+    """The loop keeps the DCIM, Redis and Kea clients it built at startup.
+
+    Restarting the DHCP API container does not restart this one, so a rotated
+    credential would go unused unless this process watches the file itself. A
+    one-shot run reads the file and exits, so it has nothing to restart for.
+    """
+    with (
+        patch.object(cli, "start_http_server"),
+        patch.object(cli, "_set_config_path"),
+        patch.object(cli, "_refresh_loop_async"),
+        patch.object(cli.asyncio, "run"),
+    ):
+        cli.refresh_kea_configuration.callback(
+            ini_file="/tmp/nv-config-manager.ini",
+            ip_version=4,
+            check=False,
+            refresh_interval=refresh_interval,
+            debug=True,
+        )
+
+    assert config_watch.called is watched
+
+
+@pytest.mark.parametrize(("refresh_interval", "watched"), [(10, True), (0, False)])
+def test_sync_kea_configuration_watches_the_ini_only_when_looping(
+    config_watch: MagicMock, refresh_interval: int, watched: bool
+) -> None:
+    """config-sync-v4 is its own container and holds its own startup clients."""
+    with (
+        patch.object(cli, "start_http_server"),
+        patch.object(cli, "_set_config_path"),
+        patch.object(cli, "_sync_kea_configuration_async"),
+        patch.object(cli.asyncio, "run"),
+    ):
+        cli.sync_kea_configuration.callback(
+            ini_file="/tmp/nv-config-manager.ini",
+            ip_version=4,
+            refresh_interval=refresh_interval,
+            heartbeat_file=cli.DEFAULT_HEARTBEAT_FILE,
+            debug=True,
+        )
+
+    assert config_watch.called is watched
+
+
+def test_sigterm_stops_a_loop_cleanly(caplog: pytest.LogCaptureFixture) -> None:
+    """The loops are PID 1 in their containers, where an unhandled SIGTERM is dropped."""
+    closed = []
+
+    async def loop() -> None:
+        cli._cancel_on_sigterm()
+        try:
+            os.kill(os.getpid(), signal.SIGTERM)
+            await asyncio.sleep(30)
+        finally:
+            closed.append(True)
+
+    with caplog.at_level(logging.INFO):
+        cli._run_until_sigterm(loop(), periodic=True)
+
+    assert closed == [True]
+    assert "Received SIGTERM, stopping" in caplog.text
+
+
+def test_a_cancelled_one_shot_run_does_not_report_success() -> None:
+    """A one-shot run that did not finish must not look like one that did."""
+
+    async def cancelled() -> None:
+        raise asyncio.CancelledError
+
+    with pytest.raises(asyncio.CancelledError):
+        cli._run_until_sigterm(cancelled(), periodic=False)
+
+
+@pytest.mark.parametrize(("refresh_interval", "handled"), [(300, True), (0, False)])
+async def test_only_a_periodic_refresh_stops_cleanly_on_sigterm(
+    refresh_interval: int, handled: bool
+) -> None:
+    """A one-shot run must not report success for work a shutdown cut short."""
+    with (
+        patch.object(cli, "_cancel_on_sigterm") as cancel_on_sigterm,
+        patch.object(cli, "load_config", side_effect=_StopLoop),
+        pytest.raises(_StopLoop),
+    ):
+        await cli._refresh_loop_async(4, False, refresh_interval)
+
+    assert cancel_on_sigterm.called is handled
+
+
+@pytest.mark.parametrize(("refresh_interval", "handled"), [(10, True), (0, False)])
+async def test_only_a_periodic_sync_stops_cleanly_on_sigterm(
+    refresh_interval: int, handled: bool
+) -> None:
+    """A one-shot sync has the same contract as a one-shot refresh."""
+    with (
+        patch.object(cli, "_cancel_on_sigterm") as cancel_on_sigterm,
+        patch.object(cli, "load_config", side_effect=_StopLoop),
+        pytest.raises(_StopLoop),
+    ):
+        await cli._sync_kea_configuration_async(4, refresh_interval, True)
+
+    assert cancel_on_sigterm.called is handled
+
+
 def test_exception_handler_redacts_credentials(caplog: pytest.LogCaptureFixture) -> None:
     """Tracked operations re-raise, so the unhandled-exception path must redact too.
 
@@ -1139,6 +1258,113 @@ async def test_refresh_loop_fails_a_one_shot_run_whose_reads_were_cancelled() ->
 
     # A failed one-shot run is not a skipped periodic cycle.
     assert _counter_value(DHCP_QUERY_ERRORS, error_type=QueryErrorType.READ_CANCELLED) == before
+
+
+def _server_error(status: int) -> ClientResponseError:
+    return ClientResponseError(request_info=MagicMock(), history=(), status=status, message="error")
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        _server_error(500),
+        _server_error(503),
+        TimeoutError(),
+        ClientConnectionError("connection refused"),
+        DCIMConnectivityError("unreachable"),
+    ],
+    ids=["500", "503", "timeout", "connection", "provider-connectivity"],
+)
+async def test_refresh_reports_a_dcim_it_could_not_reach_as_unavailable(
+    error: BaseException,
+) -> None:
+    """A database failover answers 500s and timeouts for a minute or two, then recovers."""
+    kea_client = MagicMock()
+    kea_client.get_config = AsyncMock(return_value=[{"arguments": {}}])
+    redis_client = MagicMock()
+    redis_client.persist_kea_config = AsyncMock()
+
+    with (
+        patch.object(cli, "generate_config", AsyncMock(side_effect=error)),
+        pytest.raises(DCIMConnectivityError),
+    ):
+        await cli._refresh_kea_configuration_async(
+            MagicMock(), kea_client, redis_client, 4, check=False
+        )
+
+    redis_client.persist_kea_config.assert_not_awaited()
+
+
+async def test_refresh_does_not_report_a_dcim_client_error_as_unavailable() -> None:
+    """A rejected request fails identically every cycle, so it must still restart the pod."""
+    kea_client = MagicMock()
+    kea_client.get_config = AsyncMock(return_value=[{"arguments": {}}])
+
+    with (
+        patch.object(cli, "generate_config", AsyncMock(side_effect=_server_error(400))),
+        pytest.raises(ClientResponseError),
+    ):
+        await cli._refresh_kea_configuration_async(
+            MagicMock(), kea_client, MagicMock(), 4, check=False
+        )
+
+
+async def test_refresh_does_not_blame_the_dcim_for_a_kea_timeout() -> None:
+    """Kea raises the same timeout type; only a failure reading the DCIM is classified."""
+    kea_client = MagicMock()
+    kea_client.get_config = AsyncMock(return_value=[{"arguments": {}}])
+    kea_client.test_config = AsyncMock(side_effect=TimeoutError())
+
+    with (
+        patch.object(cli, "generate_config", AsyncMock(return_value=DESIRED_CONFIG)),
+        pytest.raises(TimeoutError),
+    ):
+        await cli._refresh_kea_configuration_async(
+            MagicMock(), kea_client, MagicMock(), 4, check=False
+        )
+
+
+async def test_refresh_loop_skips_a_cycle_while_the_dcim_is_unavailable() -> None:
+    """The crash this replaces: a DCIM failover restarted the pod into a CrashLoopBackOff."""
+    refresh = AsyncMock(side_effect=[DCIMConnectivityError("500 Internal Server Error"), True])
+    before = _counter_value(DHCP_QUERY_ERRORS, error_type=QueryErrorType.UNAVAILABLE)
+
+    async with _patched_refresh_loop(refresh) as sleep:
+        await cli._refresh_loop_async(4, check=False, refresh_interval=300)
+
+    # Not retried within the cycle: a failover outlasts any short retry.
+    assert refresh.await_count == 2
+    sleep.assert_any_await(300)
+    assert _counter_value(DHCP_QUERY_ERRORS, error_type=QueryErrorType.UNAVAILABLE) == before + 1
+
+
+async def test_refresh_loop_redacts_a_provider_connectivity_error_it_skips(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A provider raises this type directly, so its message never went through redaction."""
+    refresh = AsyncMock(
+        side_effect=[DCIMConnectivityError("connect failed: password=hunter2"), True]
+    )
+
+    async with _patched_refresh_loop(refresh):
+        with caplog.at_level(logging.ERROR):
+            await cli._refresh_loop_async(4, check=False, refresh_interval=300)
+
+    skip_logs = [r.getMessage() for r in caplog.records if "DCIM was unavailable" in r.getMessage()]
+    assert skip_logs
+    assert all("hunter2" not in message for message in skip_logs)
+
+
+async def test_refresh_loop_fails_a_one_shot_run_while_the_dcim_is_unavailable() -> None:
+    """Without an interval there is no later cycle to recover in, so it must surface."""
+    refresh = AsyncMock(side_effect=DCIMConnectivityError("500 Internal Server Error"))
+    before = _counter_value(DHCP_QUERY_ERRORS, error_type=QueryErrorType.UNAVAILABLE)
+
+    async with _patched_refresh_loop(refresh):
+        with pytest.raises(DCIMConnectivityError):
+            await cli._refresh_loop_async(4, check=False, refresh_interval=0)
+
+    assert _counter_value(DHCP_QUERY_ERRORS, error_type=QueryErrorType.UNAVAILABLE) == before
 
 
 async def test_refresh_check_mode_reports_invalid_config() -> None:

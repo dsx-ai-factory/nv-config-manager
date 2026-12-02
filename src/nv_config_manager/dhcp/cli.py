@@ -20,19 +20,21 @@ import hashlib
 import json
 import os
 import re
+import signal
 import sys
 import time
-from collections.abc import Awaitable
+from collections.abc import Awaitable, Coroutine
 from configparser import ConfigParser
 from traceback import format_tb
 from types import TracebackType
 from typing import Any
 
 import click
-from aiohttp import ClientError
+from aiohttp import ClientConnectionError, ClientError, ClientResponseError
 from prometheus_client import start_http_server
 
 from nv_config_manager.common.config.loader import load_config
+from nv_config_manager.common.config_watch import restart_on_config_change
 from nv_config_manager.common.log import (
     LogCategory,
     configure_logging,
@@ -41,6 +43,7 @@ from nv_config_manager.common.log import (
 )
 from nv_config_manager.dcim import (
     DCIMClient,
+    DCIMConnectivityError,
     DCIMReadCancelledError,
     dcim_client_session,
 )
@@ -244,6 +247,19 @@ async def _track_sync_operation[T](
         raise
 
 
+def _dcim_was_unavailable(exc: BaseException) -> bool:
+    """Return whether a config-generation failure means the DCIM was briefly unreachable.
+
+    Server errors count even though the DCIM client never retries a 500: a DCIM
+    whose database is failing over answers 500 until a replica is promoted, and
+    a read one refresh interval later succeeds. A 4xx or data that fails
+    validation fails the same way every cycle, so those are not included.
+    """
+    if isinstance(exc, DCIMConnectivityError | TimeoutError | ClientConnectionError):
+        return True
+    return isinstance(exc, ClientResponseError) and exc.status >= 500
+
+
 def _inject_lease_db_config_tracked(config: dict[str, Any], ip_version: int) -> dict[str, Any]:
     """Inject the PostgreSQL lease-DB config, recording a ``postgres`` failure."""
     try:
@@ -392,16 +408,23 @@ async def _refresh_kea_configuration_async(
         logger.warning(f"Could not fetch current Kea config, using defaults: {exc}")
         current_kea_config = None
 
-    config = await _track_sync_operation(
-        SyncOperation.CONFIG_GENERATION,
-        ip_version,
-        generate_config(
-            dcim_client=dcim_client,
-            redis_client=redis_client,
-            version=ip_version,
-            kea_config=current_kea_config,
-        ),
-    )
+    try:
+        config = await _track_sync_operation(
+            SyncOperation.CONFIG_GENERATION,
+            ip_version,
+            generate_config(
+                dcim_client=dcim_client,
+                redis_client=redis_client,
+                version=ip_version,
+                kea_config=current_kea_config,
+            ),
+        )
+    except Exception as exc:
+        # Kea raises the same timeout and aiohttp errors, so only a failure
+        # while generating from the DCIM is classified as the DCIM being down.
+        if _dcim_was_unavailable(exc) and not isinstance(exc, DCIMConnectivityError):
+            raise DCIMConnectivityError(_safe_error_text(exc)) from exc
+        raise
 
     logger.info("Validating configuration against KEA API.")
     result, error = await _track_sync_operation(
@@ -459,12 +482,42 @@ async def _refresh_cycle_async(
             await asyncio.sleep(CANCELLED_READ_RETRY_DELAY_SECONDS)
 
 
+def _cancel_on_sigterm() -> None:
+    """Stop the calling periodic loop when the process is asked to shut down.
+
+    These loops run as PID 1 in their containers, where the kernel drops a
+    SIGTERM that has no handler. Without one they ran on until they were
+    killed, so they outlasted the other containers in the pod on every restart.
+    """
+    task = asyncio.current_task()
+    if task is not None:
+        asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, task.cancel)
+
+
+def _run_until_sigterm(loop: Coroutine[Any, Any, None], periodic: bool) -> None:
+    """Run a loop to completion, treating a shutdown of a periodic run as a clean exit.
+
+    A one-shot run reports through its exit status whether the work was done,
+    so a cancellation there is left to fail the command.
+    """
+    try:
+        asyncio.run(loop)
+    except asyncio.CancelledError:
+        if not periodic:
+            raise
+        logger.info("Received SIGTERM, stopping")
+
+
 async def _refresh_loop_async(
     ip_version: int,
     check: bool,
     refresh_interval: int,
 ) -> None:
     """Async loop for configuration refresh."""
+    # A one-shot run reports through its exit status whether the work was
+    # done, so only the periodic service treats a shutdown as a clean stop.
+    if refresh_interval:
+        _cancel_on_sigterm()
     config = load_config()
     kea_client = KeaClient.from_config(config)
     redis_client = RedisClient.from_config(config)
@@ -473,9 +526,9 @@ async def _refresh_loop_async(
         async with dcim_client_session(config) as dcim_client:
             while True:
                 # Leave errors uncaught so that they get raised and restart the
-                # container. A read the DCIM's datastore cancelled is the
-                # exception: restarting only re-runs into the same busy
-                # replica, and skipping the publish
+                # container. A DCIM read that was cancelled or found the DCIM
+                # unavailable is the exception: restarting only re-runs into
+                # the same busy replica or failover, and skipping the publish
                 # already keeps Kea on its last good config and freezes
                 # cache_last_refresh_timestamp, which the ten-minute refresh
                 # alert watches.
@@ -492,6 +545,14 @@ async def _refresh_loop_async(
                     logger.error(
                         f"Skipping this refresh; could not read the DCIM: "
                         f"{escape_log_newlines(str(exc))}"
+                    )
+                except DCIMConnectivityError as exc:
+                    if not refresh_interval:
+                        raise
+                    DHCP_QUERY_ERRORS.labels(error_type=QueryErrorType.UNAVAILABLE).inc()
+                    logger.error(
+                        f"Skipping this refresh; the DCIM was unavailable: "
+                        f"{_safe_error_text(str(exc))}"
                     )
                 else:
                     if should_exit or not refresh_interval:
@@ -548,7 +609,12 @@ def refresh_kea_configuration(
         initialize_refresh_metrics(ip_version)
         _start_metrics_server("refresh")
 
-    asyncio.run(_refresh_loop_async(ip_version, check, refresh_interval))
+    if refresh_interval:
+        restart_on_config_change()
+
+    _run_until_sigterm(
+        _refresh_loop_async(ip_version, check, refresh_interval), periodic=bool(refresh_interval)
+    )
 
 
 def _kea_op_timeout(config: ConfigParser) -> float:
@@ -655,6 +721,8 @@ async def _sync_kea_configuration_async(
     heartbeat_file: str = DEFAULT_HEARTBEAT_FILE,
 ) -> None:
     """Async implementation of sync configuration."""
+    if refresh_interval:
+        _cancel_on_sigterm()
     # Connect to the KEA server running in the same pod
     ini_config = load_config()
     kea_timeout = _kea_op_timeout(ini_config)
@@ -1000,7 +1068,13 @@ def sync_kea_configuration(
     initialize_sync_metrics(ip_version)
     _start_metrics_server("sync")
 
-    asyncio.run(_sync_kea_configuration_async(ip_version, refresh_interval, debug, heartbeat_file))
+    if refresh_interval:
+        restart_on_config_change()
+
+    _run_until_sigterm(
+        _sync_kea_configuration_async(ip_version, refresh_interval, debug, heartbeat_file),
+        periodic=bool(refresh_interval),
+    )
 
 
 @cli.command("check-sync-heartbeat")
