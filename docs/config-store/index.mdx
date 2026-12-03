@@ -38,6 +38,12 @@ Use a maintenance window with the existing chart controls. Apply each stage
 separately; with GitOps, sync and verify each stage before committing the next.
 Do not combine scaling down and changing the target in one sync.
 
+`externalServices.postgres.port` is shared by other PostgreSQL consumers,
+including Temporal persistence and visibility databases. This Config Store-only
+procedure assumes that port stays unchanged. If the new endpoint needs another
+port, first plan a coordinated migration of all consumers of that shared value;
+changing it here can otherwise point Temporal at a port its databases do not use.
+
 1. **Pause all writers.** Pause workflows, scheduled backups, event producers
    and external API clients. Record the current target, API replica count and
    Render Service setting. Wait for active template-updater Jobs and in-flight
@@ -56,7 +62,12 @@ Do not combine scaling down and changing the target in one sync.
    Disabling the Render Service removes its API and consumers and prevents new
    template-updater hook Jobs. It does not cancel existing hook Jobs; finish
    those first. With Helm, use `helm upgrade --wait` and the existing
-   values plus this overlay; with Argo CD, sync it as a separate revision.
+   values plus this overlay; with Argo CD, sync it as a separate revision
+   **with pruning enabled** (automated prune or an explicit `--prune` sync).
+   Without pruning, existing renderer Deployments remain running even though
+   they are absent from the rendered chart. Verify that renderer pods have
+   terminated and no updater Jobs are active before proceeding; a successful
+   sync alone is insufficient.
    Any external autoscaler must also respect the zero-replica maintenance state.
 
    Wait for **all old Config Store API pods to terminate**, not merely for
@@ -74,9 +85,9 @@ Do not combine scaling down and changing the target in one sync.
 1. **Copy and select the target while still stopped.** Complete the final data
    copy using the supported database backup/restore procedure, including config
    version history and Alembic revision state. Verify the copy and credentials.
-   Change `externalServices.postgres.configStore.host`,
-   `externalServices.postgres.port` and/or
-   `externalServices.postgres.configStore.database` through Helm values, keeping
+   Change `externalServices.postgres.configStore.host` and/or
+   `externalServices.postgres.configStore.database` through Helm values, leaving
+   the shared PostgreSQL port unchanged and keeping
    `configStore.api.replicas: 0` and `renderService.enabled: false`. Sync again.
    Do not edit only the mounted Secret: the chart pins the target in both the
    migration and API containers.
