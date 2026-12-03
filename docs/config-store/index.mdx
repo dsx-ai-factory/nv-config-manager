@@ -40,7 +40,8 @@ Do not combine scaling down and changing the target in one sync.
 
 1. **Pause all writers.** Pause workflows, scheduled backups, event producers
    and external API clients. Record the current target, API replica count and
-   Render Service setting. Take a backup and retain the old database.
+   Render Service setting. Wait for active template-updater Jobs and in-flight
+   renders to finish. Take a backup and retain the old database.
 1. **Stop serving the old database.** Keep its target unchanged and apply this
    overlay on top of the deployment's existing values:
 
@@ -52,8 +53,9 @@ Do not combine scaling down and changing the target in one sync.
      enabled: false
    ```
 
-   Disabling the Render Service stops its API, consumers and template-updater
-   hook during maintenance. With Helm, use `helm upgrade --wait` and the existing
+   Disabling the Render Service removes its API and consumers and prevents new
+   template-updater hook Jobs. It does not cancel existing hook Jobs; finish
+   those first. With Helm, use `helm upgrade --wait` and the existing
    values plus this overlay; with Argo CD, sync it as a separate revision.
    Any external autoscaler must also respect the zero-replica maintenance state.
 
