@@ -400,19 +400,45 @@ place of the bundle's `./installer/nvcm-installer` command.
 ### Optional Kata runtime
 
 On a cluster with Kata installed and hardware virtualization available, select
-its RuntimeClass in your Helm values. Raise the health-check memory limit for
-a standalone guest:
+its RuntimeClass in your Helm values. Configure explicit CPU and memory limits
+for Kata sandbox sizing, including init containers, migrations and sidecars.
+The following budgets are starting points; tune them for your workloads:
 
 ```yaml
 global:
   runtimeClassName: kata-qemu-runtime-rs
+  initContainerResources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: "1"
+      memory: 512Mi
+  migrationResources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: "1"
+      memory: 512Mi
   healthCheckResources:
+    requests:
+      cpu: 10m
+      memory: 16Mi
     limits:
       cpu: "1"
       memory: 256Mi
 ```
 
 This applies to chart-owned application Deployments and hook Jobs.
+Selecting a RuntimeClass does not add resource requests or limits. Init and
+Config Store migration budgets are unset by default; suggested Kata budgets
+are commented out in `values.yaml`. Explicit resource maps replace the budget
+without inheriting defaults, so a request-only override adds no implicit limit.
+Use `{}` for an empty budget. Upgrades using `--reuse-values` retain previously
+saved resource settings; use `--reset-values` with your desired values files to
+discard those settings. Omitting `global.healthCheckResources` retains the health-check
+service's existing requests (10m CPU, 16Mi memory) and limits (50m CPU, 32Mi memory).
 `global.runtimeClassOverrides` selects a class per component; an empty string
 uses the node default. Set CPU/memory limits for all containers and sidecars,
 and tune `global.initContainerResources` for init and plugin-install steps.

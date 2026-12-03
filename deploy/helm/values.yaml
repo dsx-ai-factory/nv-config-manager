@@ -92,30 +92,37 @@ global:
   # temporal, temporalWorker, temporalApi, temporalScheduler, temporalArchive,
   # temporalUi, ui, ztp.
   runtimeClassOverrides: {}
-  # Bounds for short-lived waits, config generation and package installation.
-  # Kata sizes its sandbox before running init containers; every container
-  # needs limits. Override for large plugin installs or schema upgrades.
-  initContainerResources:
-    requests:
-      cpu: 50m
-      memory: 64Mi
-    limits:
-      cpu: "1"
-      memory: 512Mi
-  migrationResources:
-    requests:
-      cpu: 100m
-      memory: 128Mi
-    limits:
-      cpu: "1"
-      memory: 512Mi
-  healthCheckResources:
-    requests:
-      cpu: 10m
-      memory: 16Mi
-    limits:
-      cpu: 50m
-      memory: 32Mi
+  # Optional budgets for waits, config generation, plugins and migrations.
+  # No init/migration requests or limits are added by default, even when a
+  # RuntimeClass is selected. Use {} for an empty budget.
+  # Explicit maps are used as supplied; partial maps inherit no hidden bounds.
+  # Suggested starting limits for Kata (uncomment and tune for your workloads):
+  # Kata sandbox sizing requires CPU/memory limits on every container/sidecar.
+  # initContainerResources:
+  #   requests:
+  #     cpu: 50m
+  #     memory: 64Mi
+  #   limits:
+  #     cpu: "1"
+  #     memory: 512Mi
+  # migrationResources:
+  #   requests:
+  #     cpu: 100m
+  #     memory: 128Mi
+  #   limits:
+  #     cpu: "1"
+  #     memory: 512Mi
+  # Omitting healthCheckResources preserves its pre-existing budget:
+  # requests: {cpu: 10m, memory: 16Mi}, limits: {cpu: 50m, memory: 32Mi}.
+  # Set healthCheckResources: {} to clear it, or supply a replacement map.
+  # Suggested Kata budget for a standalone health-check guest:
+  # healthCheckResources:
+  #   requests:
+  #     cpu: 10m
+  #     memory: 16Mi
+  #   limits:
+  #     cpu: "1"
+  #     memory: 256Mi
   # Base domain for all services
   # Services will be accessible at: *.nv-config-manager.{environment}.{baseDomain}
   baseDomain: config-manager.example.com
