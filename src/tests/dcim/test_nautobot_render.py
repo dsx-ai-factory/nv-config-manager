@@ -543,8 +543,18 @@ async def test_intended_configuration_creates_record_when_patch_returns_404():
 
 
 @pytest.mark.asyncio
-async def test_intended_configuration_retries_patch_on_concurrent_create():
-    """If another render creates the record between 404 and POST, retry PATCH once."""
+@pytest.mark.parametrize(
+    "duplicate_message",
+    [
+        "Intended Config Settings with this Device id already exists.",
+        "intended config with this device already exists.",
+    ],
+)
+async def test_intended_configuration_retries_patch_on_concurrent_create(duplicate_message):
+    """If another render creates the record between 404 and POST, retry PATCH once.
+
+    The duplicate is recognized by the device_id field, not Django's verbose-name wording.
+    """
     client = _client()
     client.patch = AsyncMock(
         side_effect=[
@@ -559,7 +569,7 @@ async def test_intended_configuration_retries_patch_on_concurrent_create():
     client.post = AsyncMock(
         side_effect=NautobotException(
             "Nautobot API error: POST plugins/nv-config-manager/intendedconfig/ returned 400: "
-            "{'device_id': ['Intended Config Settings with this Device id already exists.']}",
+            f"{{'device_id': ['{duplicate_message}']}}",
             status_code=400,
         )
     )
