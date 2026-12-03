@@ -491,7 +491,7 @@ async def test_intended_configuration_writes_are_provider_owned():
 
 
 @pytest.mark.asyncio
-async def test_intended_configuration_creates_record_when_patch_returns_404():
+async def test_intended_configuration_creates_record_when_patch_returns_404() -> None:
     """First render falls back to POST when no intended-configuration record exists yet."""
     client = _client()
     client.patch = AsyncMock(
@@ -550,7 +550,9 @@ async def test_intended_configuration_creates_record_when_patch_returns_404():
         "intended config with this device already exists.",
     ],
 )
-async def test_intended_configuration_retries_patch_on_concurrent_create(duplicate_message):
+async def test_intended_configuration_retries_patch_on_concurrent_create(
+    duplicate_message: str,
+) -> None:
     """If another render creates the record between 404 and POST, retry PATCH once.
 
     The duplicate is recognized by the device_id field, not Django's verbose-name wording.
@@ -606,7 +608,7 @@ async def test_intended_configuration_retries_patch_on_concurrent_create(duplica
 
 
 @pytest.mark.asyncio
-async def test_intended_configuration_propagates_other_post_validation_error():
+async def test_intended_configuration_propagates_other_post_validation_error() -> None:
     """A POST 400 that is not the duplicate-device error surfaces without a PATCH retry."""
     client = _client()
     client.patch = AsyncMock(
@@ -642,7 +644,7 @@ async def test_intended_configuration_propagates_other_post_validation_error():
 
 
 @pytest.mark.asyncio
-async def test_intended_configuration_propagates_non_404_patch_error():
+async def test_intended_configuration_propagates_non_404_patch_error() -> None:
     """Non-404 PATCH failures surface immediately without falling back to POST."""
     client = _client()
     client.patch = AsyncMock(
