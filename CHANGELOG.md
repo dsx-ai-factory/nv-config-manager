@@ -26,6 +26,19 @@ The promotion workflow extracts GitHub release notes from that commit.
   The metric name and label names are unchanged. Update dashboards and alerts
   that filter specifically on the previous exception-class value.
 
+### Fixed
+
+- The DHCP config-sync sidecar no longer gives up on a Kea apply after 10
+  seconds when its own deadline is longer. Helm
+  `networkDhcp.kea.configSyncTimeoutSeconds` (default 15) sets the config-sync
+  deadline, and `networkDhcp.kea.clientTimeoutSeconds` (default 10) sets the
+  Kea request timeout for the `api` and `config-refresh-v4` containers. Both
+  are written to the shared `[dhcp.kea]` INI section. The `/livez` and
+  `/healthcheck` probes keep a fixed 10-second Kea timeout, and the config-sync
+  heartbeat probe allows for the refresh interval plus one full sync iteration
+  at the configured deadline.
+  See [Kea Control Timeouts](docs/dhcp/index.mdx#kea-control-timeouts).
+
 ## 1.4.3
 
 Changes since 1.4.2.
