@@ -423,6 +423,12 @@ operator-managed dependencies such as CNPG databases and the ingress gateway
 are configured separately. Qualify your runtime profile, storage, identity,
 and real DHCP/ZTP ingress paths before production use.
 
+For SPIFFE environments using SPIRE's host Workload API socket, configure
+[kata-uds-proxy](https://docs.nvidia.com/workload-identity/components/kata-uds-proxy)
+to make the socket available inside Kata guests; a CSI bind mount alone cannot
+cross the VM boundary. Follow the proxy documentation for provider requirements
+and deployment.
+
 ## Iterative Deployment and Post-Deploy Changes
 
 You do not need to redeploy from scratch when you change data, add images, update templates, or upgrade versions. Treat `nv-config-manager-install.yaml` as the source of truth: re-open it with `nvcm-installer init --config nv-config-manager-install.yaml`, adjust the configuration, and deploy again. The deployer applies updates through Helm and only restarts services when relevant inputs have changed.
