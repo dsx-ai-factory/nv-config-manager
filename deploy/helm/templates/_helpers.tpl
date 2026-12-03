@@ -1,16 +1,16 @@
 {{/*
-Keep these fallbacks aligned with values.yaml. Upgrades using --reuse-values
-can retain chart defaults from before these keys existed. Merge nested user
-overrides so partial resource settings keep the remaining default bounds.
+Init and migration resources are opt-in, independently of RuntimeClass selection.
+Render explicit maps without merging defaults: a request-only override must not
+inherit a smaller limit. Only the health-check service had resources before these
+settings existed; retain that budget when its key is omitted. An explicit empty
+map clears it. Keep these legacy defaults documented in values.yaml.
 */}}
 {{- define "nv-config-manager.globalResources" -}}
-{{- $defaults := dict
-  "initContainerResources" (dict "requests" (dict "cpu" "50m" "memory" "64Mi") "limits" (dict "cpu" "1" "memory" "512Mi"))
-  "migrationResources" (dict "requests" (dict "cpu" "100m" "memory" "128Mi") "limits" (dict "cpu" "1" "memory" "512Mi"))
-  "healthCheckResources" (dict "requests" (dict "cpu" "10m" "memory" "16Mi") "limits" (dict "cpu" "50m" "memory" "32Mi"))
--}}
-{{- $overrides := get .root.Values.global .key | default dict -}}
-{{- toYaml (mustMergeOverwrite (deepCopy (get $defaults .key)) $overrides) -}}
+{{- if and (eq .key "healthCheckResources") (not (hasKey .root.Values.global .key)) -}}
+{{- toYaml (dict "requests" (dict "cpu" "10m" "memory" "16Mi") "limits" (dict "cpu" "50m" "memory" "32Mi")) -}}
+{{- else -}}
+{{- toYaml (get .root.Values.global .key | default dict) -}}
+{{- end -}}
 {{- end -}}
 
 {{/*
