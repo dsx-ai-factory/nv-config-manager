@@ -14,25 +14,24 @@
 # limitations under the License.
 """Tests for config store configuration."""
 
-from collections.abc import Callable
+from configparser import ConfigParser
 from pathlib import Path
 
 import pytest
 
 from nv_config_manager.common.config.loader import clear_config_cache
+from nv_config_manager.config_store import config as config_module
 from nv_config_manager.config_store.config import Settings
 
 
-def test_cors_origins_loaded_from_default() -> None:
+def test_cors_origins_loaded_from_default():
     """Test that CORS origins are loaded from default config."""
     # Default conftest INI has config_store.api.cors_origins set
     settings = Settings()
     assert settings.cors_origins == ["https://config-manager.example.com"]
 
 
-def test_cors_origins_strips_whitespace_and_filters_empty(
-    custom_ini: Callable[[str], None],
-) -> None:
+def test_cors_origins_strips_whitespace_and_filters_empty(custom_ini):
     """Test that CORS origins are stripped and empty strings filtered."""
     custom_ini(
         """
@@ -45,7 +44,7 @@ def test_cors_origins_strips_whitespace_and_filters_empty(
     assert settings.cors_origins == ["https://example.com", "https://test.com"]
 
 
-def test_dcim_settings_override_legacy_nautobot_settings(custom_ini: Callable[[str], None]) -> None:
+def test_dcim_settings_override_legacy_nautobot_settings(custom_ini):
     """Config Store follows canonical generic DCIM connection settings."""
     custom_ini(
         """
@@ -102,3 +101,31 @@ def test_database_target_and_rotated_credentials(
         assert url.database == ("config_store_v2" if pinned else f"config_store_{generation}")
         assert url.username == f"user_{generation}"
         assert url.password == f"password_{generation}"
+
+
+def test_pinned_database_target_does_not_need_ini_target(monkeypatch: pytest.MonkeyPatch) -> None:
+    """With the target in the environment, the INI only has to carry credentials."""
+    parser = ConfigParser()
+    parser.read_string(
+        """
+        [config_store]
+        database_user = user
+        database_password = password
+
+        [redis]
+        host = localhost
+        port = 6379
+        db = 0
+        ssl = false
+        socket_timeout = 5
+        socket_connect_timeout = 5
+        """
+    )
+    monkeypatch.setattr(config_module, "load_config", lambda: parser)
+    monkeypatch.setenv("NV_CONFIG_MANAGER_CONFIG_STORE_DATABASE_HOST", "db.example.com")
+    monkeypatch.setenv("NV_CONFIG_MANAGER_CONFIG_STORE_DATABASE_PORT", "5433")
+    monkeypatch.setenv("NV_CONFIG_MANAGER_CONFIG_STORE_DATABASE_NAME", "config_store_v2")
+
+    url = Settings().database_url_obj
+
+    assert (url.host, url.port, url.database) == ("db.example.com", 5433, "config_store_v2")

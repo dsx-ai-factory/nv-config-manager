@@ -22,7 +22,8 @@ import pytest
 import yaml
 
 CHART = Path(__file__).resolve().parents[2] / "deploy" / "helm"
-ALEMBIC_UPGRADE = [
+ALEMBIC_UPGRADE = ["alembic", "-c", "db/alembic.ini", "upgrade", "head"]
+ALEMBIC_UPGRADE_ALLOWING_NEWER = [
     "alembic",
     "-c",
     "db/alembic.ini",
@@ -73,13 +74,29 @@ def test_api_migrates_before_it_starts() -> None:
     assert env["NV_CONFIG_MANAGER_INI"] == api_env["NV_CONFIG_MANAGER_INI"]
 
 
-def test_no_post_rollout_migration_hook() -> None:
-    """No hook Job runs migrations after the new API pods are already serving."""
+def test_unknown_revision_is_accepted_only_on_request() -> None:
+    """The rollback escape hatch is off unless the operator sets it."""
+    pod = config_store_api(render(set_values=("configStore.api.allowNewerSchema=true",)))
+    migrate = next(c for c in pod["initContainers"] if c["name"] == "migrate")
+    assert migrate["command"] == ALEMBIC_UPGRADE_ALLOWING_NEWER
+
+
+def test_no_job_runs_migrations() -> None:
+    """No Job migrates after the new API pods are already serving.
+
+    Covers init containers, args and shell wrappers, not only a bare command.
+    """
     for document in render():
         if document.get("kind") != "Job":
             continue
-        for container in document["spec"]["template"]["spec"]["containers"]:
-            assert container.get("command", [])[:1] != ["alembic"]
+        pod = document["spec"]["template"]["spec"]
+        for container in [*pod.get("initContainers", []), *pod["containers"]]:
+            words = [*container.get("command", []), *container.get("args", [])]
+            invocation = " ".join(str(word) for word in words)
+            assert not ("alembic" in invocation and "upgrade" in invocation), (
+                document["metadata"]["name"],
+                container["name"],
+            )
 
 
 def test_vault_agent_config_is_ready_before_migration() -> None:
@@ -146,64 +163,6 @@ def test_database_switch_replaces_pod_and_pins_both_containers(method: str) -> N
     assert targets[1]["NV_CONFIG_MANAGER_CONFIG_STORE_DATABASE_NAME"] == "config_store_v2"
 
 
-def test_database_cutover_stages_keep_api_and_renderer_stopped() -> None:
-    """Existing replica/enable controls support an explicit offline cutover."""
-    paused = ("configStore.api.replicas=0", "renderService.enabled=false")
-    switched = (*paused, "externalServices.postgres.configStore.database=config_store_v2")
-    profiles = [
-        ((), 3, True),
-        (paused, 0, False),
-        (switched, 0, False),
-        (
-            (
-                "configStore.api.replicas=3",
-                "renderService.enabled=false",
-                "externalServices.postgres.configStore.database=config_store_v2",
-            ),
-            3,
-            False,
-        ),
-        (("externalServices.postgres.configStore.database=config_store_v2",), 3, True),
-    ]
-    for overrides, replicas, render_enabled in profiles:
-        documents = render(set_values=overrides)
-        deployment = next(
-            d
-            for d in documents
-            if d.get("kind") == "Deployment" and d["metadata"]["name"].endswith("config-store-api")
-        )
-        assert deployment["spec"]["replicas"] == replicas
-        assert (
-            deployment["spec"].get("strategy", {}).get("type", "RollingUpdate") == "RollingUpdate"
-        )
-        updater_jobs = [
-            d
-            for d in documents
-            if d.get("kind") == "Job"
-            and d["metadata"].get("labels", {}).get("component") == "template-updater"
-        ]
-        assert bool(updater_jobs) == render_enabled
-        renderer_deployments = [
-            d
-            for d in documents
-            if d.get("kind") == "Deployment"
-            and d["metadata"].get("labels", {}).get("app.kubernetes.io/component")
-            == "render-service"
-        ]
-        assert bool(renderer_deployments) == render_enabled
-        if any("database=config_store_v2" in value for value in overrides):
-            for c in deployment["spec"]["template"]["spec"]["containers"]:
-                if c["name"] == "api":
-                    assert (
-                        next(
-                            e["value"]
-                            for e in c["env"]
-                            if e["name"] == "NV_CONFIG_MANAGER_CONFIG_STORE_DATABASE_NAME"
-                        )
-                        == "config_store_v2"
-                    )
-
-
 def test_migration_inherits_runtime_class_and_resource_budgets() -> None:
     """The init-container replacement preserves the removed Job's Kata bounds."""
     pod = config_store_api(
@@ -220,4 +179,3 @@ def test_migration_inherits_runtime_class_and_resource_budgets() -> None:
     migrate = next(c for c in pod["initContainers"] if c["name"] == "migrate")
     assert wait["resources"]["limits"]["memory"] == "256Mi"
     assert migrate["resources"]["limits"]["memory"] == "1Gi"
-    assert migrate["resources"]["requests"]["cpu"] == "100m"

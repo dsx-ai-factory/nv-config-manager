@@ -30,20 +30,12 @@ class Settings:
 
         # The chart pins the target in both migration and API containers.
         # Secret reconciliation may update the INI after the pod starts.
-        db_host = os.environ.get(
-            "NV_CONFIG_MANAGER_CONFIG_STORE_DATABASE_HOST",
-            self.config.get("config_store", "database_host"),
-        )
+        env = "NV_CONFIG_MANAGER_CONFIG_STORE_DATABASE_"
+        db_host = os.environ.get(f"{env}HOST") or self.config.get("config_store", "database_host")
         db_port = int(
-            os.environ.get(
-                "NV_CONFIG_MANAGER_CONFIG_STORE_DATABASE_PORT",
-                self.config.get("config_store", "database_port"),
-            )
+            os.environ.get(f"{env}PORT") or self.config.get("config_store", "database_port")
         )
-        db_name = os.environ.get(
-            "NV_CONFIG_MANAGER_CONFIG_STORE_DATABASE_NAME",
-            self.config.get("config_store", "database"),
-        )
+        db_name = os.environ.get(f"{env}NAME") or self.config.get("config_store", "database")
         db_user = self.config.get("config_store", "database_user")
         db_password = self.config.get("config_store", "database_password")
         # Use SQLAlchemy URL object to properly handle special characters in passwords

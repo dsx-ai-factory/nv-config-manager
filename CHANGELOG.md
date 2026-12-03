@@ -46,18 +46,17 @@ The promotion workflow extracts GitHub release notes from that commit.
   is removed: it ran only after every chart resource was healthy (Argo CD
   PostSync), and upgrades that change the schema, such as migration `004`,
   returned HTTP 500 for config reads until then. Replicas that start together
-  serialize on a PostgreSQL advisory lock. Images containing the new
-  `allow_newer_schema` handling can leave an unknown database revision unchanged
-  and start. Images predating this handling do not honor the option and can fail
-  in the migration init container. Downgrade the schema with the newer release
-  before that rollback, or whenever the older application cannot read the schema.
-  The chart pins the database host, port and name in both containers, so changing
-  the target through Helm replaces the pod and migrates that target even while
-  ESO is still updating the INI. Credentials continue to come from the INI.
-  Change chart-managed database targets through Helm, not by editing the Secret.
-  A target change requires a maintenance cutover: pause writers, scale the API
-  to zero and wait for all its pods to terminate before the final data copy.
-  Only then start pods on the new target. Schema migration does not copy data.
+  serialize on a PostgreSQL advisory lock. If the database is at a revision the
+  image does not have, `migrate` fails with a message naming the revision and
+  the previous pods keep serving. To roll back across a schema change, downgrade
+  the schema with the newer release first, or set
+  `configStore.api.allowNewerSchema: true` once you have confirmed that the older
+  release can read the newer schema; the schema is then left unchanged. Images
+  built before this change ignore that setting.
+  The chart sets the database host, port and name in the environment of both
+  containers, so changing the target through Helm replaces the pod and migrates
+  that target even while ESO is still updating the INI. Credentials continue to
+  come from the INI.
 
 ## 1.4.3
 

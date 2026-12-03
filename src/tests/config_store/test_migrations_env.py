@@ -92,7 +92,7 @@ def run_env(load_env: LoadEnv) -> RunEnv:
 def test_postgresql_lock_is_inside_transaction_before_revision_check(
     load_env: LoadEnv, monkeypatch: pytest.MonkeyPatch, heads: list[str]
 ) -> None:
-    """Both upgrade and rollback-skip paths acquire the lock before reading heads."""
+    """Both upgrade and skip paths acquire the lock before reading heads."""
     _, module = load_env(None, [])
     calls = MagicMock()
     connection = calls.connection
@@ -100,7 +100,7 @@ def test_postgresql_lock_is_inside_transaction_before_revision_check(
     calls.context.get_x_argument.return_value = {"allow_newer_schema": "true"}
     calls.schema_heads.return_value = heads
     monkeypatch.setattr(module, "context", calls.context)
-    monkeypatch.setattr(module, "revisions_ahead_of_image", calls.schema_heads)
+    monkeypatch.setattr(module, "unknown_revisions", calls.schema_heads)
 
     module.do_run_migrations(connection)
 
@@ -134,7 +134,7 @@ def test_known_schema_is_migrated(
 def test_newer_schema_is_left_alone_when_allowed(
     run_env: RunEnv, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """A rolled-back image exits cleanly instead of failing on an unknown revision."""
+    """With the operator's flag, an unknown revision is left alone and the pod starts."""
     with caplog.at_level(logging.WARNING, logger="alembic.env"):
         assert not run_env("005", ALLOW_NEWER)
     assert "Database is at revision 005" in caplog.text
@@ -142,6 +142,8 @@ def test_newer_schema_is_left_alone_when_allowed(
 
 @pytest.mark.parametrize("x_arguments", [[], ["allow_newer_schema=false"]])
 def test_newer_schema_fails_unless_allowed(run_env: RunEnv, x_arguments: list[str]) -> None:
-    """Without the flag Alembic still rejects a revision it does not have."""
-    with pytest.raises(CommandError, match="Can't locate revision identified by '005'"):
+    """Without the flag an unknown revision stops the pod with an actionable message."""
+    with pytest.raises(
+        CommandError, match="Database is at revision 005, which this image does not have"
+    ):
         run_env("005", x_arguments)
