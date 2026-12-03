@@ -34,14 +34,18 @@ The promotion workflow extracts GitHub release notes from that commit.
   is removed: it ran only after every chart resource was healthy (Argo CD
   PostSync), and upgrades that change the schema, such as migration `004`,
   returned HTTP 500 for config reads until then. Replicas that start together
-  serialize on a PostgreSQL advisory lock. When the database is at a revision
-  newer than the image knows, as after rolling back to an earlier release, the
-  init container leaves the schema unchanged and the API starts. Downgrade the
-  schema with the newer release first if the earlier release cannot read it.
+  serialize on a PostgreSQL advisory lock. Images containing the new
+  `allow_newer_schema` handling can leave an unknown database revision unchanged
+  and start. Images predating this handling do not honor the option and can fail
+  in the migration init container. Downgrade the schema with the newer release
+  before that rollback, or whenever the older application cannot read the schema.
   The chart pins the database host, port and name in both containers, so changing
   the target through Helm replaces the pod and migrates that target even while
   ESO is still updating the INI. Credentials continue to come from the INI.
   Change chart-managed database targets through Helm, not by editing the Secret.
+  A target change requires a maintenance cutover: pause writers, scale the API
+  to zero and wait for all its pods to terminate before the final data copy.
+  Only then start pods on the new target. Schema migration does not copy data.
 
 ## 1.4.3
 

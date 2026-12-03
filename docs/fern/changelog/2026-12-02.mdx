@@ -22,6 +22,9 @@ These override the corresponding INI connection-target fields, so a Helm target
 change replaces the pod and migrates the intended database even if ESO has not
 yet refreshed the Secret. Credentials still come from the INI. Change
 chart-managed database targets through Helm rather than editing the Secret.
+This does not copy data or make a rolling database cutover safe. Pause writers,
+scale the API to zero, and complete the final data copy before starting pods on a
+different target; follow the [database cutover procedure](../../config-store/index.mdx#database-target-cutovers).
 Standalone deployments without these environment variables continue using
 the INI for the connection target.
 
@@ -30,10 +33,12 @@ the INI for the connection target.
 - Old API pods can still encounter a newer schema during a rolling update.
   Schema changes must remain compatible with the previous application version
   to avoid that window.
-- The chart passes `allow_newer_schema=true`: if a rollback image does not know
-  the database revision, migration logs a warning and leaves the schema alone.
-  This permits startup but does not guarantee compatibility. If necessary,
-  downgrade the schema using the newer release before rolling the API back.
+- The chart passes `allow_newer_schema=true`. Images containing this handling log
+  a warning and leave an unknown revision unchanged. Images predating this change
+  do not honor the option: using one with the migration init container can fail
+  on an unknown revision and block API startup. Downgrade the schema using the
+  newer release before such a rollback. Startup with the option does not
+  guarantee application/schema compatibility.
 - Template-updater ordering is preserved under Argo CD PostSync and Helm
   upgrades using `--wait`. A plain `helm upgrade` without `--wait` does not
   guarantee that the updater waits for the API's migration init container.

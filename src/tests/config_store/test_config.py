@@ -14,20 +14,25 @@
 # limitations under the License.
 """Tests for config store configuration."""
 
+from collections.abc import Callable
+from pathlib import Path
+
 import pytest
 
 from nv_config_manager.common.config.loader import clear_config_cache
 from nv_config_manager.config_store.config import Settings
 
 
-def test_cors_origins_loaded_from_default():
+def test_cors_origins_loaded_from_default() -> None:
     """Test that CORS origins are loaded from default config."""
     # Default conftest INI has config_store.api.cors_origins set
     settings = Settings()
     assert settings.cors_origins == ["https://config-manager.example.com"]
 
 
-def test_cors_origins_strips_whitespace_and_filters_empty(custom_ini):
+def test_cors_origins_strips_whitespace_and_filters_empty(
+    custom_ini: Callable[[str], None],
+) -> None:
     """Test that CORS origins are stripped and empty strings filtered."""
     custom_ini(
         """
@@ -40,7 +45,7 @@ def test_cors_origins_strips_whitespace_and_filters_empty(custom_ini):
     assert settings.cors_origins == ["https://example.com", "https://test.com"]
 
 
-def test_dcim_settings_override_legacy_nautobot_settings(custom_ini):
+def test_dcim_settings_override_legacy_nautobot_settings(custom_ini: Callable[[str], None]) -> None:
     """Config Store follows canonical generic DCIM connection settings."""
     custom_ini(
         """
@@ -62,7 +67,9 @@ def test_dcim_settings_override_legacy_nautobot_settings(custom_ini):
 
 
 @pytest.mark.parametrize("pinned", [False, True])
-def test_database_target_and_rotated_credentials(tmp_path, monkeypatch, pinned):
+def test_database_target_and_rotated_credentials(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pinned: bool
+) -> None:
     """Pinned chart targets survive stale INIs; credentials still follow the INI."""
     overrides = {"HOST": "db.example.com", "PORT": "5433", "NAME": "config_store_v2"}
     for key, value in overrides.items():

@@ -17,38 +17,44 @@
 import argparse
 import logging
 import sqlite3
+from collections.abc import Callable
 from pathlib import Path
+from types import ModuleType
+from typing import Any
 from unittest.mock import ANY, MagicMock, call
 
 import pytest
 import sqlalchemy.ext.asyncio
 from alembic.config import Config
 from alembic.runtime.environment import EnvironmentContext
+from alembic.runtime.migration import MigrationContext, MigrationStep
 from alembic.script import ScriptDirectory
 from alembic.util import CommandError, load_python_file
+from sqlalchemy.engine import URL
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 MIGRATIONS = Path(__file__).resolve().parents[3] / "db" / "migrations"
 ALLOW_NEWER = ["allow_newer_schema=true"]
+LoadEnv = Callable[[str | None, list[str]], tuple[bool, ModuleType]]
+RunEnv = Callable[[str | None, list[str]], bool]
 
 
 @pytest.fixture
-def load_env(tmp_path, monkeypatch):
+def load_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> LoadEnv:
     """Run env.py against a SQLite file stamped at ``revision``.
 
-    Returns whether env.py asked Alembic to migrate. The revisions themselves
-    are PostgreSQL-specific, so the upgrade path is resolved but not applied.
+    Returns the migration decision and the loaded module. Revisions are
+    PostgreSQL-specific, so the upgrade path is resolved but not applied.
     """
     database = tmp_path / "config_store.db"
     real_create_async_engine = sqlalchemy.ext.asyncio.create_async_engine
-    monkeypatch.setattr(
-        sqlalchemy.ext.asyncio,
-        "create_async_engine",
-        lambda _url, **kwargs: real_create_async_engine(
-            f"sqlite+aiosqlite:///{database}", **kwargs
-        ),
-    )
 
-    def run(revision: str | None, x_arguments: list[str]):
+    def create_test_engine(_url: str | URL, **kwargs: Any) -> AsyncEngine:
+        return real_create_async_engine(f"sqlite+aiosqlite:///{database}", **kwargs)
+
+    monkeypatch.setattr(sqlalchemy.ext.asyncio, "create_async_engine", create_test_engine)
+
+    def run(revision: str | None, x_arguments: list[str]) -> tuple[bool, ModuleType]:
         with sqlite3.connect(database) as connection:
             connection.execute("CREATE TABLE alembic_version (version_num VARCHAR(32) NOT NULL)")
             if revision is not None:
@@ -58,11 +64,11 @@ def load_env(tmp_path, monkeypatch):
         config.set_main_option("script_location", str(MIGRATIONS))
         config.cmd_opts = argparse.Namespace(x=x_arguments)
         script = ScriptDirectory.from_config(config)
-        migrated = []
+        migrated: list[tuple[str, ...]] = []
 
-        def upgrade(current, _context):
+        def upgrade(current: tuple[str, ...], _context: MigrationContext) -> list[MigrationStep]:
             migrated.append(current)
-            script._upgrade_revs("head", current)
+            script._upgrade_revs("head", current[0] if current else "base")
             return []
 
         with EnvironmentContext(config, script, fn=upgrade, destination_rev="head"):
@@ -73,13 +79,19 @@ def load_env(tmp_path, monkeypatch):
 
 
 @pytest.fixture
-def run_env(load_env):
+def run_env(load_env: LoadEnv) -> RunEnv:
     """Return whether the real env.py requested migration."""
-    return lambda revision, x_arguments: load_env(revision, x_arguments)[0]
+
+    def run(revision: str | None, x_arguments: list[str]) -> bool:
+        return load_env(revision, x_arguments)[0]
+
+    return run
 
 
 @pytest.mark.parametrize("heads", [[], ["005"]])
-def test_postgresql_lock_is_inside_transaction_before_revision_check(load_env, monkeypatch, heads):
+def test_postgresql_lock_is_inside_transaction_before_revision_check(
+    load_env: LoadEnv, monkeypatch: pytest.MonkeyPatch, heads: list[str]
+) -> None:
     """Both upgrade and rollback-skip paths acquire the lock before reading heads."""
     _, module = load_env(None, [])
     calls = MagicMock()
@@ -112,12 +124,16 @@ def test_postgresql_lock_is_inside_transaction_before_revision_check(load_env, m
 
 @pytest.mark.parametrize("revision", [None, "003", "004"])
 @pytest.mark.parametrize("x_arguments", [[], ALLOW_NEWER])
-def test_known_schema_is_migrated(run_env, revision, x_arguments) -> None:
+def test_known_schema_is_migrated(
+    run_env: RunEnv, revision: str | None, x_arguments: list[str]
+) -> None:
     """An empty database, an older revision, and head all go through Alembic."""
     assert run_env(revision, x_arguments)
 
 
-def test_newer_schema_is_left_alone_when_allowed(run_env, caplog) -> None:
+def test_newer_schema_is_left_alone_when_allowed(
+    run_env: RunEnv, caplog: pytest.LogCaptureFixture
+) -> None:
     """A rolled-back image exits cleanly instead of failing on an unknown revision."""
     with caplog.at_level(logging.WARNING, logger="alembic.env"):
         assert not run_env("005", ALLOW_NEWER)
@@ -125,7 +141,7 @@ def test_newer_schema_is_left_alone_when_allowed(run_env, caplog) -> None:
 
 
 @pytest.mark.parametrize("x_arguments", [[], ["allow_newer_schema=false"]])
-def test_newer_schema_fails_unless_allowed(run_env, x_arguments) -> None:
+def test_newer_schema_fails_unless_allowed(run_env: RunEnv, x_arguments: list[str]) -> None:
     """Without the flag Alembic still rejects a revision it does not have."""
     with pytest.raises(CommandError, match="Can't locate revision identified by '005'"):
         run_env("005", x_arguments)

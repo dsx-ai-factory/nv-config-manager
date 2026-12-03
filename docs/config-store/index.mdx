@@ -25,6 +25,71 @@ The Config Store service:
 
 For detailed feature descriptions and system architecture, see [Config Store Architecture](config-store-architecture.mdx#components).
 
+## Database Target Cutovers
+
+An API upgrade on the **same database** uses the normal rolling strategy.
+Changing the database host, port or name is different: schema initialization
+does not transfer configuration data or replicate writes between databases.
+Do not perform a target change as an ordinary rolling update. Otherwise old
+pods can acknowledge writes to the old database while new pods use another,
+and those successful writes will be absent after the old pods terminate.
+
+Use a maintenance window with the existing chart controls. Apply each stage
+separately; with GitOps, sync and verify each stage before committing the next.
+Do not combine scaling down and changing the target in one sync.
+
+1. **Pause all writers.** Pause workflows, scheduled backups, event producers
+   and external API clients. Record the current target, API replica count and
+   Render Service setting. Take a backup and retain the old database.
+1. **Stop serving the old database.** Keep its target unchanged and apply this
+   overlay on top of the deployment's existing values:
+
+   ```yaml
+   configStore:
+     api:
+       replicas: 0
+   renderService:
+     enabled: false
+   ```
+
+   Disabling the Render Service stops its API, consumers and template-updater
+   hook during maintenance. With Helm, use `helm upgrade --wait` and the existing
+   values plus this overlay; with Argo CD, sync it as a separate revision.
+   Any external autoscaler must also respect the zero-replica maintenance state.
+
+   Wait for **all old Config Store API pods to terminate**, not merely for
+   desired replicas to show zero. This drains requests accepted before shutdown.
+   For example, set `CONFIG_STORE_DEPLOYMENT` to the deployed API's name:
+
+   ```bash
+   APP_LABEL="$(kubectl -n "$NAMESPACE" get deployment "$CONFIG_STORE_DEPLOYMENT" \
+     -o jsonpath='{.spec.selector.matchLabels.app}')"
+   kubectl -n "$NAMESPACE" wait --for=delete pod \
+     -l "app=${APP_LABEL},component=api" --timeout=10m
+   ```
+
+   Do not proceed if any old API pod remains.
+1. **Copy and select the target while still stopped.** Complete the final data
+   copy using the supported database backup/restore procedure, including config
+   version history and Alembic revision state. Verify the copy and credentials.
+   Change `externalServices.postgres.configStore.host`,
+   `externalServices.postgres.port` and/or
+   `externalServices.postgres.configStore.database` through Helm values, keeping
+   `configStore.api.replicas: 0` and `renderService.enabled: false`. Sync again.
+   Do not edit only the mounted Secret: the chart pins the target in both the
+   migration and API containers.
+1. **Start only the new target, then resume writers.** Restore the original API
+   replica count while keeping the Render Service disabled and other writers
+   paused. Sync with `--wait` or wait for Argo CD health. Each API pod must finish
+   `migrate` before it becomes Ready. Verify configuration contents and version
+   history through the API; `/healthcheck` alone does not verify data. Then
+   restore the original Render Service setting, sync, and resume other writers.
+
+This procedure intentionally interrupts reads and writes. If cutover fails,
+keep writers paused and the API at zero until an operator has selected and
+verified the authoritative database. Do not route traffic back to the retained
+database without reconciling any writes accepted after resuming service.
+
 ## File Types
 
 The service tracks two distinct file types:

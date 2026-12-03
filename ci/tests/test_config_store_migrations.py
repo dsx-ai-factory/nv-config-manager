@@ -144,3 +144,80 @@ def test_database_switch_replaces_pod_and_pins_both_containers(method: str) -> N
     )
     assert targets[0]["NV_CONFIG_MANAGER_CONFIG_STORE_DATABASE_NAME"] != "config_store_v2"
     assert targets[1]["NV_CONFIG_MANAGER_CONFIG_STORE_DATABASE_NAME"] == "config_store_v2"
+
+
+def test_database_cutover_stages_keep_api_and_renderer_stopped() -> None:
+    """Existing replica/enable controls support an explicit offline cutover."""
+    paused = ("configStore.api.replicas=0", "renderService.enabled=false")
+    switched = (*paused, "externalServices.postgres.configStore.database=config_store_v2")
+    profiles = [
+        ((), 3, True),
+        (paused, 0, False),
+        (switched, 0, False),
+        (
+            (
+                "configStore.api.replicas=3",
+                "renderService.enabled=false",
+                "externalServices.postgres.configStore.database=config_store_v2",
+            ),
+            3,
+            False,
+        ),
+        (("externalServices.postgres.configStore.database=config_store_v2",), 3, True),
+    ]
+    for overrides, replicas, render_enabled in profiles:
+        documents = render(set_values=overrides)
+        deployment = next(
+            d
+            for d in documents
+            if d.get("kind") == "Deployment" and d["metadata"]["name"].endswith("config-store-api")
+        )
+        assert deployment["spec"]["replicas"] == replicas
+        assert (
+            deployment["spec"].get("strategy", {}).get("type", "RollingUpdate") == "RollingUpdate"
+        )
+        updater_jobs = [
+            d
+            for d in documents
+            if d.get("kind") == "Job"
+            and d["metadata"].get("labels", {}).get("component") == "template-updater"
+        ]
+        assert bool(updater_jobs) == render_enabled
+        renderer_deployments = [
+            d
+            for d in documents
+            if d.get("kind") == "Deployment"
+            and d["metadata"].get("labels", {}).get("app.kubernetes.io/component")
+            == "render-service"
+        ]
+        assert bool(renderer_deployments) == render_enabled
+        if any("database=config_store_v2" in value for value in overrides):
+            for c in deployment["spec"]["template"]["spec"]["containers"]:
+                if c["name"] == "api":
+                    assert (
+                        next(
+                            e["value"]
+                            for e in c["env"]
+                            if e["name"] == "NV_CONFIG_MANAGER_CONFIG_STORE_DATABASE_NAME"
+                        )
+                        == "config_store_v2"
+                    )
+
+
+def test_migration_inherits_runtime_class_and_resource_budgets() -> None:
+    """The init-container replacement preserves the removed Job's Kata bounds."""
+    pod = config_store_api(
+        render(
+            set_values=(
+                "global.runtimeClassName=kata",
+                "global.initContainerResources.limits.memory=256Mi",
+                "global.migrationResources.limits.memory=1Gi",
+            )
+        )
+    )
+    assert pod["runtimeClassName"] == "kata"
+    wait = next(c for c in pod["initContainers"] if c["name"] == "wait-for-postgres")
+    migrate = next(c for c in pod["initContainers"] if c["name"] == "migrate")
+    assert wait["resources"]["limits"]["memory"] == "256Mi"
+    assert migrate["resources"]["limits"]["memory"] == "1Gi"
+    assert migrate["resources"]["requests"]["cpu"] == "100m"
