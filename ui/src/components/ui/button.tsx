@@ -98,7 +98,7 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
         // Preserve native implicit submission; links must not receive a button type.
         type={type ?? (isNativeButton ? "submit" : undefined)}
       >
-        {/* Retain Radix's child/parent event composition, including prevented events. */}
+        {/* Radix Slot preserves child/parent event composition for prevented events. */}
         {asChild ? <Slot>{children}</Slot> : children}
       </FoundationsButton>
     );

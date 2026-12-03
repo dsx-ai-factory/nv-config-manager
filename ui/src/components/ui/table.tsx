@@ -67,7 +67,6 @@ const TableBody = React.forwardRef<
 ));
 TableBody.displayName = "TableBody";
 
-// Foundations exposes no footer or caption primitive; retain their native tags.
 const TableFooter = React.forwardRef<
   HTMLTableSectionElement,
   React.HTMLAttributes<HTMLTableSectionElement>
@@ -107,7 +106,7 @@ const TableHead = React.forwardRef<
     !className?.split(/\s+/).includes("truncate") && "whitespace-normal overflow-visible",
     className
   );
-  // The library narrows align; keep the existing native values without a cast.
+  // KUI excludes these native align values.
   if (align === "char" || align === "justify") {
     return <th ref={ref} align={align} className={cn("nv-table-header-cell", classes)} {...props} />;
   }

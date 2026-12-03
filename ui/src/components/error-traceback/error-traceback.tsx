@@ -214,14 +214,14 @@ const getErrorKey = (error: ParsedError) =>
 
 const ErrorFrame = ({ frame }: { frame: TracebackFrame }) => (
   <div className="mb-3">
-    <div className="text-mono-sm text-secondary">
+    <div className="text-mono-sm text-secondary [overflow-wrap:anywhere]">
       File <span className="text-primary">{frame.file}</span>, line{" "}
       <span className="text-primary">{frame.line}</span>, in{" "}
       <span className="text-feedback-info">{frame.function}</span>
     </div>
 
     {frame.code && (
-      <div className="mt-1 pl-4 text-mono-sm">
+      <div className="mt-density-xs whitespace-pre-wrap pl-density-xl text-mono-sm [overflow-wrap:anywhere]">
         <div className="text-primary">{frame.code}</div>
         {frame.pointer && <div className="text-feedback-danger">{frame.pointer}</div>}
       </div>
@@ -238,7 +238,7 @@ const ErrorWithCauses = ({ error }: { error: ParsedError }) => (
       >
         {error.type}
       </div>
-      <div className="text-mono-sm whitespace-pre-wrap mt-1">{error.message}</div>
+      <div className="mt-density-xs whitespace-pre-wrap text-mono-sm [overflow-wrap:anywhere]">{error.message}</div>
     </div>
 
     {error.frames.length > 0 && (
@@ -284,7 +284,7 @@ export function ErrorTracebackViewer({
           </Button>
         </div>
       </CardHeader>
-      <CardContent className="p-4">
+      <CardContent className="min-w-0 overflow-x-auto bg-surface-sunken p-density-xl">
         {parsedErrors.length > 0 ? (
           parsedErrors.map((error) => <ErrorWithCauses key={getErrorKey(error)} error={error} />)
         ) : (

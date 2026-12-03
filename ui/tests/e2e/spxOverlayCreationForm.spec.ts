@@ -61,6 +61,7 @@ const fillRequired = async (page: Page, site: string = SITES_LIST.pdx01) => {
   await choose(page, SELECT_SITE, site);
   await page.getByLabel("Overlay ID").fill("test-overlay");
   await choose(page, SELECT_TENANT, TENANT_LIST.ngc);
+  await expect(page.getByLabel("Overlay ID")).toHaveValue("test-overlay");
 };
 
 test.beforeEach(async ({ page }) => {

@@ -191,6 +191,7 @@ export const formDriver = (page: Page): FormDriver => ({
     // A single select closes on pick; a multiselect stays open.
     if (await dialog.isVisible()) await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
+    await expect(trigger).toBeFocused();
   },
   async expectSelected(label, ...options) {
     await expect(selectTrigger(page, label)).toHaveAttribute(

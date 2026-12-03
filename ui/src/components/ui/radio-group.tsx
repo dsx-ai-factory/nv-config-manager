@@ -19,6 +19,7 @@
 import * as React from "react";
 import * as RadioGroupPrimitive from "@radix-ui/react-radio-group";
 import { Circle } from "lucide-react";
+import { RadioGroupRoot as FoundationsRadioGroupRoot } from "@nvidia/foundations-react-core/RadioGroup";
 
 import { cn } from "@/lib/utils";
 
@@ -27,11 +28,17 @@ const RadioGroup = React.forwardRef<
   React.ComponentPropsWithoutRef<typeof RadioGroupPrimitive.Root>
 >(({ className, ...props }, ref) => {
   return (
-    <RadioGroupPrimitive.Root
-      className={cn("grid gap-2", className)}
-      {...props}
-      ref={ref}
-    />
+    <FoundationsRadioGroupRoot
+      asChild
+      required={props.required ?? false}
+      orientation={props.orientation}
+    >
+      <RadioGroupPrimitive.Root
+        className={cn("grid gap-2", className)}
+        {...props}
+        ref={ref}
+      />
+    </FoundationsRadioGroupRoot>
   );
 });
 RadioGroup.displayName = RadioGroupPrimitive.Root.displayName;
@@ -44,13 +51,14 @@ const RadioGroupItem = React.forwardRef<
     <RadioGroupPrimitive.Item
       ref={ref}
       className={cn(
-        "aspect-square h-4 w-4 rounded-full border border-brand text-primary ring-offset-[color:var(--background-color-surface-base)] focus:outline-hidden focus-visible:ring-2 focus-visible:ring-[var(--border-color-brand)] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50",
+        // Bridge native :checked styling to Radix's data-state markers.
+        "nv-radio-group-input group/radio cursor-pointer hover:border-interaction-hover hover:bg-interaction-hover data-[state=checked]:border-[5px] data-[state=checked]:border-interaction-primary-base data-[state=checked]:bg-[var(--text-color-accent-black)] data-[state=checked]:hover:border-interaction-primary-hover disabled:cursor-not-allowed disabled:border-disabled disabled:bg-interaction-disabled disabled:text-disabled disabled:data-[state=checked]:border-transparent disabled:data-[state=checked]:bg-[var(--border-color-interaction-disabled)] aria-invalid:border-feedback-danger",
         className,
       )}
       {...props}
     >
       <RadioGroupPrimitive.Indicator className="flex items-center justify-center">
-        <Circle className="h-2.5 w-2.5 fill-current text-current" />
+        <Circle className="h-[6px] w-[6px] fill-current text-[var(--text-color-accent-black)] group-disabled/radio:text-[var(--border-color-interaction-disabled)]" />
       </RadioGroupPrimitive.Indicator>
     </RadioGroupPrimitive.Item>
   );

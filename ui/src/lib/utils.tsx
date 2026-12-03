@@ -16,7 +16,7 @@
  */
 import * as React from "react";
 import { type ClassValue, clsx } from "clsx";
-import { extendTailwindMerge, validators } from "tailwind-merge";
+import { extendTailwindMerge } from "tailwind-merge";
 import { badgeVariants, type BadgeVariant } from "@/lib/badge-variants";
 import type { StateHistory, Workflow, WorkflowStage } from "@/types/data-table.types";
 import { Link } from "@/components/ui/link";
@@ -34,8 +34,6 @@ const twMerge = extendTailwindMerge<"foundations-typography">({
   extend: {
     classGroups: {
       "foundations-typography": [{ text: typography }],
-      "space-x": [{ "space-x-legacy": [validators.isNumber] }],
-      "space-y": [{ "space-y-legacy": [validators.isNumber] }],
     },
     conflictingClassGroups: {
       "foundations-typography": ["font-family", "font-size", "font-weight", "leading"],

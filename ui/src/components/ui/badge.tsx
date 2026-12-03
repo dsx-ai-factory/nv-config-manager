@@ -69,8 +69,7 @@ const Badge = React.forwardRef<HTMLDivElement, BadgeProps>(
     let treatment: FoundationsVariants = variant === null
       ? {}
       : foundationsVariants[variant ?? "default"];
-    // Stage consumers pass badgeVariants through className rather than variant.
-    // Select matching component props so default modifiers cannot compete with it.
+    // Stage classes must override default props without competing color modifiers.
     for (const token of className?.split(/\s+/) ?? []) {
       const overrides = classVariants.get(token);
       if (overrides) treatment = { ...treatment, ...overrides };

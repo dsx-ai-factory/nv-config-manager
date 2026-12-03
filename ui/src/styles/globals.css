@@ -1,6 +1,5 @@
 @import "../generated/kui-styles.css";
 @import "@nvidia/foundations-tailwind-plugin/tailwind-theme.css";
-@import "./tailwind-compat.css";
 @config "../../tailwind.config.ts";
 @source "../";
 
@@ -15,7 +14,41 @@
   scrollbar-color: var(--nv-scrollbar-color);
 }
 
-/* Shared responsive page layout while component families migrate. */
+.nv-selectbox.nv-input-shell:has(button[data-input-slot]) {
+  height: auto;
+  min-height: var(--nv-input-height);
+  padding-block: var(--spacing);
+}
+
+.nv-cmdk-list.nv-command-list::after {
+  content: none;
+}
+
+/* cmdk emits data-disabled="false"; the vendor selector tests its presence. */
+.nv-cmdk-item.nv-command-item[data-disabled="false"] {
+  cursor: pointer;
+  color: var(--text-color-primary);
+}
+
+.nv-cmdk-item.nv-command-item[data-disabled="false"] .nv-command-item-description {
+  color: var(--text-color-secondary);
+}
+
+.nv-cmdk-item.nv-command-item[data-disabled="false"] .nv-command-item-start {
+  color: var(--text-color-base);
+}
+
+.nv-cmdk-item.nv-command-item[data-disabled="false"][data-selected="true"] {
+  background-color: var(--background-color-interaction-hover);
+}
+
+@media (forced-colors: active) {
+  .nv-cmdk-item.nv-command-item[data-selected="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+
 #style-root .container {
   width: 100%;
   max-width: 80rem;
@@ -29,7 +62,6 @@
   }
 }
 
-/* Keep diff semantics and table geometry while following the active theme. */
 .diff-light,
 .diff-dark {
   --diff-gutter-background: var(--background-color-surface-sunken);

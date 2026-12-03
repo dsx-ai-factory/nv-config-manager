@@ -1,6 +1,6 @@
 import type { Config } from "tailwindcss";
+import animate from "tailwindcss-animate";
 
-// Retained Radix motion until the corresponding component family migrates.
 const config = {
   theme: {
     extend: {
@@ -20,7 +20,7 @@ const config = {
       },
     },
   },
-  plugins: [require("tailwindcss-animate")],
+  plugins: [animate],
 } satisfies Config;
 
 export default config;

@@ -69,32 +69,32 @@ export const StagesList: React.FC<StagesListProps> = ({
                     aria-pressed={selectedName === stage.name}
                     onClick={() => handleSelect(stage)}
                   />
-                  <div className="pointer-events-none relative py-4">
-                    <div className="space-y-legacy-3">
+                  <div className="pointer-events-none relative px-density-xs py-density-xl sm:px-density-md">
+                    <div className="flex min-w-0 flex-col gap-density-lg">
                       <div>
-                        <h3 className="text-title-md text-primary">
+                        <h3 className="text-body-semibold-sm text-primary [overflow-wrap:anywhere] sm:text-title-sm lg:text-title-md">
                           {stage.description}
                         </h3>
                       </div>
                       <div>
-                        <p className="text-body-regular-md text-secondary">
+                        <p className="text-body-regular-sm text-secondary [overflow-wrap:anywhere] sm:text-body-regular-md">
                           {formatTimestamp(
                             stage.state_history[stage.state_history.length - 1]
                               .time,
                           )}
                         </p>
                       </div>
-                      <div className="flex space-x-legacy-2 justify-center">
+                      <div className="flex flex-wrap justify-center gap-density-md">
                         <Badge
-                          className={handleBadgeClassName(
+                          className={`${handleBadgeClassName(
                             stage.state as StateHistory["state"],
-                          )}
+                          )} max-w-full whitespace-normal [overflow-wrap:anywhere]`}
                         >
                           {stage.state}
                         </Badge>
                         {stage.requires_approval &&
                           stage.state == "PENDING_APPROVAL" && (
-                            <Badge>Requires Approval</Badge>
+                            <Badge className="max-w-full whitespace-normal [overflow-wrap:anywhere]">Requires Approval</Badge>
                           )}
                       </div>
                     </div>

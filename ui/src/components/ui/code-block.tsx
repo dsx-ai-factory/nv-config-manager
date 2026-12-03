@@ -20,6 +20,7 @@ import { useState } from "react";
 import { useTheme } from "next-themes";
 import { Prism as SyntaxHighlighter } from "react-syntax-highlighter";
 import { oneDark, oneLight } from "react-syntax-highlighter/dist/esm/styles/prism";
+import { CodeSnippetRoot } from "@nvidia/foundations-react-core/CodeSnippet";
 import { Button } from "@/components/ui/button";
 import { Check, Copy } from "lucide-react";
 
@@ -83,7 +84,7 @@ export function CodeBlock({
   };
   
   return (
-    <div className="relative rounded-lg overflow-hidden border text-mono-md border-base">
+    <CodeSnippetRoot kind="block" copyButton="none" className="min-w-0 bg-surface-sunken text-mono-md">
       <div className="absolute top-2 right-2 z-10">
         <Button
           variant="outline"
@@ -107,18 +108,22 @@ export function CodeBlock({
       <SyntaxHighlighter
         language={detectedLanguage}
         style={currentTheme === "dark" ? oneDark : oneLight}
+        codeTagProps={{ style: { background: 'transparent' } }}
         customStyle={{
           margin: 0,
           padding: 'var(--spacing-density-xl)',
+          background: 'var(--background-color-surface-sunken)',
+          color: 'var(--text-color-primary)',
           fontFamily: 'inherit',
           fontSize: 'inherit',
           lineHeight: 'inherit',
         }}
+        lineNumberStyle={{ color: 'var(--text-color-secondary)' }}
         showLineNumbers
         wrapLines
       >
         {code}
       </SyntaxHighlighter>
-    </div>
+    </CodeSnippetRoot>
   );
 }

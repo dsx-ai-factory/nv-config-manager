@@ -451,7 +451,7 @@ export const DeviceField = (props: FieldProps) => {
   const selected = selectedDeviceKeys(value, multiple);
 
   return (
-    <div className="space-y-legacy-6">
+    <div className="flex flex-col gap-6">
       {layout.scopeHosts[filterScope] === name ? (
         <ScopeControls
           scope={filterScope}

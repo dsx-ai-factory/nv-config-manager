@@ -78,11 +78,11 @@ const WorkflowSummary: React.FC<WorkflowClientComponentProps> = ({
     return summaryData;
   };
   return (
-    <div className="p-4">
+    <div className="min-w-0 px-density-xs py-density-xl text-body-regular-sm sm:p-density-xl sm:text-body-regular-md">
       <ul>
         {getSummaryData(workflow).map((item, index) => (
-          <li key={index}>
-            <span className="text-body-semibold-md">{item.label}:</span> {item.value}
+          <li key={index} className="[overflow-wrap:anywhere]">
+            <span className="text-body-semibold-sm sm:text-body-semibold-md">{item.label}:</span> {item.value}
           </li>
         ))}
       </ul>

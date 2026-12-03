@@ -15,6 +15,10 @@
  * limitations under the License.
  */
 // NOTE: Component from https://github.com/shadcn-ui/ui/issues/927#issuecomment-2272458201
+"use client";
+
+import { InputShell } from "@nvidia/foundations-react-core/InputShell";
+import { Tag } from "@nvidia/foundations-react-core/Tag";
 import { ArrowUpDownIcon, CheckIcon, XIcon } from "lucide-react";
 import * as React from "react";
 
@@ -144,21 +148,20 @@ const SelectBox = React.forwardRef<HTMLInputElement, SelectBoxProps>(
           (option) => Array.isArray(value) && value.includes(option.value)
         )
         .map((option) => (
-          <span
-            key={option.value}
-            className="inline-flex items-center gap-1 rounded-md border py-0.5 pl-2 pr-1 text-body-regular-sm text-primary transition-colors border-base"
-          >
-            <span aria-hidden="true">{option.key}</span>
-            <button
-              type="button"
-              disabled={disabled}
-              aria-label={`Remove ${option.key}`}
-              onClick={() => handleSelect(option.value)}
-              className="pointer-events-auto flex items-center rounded-sm px-[1px] text-secondary/60 hover:bg-interaction-hover hover:text-secondary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[var(--border-color-brand)]"
-            >
-              <XIcon aria-hidden="true" />
-            </button>
-          </span>
+          <Tag asChild key={option.value} color="gray" kind="outline" density="compact">
+            <span>
+              <span aria-hidden="true">{option.key}</span>
+              <button
+                type="button"
+                disabled={disabled}
+                aria-label={`Remove ${option.key}`}
+                onClick={() => handleSelect(option.value)}
+                className="pointer-events-auto flex items-center rounded-sm px-[1px] text-secondary hover:bg-interaction-hover hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nv-focus-outline-color,var(--text-color-primary))]"
+              >
+                <XIcon aria-hidden="true" />
+              </button>
+            </span>
+          </Tag>
         ));
     } else if (hasSelection) {
       selectedContent = (
@@ -176,17 +179,19 @@ const SelectBox = React.forwardRef<HTMLInputElement, SelectBoxProps>(
 
     return (
       <Popover open={isOpen} onOpenChange={setIsOpen}>
-        <div
+        <InputShell
+          disableFocusRedirect
+          data-disabled={disabled || undefined}
           className={cn(
-            "relative flex min-h-[36px] h-full w-full cursor-pointer items-center justify-between rounded-md border border-interaction-base bg-surface-base px-3 py-1 text-body-regular-md text-primary ring-offset-[color:var(--background-color-surface-base)] transition-colors hover:bg-interaction-hover hover:text-primary",
-            isOpen && "border-brand",
-            disabled && "pointer-events-none opacity-50",
+            "nv-selectbox relative justify-between",
             className
           )}
         >
           <PopoverTrigger asChild>
             <button
               id={id}
+              data-input-slot=""
+              data-status={invalid ? "error" : undefined}
               type="button"
               role="combobox"
               disabled={disabled}
@@ -196,12 +201,12 @@ const SelectBox = React.forwardRef<HTMLInputElement, SelectBoxProps>(
               aria-expanded={isOpen}
               aria-required={required || undefined}
               aria-invalid={invalid || undefined}
-              className="absolute inset-0 rounded-md focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[var(--border-color-brand)] focus-visible:ring-offset-2"
+              className="absolute inset-0 rounded-md"
             />
           </PopoverTrigger>
           <div
             className={cn(
-              "pointer-events-none relative z-10 items-center gap-1 overflow-hidden text-body-regular-md",
+              "pointer-events-none relative z-10 min-w-0 items-center gap-1 overflow-hidden pl-[var(--nv-input-padding)]",
               multiple
                 ? "flex grow flex-wrap "
                 : "inline-flex whitespace-nowrap"
@@ -209,13 +214,13 @@ const SelectBox = React.forwardRef<HTMLInputElement, SelectBoxProps>(
           >
             {selectedContent}
           </div>
-          <div className="pointer-events-none relative z-10 flex items-center self-stretch pl-1 text-secondary/60 hover:text-primary">
+          <div className="pointer-events-none relative z-10 flex shrink-0 items-center self-stretch pl-1 text-secondary hover:text-primary">
             {hasSelection ? (
               <button
                 type="button"
                 disabled={disabled}
                 aria-label="Clear selection"
-                className="pointer-events-auto flex items-center self-stretch focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[var(--border-color-brand)]"
+                className="pointer-events-auto flex items-center self-stretch focus-visible:outline-2 focus-visible:outline-[var(--nv-focus-outline-color,var(--text-color-primary))]"
                 onClick={handleClear}
               >
                 <XIcon className="size-4" aria-hidden="true" />
@@ -229,7 +234,7 @@ const SelectBox = React.forwardRef<HTMLInputElement, SelectBoxProps>(
               </div>
             )}
           </div>
-        </div>
+        </InputShell>
         <PopoverContent
           id={optionsId}
           className="w-[var(--radix-popover-trigger-width)] p-0"
@@ -243,7 +248,7 @@ const SelectBox = React.forwardRef<HTMLInputElement, SelectBoxProps>(
                   onValueChange={(e) => setSearchTerm(e)}
                   ref={ref}
                   placeholder={inputPlaceholder ?? "Search..."}
-                  className="h-9"
+                  className="pr-8"
                 />
                 {searchTerm && (
                   <button
@@ -276,19 +281,19 @@ const SelectBox = React.forwardRef<HTMLInputElement, SelectBoxProps>(
                       {multiple && (
                         <div
                           className={cn(
-                            "mr-2 flex h-4 w-4 items-center justify-center rounded-sm border border-brand",
+                            "nv-command-item-start flex h-4 w-4 items-center justify-center rounded-sm border border-interaction-selected",
                             isSelected
-                              ? "bg-interaction-primary-base text-accent-black"
-                              : "opacity-50 [&_svg]:invisible"
+                              ? "bg-interaction-selected text-primary"
+                              : "[&_svg]:invisible"
                           )}
                         >
                           <CheckIcon />
                         </div>
                       )}
-                      <span className="flex min-w-0 flex-col">
-                        <span>{option.key}</span>
+                      <span className="nv-command-item-text">
+                        <span className="nv-command-item-label">{option.key}</span>
                         {option.description ? (
-                          <span className="text-body-regular-sm text-secondary">
+                          <span className="nv-command-item-description">
                             {option.description}
                           </span>
                         ) : null}

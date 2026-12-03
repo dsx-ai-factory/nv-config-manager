@@ -388,8 +388,21 @@ test.describe("Stage List - UNREACHABLE State Filtering", () => {
       page.getByRole("heading", { name: "Workflow Details" })
     ).toBeVisible();
 
-    // Verify the right panel shows details of a visible stage, not an UNREACHABLE one
-    const rightPanel = page.locator(".justify-center.p-6");
+    const panels = page.locator("[data-panel]");
+    await expect(panels).toHaveCount(2);
+    const rightPanel = panels.nth(1);
+    await expect(rightPanel).toBeVisible();
+
+    await expect(
+      rightPanel.getByRole("heading", {
+        name: "Visible Stage 3 - In Progress",
+        exact: true,
+      })
+    ).toBeVisible();
+    const stateBadge = rightPanel.locator(".nv-badge");
+    await expect(stateBadge).toHaveCount(1);
+    await expect(stateBadge).toHaveText("IN_PROGRESS");
+    await expect(stateBadge).toBeVisible();
 
     // Check that the right panel doesn't contain UNREACHABLE stage descriptions
     await expect(rightPanel).not.toContainText(
@@ -399,11 +412,19 @@ test.describe("Stage List - UNREACHABLE State Filtering", () => {
       "Another UNREACHABLE Stage - Should be Hidden"
     );
 
-    // Verify that the state badge in the right panel is not UNREACHABLE
-    const stateBadges = rightPanel.locator(".badge");
-    for (const badge of await stateBadges.all()) {
-      const text = await badge.textContent();
-      expect(text).not.toBe("UNREACHABLE");
-    }
+    await page.getByRole("button", {
+      name: "Select Visible Stage 2 - Failed",
+      exact: true,
+    }).click();
+    await expect(
+      rightPanel.getByRole("heading", {
+        name: "Visible Stage 2 - Failed",
+        exact: true,
+      })
+    ).toBeVisible();
+    await expect(stateBadge).toHaveCount(1);
+    await expect(stateBadge).toHaveText("FAILED");
+    await expect(stateBadge).toBeVisible();
+    await expect(rightPanel).not.toContainText("UNREACHABLE");
   });
 });

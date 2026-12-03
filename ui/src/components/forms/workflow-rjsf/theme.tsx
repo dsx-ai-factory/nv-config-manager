@@ -125,7 +125,7 @@ const FieldTemplate = ({
   if (hidden) return <div className="hidden">{children}</div>;
   if (fieldPathId.path.length === 0) {
     return (
-      <div className="space-y-legacy-6">
+      <div className="flex flex-col gap-6">
         {children}
         {rawErrors && rawErrors.length > 0 ? (
           <FormErrors errors={rawErrors} />
@@ -142,7 +142,7 @@ const FieldTemplate = ({
     schema.type === "boolean" && checkboxHelpText(uiSchema) !== undefined;
   const fieldOwnsErrors = uiSchema?.["ui:field"] === "device";
   return (
-    <div className="space-y-legacy-2">
+    <div className="flex flex-col gap-2">
       {showLabel ? (
         <Label htmlFor={id}>{label}</Label>
       ) : null}
@@ -162,7 +162,7 @@ const FieldErrorTemplate = ({
   fieldPathId: { $id: string };
 }) =>
   errors && errors.length > 0 ? (
-    <div id={`${fieldPathId.$id}__error`} className="space-y-legacy-1">
+    <div id={`${fieldPathId.$id}__error`} className="flex flex-col gap-1">
       {errors.map((error, index) => (
         <p key={index} className="text-body-regular-md text-feedback-danger">
           {error}
@@ -227,7 +227,7 @@ const ObjectFieldTemplate = ({
     registry.globalUiOptions
   );
   return (
-    <fieldset className="space-y-legacy-6 rounded-md border p-4 border-base">
+    <fieldset className="flex flex-col gap-6 rounded-md border p-4 border-base">
       {title ? (
         <legend className="px-1 text-label-semibold-sm">{title}</legend>
       ) : null}
@@ -254,7 +254,7 @@ const ArrayFieldTemplate = ({
     registry.globalUiOptions
   );
   return (
-    <div className="space-y-legacy-3">
+    <div className="flex flex-col gap-3">
       {title ? (
         <Label>{title}</Label>
       ) : null}
@@ -430,7 +430,7 @@ const CheckboxWidget = ({
   );
   const help = checkboxHelpText(uiSchema);
   return (
-    <div className="flex flex-row items-start space-x-legacy-3 space-y-legacy-0">
+    <div className="flex flex-row items-start gap-3">
       <Checkbox
         id={id}
         checked={value === true}
@@ -438,7 +438,7 @@ const CheckboxWidget = ({
         aria-describedby={ariaDescribedByIds(id)}
         onCheckedChange={(checked) => onChange(checked === true)}
       />
-      <div className="space-y-legacy-1">
+      <div className="flex flex-col gap-1">
         <Label htmlFor={id}>{label}</Label>
         {description ? (
           <Muted id={descriptionId(id)}>{description}</Muted>

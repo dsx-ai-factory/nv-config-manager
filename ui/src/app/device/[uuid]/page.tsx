@@ -128,7 +128,7 @@ export default function DevicePage({ params }: Readonly<{ params: Promise<{ uuid
             )}
           </div>
           <p className="text-secondary mt-2">
-            UUID: <code className="text-mono-sm bg-background-subtle px-1 py-0.5 rounded-[0.25rem]">{uuid}</code>
+            UUID: <code className="rounded-sm bg-surface-sunken px-density-xs py-density-xxs text-mono-sm">{uuid}</code>
           </p>
         </div>
 
@@ -138,7 +138,7 @@ export default function DevicePage({ params }: Readonly<{ params: Promise<{ uuid
             <TabsTrigger value="backup">Backup Configs</TabsTrigger>
           </TabsList>
 
-          <TabsContent value={fileType} className="space-y-legacy-6">
+          <TabsContent value={fileType} className="flex flex-col gap-density-2xl">
             <Card>
               <CardHeader>
                 <div className="flex items-start justify-between gap-4">

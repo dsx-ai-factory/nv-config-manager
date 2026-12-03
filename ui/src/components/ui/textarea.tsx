@@ -14,25 +14,38 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import * as React from "react"
+"use client";
 
-import { cn } from "@/lib/utils"
+import * as React from "react";
+import { TextArea as FoundationsTextArea } from "@nvidia/foundations-react-core/TextArea";
+
+import { cn } from "@/lib/utils";
 
 const Textarea = React.forwardRef<
   HTMLTextAreaElement,
   React.ComponentProps<"textarea">
->(({ className, ...props }, ref) => {
-  return (
-    <textarea
-      className={cn(
-        "flex min-h-[80px] w-full rounded-md border border-interaction-base bg-surface-base px-3 py-2 text-body-regular-md ring-offset-[color:var(--background-color-surface-base)] placeholder:text-placeholder focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[var(--border-color-brand)] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 md:text-body-regular-md",
-        className
-      )}
-      ref={ref}
-      {...props}
-    />
-  )
-})
-Textarea.displayName = "Textarea"
+>(({ className, rows = 2, ...props }, ref) => {
+  const status =
+    props["aria-invalid"] === true || props["aria-invalid"] === "true"
+      ? "error"
+      : undefined;
 
-export { Textarea }
+  return (
+    <FoundationsTextArea
+      className="w-full"
+      ref={ref}
+      resizeable="manual"
+      status={status}
+      attributes={{
+        TextAreaElement: {
+          ...props,
+          rows,
+          className: cn("min-h-[80px] w-full", className),
+        },
+      }}
+    />
+  );
+});
+Textarea.displayName = "Textarea";
+
+export { Textarea };

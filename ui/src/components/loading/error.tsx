@@ -108,7 +108,7 @@ const WorkflowErrorPage: React.FC<WorkflowErrorPageProps> = ({
             <AlertTitle>{errorConfig?.title || 'Something went wrong'}</AlertTitle>
             <AlertDescription>{errorConfig?.message || error.message}</AlertDescription>
           </Alert>
-          <div className="flex space-x-legacy-4">
+          <div className="flex flex-wrap gap-density-xl">
             <Button className="w-32" disabled={isLoading} onClick={handleClick}>
               {isLoading ? <LoadingSpinner /> : "Try Again"}
             </Button>

@@ -18,6 +18,12 @@
 
 import * as React from "react"
 import * as ToastPrimitives from "@radix-ui/react-toast"
+import { Button as FoundationsButton } from "@nvidia/foundations-react-core/Button"
+import {
+  NotificationHeading,
+  NotificationRoot,
+  NotificationSubheading,
+} from "@nvidia/foundations-react-core/Notification"
 import { cva, type VariantProps } from "class-variance-authority"
 import { X } from "lucide-react"
 
@@ -42,13 +48,12 @@ ToastViewport.displayName = ToastPrimitives.Viewport.displayName
 
 // Keep swipe movement on transform so it shares the existing animation keyframes.
 const toastVariants = cva(
-  "group pointer-events-auto relative flex w-full items-center justify-between space-x-legacy-4 overflow-hidden rounded-md border p-6 pr-8 shadow-lg transition-all data-[swipe=cancel]:[transform:translateX(0)] data-[swipe=end]:[transform:translateX(var(--radix-toast-swipe-end-x))] data-[swipe=move]:[transform:translateX(var(--radix-toast-swipe-move-x))] data-[swipe=move]:transition-none data-[state=open]:animate-in data-[state=closed]:animate-out data-[swipe=end]:animate-out data-[state=closed]:fade-out-80 data-[state=closed]:slide-out-to-right-full data-[state=open]:slide-in-from-top-full data-[state=open]:sm:slide-in-from-bottom-full border-base",
+  "group pointer-events-auto relative flex w-full items-center justify-between gap-4 overflow-hidden pr-10 transition-all data-[swipe=cancel]:[transform:translateX(0)] data-[swipe=end]:[transform:translateX(var(--radix-toast-swipe-end-x))] data-[swipe=move]:[transform:translateX(var(--radix-toast-swipe-move-x))] data-[swipe=move]:transition-none data-[state=open]:animate-in data-[state=closed]:animate-out data-[swipe=end]:animate-out data-[state=closed]:fade-out-80 data-[state=closed]:slide-out-to-right-full data-[state=open]:slide-in-from-top-full data-[state=open]:sm:slide-in-from-bottom-full",
   {
     variants: {
       variant: {
-        default: "border bg-surface-overlay text-primary border-base",
-        destructive:
-          "destructive group border-feedback-danger bg-feedback-danger text-primary",
+        default: "",
+        destructive: "destructive",
       },
     },
     defaultVariants: {
@@ -63,11 +68,14 @@ const Toast = React.forwardRef<
     VariantProps<typeof toastVariants>
 >(({ className, variant, ...props }, ref) => {
   return (
-    <ToastPrimitives.Root
-      ref={ref}
-      className={cn(toastVariants({ variant }), className)}
-      {...props}
-    />
+    // KUI Toast truncates rich messages; Notification provides an auto-height surface.
+    <NotificationRoot asChild status={variant === "destructive" ? "error" : "info"}>
+      <ToastPrimitives.Root
+        ref={ref}
+        className={cn(toastVariants({ variant }), className)}
+        {...props}
+      />
+    </NotificationRoot>
   )
 })
 Toast.displayName = ToastPrimitives.Root.displayName
@@ -76,14 +84,13 @@ const ToastAction = React.forwardRef<
   React.ElementRef<typeof ToastPrimitives.Action>,
   React.ComponentPropsWithoutRef<typeof ToastPrimitives.Action>
 >(({ className, ...props }, ref) => (
-  <ToastPrimitives.Action
-    ref={ref}
-    className={cn(
-      "inline-flex h-8 shrink-0 items-center justify-center rounded-md border bg-transparent px-3 text-body-regular-md ring-offset-[color:var(--background-color-surface-base)] transition-colors hover:bg-interaction-base focus:outline-hidden focus:ring-2 focus:ring-[var(--border-color-brand)] focus:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 group-[.destructive]:border-base group-[.destructive]:hover:border-feedback-danger group-[.destructive]:hover:bg-feedback-danger group-[.destructive]:hover:text-primary group-[.destructive]:focus:ring-[var(--border-color-feedback-danger)] border-base",
-      className
-    )}
-    {...props}
-  />
+  <FoundationsButton asChild kind="secondary" size="small" type="button">
+    <ToastPrimitives.Action
+      ref={ref}
+      className={cn("shrink-0", className)}
+      {...props}
+    />
+  </FoundationsButton>
 ))
 ToastAction.displayName = ToastPrimitives.Action.displayName
 
@@ -91,17 +98,16 @@ const ToastClose = React.forwardRef<
   React.ElementRef<typeof ToastPrimitives.Close>,
   React.ComponentPropsWithoutRef<typeof ToastPrimitives.Close>
 >(({ className, ...props }, ref) => (
-  <ToastPrimitives.Close
-    ref={ref}
-    className={cn(
-      "absolute right-2 top-2 rounded-md p-1 text-primary/50 opacity-0 transition-opacity hover:text-primary focus:opacity-100 focus:outline-hidden focus:ring-2 group-hover:opacity-100 group-[.destructive]:text-primary group-[.destructive]:hover:text-primary group-[.destructive]:focus:ring-[var(--border-color-feedback-danger)] group-[.destructive]:focus:ring-offset-[color:var(--background-color-feedback-danger)]",
-      className
-    )}
-    toast-close=""
-    {...props}
-  >
-    <X className="h-4 w-4" />
-  </ToastPrimitives.Close>
+  <FoundationsButton asChild kind="tertiary" size="small" type="button">
+    <ToastPrimitives.Close
+      ref={ref}
+      className={cn("absolute right-1 top-1", className)}
+      toast-close=""
+      {...props}
+    >
+      <X className="h-4 w-4" />
+    </ToastPrimitives.Close>
+  </FoundationsButton>
 ))
 ToastClose.displayName = ToastPrimitives.Close.displayName
 
@@ -109,11 +115,13 @@ const ToastTitle = React.forwardRef<
   React.ElementRef<typeof ToastPrimitives.Title>,
   React.ComponentPropsWithoutRef<typeof ToastPrimitives.Title>
 >(({ className, ...props }, ref) => (
-  <ToastPrimitives.Title
-    ref={ref}
-    className={cn("text-body-semibold-md", className)}
-    {...props}
-  />
+  <NotificationHeading asChild>
+    <ToastPrimitives.Title
+      ref={ref}
+      className={cn("wrap-break-word", className)}
+      {...props}
+    />
+  </NotificationHeading>
 ))
 ToastTitle.displayName = ToastPrimitives.Title.displayName
 
@@ -121,11 +129,13 @@ const ToastDescription = React.forwardRef<
   React.ElementRef<typeof ToastPrimitives.Description>,
   React.ComponentPropsWithoutRef<typeof ToastPrimitives.Description>
 >(({ className, ...props }, ref) => (
-  <ToastPrimitives.Description
-    ref={ref}
-    className={cn("text-body-regular-md opacity-90", className)}
-    {...props}
-  />
+  <NotificationSubheading asChild>
+    <ToastPrimitives.Description
+      ref={ref}
+      className={cn("wrap-break-word", className)}
+      {...props}
+    />
+  </NotificationSubheading>
 ))
 ToastDescription.displayName = ToastPrimitives.Description.displayName
 

@@ -44,7 +44,7 @@ const CardHeader = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <FoundationsCardContent
     ref={ref}
-    className={cn("flex flex-none flex-col gap-0 space-y-legacy-1.5", className)}
+    className={cn("flex flex-none flex-col gap-1.5", className)}
     {...props}
   />
 ));

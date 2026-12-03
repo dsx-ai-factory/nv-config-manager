@@ -54,11 +54,18 @@ export const selected = (page: Page, label: string) =>
 
 /** Open the picker named `trigger` and pick `option`. */
 export const choose = async (page: Page, trigger: string, option: string) => {
-  await picker(page, trigger).click();
+  const control = picker(page, trigger);
+  const triggerId = await control.getAttribute("id");
+  const optionsId = await control.getAttribute("aria-controls");
+  expect(triggerId).toBeTruthy();
+  expect(optionsId).toBeTruthy();
+  await control.click();
   const openDialog = page.locator('[role="dialog"][data-state="open"]');
   await openDialog.getByRole("option", { name: option, exact: true }).click();
   // A multi-select stays open.
   if (await openDialog.isVisible()) await page.keyboard.press("Escape");
+  await expect(page.locator(`[id=${JSON.stringify(optionsId)}]`)).toBeHidden();
+  await expect(page.locator(`[id=${JSON.stringify(triggerId)}]`)).toBeFocused();
 };
 
 export const SELECT_SITE = "Select a Site...";

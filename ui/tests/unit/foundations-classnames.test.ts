@@ -30,7 +30,7 @@ describe("Foundations class merging", () => {
 
   it("keeps responsive/state scopes and functional layout overrides independent", () => {
     expect(cn("text-body-regular-md md:text-title-lg text-primary hover:text-secondary",
-      "md:text-title-md w-full w-80 space-y-legacy-2 space-y-legacy-4"))
-      .toBe("text-body-regular-md text-primary hover:text-secondary md:text-title-md w-80 space-y-legacy-4");
+      "md:text-title-md w-full w-80 gap-2 gap-4"))
+      .toBe("text-body-regular-md text-primary hover:text-secondary md:text-title-md w-80 gap-4");
   });
 });

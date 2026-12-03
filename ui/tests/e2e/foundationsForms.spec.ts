@@ -1,0 +1,97 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+import { expect } from "@playwright/test";
+import { test } from "./shared/utils";
+import { mockServerCatalogAndUser, SERVER_WORKFLOW_FORMS } from "./shared/apiMocks";
+import type { WorkflowFormResponse } from "@/types/workflow-catalog.types";
+
+test("keeps nameless variant radios keyboard-selectable without submitting the form", async ({ page }) => {
+  const posts: string[] = [];
+  page.on("request", (request) => { if (request.method() === "POST") posts.push(request.url()); });
+  await mockServerCatalogAndUser(page, ["executor"]);
+  await page.goto("/workflows/new/ib-pkey-member-add");
+  const radios = page.getByRole("radio");
+  await expect(radios).toHaveCount(2);
+  await radios.first().focus();
+  await expect(radios.first()).toBeChecked();
+  // Radix defers roving focus; release only after its focus-driven selection.
+  await page.keyboard.down("ArrowRight");
+  try {
+    await expect(radios.nth(1)).toBeFocused();
+    await expect(radios.nth(1)).toBeChecked();
+  } finally {
+    await page.keyboard.up("ArrowRight");
+  }
+  await expect(page.getByLabel("GUID 1", { exact: true })).toBeVisible();
+  expect(await radios.evaluateAll((elements) => elements.filter((element) => element.getAttribute("tabindex") === "0").length)).toBe(1);
+  await page.keyboard.down("ArrowRight");
+  try {
+    await expect(radios.first()).toBeFocused();
+    await expect(radios.first()).toBeChecked();
+  } finally {
+    await page.keyboard.up("ArrowRight");
+  }
+  await page.keyboard.press("Enter");
+  await expect(radios.first()).toBeChecked();
+  expect(posts).toEqual([]);
+  await page.getByText("By GUIDs", { exact: true }).click();
+  await expect(radios.nth(1)).toBeChecked();
+});
+
+test("keeps checkbox Space activation and Enter suppression", async ({ page }) => {
+  const posts: string[] = [];
+  page.on("request", (request) => { if (request.method() === "POST") posts.push(request.url()); });
+  await mockServerCatalogAndUser(page, ["reader", "executor"]);
+  await page.goto("/workflows/new/deploy");
+  const checkbox = page.getByRole("checkbox", { name: "Use commit-confirm", exact: true });
+  await expect(checkbox).toBeChecked();
+  await checkbox.focus();
+  await page.keyboard.press("Space");
+  await expect(checkbox).not.toBeChecked();
+  await page.keyboard.press("Enter");
+  await expect(checkbox).not.toBeChecked();
+  await expect(page.getByText("Site is required", { exact: true })).toHaveCount(0);
+  expect(posts).toEqual([]);
+  await page.getByText("Use commit-confirm", { exact: true }).click();
+  await expect(checkbox).toBeChecked();
+});
+
+test("keeps switch Enter/Space and external-label activation", async ({ page }) => {
+  await page.goto("/configs");
+  const control = page.getByRole("switch", { name: "Show inactive devices", exact: true });
+  await expect(control).not.toBeChecked();
+  await control.focus();
+  await page.keyboard.press("Enter");
+  await expect(control).toBeChecked();
+  await expect(page.getByRole("row").filter({ hasText: "decomm-001" })).toBeVisible();
+  await page.keyboard.press("Space");
+  await expect(control).not.toBeChecked();
+  await page.getByText("Show inactive devices", { exact: true }).click();
+  await expect(control).toBeChecked();
+});
+
+test("renders a server-described multiline field with native edits, labels and resizing", async ({ page }) => {
+  await mockServerCatalogAndUser(page, ["reader", "executor"]);
+  const form = structuredClone(SERVER_WORKFLOW_FORMS.BackupWorkflow) as WorkflowFormResponse;
+  form.schema.properties = {
+    ...(form.schema.properties as Record<string, unknown>),
+    notes: { type: "string", title: "Notes", default: "first\nsecond" },
+  };
+  form.ui_schema.notes = { "ui:widget": "textarea", "ui:options": { rows: 4 }, "ui:help": "Additional context." };
+  delete form.ui_schema["ui:order"];
+  await page.route("**/v1/workflow/backup/form", (route) => route.fulfill({ json: form }));
+  await page.goto("/workflows/new/backup");
+  const notes = page.getByRole("textbox", { name: "Notes", exact: true });
+  await expect(notes).toHaveValue("first\nsecond");
+  await expect(notes).toHaveAttribute("rows", "4");
+  expect(await notes.evaluate((element) => element.tagName)).toBe("TEXTAREA");
+  expect(await notes.evaluate((element) => getComputedStyle(element).resize)).toBe("vertical");
+  await page.getByText("Notes", { exact: true }).click();
+  await expect(notes).toBeFocused();
+  await notes.fill("updated\ncontext");
+  await expect(notes).toHaveValue("updated\ncontext");
+  await notes.fill("");
+  await expect(notes).toHaveValue("");
+});

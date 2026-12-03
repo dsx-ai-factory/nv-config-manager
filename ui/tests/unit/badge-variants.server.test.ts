@@ -4,7 +4,6 @@
  */
 import { expect, it, vi } from "vitest";
 
-// Shared helpers must be usable without evaluating the client component module.
 vi.mock("@/components/ui/badge", () => {
   throw new Error("Server utilities must not import the client Badge module");
 });

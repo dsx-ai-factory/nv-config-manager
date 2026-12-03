@@ -14,12 +14,26 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import * as React from "react"
-import * as TabsPrimitive from "@radix-ui/react-tabs"
+"use client";
 
-import { cn } from "@/lib/utils"
+import * as React from "react";
+import { Slot } from "@radix-ui/react-slot";
+import * as TabsPrimitive from "@radix-ui/react-tabs";
 
-const Tabs = TabsPrimitive.Root
+import { cn } from "@/lib/utils";
+
+// KUI Tabs changes activation, event cancellation, directional focus and panel mounting.
+const Tabs = React.forwardRef<
+  React.ElementRef<typeof TabsPrimitive.Root>,
+  React.ComponentPropsWithoutRef<typeof TabsPrimitive.Root>
+>(({ className, ...props }, ref) => (
+  <TabsPrimitive.Root
+    ref={ref}
+    className={cn("nv-tabs-root block overflow-visible", className)}
+    {...props}
+  />
+));
+Tabs.displayName = TabsPrimitive.Root.displayName;
 
 const TabsList = React.forwardRef<
   React.ElementRef<typeof TabsPrimitive.List>,
@@ -28,28 +42,45 @@ const TabsList = React.forwardRef<
   <TabsPrimitive.List
     ref={ref}
     className={cn(
-      "inline-flex h-10 items-center justify-center rounded-md bg-background-subtle p-1 text-secondary",
+      "nv-tabs-list nv-tabs-list--kind-secondary inline-flex min-h-8 w-fit",
       className
     )}
     {...props}
   />
-))
-TabsList.displayName = TabsPrimitive.List.displayName
+));
+TabsList.displayName = TabsPrimitive.List.displayName;
+
+type TriggerSurfaceProps = React.ComponentPropsWithoutRef<"button"> & {
+  asChild?: boolean;
+  "data-state"?: "active" | "inactive";
+};
+
+// Radix injects data-state through asChild before this adapter reads it.
+const TriggerSurface = React.forwardRef<HTMLButtonElement, TriggerSurfaceProps>(
+  ({ asChild, "data-state": state, ...props }, ref) => {
+    const Component = asChild ? Slot : "button";
+    return <Component ref={ref} data-state={state} data-active={state === "active" ? "" : undefined} {...props} />;
+  }
+);
+TriggerSurface.displayName = "TabsTriggerSurface";
 
 const TabsTrigger = React.forwardRef<
   React.ElementRef<typeof TabsPrimitive.Trigger>,
   React.ComponentPropsWithoutRef<typeof TabsPrimitive.Trigger>
->(({ className, ...props }, ref) => (
+>(({ asChild, className, children, ...props }, ref) => (
   <TabsPrimitive.Trigger
+    asChild
     ref={ref}
     className={cn(
-      "inline-flex items-center justify-center whitespace-nowrap rounded-sm px-3 py-1.5 text-body-regular-md ring-offset-[color:var(--background-color-surface-base)] transition-all focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[var(--border-color-brand)] focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 data-[state=active]:bg-surface-base data-[state=active]:text-primary data-[state=active]:shadow-sm",
+      "nv-tabs-trigger h-8 whitespace-nowrap",
       className
     )}
     {...props}
-  />
-))
-TabsTrigger.displayName = TabsPrimitive.Trigger.displayName
+  >
+    <TriggerSurface asChild={asChild}>{children}</TriggerSurface>
+  </TabsPrimitive.Trigger>
+));
+TabsTrigger.displayName = TabsPrimitive.Trigger.displayName;
 
 const TabsContent = React.forwardRef<
   React.ElementRef<typeof TabsPrimitive.Content>,
@@ -57,14 +88,16 @@ const TabsContent = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <TabsPrimitive.Content
     ref={ref}
+    // Disable KUI's inactive-panel hiding so Radix's hidden attribute owns visibility.
+    data-active=""
     className={cn(
-      "mt-2 ring-offset-[color:var(--background-color-surface-base)] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[var(--border-color-brand)] focus-visible:ring-offset-2",
+      "nv-tabs-content block gap-0 p-0 mt-2 [&[hidden]]:hidden",
       className
     )}
     {...props}
   />
-))
-TabsContent.displayName = TabsPrimitive.Content.displayName
+));
+TabsContent.displayName = TabsPrimitive.Content.displayName;
 
-export { Tabs, TabsList, TabsTrigger, TabsContent }
+export { Tabs, TabsList, TabsTrigger, TabsContent };
 

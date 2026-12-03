@@ -94,7 +94,6 @@ test("uses the Foundations title/md typography for the DHCP card heading", async
   ).toBeVisible();
   await page.evaluate(async () => { await document.fonts.ready; });
 
-  // The title recipe sets size, weight and line height as a single override.
   const typography = await title.evaluate((element) => {
     const style = getComputedStyle(element);
     return { size: style.fontSize, weight: style.fontWeight, lineHeight: style.lineHeight };

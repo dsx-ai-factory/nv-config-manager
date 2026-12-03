@@ -61,22 +61,23 @@ const SkeletonDataTable = () => {
 const WorkflowLoadingPage = () => {
   return (
     <div className="h-screen">
-      <ResizablePanelGroup className="h-full" direction="horizontal">
-        <ResizablePanel defaultSize={25}>
+      {/* The route fallback and page loading tree must share panel identities during hydration. */}
+      <ResizablePanelGroup id="workflow-loading-panels" className="h-full" direction="horizontal">
+        <ResizablePanel id="workflow-loading-stages" defaultSize={25}>
           <div className="flex flex-col h-full items-center overflow-auto">
             <span className="text-body-bold-lg mb-2">Stages</span>
             <SkeletonDataTable />
           </div>
         </ResizablePanel>
-        <ResizableHandle />
-        <ResizablePanel>
+        <ResizableHandle id="workflow-loading-resize" />
+        <ResizablePanel id="workflow-loading-details">
           <div className="flex w-full h-full items-center justify-center p-6">
             <Card className="w-full h-full justify-center overflow-auto">
               <CardHeader>
                 <CardTitle>
                   <Skeleton className="h-6 w-40" />
                 </CardTitle>
-                <div className="flex space-x-legacy-2">
+                <div className="flex gap-density-md">
                   <Skeleton className="h-6 w-20" />{" "}
                   <Skeleton className="h-6 w-32" />
                 </div>

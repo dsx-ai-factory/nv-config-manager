@@ -350,7 +350,7 @@ function ColumnVisibilityMenu({
         </Button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-64">
-        <div className="space-y-legacy-2">
+        <div className="flex flex-col gap-2">
           {table
             .getAllLeafColumns()
             .filter((column) => column.getCanHide())
@@ -883,7 +883,7 @@ export function DataTable<TData, TValue>({
           </TableBody>
         </Table>
         <div className="flex items-center justify-between w-full border-t border-base bg-background-subtle p-4">
-          <div className="flex items-center space-x-legacy-2">
+          <div className="flex items-center gap-2">
             <Select
               value={String(table.getState().pagination.pageSize)}
               onValueChange={handlePageSizeChange}
@@ -910,7 +910,7 @@ export function DataTable<TData, TValue>({
             </div>
           </div>
 
-          <div className="flex items-center space-x-legacy-2">
+          <div className="flex items-center gap-2">
             <Button
               variant="outline"
               size="sm"

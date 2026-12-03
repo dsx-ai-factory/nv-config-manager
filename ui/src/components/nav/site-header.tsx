@@ -191,14 +191,14 @@ const UserRolesMenu = () => {
         aria-label="User roles"
         className="w-80"
       >
-        <div className="space-y-legacy-4">
-          <div className="space-y-legacy-1">
+        <div className="flex flex-col gap-density-xl">
+          <div className="flex flex-col gap-density-xs">
             <div className="text-body-regular-sm text-secondary">
               Username
             </div>
             <div className="break-all text-body-regular-md">{username}</div>
           </div>
-          <div className="space-y-legacy-2">
+          <div className="flex flex-col gap-density-md">
             <div className="text-body-regular-sm text-secondary">
               Roles
             </div>
@@ -233,10 +233,10 @@ const UserRolesMenu = () => {
 export function SiteHeader() {
   return (
     <header className="bg-surface-navigation sticky top-0 z-40 w-full border-b border-base">
-      <div className="container flex h-16 items-center space-x-legacy-4 sm:justify-between sm:space-x-legacy-0">
+      <div className="container grid min-h-16 grid-cols-[minmax(0,1fr)_auto] items-center gap-density-md py-density-md sm:flex sm:h-16 sm:justify-between sm:py-0">
         <MainNav items={siteConfig.mainNav} />
-        <div className="flex flex-1 items-center justify-end space-x-legacy-4">
-          <nav className="flex items-center space-x-legacy-1">
+        <div className="col-start-2 row-start-1 flex shrink-0 items-center justify-end">
+          <nav className="flex items-center gap-density-xs">
             <NewWorkflowChooser />
             <UserRolesMenu />
             <ThemeToggle />

@@ -20,10 +20,12 @@ import * as React from "react"
 import { type DialogProps } from "@radix-ui/react-dialog"
 import { Command as CommandPrimitive } from "cmdk"
 import { Search } from "lucide-react"
+import { InputShell } from "@nvidia/foundations-react-core/InputShell"
 
 import { cn } from "@/lib/utils"
 import { Dialog, DialogContent } from "@/components/ui/dialog"
 
+// KUI Command is modal; Combobox changes matching and search/reset behavior.
 const Command = React.forwardRef<
   React.ElementRef<typeof CommandPrimitive>,
   React.ComponentPropsWithoutRef<typeof CommandPrimitive>
@@ -57,17 +59,17 @@ const CommandInput = React.forwardRef<
   React.ElementRef<typeof CommandPrimitive.Input>,
   React.ComponentPropsWithoutRef<typeof CommandPrimitive.Input>
 >(({ className, ...props }, ref) => (
-  <div className="flex items-center border-b px-3 border-base" data-cmdk-input-wrapper="">
-    <Search className="mr-2 h-4 w-4 shrink-0 opacity-50" />
+  <InputShell kind="floating" disableFocusRedirect className="nv-command-input rounded-none border-b border-base" data-cmdk-input-wrapper="">
+    <Search className="shrink-0" />
     <CommandPrimitive.Input
       ref={ref}
       className={cn(
-        "flex h-11 w-full rounded-md bg-transparent py-3 text-body-regular-md outline-hidden placeholder:text-placeholder disabled:cursor-not-allowed disabled:opacity-50",
+        "min-w-0 flex-1 placeholder:text-placeholder disabled:cursor-not-allowed disabled:text-disabled",
         className
       )}
       {...props}
     />
-  </div>
+  </InputShell>
 ))
 
 CommandInput.displayName = CommandPrimitive.Input.displayName
@@ -78,7 +80,7 @@ const CommandList = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <CommandPrimitive.List
     ref={ref}
-    className={cn("max-h-[300px] overflow-y-auto overflow-x-hidden", className)}
+    className={cn("nv-command-list nv-cmdk-list overflow-x-hidden", className)}
     {...props}
   />
 ))
@@ -91,7 +93,7 @@ const CommandEmpty = React.forwardRef<
 >((props, ref) => (
   <CommandPrimitive.Empty
     ref={ref}
-    className="py-6 text-center text-body-regular-md"
+    className="p-3 text-center text-body-regular-md text-placeholder"
     {...props}
   />
 ))
@@ -105,7 +107,7 @@ const CommandGroup = React.forwardRef<
   <CommandPrimitive.Group
     ref={ref}
     className={cn(
-      "overflow-hidden p-1 text-primary [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-body-regular-sm [&_[cmdk-group-heading]]:text-secondary",
+      "overflow-hidden text-primary [&_[cmdk-group-heading]]:p-2 [&_[cmdk-group-heading]]:text-[length:var(--text-12)] [&_[cmdk-group-heading]]:text-placeholder [&_[cmdk-group-items]]:flex [&_[cmdk-group-items]]:flex-col [&_[cmdk-group-items]]:gap-0.5",
       className
     )}
     {...props}
@@ -120,7 +122,7 @@ const CommandSeparator = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <CommandPrimitive.Separator
     ref={ref}
-    className={cn("-mx-1 h-px bg-[var(--border-color-base)]", className)}
+    className={cn("nv-command-divider", className)}
     {...props}
   />
 ))
@@ -133,7 +135,7 @@ const CommandItem = React.forwardRef<
   <CommandPrimitive.Item
     ref={ref}
     className={cn(
-      "relative flex cursor-default select-none items-center rounded-sm px-2 py-1.5 text-body-regular-md outline-hidden data-[disabled=true]:pointer-events-none data-[selected=true]:bg-interaction-hover data-[selected=true]:text-primary data-[disabled=true]:opacity-50",
+      "nv-command-item nv-cmdk-item relative select-none data-[disabled=true]:pointer-events-none",
       className
     )}
     {...props}

@@ -169,7 +169,7 @@ export default function ConfigFilePage({
               </div>
               <div>
                 <span className="text-body-regular-md text-secondary">Hash:</span>{" "}
-                <code className="text-mono-sm bg-background-subtle px-1 py-0.5 rounded-[0.25rem]">
+                <code className="rounded-sm bg-surface-sunken px-density-xs py-density-xxs text-mono-sm">
                   {config.content_hash.substring(0, 12)}...
                 </code>
               </div>
@@ -177,7 +177,7 @@ export default function ConfigFilePage({
             {config.commit_message && (
               <div className="mt-4">
                 <span className="text-body-regular-md text-secondary">Commit Message:</span>
-                <p className="text-body-regular-md mt-1 bg-background-subtle p-2 rounded-[0.25rem]">
+                <p className="mt-density-xs rounded-md bg-surface-sunken p-density-md text-body-regular-md">
                   {config.commit_message}
                 </p>
               </div>

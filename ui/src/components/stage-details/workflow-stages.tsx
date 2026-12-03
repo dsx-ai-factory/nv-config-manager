@@ -174,7 +174,7 @@ const StageOutput = ({ stage }: { stage: WorkflowStage }) => {
 
   if (stage.state === "FAILED") {
     return (
-      <div className="space-y-legacy-4">
+      <div className="flex min-w-0 flex-col gap-density-xl">
         {output && (
           <Markdown
             className="stageMarkdown"
@@ -379,7 +379,7 @@ export const WorkflowClientComponent: React.FC<
     if (state == "PENDING_APPROVAL") {
       const isReviewed = reviewedStage === stage?.name;
       return (
-        <div className="space-x-legacy-4">
+        <div className="flex flex-wrap gap-density-xl">
           <Button
             className="w-32"
             variant="approval"
@@ -419,18 +419,18 @@ export const WorkflowClientComponent: React.FC<
     <div className="h-screen">
       <ResizablePanelGroup className="h-full" direction="horizontal">
         <ResizablePanel defaultSize={25} className="flex flex-col">
-          <div className="flex flex-col items-center my-3 shrink-0">
-            <h1 className="text-center text-display-lg">
+          <div className="my-density-lg flex min-w-0 shrink-0 flex-col items-center px-density-xs">
+            <h1 className="max-w-full text-center text-title-xs [overflow-wrap:anywhere] sm:text-title-sm lg:text-display-lg">
               Workflow Details
             </h1>
             {workflow.workflow_type && (
-              <h2 className="text-center text-title-md text-secondary">
+              <h2 className="max-w-full text-center text-body-semibold-sm text-secondary [overflow-wrap:anywhere] sm:text-title-sm lg:text-title-md">
                 {workflow.workflow_type}
               </h2>
             )}
             <Badge
               className={cn(
-                "mt-3",
+                "mt-density-lg max-w-full whitespace-normal [overflow-wrap:anywhere]",
                 handleBadgeClassName(workflowStatusBadgeState)
               )}
             >
@@ -473,15 +473,15 @@ export const WorkflowClientComponent: React.FC<
         </ResizablePanel>
         <ResizableHandle />
         <ResizablePanel>
-          <div className="flex w-full h-full items-center justify-center p-6">
+          <div className="flex h-full w-full min-w-0 items-center justify-center p-density-md sm:p-density-2xl">
             {stage ? (
               <Card
-                className="w-full h-full justify-center overflow-auto"
+                className="h-full w-full min-w-0 justify-center overflow-auto"
                 key={stage.name}
               >
-                <CardHeader>
-                  <CardTitle>{stage.description}</CardTitle>
-                  <div className="flex space-x-legacy-2">
+                <CardHeader className="p-density-lg sm:p-density-2xl">
+                  <CardTitle className="[overflow-wrap:anywhere]">{stage.description}</CardTitle>
+                  <div className="flex flex-wrap gap-density-md">
                     <Badge
                       className={handleBadgeClassName(
                         stage.state as StateHistory["state"]
@@ -495,7 +495,7 @@ export const WorkflowClientComponent: React.FC<
                       )}
                   </div>
                 </CardHeader>
-                <CardContent>
+                <CardContent className="min-w-0 px-density-lg sm:px-density-2xl">
                   <>
                     <span className="text-body-bold-md">Description:</span>
                     <span className="ml-2">{stage.description}</span>
@@ -544,7 +544,7 @@ export const WorkflowClientComponent: React.FC<
                     </AccordionItem>
                   </Accordion>
                 </CardContent>
-                <CardFooter>
+                <CardFooter className="px-density-lg sm:px-density-2xl">
                   {handleStageFooterButtons(
                     stage.state as StateHistory["state"]
                   )}
@@ -552,11 +552,11 @@ export const WorkflowClientComponent: React.FC<
               </Card>
             ) : (
               <Card className="w-full h-fit">
-                <CardContent className="flex flex-col items-center justify-center py-16 px-6 space-y-legacy-4">
+                <CardContent className="flex flex-col items-center justify-center px-density-2xl py-density-5xl gap-density-xl">
                   <div className="rounded-full bg-background-subtle p-4">
                     <Layers className="h-8 w-8 text-secondary" />
                   </div>
-                  <div className="text-center space-y-legacy-2">
+                  <div className="flex flex-col gap-density-md text-center">
                     <h3 className="text-title-md text-primary">
                       No Stages Available
                     </h3>

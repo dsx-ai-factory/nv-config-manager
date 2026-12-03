@@ -33,7 +33,7 @@ const Label = React.forwardRef<HTMLLabelElement, LabelProps>(
       required={false}
       className={cn("peer-disabled:cursor-not-allowed peer-disabled:opacity-70", className)}
       onMouseDown={(event) => {
-        // Keep Radix's double-click selection guard without blocking nested controls.
+        // Exclude nested controls from the double-click selection guard.
         if ((event.target as HTMLElement).closest("button, input, select, textarea")) return;
         onMouseDown?.(event);
         if (!event.defaultPrevented && event.detail > 1) event.preventDefault();

@@ -4,7 +4,6 @@
  */
 import { cva, type VariantProps } from "class-variance-authority";
 
-// Keep the class recipe usable by status labels that do not render this adapter.
 export const badgeVariants = cva("nv-badge", {
   variants: {
     variant: {

@@ -63,7 +63,7 @@ function DiffViewer({
   }
 
   return (
-    <div className={`border rounded-lg overflow-hidden border-base ${currentTheme === "dark" ? "diff-dark" : "diff-light"}`}>
+    <div className={`max-w-full overflow-x-auto rounded-md border border-base bg-surface-sunken text-mono-sm ${currentTheme === "dark" ? "diff-dark" : "diff-light"}`}>
       {files.map((file) => (
         <div key={`${file.oldPath ?? ""}-${file.newPath ?? ""}-${file.type}`}>
           <Diff
@@ -283,7 +283,7 @@ export default function ConfigHistoryPage({
                             {version.commit_message}
                           </TableCell>
                           <TableCell>
-                            <code className="text-mono-sm bg-background-subtle px-1 py-0.5 rounded-[0.25rem]">
+                            <code className="rounded-sm bg-surface-sunken px-density-xs py-density-xxs text-mono-sm">
                               {version.content_hash.substring(0, 8)}
                             </code>
                           </TableCell>
@@ -302,7 +302,7 @@ export default function ConfigHistoryPage({
 
           <TabsContent value="diff" className="mt-4">
             {diffData && (
-              <div className="space-y-legacy-4">
+              <div className="flex flex-col gap-density-xl">
                 <Card>
                   <CardHeader>
                     <CardTitle>Diff Statistics</CardTitle>

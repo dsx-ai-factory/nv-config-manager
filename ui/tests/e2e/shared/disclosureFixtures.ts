@@ -1,0 +1,62 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+import type { Page } from "@playwright/test";
+import { createGenericWorkflow } from "@/mocks/data/workflows/genericWorkflow";
+import type { ConfigVersionsResponse, DiffResponse } from "@/types/config-store.types";
+
+export const HISTORY_URL = "/device/device-uuid-1/running-config.txt/history?file_type=intended";
+export const DISCLOSURE_WORKFLOW_ID = "foundations-disclosures";
+
+export async function mockDisclosureHistory(page: Page, deferDiff = false) {
+  const counts = { versions: 0, diff: 0 };
+  let releaseDiff!: () => void;
+  const gate = new Promise<void>((resolve) => { releaseDiff = resolve; });
+  if (!deferDiff) releaseDiff();
+  const versions: ConfigVersionsResponse = {
+    device_uuid: "device-uuid-1", filename: "running-config.txt",
+    versions: [3, 2, 1].map((version) => ({
+      version, file_type: "intended", author: "admin",
+      commit_message: `Configuration version ${version}`,
+      created_at: `2026-11-2${version}T15:00:00.000Z`,
+      content_hash: `abc${version}234567890123456789`,
+    })),
+  };
+  const diff: DiffResponse = {
+    device_uuid: "device-uuid-1", filename: "running-config.txt",
+    from_version: 2, to_version: 3,
+    old_content: "hostname spine-old\n", new_content: "hostname spine-new\n",
+    diff: "--- a/running-config.txt\n+++ b/running-config.txt\n@@ -1 +1 @@\n-hostname spine-old\n+hostname spine-new\n",
+    diff_stats: { from_lines: 1, to_lines: 1, additions: 1, deletions: 1 },
+  };
+  await page.route("**/v1/config/device-uuid-1/running-config.txt/versions?*", (route) => {
+    counts.versions++;
+    return route.fulfill({ json: versions });
+  });
+  await page.route("**/v1/config/device-uuid-1/running-config.txt/diff?*", async (route) => {
+    counts.diff++;
+    await gate;
+    await route.fulfill({ json: diff });
+  });
+  return { counts, releaseDiff };
+}
+
+export async function mockDisclosureWorkflow(page: Page) {
+  const workflow = createGenericWorkflow(DISCLOSURE_WORKFLOW_ID);
+  workflow.workflow_type = "DeployWorkflow";
+  workflow.status = "COMPLETED";
+  workflow.stages = ["first", "second"].map((name) => ({
+    name: `disclosure-${name}`, description: `${name} disclosure stage`,
+    requires_approval: false, state: "COMPLETE", output: { display: `${name} stage output` },
+    depends_on: [], approvers: [], rejecters: [], approval_threshold: 0,
+    state_history: [{ state: "COMPLETE", time: "2026-11-24T15:00:00.000Z" }],
+    retryable: false, retry_count: 0, traceback: null, execution_time: null,
+  }));
+  let requests = 0;
+  await page.route(`**/v1/workflow/${DISCLOSURE_WORKFLOW_ID}`, (route) => {
+    requests++;
+    return route.fulfill({ json: workflow });
+  });
+  return { requests: () => requests };
+}

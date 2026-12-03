@@ -18,10 +18,12 @@
 
 import * as React from "react"
 import * as SelectPrimitive from "@radix-ui/react-select"
-import { Check, ChevronDown, ChevronUp } from "lucide-react"
+import { Check } from "lucide-react"
+import { AnimatedChevron } from "@nvidia/foundations-react-core/AnimatedChevron"
 
 import { cn } from "@/lib/utils"
 
+// KUI Select changes option refs, form validation, keyboard dismissal and positioning.
 const Select = SelectPrimitive.Root
 
 const SelectGroup = SelectPrimitive.Group
@@ -35,14 +37,14 @@ const SelectTrigger = React.forwardRef<
   <SelectPrimitive.Trigger
     ref={ref}
     className={cn(
-      "flex h-10 w-full items-center justify-between rounded-md border border-interaction-base bg-surface-base px-3 py-2 text-body-regular-md ring-offset-[color:var(--background-color-surface-base)] placeholder:text-placeholder focus:outline-hidden focus:ring-2 focus:ring-[var(--border-color-brand)] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 [&>span]:line-clamp-1",
+      "nv-input-shell justify-between gap-0 data-[placeholder]:text-placeholder focus-visible:outline-[var(--nv-focus-outline-color,var(--text-color-primary))] disabled:cursor-not-allowed disabled:border-interaction-disabled disabled:bg-interaction-disabled disabled:text-disabled aria-invalid:border-feedback-danger [&>span]:line-clamp-1",
       className
     )}
     {...props}
   >
     {children}
     <SelectPrimitive.Icon asChild>
-      <ChevronDown className="h-4 w-4 opacity-50" />
+      <AnimatedChevron />
     </SelectPrimitive.Icon>
   </SelectPrimitive.Trigger>
 ))
@@ -55,12 +57,12 @@ const SelectScrollUpButton = React.forwardRef<
   <SelectPrimitive.ScrollUpButton
     ref={ref}
     className={cn(
-      "flex cursor-default items-center justify-center py-1",
+      "flex cursor-default items-center justify-center bg-surface-raised py-1 text-primary",
       className
     )}
     {...props}
   >
-    <ChevronUp className="h-4 w-4" />
+    <AnimatedChevron state="open" />
   </SelectPrimitive.ScrollUpButton>
 ))
 SelectScrollUpButton.displayName = SelectPrimitive.ScrollUpButton.displayName
@@ -72,12 +74,12 @@ const SelectScrollDownButton = React.forwardRef<
   <SelectPrimitive.ScrollDownButton
     ref={ref}
     className={cn(
-      "flex cursor-default items-center justify-center py-1",
+      "flex cursor-default items-center justify-center bg-surface-raised py-1 text-primary",
       className
     )}
     {...props}
   >
-    <ChevronDown className="h-4 w-4" />
+    <AnimatedChevron state="closed" />
   </SelectPrimitive.ScrollDownButton>
 ))
 SelectScrollDownButton.displayName =
@@ -92,9 +94,9 @@ const SelectContent = React.forwardRef<
     <SelectPrimitive.Content
       ref={ref}
       className={cn(
-        "relative z-50 max-h-96 min-w-[8rem] overflow-hidden rounded-md border bg-surface-overlay text-primary shadow-md data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 border-base",
+        "nv-menu-root relative z-50 block max-h-96 min-w-[8rem] overflow-hidden data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2",
         position === "popper" &&
-          "data-[side=bottom]:[transform:translateY(0.25rem)] data-[side=left]:[transform:translateX(-0.25rem)] data-[side=right]:[transform:translateX(0.25rem)] data-[side=top]:[transform:translateY(-0.25rem)]",
+          "max-h-[min(24rem,calc(var(--radix-select-content-available-height)_-_0.25rem))] data-[side=bottom]:[transform:translateY(0.25rem)] data-[side=left]:[transform:translateX(-0.25rem)] data-[side=right]:[transform:translateX(0.25rem)] data-[side=top]:[transform:translateY(-0.25rem)]",
         className
       )}
       position={position}
@@ -122,7 +124,7 @@ const SelectLabel = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <SelectPrimitive.Label
     ref={ref}
-    className={cn("py-1.5 pl-8 pr-2 text-body-semibold-md", className)}
+    className={cn("nv-menu-heading", className)}
     {...props}
   />
 ))
@@ -135,7 +137,7 @@ const SelectItem = React.forwardRef<
   <SelectPrimitive.Item
     ref={ref}
     className={cn(
-      "relative flex w-full cursor-default select-none items-center rounded-sm py-1.5 pl-8 pr-2 text-body-regular-md outline-hidden focus:bg-interaction-hover focus:text-primary data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
+      "nv-menu-item relative select-none pl-8 data-[highlighted]:bg-interaction-hover data-[disabled]:pointer-events-none",
       className
     )}
     {...props}
@@ -146,7 +148,7 @@ const SelectItem = React.forwardRef<
       </SelectPrimitive.ItemIndicator>
     </span>
 
-    <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
+    <SelectPrimitive.ItemText className="nv-menu-item-label">{children}</SelectPrimitive.ItemText>
   </SelectPrimitive.Item>
 ))
 SelectItem.displayName = SelectPrimitive.Item.displayName
@@ -157,7 +159,7 @@ const SelectSeparator = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <SelectPrimitive.Separator
     ref={ref}
-    className={cn("-mx-1 my-1 h-px bg-background-subtle", className)}
+    className={cn("-mx-1 my-1 h-px bg-[var(--border-color-base)]", className)}
     {...props}
   />
 ))

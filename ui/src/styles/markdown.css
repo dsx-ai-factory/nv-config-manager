@@ -1,10 +1,34 @@
 .stageMarkdown {
+    min-width: 0;
+    max-width: 100%;
+    color: var(--text-color-primary);
+    overflow-wrap: anywhere;
+
+    & pre {
+        max-width: 100%;
+        overflow-x: auto;
+        border: var(--border-width-1) solid var(--border-color-base);
+        border-radius: var(--radius-md);
+        background-color: var(--background-color-surface-sunken);
+        padding: var(--spacing-density-xl);
+    }
+
+    & code {
+        font-family: var(--font-mono);
+    }
+
+    & :not(pre) > code {
+        border-radius: var(--radius-sm);
+        background-color: var(--background-color-surface-sunken);
+        padding-inline: var(--spacing-density-xs);
+    }
+
     & table {
         border-spacing: 0;
         border-collapse: collapse;
         display: block;
         margin-top: 0;
-        margin-bottom: 16px;
+        margin-bottom: var(--spacing-density-xl);
         width: max-content;
         max-width: 100%;
         overflow: auto;
@@ -12,7 +36,11 @@
 
     & td,
     & th {
-        padding: 6px 13px;
-        border: 1px solid;
+        padding: var(--spacing-density-sm) var(--spacing-density-lg);
+        border: var(--border-width-1) solid var(--border-color-base);
+    }
+
+    & th {
+        background-color: var(--background-color-surface-raised);
     }
 }

@@ -33,7 +33,7 @@ const WorkflowInputDisplay: React.FC<WorkflowInputDisplayProps> = ({
   }
 
   return (
-    <pre className="text-mono-sm bg-background-subtle p-4 rounded-[0.25rem] overflow-x-auto max-w-full whitespace-pre-wrap">
+    <pre className="max-w-full overflow-x-auto whitespace-pre-wrap rounded-md border border-base bg-surface-sunken p-density-xl text-mono-sm text-primary [overflow-wrap:anywhere]">
       {JSON.stringify(workflow.workflow_input, null, 2)}
     </pre>
   );

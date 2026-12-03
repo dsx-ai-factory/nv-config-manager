@@ -185,7 +185,7 @@ export default function ConfigsPage() {
             <TabsTrigger value="backup">Backup Configs</TabsTrigger>
           </TabsList>
 
-          <TabsContent value={fileType} className="space-y-legacy-6">
+          <TabsContent value={fileType} className="flex flex-col gap-density-2xl">
             {/* Search Bar */}
             <Card>
               <CardHeader>

@@ -28,7 +28,7 @@ const WorkflowsListSkeleton = () => {
   return (
     <div className="w-full px-8 py-6">
       <div className="mb-4 flex flex-row items-center justify-between">
-        <div className="space-y-legacy-4">
+        <div className="flex flex-col gap-density-xl">
           <Skeleton className="h-8 w-36" />
           <Skeleton className="h-5 w-48" />
         </div>

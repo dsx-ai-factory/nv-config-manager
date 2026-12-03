@@ -18,11 +18,22 @@
 
 import * as React from "react"
 import * as AccordionPrimitive from "@radix-ui/react-accordion"
-import { ChevronDown } from "lucide-react"
+import { AnimatedChevron } from "@nvidia/foundations-react-core/AnimatedChevron"
 
 import { cn } from "@/lib/utils"
 
-const Accordion = AccordionPrimitive.Root
+// KUI's details/summary cannot preserve button refs, mounting and arrow-key navigation.
+const Accordion = React.forwardRef<
+  React.ElementRef<typeof AccordionPrimitive.Root>,
+  React.ComponentPropsWithoutRef<typeof AccordionPrimitive.Root>
+>(({ className, ...props }, ref) => (
+  <AccordionPrimitive.Root
+    {...props}
+    ref={ref}
+    className={cn("nv-accordion-root", className)}
+  />
+))
+Accordion.displayName = AccordionPrimitive.Root.displayName
 
 const AccordionItem = React.forwardRef<
   React.ElementRef<typeof AccordionPrimitive.Item>,
@@ -30,7 +41,7 @@ const AccordionItem = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <AccordionPrimitive.Item
     ref={ref}
-    className={cn("border-b border-base", className)}
+    className={cn("nv-accordion-item", className)}
     {...props}
   />
 ))
@@ -44,13 +55,13 @@ const AccordionTrigger = React.forwardRef<
     <AccordionPrimitive.Trigger
       ref={ref}
       className={cn(
-        "flex flex-1 items-center justify-between py-4 text-body-regular-md transition-all hover:underline [&[data-state=open]>svg]:rotate-180",
+        "nv-accordion-trigger nv-accordion-trigger--chevron-end flex-1",
         className
       )}
       {...props}
     >
       {children}
-      <ChevronDown className="h-4 w-4 shrink-0 transition-transform duration-200" />
+      <AnimatedChevron />
     </AccordionPrimitive.Trigger>
   </AccordionPrimitive.Header>
 ))
@@ -62,10 +73,11 @@ const AccordionContent = React.forwardRef<
 >(({ className, children, ...props }, ref) => (
   <AccordionPrimitive.Content
     ref={ref}
-    className="overflow-hidden text-body-regular-md transition-all data-[state=closed]:animate-accordion-up data-[state=open]:animate-accordion-down"
+    // KUI's ::details-content animation does not apply to Radix's div.
+    className="overflow-hidden transition-all data-[state=closed]:animate-accordion-up data-[state=open]:animate-accordion-down"
     {...props}
   >
-    <div className={cn("pb-4 pt-0", className)}>{children}</div>
+    <div className={cn("nv-accordion-content", className)}>{children}</div>
   </AccordionPrimitive.Content>
 ))
 

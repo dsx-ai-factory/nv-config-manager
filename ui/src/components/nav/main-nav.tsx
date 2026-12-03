@@ -27,17 +27,16 @@ interface MainNavProps {
 
 export function MainNav({ items }: Readonly<MainNavProps>) {
   return (
-    <div className="flex gap-6 md:gap-10">
+    <div className="contents sm:flex sm:items-center sm:gap-density-2xl md:gap-density-3xl">
       <Link
         href="/"
-        className="flex items-center text-body-bold-md"
+        className="col-start-1 row-start-1 flex min-w-0 items-center text-body-bold-md"
         aria-label={siteConfig.name}
       >
-        <span className="sm:hidden">NVIDIA</span>
-        <span className="hidden sm:inline">{siteConfig.name}</span>
+        <span>{siteConfig.name}</span>
       </Link>
       {items?.length ? (
-        <nav className="flex gap-6">
+        <nav className="col-span-2 row-start-2 flex min-w-0 flex-wrap gap-x-density-2xl gap-y-density-md">
           {items?.map(
             (item) =>
               item.href && (

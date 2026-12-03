@@ -47,13 +47,11 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(
           className={cn("w-full", className)}
           dismissible={false}
           status={status}
-          // Native attributes retain numeric values, input size, and event targets.
           attributes={{ Input: props }}
         />
       );
     }
 
-    // Date/time inputs keep their native picker instead of adding a new action.
     return (
       <InputShell className={cn("w-full", className)} disableFocusRedirect={type === "file"}>
         <input {...props} type={type} data-status={status} ref={ref} />
