@@ -17,10 +17,11 @@ may change as requirements and priorities evolve.
   - [RuntimeClass support (#591)](https://github.com/dsx-ai-factory/nv-config-manager/pull/591)
   - [Optional resource budgets (#613)](https://github.com/dsx-ai-factory/nv-config-manager/pull/613)
 
-### IPv6 support
+### IPv6 support for DHCP and ZTP
 
-- Extend network configuration support to IPv6 environments so customers can
-  use IPv6 addressing in managed network configurations.
+- Add DHCPv6 address reservations and configuration management.
+- Support IPv6 access to ZTP HTTP and SFTP services.
+- Allow IPv4 and IPv6 services to operate alongside each other.
 - **Status:** Planned.
 
 ### Nautobot 3.x support
