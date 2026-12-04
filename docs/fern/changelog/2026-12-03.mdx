@@ -91,14 +91,13 @@ tags: ["deployment", "dcim", "rendering"]
   event give-ups use a separate consumer label and must not be mixed into the
   device-render SLI.
 
-When rolling from 1.4.x to 1.5.x, older producers can still suppress an event
-against a pending legacy flag, and older consumers can clear a newer legacy
-flag without checking ownership. This existing failure window remains while
-old instances are running; new producers treat leftover legacy-only flags as
-uncertain until cleanup or expiry. No intermediate release or staged activation
-is required. Where practical, avoid bulk DCIM edits during rollout and requeue
-affected renders if publication failures occur. See the
+<Warning>
+When upgrading from a version older than **1.5.0**, DCIM changes made while old
+and new render-service instances overlap can miss required renders if message
+publication or queue cleanup fails. Avoid bulk DCIM edits during rollout where
+practical, and requeue affected renders if failures occur. See the
 [render service upgrade guidance](../../render/render-service.mdx#queue-publication-claims-and-upgrades).
+</Warning>
 
 These changes are not yet part of a stable release. External SLO definitions,
 alerting configuration, and lock-lease recovery are outside this change.

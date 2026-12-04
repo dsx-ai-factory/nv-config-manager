@@ -53,9 +53,9 @@ The promotion workflow extracts GitHub release notes from that commit.
   Redis key while retaining the legacy boolean queued flag and 60-second TTL.
   Failed publication followed by failed flag cleanup remains retryable instead
   of being acknowledged as a duplicate. Legacy-only and uncertain claims retry
-  without extending their lifetime. During a 1.4.x to 1.5.x rolling upgrade,
-  old producers and consumers retain the existing missed-enqueue/cleanup risk;
-  see the render service's upgrade guidance. No staged upgrade is required.
+  without extending their lifetime. When upgrading from a version older than
+  1.5.0, see the render service's
+  [upgrade warning](docs/render/render-service.mdx#queue-publication-claims-and-upgrades).
 - Transient DCIM discovery and eligibility failures and partial render-enqueue failures now propagate
   to the event consumer for redelivery instead of allowing the parent event to
   be acknowledged after a failed handoff. Redelivery can produce occasional

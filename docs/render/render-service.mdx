@@ -279,16 +279,17 @@ companion claims without a legacy flag remain uncertain until confirmation,
 token-aware cleanup, or expiry. Redis confirmation failure after a successful
 NATS acknowledgment is logged but does not turn known publication into failure.
 
-No staged activation or intermediate version is required for a 1.4.x to 1.5.x
-upgrade. During a rolling upgrade, older publishers still treat any legacy flag
-as a successful duplicate, and older consumers clear that flag without ownership
-checks. Those existing failure windows remain while old instances are running.
-After they exit, new code waits for any legacy-only flags to clear or expire.
-Avoid bulk DCIM edits during the rollout where practical, monitor event failures
-and give-ups, and requeue affected renders if publication failures occurred.
-The same mixed-version limitations apply during rollback. An unusually low
-delivery limit can exhaust retries before an uncertain claim expires; that
-outcome is counted as a failed give-up rather than acknowledged as a duplicate.
+<Warning>
+When upgrading from a version older than **1.5.0**, DCIM changes made while old
+and new render-service instances overlap can miss required renders if message
+publication or queue cleanup fails. Where practical, avoid bulk DCIM edits
+during the rollout. Monitor render-event failures and give-ups, and requeue
+affected renders if failures occur.
+</Warning>
+
+An unusually low delivery limit can exhaust retries before an uncertain claim
+expires; that outcome is counted as a failed give-up rather than acknowledged
+as a duplicate.
 
 ### Metrics for an external render-success SLO
 
