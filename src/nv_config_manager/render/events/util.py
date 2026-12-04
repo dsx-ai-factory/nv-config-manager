@@ -153,6 +153,7 @@ async def _process_single_device_enqueue(
     logger: logging.Logger | logging.LoggerAdapter,
     queue_client: RedisClient | None,
     dcim_client: DCIMClient,
+    eligible_device_ids: frozenset[str] | None = None,
 ) -> EnqueueResult | dict[str, str]:
     """
     Process a single device render operation.
@@ -178,7 +179,12 @@ async def _process_single_device_enqueue(
 
         # Checked before claiming: a claim that is then dropped would make a
         # concurrent request for a newly enabled device skip as a duplicate.
-        if not await should_run(device_uuid, dcim_client):
+        enabled = (
+            await should_run(device_uuid, dcim_client)
+            if eligible_device_ids is None
+            else device_uuid in eligible_device_ids
+        )
+        if not enabled:
             return {
                 "device_uuid": device_uuid,
                 "error": f"{device_uuid} is not enabled for configuration renders.",
@@ -294,6 +300,8 @@ async def queue_render_batch(
     timestamp: str,
     max_concurrency: int = 20,
     dcim_client: DCIMClient | None = None,
+    *,
+    eligible_device_ids: frozenset[str] | None = None,
 ) -> tuple[int, list[dict[str, str]]]:
     """
     Queue renders for multiple devices in parallel with controlled concurrency.
@@ -304,6 +312,8 @@ async def queue_render_batch(
         user: User initiating the renders
         timestamp: Timestamp for all renders
         max_concurrency: Maximum number of concurrent operations
+        eligible_device_ids: Precomputed in-scope render-enabled IDs. When supplied,
+            use this snapshot instead of performing per-device DCIM status checks.
 
     Returns:
         Tuple of (queued_count, failed_devices)
@@ -349,6 +359,7 @@ async def queue_render_batch(
                     logger,
                     queue_client,
                     session_client,
+                    eligible_device_ids,
                 )
 
         try:
@@ -369,10 +380,10 @@ async def queue_render_batch(
 
         failed_devices = []
 
-        for result in results:
+        for device_uuid, result in zip(device_uuids, results, strict=True):
             if isinstance(result, Exception):
                 # This shouldn't happen due to our exception handling, but just in case
-                failed_devices.append({"device_uuid": "unknown", "error": str(result)})
+                failed_devices.append({"device_uuid": device_uuid, "error": str(result)})
             elif isinstance(result, dict):
                 # Failed device (result is dict[str, str])
                 failed_devices.append(result)

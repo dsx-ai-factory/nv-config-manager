@@ -22,8 +22,15 @@ from nv_config_manager_templates.models import DeviceRenderData, LocationRenderD
 
 from nv_config_manager.common.client.config_store import ConfigFile, ConfigFileMetadata
 from nv_config_manager.common.client.render import FileCommit
-from nv_config_manager.dcim import IntendedConfigurationUpdate, RenderDeviceIdentity, RenderLocation
-from nv_config_manager.render.exceptions import RenderScopeMismatch
+from nv_config_manager.dcim import (
+    DCIMConnectivityError,
+    DCIMInvalidDataError,
+    IntendedConfigurationUpdate,
+    RenderDeviceIdentity,
+    RenderDeviceStatus,
+    RenderLocation,
+)
+from nv_config_manager.render.exceptions import RenderNotEnabled, RenderScopeMismatch
 from nv_config_manager.render.render import execute_render
 
 TEMPLATE_VERSION = "engine=nv-config-manager-templates:0.0.1;plugins=none"
@@ -83,6 +90,62 @@ async def test_render_accepts_devices_owned_by_environment(aggregate):
         renderer.return_value.render_entrypoints.return_value = {}
         assert await execute_render("device-id", "message", "user") == []
     client.get_render_data.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("require_enabled", [False, True])
+async def test_disabled_device_is_skipped_only_for_queued_renders(require_enabled):
+    """Queued eligibility is rechecked; explicit manual renders retain their behavior."""
+    client = AsyncMock()
+    client.get_render_device_status.return_value = RenderDeviceStatus(
+        render_enabled=False, is_aggregate_managed=False
+    )
+
+    @asynccontextmanager
+    async def session():
+        yield client
+
+    with (
+        patch("nv_config_manager.render.render.dcim_client_session", session),
+        patch("nv_config_manager.render.render.Renderer") as renderer,
+    ):
+        renderer.return_value.render_entrypoints.return_value = {}
+        renderer.return_value.plugin_data_requirements = {}
+        if require_enabled:
+            with pytest.raises(RenderNotEnabled):
+                await execute_render("device", "message", "user", require_enabled=True)
+            client.get_render_data.assert_not_awaited()
+        else:
+            assert await execute_render("device", "message", "user") == []
+            client.get_render_data.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "error_type", [DCIMConnectivityError, DCIMInvalidDataError, TimeoutError, RuntimeError]
+)
+async def test_render_data_errors_retain_their_classification(error_type):
+    """A DCIM outage must not become a terminal template RenderException."""
+    client = AsyncMock()
+    client.get_render_device_status.return_value = RenderDeviceStatus(
+        render_enabled=True, is_aggregate_managed=False
+    )
+    failure = error_type("lookup failed")
+    client.get_render_data.side_effect = failure
+
+    @asynccontextmanager
+    async def session():
+        yield client
+
+    with (
+        patch("nv_config_manager.render.render.dcim_client_session", session),
+        patch("nv_config_manager.render.render.Renderer") as renderer,
+        pytest.raises(error_type) as caught,
+    ):
+        renderer.return_value.plugin_data_requirements = {}
+        await execute_render("device", "message", "user")
+
+    assert caught.value is failure
 
 
 def _render_data() -> RenderData:

@@ -1,0 +1,446 @@
+# SPDX-FileCopyrightText: Copyright (c) 2024-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+"""Regression coverage for eligibility resolution before DCIM render fanout."""
+
+import json
+from contextlib import asynccontextmanager
+from unittest.mock import AsyncMock, MagicMock, call, patch
+
+import pytest
+from nats.aio.msg import Msg
+
+from nv_config_manager.dcim import (
+    DCIMChangeEvent,
+    DCIMClient,
+    DCIMConnectivityError,
+    DCIMInvalidDataError,
+    DCIMNotFoundError,
+    RenderDeviceStatus,
+    RenderEventRequest,
+)
+from nv_config_manager.render.dispatch import EventDispatcher
+from nv_config_manager.render.events.util import queue_render_batch
+from nv_config_manager.render.exceptions import RenderEnqueueError
+from nv_config_manager.render.pull_consumer import PullDCIMConsumer, PullNautobotConsumer
+
+
+class SyntheticProvider:
+    """Register a handler through the same public seam as an external provider."""
+
+    def __init__(self, handler):
+        self.handler = handler
+
+    def register_render_event_handlers(self, registry):
+        registry.register_render_event_handler("synthetic.device", self.handler)
+
+
+@pytest.fixture
+def fanout():
+    """Use a provider-neutral handler and only the existing SDK client methods."""
+    handler = AsyncMock(return_value=(RenderEventRequest(device_id="a", commit_message="first"),))
+    dispatcher = EventDispatcher(SyntheticProvider(handler))
+    client = AsyncMock(spec=DCIMClient)
+    client.get_render_enabled_device_ids.return_value = ["a", "b", "unaffected"]
+    client.get_render_device_status.return_value = RenderDeviceStatus(
+        render_enabled=True, is_aggregate_managed=False
+    )
+    event = DCIMChangeEvent(
+        provider="synthetic",
+        operation="update",
+        object_type="synthetic.device",
+        object_id="a",
+        timestamp="2026-12-03T12:00:00Z",
+        actor="user",
+        record={"id": "a"},
+    )
+
+    @asynccontextmanager
+    async def session():
+        yield client
+
+    with (
+        patch("nv_config_manager.render.dispatch.dcim_client_session", session),
+        patch(
+            "nv_config_manager.render.dispatch.queue_render_batch", AsyncMock(return_value=(1, []))
+        ) as queue,
+    ):
+        yield dispatcher, handler, client, event, queue
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("aggregate", [False, True])
+async def test_intersects_all_enabled_ids_before_any_commit_message_group(
+    fanout, custom_ini, aggregate
+):
+    """Unmanaged and unaffected devices never enter fanout; SDK scope is retained."""
+    custom_ini(f"[aggregate]\nis_aggregate_environment={str(aggregate).lower()}\n")
+    dispatcher, handler, client, event, queue = fanout
+    handler.return_value = (
+        RenderEventRequest(device_id="a", commit_message="first"),
+        RenderEventRequest(device_id="unmanaged", commit_message="first"),
+        RenderEventRequest(device_id="b", commit_message="second"),
+    )
+
+    async def publish(*args, **kwargs):
+        client.get_render_enabled_device_ids.assert_awaited_once_with(aggregate)
+        return 1, []
+
+    queue.side_effect = publish
+    await dispatcher.dcim_event_dispatch(event)
+
+    eligible = frozenset({"a", "b"})
+    assert queue.await_args_list == [
+        call(
+            ["a"],
+            "first",
+            "user",
+            event.timestamp,
+            dcim_client=client,
+            eligible_device_ids=eligible,
+        ),
+        call(
+            ["b"],
+            "second",
+            "user",
+            event.timestamp,
+            dcim_client=client,
+            eligible_device_ids=eligible,
+        ),
+    ]
+    client.get_render_device_status.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "requests", [(), (RenderEventRequest(device_id="unmanaged", commit_message="change"),)]
+)
+async def test_no_fanout_for_empty_or_ineligible_requests(fanout, requests):
+    """No targets avoids the inventory query; ineligible targets avoid publication."""
+    dispatcher, handler, client, event, queue = fanout
+    handler.return_value = requests
+    client.get_render_device_status.return_value = None
+
+    await dispatcher.dcim_event_dispatch(event)
+
+    client.get_render_enabled_device_ids.assert_not_awaited()
+    assert client.get_render_device_status.await_count == int(bool(requests))
+    queue.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stage", ["discovery", "eligibility", "partial_publish", "connection"])
+async def test_failed_fanout_propagates_and_is_not_counted_as_processed(fanout, stage):
+    """An outage at any stage must remain visible to the parent consumer."""
+    dispatcher, handler, client, event, queue = fanout
+    handler.return_value = tuple(
+        RenderEventRequest(device_id=device, commit_message="change") for device in ("a", "b", "c")
+    )
+    if stage == "discovery":
+        handler.side_effect = DCIMConnectivityError("DCIM down")
+    elif stage == "eligibility":
+        client.get_render_enabled_device_ids.side_effect = DCIMConnectivityError("DCIM down")
+    elif stage == "connection":
+        queue.side_effect = ConnectionError("NATS down")
+    else:
+        queue.return_value = (1, [{"device_uuid": "b", "error": "NATS down"}])
+
+    expected = RenderEnqueueError if stage == "partial_publish" else Exception
+    with (
+        patch("nv_config_manager.render.dispatch.EVENT_PROCESSED_COUNTER") as processed,
+        patch("nv_config_manager.render.dispatch.EVENT_FAILED_COUNTER") as failed,
+        pytest.raises(expected),
+    ):
+        await dispatcher.dcim_event_dispatch(event)
+
+    processed.labels.assert_not_called()
+    failed.labels.return_value.inc.assert_called_once()
+    if stage in {"discovery", "eligibility"}:
+        queue.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("consumer_type", [PullDCIMConsumer, PullNautobotConsumer])
+@pytest.mark.parametrize("failure", ["eligibility", "partial_publish"])
+async def test_parent_naks_then_acks_after_successful_redelivery(fanout, consumer_type, failure):
+    """Both incoming event formats retry failed handoffs and ACK a successful replay."""
+    dispatcher, _, client, event, queue = fanout
+    if failure == "eligibility":
+        client.get_render_device_status.side_effect = [
+            DCIMConnectivityError("DCIM down"),
+            RenderDeviceStatus(render_enabled=True, is_aggregate_managed=False),
+        ]
+    else:
+        queue.side_effect = [(0, [{"device_uuid": "a", "error": "NATS down"}]), (1, [])]
+
+    with (
+        patch("nv_config_manager.render.pull_consumer.EventDispatcher", return_value=dispatcher),
+        patch("nv_config_manager.render.pull_consumer.normalize_dcim_event", return_value=event),
+    ):
+        consumer = consumer_type()
+        consumer.max_deliver = 20
+        msg = AsyncMock(spec=Msg)
+        msg.data = b"{}"
+        msg.metadata = MagicMock(num_delivered=1)
+
+        await consumer.message_handler(msg)
+        msg.ack.assert_not_awaited()
+        msg.nak.assert_awaited_once_with(delay=1)
+
+        msg.metadata.num_delivered = 2
+        await consumer.message_handler(msg)
+
+    msg.ack.assert_awaited_once()
+    assert msg.nak.await_count == 1
+    msg.term.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_partial_publish_replays_through_real_enqueue_path(fanout):
+    """A completed first device may repeat, but the failed second device is never lost."""
+    dispatcher, handler, client, event, _ = fanout
+    handler.return_value = tuple(
+        RenderEventRequest(device_id=device, commit_message="change") for device in ("a", "b")
+    )
+    flags = set()
+    published = []
+    failed_once = False
+
+    async def claim(key, *args, **kwargs):
+        if key in flags:
+            return None
+        flags.add(key)
+        return True
+
+    async def publish(*, payload, **kwargs):
+        nonlocal failed_once
+        device = json.loads(payload)["device_id"]
+        if device == "b" and not failed_once:
+            failed_once = True
+            raise ConnectionError("NATS unavailable")
+        published.append(device)
+
+    redis = MagicMock()
+    redis.redis.exists = AsyncMock(side_effect=lambda key: key in flags)
+    redis.redis.set = AsyncMock(side_effect=claim)
+    redis.delete = AsyncMock(side_effect=lambda key: flags.discard(key))
+    connection = MagicMock(is_closed=False)
+    connection.jetstream.return_value.publish = AsyncMock(side_effect=publish)
+    with (
+        patch("nv_config_manager.render.dispatch.queue_render_batch", queue_render_batch),
+        patch("nv_config_manager.render.events.util.NATSConnectionManager") as manager,
+        patch("nv_config_manager.render.events.util._get_queue_redis_client", return_value=redis),
+        patch("nv_config_manager.render.pull_consumer.EventDispatcher", return_value=dispatcher),
+        patch("nv_config_manager.render.pull_consumer.normalize_dcim_event", return_value=event),
+    ):
+        manager.return_value.get_connection.return_value = connection
+        consumer = PullDCIMConsumer()
+        consumer.max_deliver = 20
+        msg = AsyncMock(spec=Msg)
+        msg.data = b"{}"
+        msg.metadata = MagicMock(num_delivered=1)
+
+        await consumer.message_handler(msg)
+
+        assert published == ["a"]
+        assert flags == {"a_queued"}
+        msg.ack.assert_not_awaited()
+        msg.nak.assert_awaited_once_with(delay=1)
+
+        # A has finished and cleared its flag before the parent event is redelivered.
+        flags.clear()
+        msg.metadata.num_delivered = 2
+        await consumer.message_handler(msg)
+
+    assert published == ["a", "a", "b"]
+    assert flags == {"a_queued", "b_queued"}
+    client.get_render_enabled_device_ids.assert_not_awaited()
+    assert client.get_render_device_status.await_args_list == [call("a"), call("b")] * 2
+    msg.ack.assert_awaited_once()
+    assert msg.nak.await_count == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("device_ids", [("a",), ("a", "b")])
+@pytest.mark.parametrize("aggregate", [False, True])
+async def test_up_to_two_distinct_devices_resolve_status_before_any_group(
+    fanout, custom_ini, device_ids, aggregate
+):
+    """Resolve each distinct ID once before publishing, even across commit groups."""
+    custom_ini(f"[aggregate]\nis_aggregate_environment={str(aggregate).lower()}\n")
+    dispatcher, handler, client, event, queue = fanout
+    client.get_render_device_status.return_value = RenderDeviceStatus(
+        render_enabled=True, is_aggregate_managed=aggregate
+    )
+    handler.return_value = tuple(
+        RenderEventRequest(device_id=device_id, commit_message=message)
+        for message in ("first", "second")
+        for device_id in device_ids
+    )
+
+    async def publish(*args, **kwargs):
+        assert client.get_render_device_status.await_args_list == [
+            call(device_id) for device_id in device_ids
+        ]
+        assert kwargs["eligible_device_ids"] == frozenset(device_ids)
+        return len(device_ids), []
+
+    queue.side_effect = publish
+    await dispatcher.dcim_event_dispatch(event)
+
+    assert client.get_render_device_status.await_count == len(device_ids)
+    client.get_render_enabled_device_ids.assert_not_awaited()
+    assert queue.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_second_device_lookup_failure_retries_parent_before_any_publication(fanout):
+    """A successful first check cannot publish before the second check succeeds."""
+    dispatcher, handler, client, event, queue = fanout
+    handler.return_value = (
+        RenderEventRequest(device_id="a", commit_message="first"),
+        RenderEventRequest(device_id="b", commit_message="second"),
+    )
+    eligible = RenderDeviceStatus(render_enabled=True, is_aggregate_managed=False)
+    client.get_render_device_status.side_effect = [
+        eligible,
+        DCIMConnectivityError("second device lookup failed"),
+        eligible,
+        eligible,
+    ]
+    with (
+        patch("nv_config_manager.render.pull_consumer.EventDispatcher", return_value=dispatcher),
+        patch("nv_config_manager.render.pull_consumer.normalize_dcim_event", return_value=event),
+    ):
+        consumer = PullDCIMConsumer()
+        consumer.max_deliver = 20
+        msg = AsyncMock(spec=Msg)
+        msg.data = b"{}"
+        msg.metadata = MagicMock(num_delivered=1)
+
+        await consumer.message_handler(msg)
+
+        queue.assert_not_awaited()
+        msg.ack.assert_not_awaited()
+        msg.nak.assert_awaited_once_with(delay=1)
+        assert client.get_render_device_status.await_args_list == [call("a"), call("b")]
+
+        msg.metadata.num_delivered = 2
+        await consumer.message_handler(msg)
+
+    assert queue.await_count == 2
+    msg.ack.assert_awaited_once()
+    msg.term.assert_not_awaited()
+    client.get_render_enabled_device_ids.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_single_device_lookup_failure_never_starts_fanout(fanout):
+    """A single-device lookup outage must retry before publishing any renders."""
+    dispatcher, _, client, event, queue = fanout
+    client.get_render_device_status.side_effect = DCIMConnectivityError("DCIM down")
+
+    with pytest.raises(DCIMConnectivityError, match="DCIM down"):
+        await dispatcher.dcim_event_dispatch(event)
+
+    client.get_render_enabled_device_ids.assert_not_awaited()
+    queue.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "status",
+    [
+        None,
+        RenderDeviceStatus(render_enabled=False, is_aggregate_managed=False),
+        RenderDeviceStatus(render_enabled=True, is_aggregate_managed=True),
+    ],
+)
+async def test_single_deleted_disabled_or_out_of_scope_device_is_skipped(fanout, status):
+    """A missing device and intentional eligibility skips are successful no-ops."""
+    dispatcher, _, client, event, queue = fanout
+    client.get_render_device_status.return_value = status
+
+    await dispatcher.dcim_event_dispatch(event)
+
+    client.get_render_device_status.assert_awaited_once_with("a")
+    client.get_render_enabled_device_ids.assert_not_awaited()
+    queue.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("device_ids", [("a", "deleted"), ("a", "deleted", "unmanaged")])
+@pytest.mark.parametrize(
+    "peer_status",
+    [
+        None,
+        RenderDeviceStatus(render_enabled=False, is_aggregate_managed=False),
+        RenderDeviceStatus(render_enabled=True, is_aggregate_managed=True),
+    ],
+)
+async def test_ineligible_peer_does_not_prevent_surviving_device_fanout(
+    fanout, device_ids, peer_status
+):
+    """Both lookup strategies omit missing, disabled, and out-of-scope peers."""
+    dispatcher, handler, client, event, queue = fanout
+    handler.return_value = tuple(
+        RenderEventRequest(device_id=device, commit_message="cable deleted")
+        for device in device_ids
+    )
+    client.get_render_device_status.side_effect = lambda device_id: (
+        RenderDeviceStatus(render_enabled=True, is_aggregate_managed=False)
+        if device_id == "a"
+        else peer_status
+    )
+
+    await dispatcher.dcim_event_dispatch(event)
+
+    if len(device_ids) <= 2:
+        client.get_render_enabled_device_ids.assert_not_awaited()
+        assert client.get_render_device_status.await_args_list == [
+            call(device_id) for device_id in sorted(device_ids)
+        ]
+    else:
+        client.get_render_enabled_device_ids.assert_awaited_once_with(False)
+        client.get_render_device_status.assert_not_awaited()
+    queue.assert_awaited_once_with(
+        ["a"],
+        "cable deleted",
+        "user",
+        event.timestamp,
+        dcim_client=client,
+        eligible_device_ids=frozenset({"a"}),
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("error_type", [DCIMInvalidDataError, DCIMNotFoundError])
+@pytest.mark.parametrize("stage", ["discovery", "eligibility"])
+async def test_permanent_dcim_errors_are_counted_without_replaying(fanout, error_type, stage):
+    """Invalid or deleted source data cannot improve by retrying the same event."""
+    dispatcher, handler, client, event, queue = fanout
+    if stage == "discovery":
+        handler.side_effect = error_type("permanent source error")
+    else:
+        client.get_render_device_status.side_effect = error_type("permanent source error")
+
+    with (
+        patch("nv_config_manager.render.dispatch.EVENT_PROCESSED_COUNTER") as processed,
+        patch("nv_config_manager.render.dispatch.EVENT_FAILED_COUNTER") as failed,
+    ):
+        await dispatcher.dcim_event_dispatch(event)
+
+    processed.labels.assert_not_called()
+    failed.labels.return_value.inc.assert_called_once()
+    queue.assert_not_awaited()

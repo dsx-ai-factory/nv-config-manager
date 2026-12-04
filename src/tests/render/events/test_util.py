@@ -28,6 +28,7 @@ from nv_config_manager.render.events.util import (
     clear_queued,
     is_queued,
     queue_render,
+    queue_render_batch,
     should_run,
 )
 
@@ -300,3 +301,92 @@ async def test_queue_render_does_not_report_skipped_duplicate_as_published(
     mock_nats_connection.jetstream.return_value.publish.assert_not_awaited()
     published = [c for c in logger.info.call_args_list if "Published" in c.args[0]]
     assert published == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("enabled", [False, True])
+async def test_batch_uses_precomputed_eligibility_without_status_lookups(
+    mock_dcim_client, mock_nats_connection, custom_ini, enabled
+):
+    """An empty snapshot denies all; a populated one permits only its members."""
+    custom_ini("[nats]\n")
+    mock_dcim_client.get_render_device_status.side_effect = AssertionError("Unexpected DCIM lookup")
+    eligible = frozenset({"device"}) if enabled else frozenset()
+    with patch("nv_config_manager.render.events.util._get_queue_redis_client", return_value=None):
+        queued, failures = await queue_render_batch(
+            ["device"],
+            "message",
+            "user",
+            "timestamp",
+            dcim_client=mock_dcim_client,
+            eligible_device_ids=eligible,
+        )
+
+    assert queued == int(enabled)
+    assert len(failures) == int(not enabled)
+    assert mock_nats_connection.jetstream.return_value.publish.await_count == int(enabled)
+    mock_dcim_client.get_render_device_status.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_batch_without_snapshot_keeps_per_device_checks(
+    mock_dcim_client, mock_nats_connection, custom_ini
+):
+    """Manual batch requests keep eligibility validation through the existing SDK."""
+    custom_ini("[aggregate]\nis_aggregate_environment=false\n[nats]\n")
+    _enable_device(mock_dcim_client)
+    with patch("nv_config_manager.render.events.util._get_queue_redis_client", return_value=None):
+        queued, failures = await queue_render_batch(
+            ["device"], "message", "user", "timestamp", dcim_client=mock_dcim_client
+        )
+
+    assert (queued, failures) == (1, [])
+    mock_dcim_client.get_render_device_status.assert_awaited_once_with("device")
+
+
+@pytest.mark.asyncio
+async def test_prechecked_batch_reports_partial_publish_failure(
+    mock_dcim_client, mock_nats_connection, custom_ini
+):
+    """A failed publication keeps the device identity and clears its queued flag."""
+    custom_ini("[nats]\n")
+    redis = _enqueue_redis(claimed=True)
+    jetstream = mock_nats_connection.jetstream.return_value
+    jetstream.publish.side_effect = [None, ConnectionError("NATS unavailable")]
+    with patch("nv_config_manager.render.events.util._get_queue_redis_client", return_value=redis):
+        queued, failures = await queue_render_batch(
+            ["a", "b"],
+            "message",
+            "user",
+            "timestamp",
+            dcim_client=mock_dcim_client,
+            eligible_device_ids=frozenset({"a", "b"}),
+        )
+
+    assert queued == 1
+    assert failures == [{"device_uuid": "b", "error": "NATS unavailable"}]
+    redis.delete.assert_awaited_once_with("b_queued")
+    mock_dcim_client.get_render_device_status.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_batch_keeps_device_identity_when_cleanup_also_fails(
+    mock_dcim_client, mock_nats_connection, custom_ini
+):
+    """Unexpected task exceptions still identify which request needs redelivery."""
+    custom_ini("[nats]\n")
+    redis = _enqueue_redis(claimed=True)
+    redis.delete.side_effect = ConnectionError("Redis unavailable")
+    mock_nats_connection.jetstream.return_value.publish.side_effect = ConnectionError("NATS down")
+    with patch("nv_config_manager.render.events.util._get_queue_redis_client", return_value=redis):
+        queued, failures = await queue_render_batch(
+            ["device"],
+            "message",
+            "user",
+            "timestamp",
+            dcim_client=mock_dcim_client,
+            eligible_device_ids=frozenset({"device"}),
+        )
+
+    assert queued == 0
+    assert failures == [{"device_uuid": "device", "error": "Redis unavailable"}]

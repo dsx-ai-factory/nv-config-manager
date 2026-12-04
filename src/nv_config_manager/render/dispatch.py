@@ -24,12 +24,11 @@ from typing import Any
 from nv_config_manager_templates.filters import FilterException
 from prometheus_client import Counter, Histogram
 
-from nv_config_manager.common.client.config_store import ConfigStoreException
+from nv_config_manager.common.config.environment import is_aggregate_environment
 from nv_config_manager.common.log import LogCategory, get_logger
 from nv_config_manager.dcim import (
     DCIMChangeEvent,
     DCIMClient,
-    DCIMError,
     DCIMRenderEventHandler,
     DCIMRenderEventProvider,
     DCIMRenderEventRegistry,
@@ -37,8 +36,15 @@ from nv_config_manager.dcim import (
     dcim_client_session,
     get_dcim_provider,
 )
-from nv_config_manager.render.events.util import queue_render_batch
-from nv_config_manager.render.exceptions import RenderException, RenderScopeMismatch
+from nv_config_manager.render.events.util import queue_render_batch, should_run
+from nv_config_manager.render.exceptions import (
+    RenderEnqueueError,
+    RenderException,
+    RenderNotEnabled,
+    RenderScopeMismatch,
+    is_permanent_dependency_error,
+    render_failure_class,
+)
 from nv_config_manager.render.render import execute_render
 
 # Define custom bucket values for histograms (in seconds)
@@ -163,10 +169,27 @@ class EventDispatcher(DCIMRenderEventRegistry):  # pylint: disable=too-few-publi
         event: DCIMChangeEvent,
         dcim_client: DCIMClient,
     ) -> None:
-        """Queue provider-identified render requests in commit-message batches."""
+        """Resolve eligibility once before publishing any commit-message batch."""
+        if not requests:
+            return
+
+        affected_device_ids = {request.device_id for request in requests}
+        if len(affected_device_ids) <= 2:
+            # Common device/pair events need not fetch the entire enabled inventory.
+            eligible_ids: set[str] = set()
+            for device_id in sorted(affected_device_ids):
+                if await should_run(device_id, dcim_client):
+                    eligible_ids.add(device_id)
+            eligible_device_ids = frozenset(eligible_ids)
+        else:
+            enabled_device_ids = await dcim_client.get_render_enabled_device_ids(
+                is_aggregate_environment()
+            )
+            eligible_device_ids = frozenset(affected_device_ids.intersection(enabled_device_ids))
         requests_by_message: dict[str, list[str]] = defaultdict(list)
         for request in requests:
-            requests_by_message[request.commit_message].append(request.device_id)
+            if request.device_id in eligible_device_ids:
+                requests_by_message[request.commit_message].append(request.device_id)
 
         for commit_message, device_ids in requests_by_message.items():
             _, failures = await queue_render_batch(
@@ -175,12 +198,17 @@ class EventDispatcher(DCIMRenderEventRegistry):  # pylint: disable=too-few-publi
                 event.actor,
                 event.timestamp,
                 dcim_client=dcim_client,
+                eligible_device_ids=eligible_device_ids,
             )
             for failure in failures:
-                self.logger.info(
+                self.logger.warning(
                     "Render request for %s was not queued: %s",
                     failure["device_uuid"],
                     failure["error"],
+                )
+            if failures:
+                raise RenderEnqueueError(
+                    f"Failed to enqueue {len(failures)} device render requests"
                 )
 
     async def dcim_event_dispatch(self, event: DCIMChangeEvent) -> None:
@@ -213,11 +241,14 @@ class EventDispatcher(DCIMRenderEventRegistry):  # pylint: disable=too-few-publi
                     requests = tuple(await handler(event, dcim_client))
                     await self._queue_requests(requests, event, dcim_client)
                 EVENT_PROCESSED_COUNTER.labels(model, self.instance, self.namespace).inc()
-        except DCIMError as exc:
-            self.logger.exception("Error processing event: %s", event)
+        except Exception as exc:
             EVENT_FAILED_COUNTER.labels(
-                model, self.instance, exc.__class__.__name__, self.namespace
+                model, self.instance, render_failure_class(exc), self.namespace
             ).inc()
+            if is_permanent_dependency_error(exc):
+                self.logger.exception("Non-retryable error processing event: %s", event)
+                return
+            raise
 
     async def nautobot_change_dispatch(self, data: dict[str, Any]) -> None:
         """Invoke a device render for a nautobot change."""
@@ -228,20 +259,30 @@ class EventDispatcher(DCIMRenderEventRegistry):  # pylint: disable=too-few-publi
                     data["device_id"],
                     data["commit_message"],
                     data["user"],
+                    require_enabled=True,
                 )
-                e2e_time = (
-                    datetime.now(UTC) - datetime.fromisoformat(data["@timestamp"])
-                ).total_seconds()
-                NAUTOBOT_CHANGE_END_TO_END_TIME.labels(
-                    self.instance,
-                    self.namespace,
-                ).observe(e2e_time)
                 NAUTOBOT_CHANGE_PROCESSED_COUNTER.labels(self.instance, self.namespace).inc()
+                try:
+                    e2e_time = (
+                        datetime.now(UTC) - datetime.fromisoformat(data["@timestamp"])
+                    ).total_seconds()
+                except (KeyError, TypeError, ValueError):
+                    self.logger.warning("Invalid event timestamp; render completed successfully")
+                else:
+                    NAUTOBOT_CHANGE_END_TO_END_TIME.labels(
+                        self.instance,
+                        self.namespace,
+                    ).observe(e2e_time)
 
-        except RenderScopeMismatch as exc:
-            self.logger.info("Skipping render outside aggregate scope: %s", exc)
-        except (FilterException, RenderException, ConfigStoreException, DCIMError) as exc:
-            self.logger.exception("Error processing nautobot device change event: %s", data)
+        except (RenderScopeMismatch, RenderNotEnabled) as exc:
+            self.logger.info("Skipping render: %s", exc)
+        except Exception as exc:
             NAUTOBOT_CHANGE_FAILED_COUNTER.labels(
-                self.instance, exc.__class__.__name__, self.namespace
+                self.instance, render_failure_class(exc), self.namespace
             ).inc()
+            if isinstance(exc, (FilterException, RenderException)) or is_permanent_dependency_error(
+                exc
+            ):
+                self.logger.exception("Non-retryable error rendering device change: %s", data)
+                return
+            raise
