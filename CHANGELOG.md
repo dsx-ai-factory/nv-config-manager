@@ -9,6 +9,18 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ## Unreleased
 
+### Added
+
+- Added opt-in RuntimeClass selection for chart-owned application Deployments
+  and hook Jobs through `global.runtimeClassName` and per-component
+  `global.runtimeClassOverrides`, including support for pre-installed Kata
+  runtimes. Added optional init-container and Config Store migration resource
+  budgets and configurable health-check resources. Runtime selection adds no
+  resource bounds; Kata users must configure CPU/memory limits explicitly.
+  The installation guide includes suggested budgets and links the proxy
+  requirements for SPIRE-backed Kata workloads. Runtime installation and
+  operator-managed dependencies are configured separately.
+
 ### Changed
 
 - Queued-render failed-attempt metrics now label transient dependency failures by
