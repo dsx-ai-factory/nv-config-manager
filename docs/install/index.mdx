@@ -357,7 +357,11 @@ kubectl logs -n <namespace> -l component=consumer-device -c consumer -f --tail=5
 kubectl logs -n <namespace> -l component=consumer-nautobot -c consumer -f --tail=500
 ```
 
-Search log output for `RenderException`, `Error processing event`, or Python tracebacks to identify the failing device and cause.
+Search log output for `FilterException` (missing or invalid render input),
+`TemplateConfigurationException` (template service setup), `RenderException`,
+`Error processing event`, or Python tracebacks to identify the failing device
+and cause. Manual input failures also return HTTP 422 with the device and reason
+in the response's `detail` string. Correct the indicated input before retrying.
 
 To verify that devices have DHCP reservations, call the DHCP config endpoint, usually `https://dhcp.<your-hostname>/config?ip_version=4`, and search for the device by hostname, IP address, or device UUID.
 
@@ -392,6 +396,64 @@ Refer to [test prerequisites and authentication](install-airgapped.mdx#run-integ
 for Kubernetes permissions, SSO credentials, token files, and deployments
 without an installer config. For an installed CLI, use `nvcm-installer` in
 place of the bundle's `./installer/nvcm-installer` command.
+
+### Optional Kata runtime
+
+On a cluster with Kata installed and hardware virtualization available, select
+its RuntimeClass in your Helm values. Configure explicit CPU and memory limits
+for Kata sandbox sizing, including init containers, migrations and sidecars.
+The following budgets are starting points; tune them for your workloads:
+
+```yaml
+global:
+  runtimeClassName: kata-qemu-runtime-rs
+  initContainerResources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: "1"
+      memory: 512Mi
+  migrationResources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: "1"
+      memory: 512Mi
+  healthCheckResources:
+    requests:
+      cpu: 10m
+      memory: 16Mi
+    limits:
+      cpu: "1"
+      memory: 256Mi
+```
+
+This applies to chart-owned application Deployments and hook Jobs.
+Selecting a RuntimeClass does not add resource requests or limits. Init and
+Config Store migration budgets are unset by default; suggested Kata budgets
+are commented out in `values.yaml`. Explicit resource maps replace the budget
+without inheriting defaults, so a request-only override adds no implicit limit.
+Use `{}` for an empty budget. Upgrades using `--reuse-values` retain previously
+saved resource settings; use `--reset-values` with your desired values files to
+discard those settings. Omitting `global.healthCheckResources` retains the health-check
+service's existing requests (10m CPU, 16Mi memory) and limits (50m CPU, 32Mi memory).
+`global.runtimeClassOverrides` selects a class per component; an empty string
+uses the node default. Set CPU/memory limits for all containers and sidecars,
+and tune `global.initContainerResources` for init and plugin-install steps.
+For migrations, use `global.migrationResources` for Config Store and
+`nautobot.server.migrations.resources` for Nautobot (default memory limit: 2Gi).
+Runtime installation, scheduling/overhead, and
+operator-managed dependencies such as CNPG databases and the ingress gateway
+are configured separately. Qualify your runtime profile, storage, identity,
+and real DHCP/ZTP ingress paths before production use.
+
+For SPIFFE environments using SPIRE's host Workload API socket, configure
+[kata-uds-proxy](https://docs.nvidia.com/workload-identity/components/kata-uds-proxy)
+to make the socket available inside Kata guests; a CSI bind mount alone cannot
+cross the VM boundary. Follow the proxy documentation for provider requirements
+and deployment.
 
 ## Iterative Deployment and Post-Deploy Changes
 

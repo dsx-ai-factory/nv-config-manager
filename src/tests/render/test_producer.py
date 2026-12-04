@@ -14,10 +14,12 @@
 # limitations under the License.
 """Tests for the provider-backed template updater."""
 
+import asyncio
 from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from nv_config_manager_templates.filters import FilterException
 from nv_config_manager_templates.version import TemplateVersion
 
 from nv_config_manager.dcim import RenderTemplateVersion
@@ -204,3 +206,57 @@ async def test_update_stale_renders_excludes_disabled_devices(
         "device1", f"Template version change: {CURRENT_VERSION}", "template-updater"
     )
     lock.release.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cancel_updater", [False, True])
+async def test_updater_logs_failure_before_other_devices_finish(
+    mock_dcim_client,
+    caplog,
+    cancel_updater,
+):
+    """A completed failure is logged once even while another task blocks or is cancelled."""
+    mock_dcim_client.get_render_template_versions.return_value = [
+        RenderTemplateVersion(device_id=device, template_version=OLDER_VERSION)
+        for device in ("device1", "device2")
+    ]
+    second_started = asyncio.Event()
+    failure_raised = asyncio.Event()
+    finish_second = asyncio.Event()
+    lock = AsyncMock()
+    lock.acquire.return_value = True
+
+    async def render(device_id, *_args):
+        if device_id == "device1":
+            await second_started.wait()
+            failure_raised.set()
+            raise FilterException("Missing device.services.ztp")
+        second_started.set()
+        await finish_second.wait()
+
+    with (
+        patch("nv_config_manager.render.producer.create_lock", AsyncMock(return_value=lock)),
+        patch("nv_config_manager.render.producer.execute_render", side_effect=render),
+    ):
+        updater = asyncio.create_task(update_stale_renders(CURRENT_VERSION, concurrency=2))
+        try:
+            await asyncio.wait_for(failure_raised.wait(), timeout=5)
+            error_logs = [record for record in caplog.records if record.levelname == "ERROR"]
+            assert len(error_logs) == 1
+            assert "device1" in error_logs[0].getMessage()
+            assert isinstance(error_logs[0].exc_info[1], FilterException)
+            assert not updater.done()
+
+            if cancel_updater:
+                updater.cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    await updater
+            else:
+                finish_second.set()
+                assert await updater == 1
+
+            assert len([record for record in caplog.records if record.levelname == "ERROR"]) == 1
+            assert lock.release.await_count == 2
+        finally:
+            updater.cancel()
+            await asyncio.gather(updater, return_exceptions=True)

@@ -26,12 +26,14 @@ import pytest
 from nats.aio.msg import Msg
 from nats.js.api import AckPolicy, ConsumerConfig, DeliverPolicy
 from nats.js.errors import FetchTimeoutError, NotFoundError
+from nv_config_manager_templates.filters import FilterException
 from redis.asyncio.lock import Lock as AsyncRedisLock
 
 from nv_config_manager.common.lock import LOCK_TIMEOUT_SECONDS
 from nv_config_manager.common.nats_admin import CONSUMER_MAX_DELIVER
 from nv_config_manager.render import pull_consumer
 from nv_config_manager.render.events.util import DeviceNotEnabledError
+from nv_config_manager.render.exceptions import RenderException
 from nv_config_manager.render.pull_consumer import (
     CONSUMER_ACK_PENDING,
     CONSUMER_ACK_WAIT_SECONDS,
@@ -855,10 +857,14 @@ async def test_pull_device_change_consumer_lock_failure(mock_dispatcher, mock_lo
 
 
 @pytest.mark.asyncio
-async def test_pull_device_change_consumer_render_exception(mock_dispatcher, mock_lock, custom_ini):
+@pytest.mark.parametrize(
+    "failure", [RenderException("Render failed"), FilterException("Missing input")]
+)
+async def test_pull_device_change_consumer_render_exception(
+    mock_dispatcher, mock_lock, custom_ini, failure
+):
     """Test PullDeviceChangeConsumer handles RenderException."""
     custom_ini(TEST_NATS_CONFIG)
-    from nv_config_manager.render.exceptions import RenderException
 
     consumer = PullDeviceChangeConsumer()
     mock_msg = AsyncMock(spec=Msg)
@@ -868,13 +874,12 @@ async def test_pull_device_change_consumer_render_exception(mock_dispatcher, moc
 
     with patch("nv_config_manager.render.pull_consumer.clear_queued", new_callable=AsyncMock):
         # Mock the async dispatch method to raise exception
-        mock_dispatcher.nautobot_change_dispatch = AsyncMock(
-            side_effect=RenderException("Render failed")
-        )
+        mock_dispatcher.nautobot_change_dispatch = AsyncMock(side_effect=failure)
         await consumer.message_handler(mock_msg)
 
     # Should still ack the message for RenderException
     mock_msg.ack.assert_called_once()
+    mock_msg.nak.assert_not_called()
     mock_lock.release.assert_awaited_once()
 
 
