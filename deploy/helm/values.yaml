@@ -2198,6 +2198,12 @@ configStore:
   # API service
   api:
     replicas: 3
+    # Each API pod migrates the schema before it starts. If the database is at
+    # a revision the image does not have, the pod does not start. In a rolling
+    # update the previous pods keep serving; with Recreate none remain. Set
+    # true only for a rollback, after confirming that the older release can
+    # read the newer schema; the schema is left as is.
+    allowNewerSchema: false
     resources:
       requests:
         cpu: 500m
