@@ -30,8 +30,8 @@ The promotion workflow extracts GitHub release notes from that commit.
 - DCIM render fanout resolves eligible affected devices before enqueueing any
   renders. Up to two distinct affected devices use individual status checks;
   larger fanouts use the existing all-enabled lookup and set intersection,
-  allowing deleted IDs to be omitted safely. Provider and SDK contracts, Redis queued
-  flags, render locks, queue subjects, and autoscaling configuration are unchanged.
+  allowing deleted IDs to be omitted safely. Provider and SDK contracts, render
+  locks, queue subjects, and autoscaling configuration are unchanged.
 - The template `asn` filter now returns an ASPLAIN decimal string, including
   when the device ASN is supplied in ASDOT notation. Templates using
   `device_data|asn` no longer need to chain `|asplain`. The `asplain` filter
@@ -49,6 +49,13 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ### Fixed
 
+- Render publication now tracks pending and confirmed ownership in a companion
+  Redis key while retaining the legacy boolean queued flag and 60-second TTL.
+  Failed publication followed by failed flag cleanup remains retryable instead
+  of being acknowledged as a duplicate. Legacy-only and uncertain claims retry
+  without extending their lifetime. During a 1.4.x to 1.5.x rolling upgrade,
+  old producers and consumers retain the existing missed-enqueue/cleanup risk;
+  see the render service's upgrade guidance. No staged upgrade is required.
 - Transient DCIM discovery and eligibility failures and partial render-enqueue failures now propagate
   to the event consumer for redelivery instead of allowing the parent event to
   be acknowledged after a failed handoff. Redelivery can produce occasional

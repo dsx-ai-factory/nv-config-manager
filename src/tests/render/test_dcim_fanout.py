@@ -31,6 +31,7 @@ from nv_config_manager.dcim import (
     RenderEventRequest,
 )
 from nv_config_manager.render.dispatch import EventDispatcher
+from nv_config_manager.render.events.queue_claims import QueueState
 from nv_config_manager.render.events.util import queue_render_batch
 from nv_config_manager.render.exceptions import RenderEnqueueError
 from nv_config_manager.render.pull_consumer import PullDCIMConsumer, PullNautobotConsumer
@@ -217,11 +218,14 @@ async def test_partial_publish_replays_through_real_enqueue_path(fanout):
     published = []
     failed_once = False
 
-    async def claim(key, *args, **kwargs):
+    async def claim(_client, device_id, token=""):
+        key = f"{device_id}_queued"
         if key in flags:
-            return None
-        flags.add(key)
-        return True
+            return QueueState.CONFIRMED
+        if token:
+            flags.add(key)
+            return QueueState.CLAIMED
+        return QueueState.AVAILABLE
 
     async def publish(*, payload, **kwargs):
         nonlocal failed_once
@@ -232,15 +236,19 @@ async def test_partial_publish_replays_through_real_enqueue_path(fanout):
         published.append(device)
 
     redis = MagicMock()
-    redis.redis.exists = AsyncMock(side_effect=lambda key: key in flags)
-    redis.redis.set = AsyncMock(side_effect=claim)
-    redis.delete = AsyncMock(side_effect=lambda key: flags.discard(key))
+
+    async def release(_client, device_id, _token):
+        flags.discard(f"{device_id}_queued")
+
     connection = MagicMock(is_closed=False)
     connection.jetstream.return_value.publish = AsyncMock(side_effect=publish)
     with (
         patch("nv_config_manager.render.dispatch.queue_render_batch", queue_render_batch),
         patch("nv_config_manager.render.events.util.NATSConnectionManager") as manager,
         patch("nv_config_manager.render.events.util._get_queue_redis_client", return_value=redis),
+        patch("nv_config_manager.render.events.util.queue_state", side_effect=claim),
+        patch("nv_config_manager.render.events.util.confirm_queue_claim", AsyncMock()),
+        patch("nv_config_manager.render.events.util.release_queue_claim", side_effect=release),
         patch("nv_config_manager.render.pull_consumer.EventDispatcher", return_value=dispatcher),
         patch("nv_config_manager.render.pull_consumer.normalize_dcim_event", return_value=event),
     ):

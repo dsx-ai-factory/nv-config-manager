@@ -257,6 +257,39 @@ appropriate failed-attempt counter; only a final failed delivery increments the
 give-up counter after termination. These DCIM event failures now use the same
 delivery budget as other retryable consumer failures.
 
+### Queue publication claims and upgrades
+
+New publishers atomically create the existing `<device>_queued` boolean flag
+and a companion `<device>_queue_claim` containing a pending state and ownership
+token. Both expire after 60 seconds. After NATS acknowledges publication, the
+publisher confirms only its own claim, preserving the remaining TTL. Each new
+render message carries the token; after acquiring its device lock, the consumer
+clears only that matching claim and its legacy flag before rendering. Tokenless
+legacy messages can retire legacy-only flags and confirmed claims, which can
+allow an extra render; they never clear pending or unknown companion claims.
+They still clear the legacy hint when a pending/unknown companion exists, so a
+delayed confirmation cannot mistake an old producer's recreated flag for its own.
+
+Only confirmed claims with a legacy flag suppress duplicate publications.
+Pending, unknown, and legacy-only flags cause retry without refreshing their
+TTL. This prevents failed publication plus failed Redis cleanup from being
+silently acknowledged on redelivery. If an old consumer cleared only the legacy
+flag of a confirmed claim, a new publisher can create a follow-up claim. Pending
+companion claims without a legacy flag remain uncertain until confirmation,
+token-aware cleanup, or expiry. Redis confirmation failure after a successful
+NATS acknowledgment is logged but does not turn known publication into failure.
+
+No staged activation or intermediate version is required for a 1.4.x to 1.5.x
+upgrade. During a rolling upgrade, older publishers still treat any legacy flag
+as a successful duplicate, and older consumers clear that flag without ownership
+checks. Those existing failure windows remain while old instances are running.
+After they exit, new code waits for any legacy-only flags to clear or expire.
+Avoid bulk DCIM edits during the rollout where practical, monitor event failures
+and give-ups, and requeue affected renders if publication failures occurred.
+The same mixed-version limitations apply during rollback. An unusually low
+delivery limit can exhaust retries before an uncertain claim expires; that
+outcome is counted as a failed give-up rather than acknowledged as a duplicate.
+
 ### Metrics for an external render-success SLO
 
 Use completed device renders from

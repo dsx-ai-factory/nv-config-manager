@@ -34,9 +34,17 @@ tags: ["deployment", "dcim", "rendering"]
 - Existing provider method signatures, Redis queued-flag format and TTL, render
   locking, manual-render behavior, NATS subjects, and autoscaling configuration
   remain unchanged.
+- A companion Redis claim records pending or confirmed publication and a token
+  carried by new render messages. The legacy boolean key is still written for
+  older clients. New consumers use the token to avoid clearing newer claims.
 
 ### Fixed
 
+- A failed publish whose Redis cleanup also fails can no longer be mistaken for
+  a successfully queued duplicate by a new producer. Pending, unknown, and
+  legacy-only flags retry without extending their 60-second lifetime. Once NATS
+  acknowledges a publish, failed Redis confirmation does not report the render
+  as unpublished; its consumer can clear the pending claim normally.
 - Transient DCIM discovery and eligibility failures and enqueue failures now reach the consumer's
   retry path. A partial fanout cannot be acknowledged as successful merely
   because its failures were logged, including when NATS recovers before the
@@ -57,6 +65,14 @@ tags: ["deployment", "dcim", "rendering"]
   event give-ups use a separate consumer label and must not be mixed into the
   device-render SLI.
 
+When rolling from 1.4.x to 1.5.x, older producers can still suppress an event
+against a pending legacy flag, and older consumers can clear a newer legacy
+flag without checking ownership. This existing failure window remains while
+old instances are running; new producers treat leftover legacy-only flags as
+uncertain until cleanup or expiry. No intermediate release or staged activation
+is required. Where practical, avoid bulk DCIM edits during rollout and requeue
+affected renders if publication failures occur. See the
+[render service upgrade guidance](../../render/render-service.mdx#queue-publication-claims-and-upgrades).
+
 These changes are not yet part of a stable release. External SLO definitions,
-alerting configuration, Redis ownership redesign, and lock-lease recovery are
-outside this change.
+alerting configuration, and lock-lease recovery are outside this change.
