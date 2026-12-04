@@ -1,35 +1,33 @@
 # Roadmap
 
-NVIDIA Config Manager is mature, stable, and actively supported. Ongoing work
-includes scaling, reliability, security fixes and improvements, bug fixes, and
-compatibility updates alongside the major features below. Additional major
-features will be driven primarily by customer and community needs.
+Ongoing work includes scaling, reliability, security fixes and improvements,
+bug fixes, and compatibility updates alongside the major features below.
 
-This roadmap describes current priorities. Timeframes and target releases may
-change as requirements and priorities evolve.
+This roadmap describes current priorities. Target timeframes and feature scope
+may change as requirements and priorities evolve.
 
 ## H1 2027
 
-### Planned features
+### Kata Containers support
 
-The following major features are targeted for version 1.5.0:
+- Update the Helm chart to support selecting Kata RuntimeClasses and
+  configuring resource budgets.
+- **Status:** Merged to `main`; awaiting release.
+- Related pull requests:
+  - [RuntimeClass support (#591)](https://github.com/dsx-ai-factory/nv-config-manager/pull/591)
+  - [Optional resource budgets (#613)](https://github.com/dsx-ai-factory/nv-config-manager/pull/613)
 
-- **Kata Containers support** — merged to `main`; awaiting release. See
-  [RuntimeClass support (#591)](https://github.com/dsx-ai-factory/nv-config-manager/pull/591)
-  and the [resource-budget follow-up (#613)](https://github.com/dsx-ai-factory/nv-config-manager/pull/613).
-- **IPv6 support** — planned.
-- **Nautobot 3.x support** — planned.
+### IPv6 support
 
-## Tracking progress
+- Extend network configuration support to IPv6 environments so customers can
+  use IPv6 addressing in managed network configurations.
+- **Status:** Planned.
 
-Feature entries link to tracking issues, merged pull requests, or commits where
-available. Work merged to `main` is marked as awaiting release until it ships.
+### Nautobot 3.x support
 
-When features ship, move their entries from "Planned features" into a subsection
-named for the released version under the corresponding timeframe (for example,
-`### 1.5.0` under `## H1 2027`) and link to its release notes. Keep any remaining
-planned features separate and update their targets as needed. Release notes in
-[CHANGELOG.md](CHANGELOG.md) describe the complete contents of each release.
+- Add compatibility with Nautobot 3.x as a DCIM source for network inventory
+  and intended configuration data.
+- **Status:** Planned.
 
 ## Feedback and feature requests
 
