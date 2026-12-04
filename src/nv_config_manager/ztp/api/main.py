@@ -25,6 +25,7 @@ from prometheus_fastapi_instrumentator import Instrumentator, metrics
 from nv_config_manager.common.auth import install_identity_probe
 from nv_config_manager.common.config_watch import (
     SERVICE_DRAIN_SECONDS,
+    SERVICE_KEEP_ALIVE_SECONDS,
     restart_on_config_change,
 )
 from nv_config_manager.common.log import configure_logging
@@ -56,7 +57,7 @@ def main() -> None:
         port=args.port,
         proxy_headers=True,
         log_config=None,
-        timeout_keep_alive=75,
+        timeout_keep_alive=SERVICE_KEEP_ALIVE_SECONDS,
         limit_concurrency=1000,
         backlog=2048,
         loop="asyncio",
