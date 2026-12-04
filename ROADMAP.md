@@ -33,6 +33,8 @@ planned features separate and update their targets as needed. Release notes in
 
 ## Feedback and feature requests
 
-Open a [project issue](https://github.com/dsx-ai-factory/nv-config-manager/issues)
-describing your use case and requirements. Maintainers review customer and
-community requests to inform future priorities.
+Start a [GitHub Discussion](https://github.com/dsx-ai-factory/nv-config-manager/discussions)
+for a new feature, describing your use case and requirements. Maintainers review
+customer and community requests to inform future priorities.
+
+Report bugs through [GitHub Issues](https://github.com/dsx-ai-factory/nv-config-manager/issues).
