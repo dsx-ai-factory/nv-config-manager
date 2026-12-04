@@ -15,7 +15,7 @@
 """Regression coverage for eligibility resolution before DCIM render fanout."""
 
 import json
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from unittest.mock import AsyncMock, MagicMock, call, patch
 
 import pytest
@@ -138,6 +138,106 @@ async def test_no_fanout_for_empty_or_ineligible_requests(fanout, requests):
     client.get_render_enabled_device_ids.assert_not_awaited()
     assert client.get_render_device_status.await_count == int(bool(requests))
     queue.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fail_first", [False, True])
+@pytest.mark.parametrize("fail_second", [False, True])
+async def test_all_commit_message_groups_are_attempted_before_raising(
+    fanout, fail_first, fail_second
+):
+    """A failed group cannot starve later groups; warnings/counts include all failures."""
+    dispatcher, handler, client, event, queue = fanout
+    groups = {"first": ["a", "b"], "second": ["c"], "third": ["d"]}
+    handler.return_value = tuple(
+        RenderEventRequest(device_id=device, commit_message=message)
+        for message, devices in groups.items()
+        for device in devices
+    )
+    client.get_render_enabled_device_ids.return_value = ["a", "b", "c", "d"]
+    failed_devices = (groups["first"] if fail_first else []) + (
+        groups["second"] if fail_second else []
+    )
+
+    async def publish(devices, *_args, **_kwargs):
+        failures = [
+            {"device_uuid": device, "error": "NATS down"}
+            for device in devices
+            if device in failed_devices
+        ]
+        return len(devices) - len(failures), failures
+
+    queue.side_effect = publish
+    expected = (
+        pytest.raises(
+            RenderEnqueueError,
+            match=f"^Failed to enqueue {len(failed_devices)} device render requests$",
+        )
+        if failed_devices
+        else nullcontext()
+    )
+    with patch.object(dispatcher.logger, "warning") as warning, expected:
+        await dispatcher.dcim_event_dispatch(event)
+
+    assert queue.await_args_list == [
+        call(
+            devices,
+            message,
+            event.actor,
+            event.timestamp,
+            dcim_client=client,
+            eligible_device_ids=frozenset({"a", "b", "c", "d"}),
+        )
+        for message, devices in groups.items()
+    ]
+    assert warning.call_args_list == [
+        call("Render request for %s was not queued: %s", device, "NATS down")
+        for device in failed_devices
+    ]
+    client.get_render_enabled_device_ids.assert_awaited_once_with(False)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("consumer_type", [PullDCIMConsumer, PullNautobotConsumer])
+async def test_parent_retries_after_attempting_later_groups_then_acks_recovery(
+    fanout, consumer_type
+):
+    """Persistent first-group failures never prevent attempts for the healthy second group."""
+    dispatcher, handler, _, event, queue = fanout
+    handler.return_value = (
+        RenderEventRequest(device_id="a", commit_message="first"),
+        RenderEventRequest(device_id="b", commit_message="second"),
+    )
+    msg = AsyncMock(spec=Msg)
+    msg.data = b"{}"
+
+    async def publish(devices, message, *_args, **_kwargs):
+        # The consumer must not NAK/ACK before the final group is attempted.
+        assert msg.nak.await_count == msg.metadata.num_delivered - 1
+        msg.ack.assert_not_awaited()
+        if message == "first" and msg.metadata.num_delivered < 3:
+            return 0, [{"device_uuid": devices[0], "error": "NATS down"}]
+        return len(devices), []
+
+    queue.side_effect = publish
+    with (
+        patch("nv_config_manager.render.pull_consumer.EventDispatcher", return_value=dispatcher),
+        patch("nv_config_manager.render.pull_consumer.normalize_dcim_event", return_value=event),
+    ):
+        consumer = consumer_type()
+        consumer.max_deliver = 20
+        for attempt in (1, 2):
+            msg.metadata = MagicMock(num_delivered=attempt)
+            await consumer.message_handler(msg)
+            msg.ack.assert_not_awaited()
+            assert queue.await_count == 2 * attempt
+        msg.metadata = MagicMock(num_delivered=3)
+        await consumer.message_handler(msg)
+
+    assert [args.args[1] for args in queue.await_args_list] == ["first", "second"] * 3
+    assert msg.nak.await_args_list == [call(delay=1), call(delay=2)]
+    msg.ack.assert_awaited_once()
+    msg.term.assert_not_awaited()
 
 
 @pytest.mark.asyncio

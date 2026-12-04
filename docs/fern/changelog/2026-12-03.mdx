@@ -74,7 +74,9 @@ tags: ["deployment", "dcim", "rendering"]
 - Transient DCIM discovery and eligibility failures and enqueue failures now reach the consumer's
   retry path. A partial fanout cannot be acknowledged as successful merely
   because its failures were logged, including when NATS recovers before the
-  parent acknowledgment. A redelivered event may enqueue a previously rendered
+  parent acknowledgment. Every eligible commit-message group is attempted
+  before reported enqueue failures trigger redelivery. A failed group does not
+  block attempts for later groups. A redelivered event may enqueue a previously rendered
   device again; occasional extra renders are accepted while existing Redis
   coalescing limits duplicate work.
 - Queued renders retry temporary DCIM and Config Store failures with the

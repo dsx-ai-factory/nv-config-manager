@@ -191,6 +191,7 @@ class EventDispatcher(DCIMRenderEventRegistry):  # pylint: disable=too-few-publi
             if request.device_id in eligible_device_ids:
                 requests_by_message[request.commit_message].append(request.device_id)
 
+        total_failures = 0
         for commit_message, device_ids in requests_by_message.items():
             _, failures = await queue_render_batch(
                 device_ids,
@@ -206,10 +207,10 @@ class EventDispatcher(DCIMRenderEventRegistry):  # pylint: disable=too-few-publi
                     failure["device_uuid"],
                     failure["error"],
                 )
-            if failures:
-                raise RenderEnqueueError(
-                    f"Failed to enqueue {len(failures)} device render requests"
-                )
+            total_failures += len(failures)
+
+        if total_failures:
+            raise RenderEnqueueError(f"Failed to enqueue {total_failures} device render requests")
 
     async def dcim_event_dispatch(self, event: DCIMChangeEvent) -> None:
         """Invoke the selected provider's handler for one normalized event."""

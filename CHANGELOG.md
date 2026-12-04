@@ -58,7 +58,9 @@ The promotion workflow extracts GitHub release notes from that commit.
   [upgrade warning](docs/render/render-service.mdx#queue-publication-claims-and-upgrades).
 - Transient DCIM discovery and eligibility failures and partial render-enqueue failures now propagate
   to the event consumer for redelivery instead of allowing the parent event to
-  be acknowledged after a failed handoff. Redelivery can produce occasional
+  be acknowledged after a failed handoff. Every eligible commit-message group
+  is attempted before reported enqueue failures trigger redelivery, so failed
+  groups do not prevent later groups from being attempted. Redelivery can produce occasional
   extra renders; existing device coalescing and locking remain in place.
 - Queued renders retry transient DCIM and Config Store failures, including
   connection errors, timeouts, truncated responses, HTTP 429/5xx responses, and
