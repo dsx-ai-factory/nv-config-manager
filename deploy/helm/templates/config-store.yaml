@@ -71,8 +71,9 @@ spec:
       # The schema must be at head before this image serves; a post-install/
       # post-upgrade hook would run only after the rollout finishes. Replicas
       # serialize on the advisory lock in db/migrations/env.py. If the database
-      # is at a revision this image does not have, migrate fails and the previous
-      # pods keep serving, unless configStore.api.allowNewerSchema is set.
+      # is at a revision this image does not have, migrate fails unless
+      # configStore.api.allowNewerSchema is set. In a rolling update the
+      # previous pods keep serving; with Recreate none remain.
       - name: migrate
         resources:
           {{- include "nv-config-manager.globalResources" (dict "root" $ "key" "migrationResources") | nindent 10 }}
