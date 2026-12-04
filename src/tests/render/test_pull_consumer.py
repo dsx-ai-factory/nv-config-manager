@@ -812,12 +812,18 @@ async def test_pull_consumer_uses_configured_api_prefix(custom_ini):
 
 
 @pytest.mark.asyncio
-async def test_pull_device_change_consumer_success(mock_dispatcher, mock_lock, custom_ini):
+@pytest.mark.parametrize("claim_token", [None, "owner-token"])
+async def test_pull_device_change_consumer_success(
+    mock_dispatcher, mock_lock, custom_ini, claim_token
+):
     """Test PullDeviceChangeConsumer successful message handling."""
     custom_ini(TEST_NATS_CONFIG)
     consumer = PullDeviceChangeConsumer()
     mock_msg = AsyncMock(spec=Msg)
-    mock_msg.data = json.dumps({"device_id": "test-device"}).encode()
+    data = {"device_id": "test-device"}
+    if claim_token is not None:
+        data["queue_claim_token"] = claim_token
+    mock_msg.data = json.dumps(data).encode()
     mock_msg.ack = AsyncMock()
     mock_lock.acquire.return_value = True
 
@@ -828,9 +834,9 @@ async def test_pull_device_change_consumer_success(mock_dispatcher, mock_lock, c
         mock_dispatcher.nautobot_change_dispatch = AsyncMock()
         await consumer.message_handler(mock_msg)
 
-    mock_clear_queued.assert_awaited_once_with("test-device")
+    mock_clear_queued.assert_awaited_once_with("test-device", token=claim_token)
     mock_msg.ack.assert_called_once()
-    mock_dispatcher.nautobot_change_dispatch.assert_called_once_with({"device_id": "test-device"})
+    mock_dispatcher.nautobot_change_dispatch.assert_called_once_with(data)
     mock_lock.release.assert_called_once()
 
 

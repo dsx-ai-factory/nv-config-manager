@@ -23,6 +23,15 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ### Changed
 
+- Queued-render failed-attempt metrics now label transient dependency failures by
+  their underlying exception class rather than the client wrapper, and count
+  unknown failures on every delivery. Update exception-class dashboard filters.
+
+- DCIM render fanout resolves eligible affected devices before enqueueing any
+  renders. Up to two distinct affected devices use individual status checks;
+  larger fanouts use the existing all-enabled lookup and set intersection,
+  allowing deleted IDs to be omitted safely. Provider and SDK contracts, render
+  locks, queue subjects, and autoscaling configuration are unchanged.
 - The template `asn` filter now returns an ASPLAIN decimal string, including
   when the device ASN is supplied in ASDOT notation. Templates using
   `device_data|asn` no longer need to chain `|asplain`. The `asplain` filter
@@ -40,6 +49,31 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ### Fixed
 
+- Render publication now tracks pending and confirmed ownership in a companion
+  Redis key while retaining the legacy boolean queued flag and 60-second TTL.
+  Failed publication followed by failed flag cleanup remains retryable instead
+  of being acknowledged as a duplicate. Legacy-only and uncertain claims retry
+  without extending their lifetime. When upgrading from a version older than
+  1.5.0, see the render service's
+  [upgrade warning](docs/render/render-service.mdx#queue-publication-claims-and-upgrades).
+- Transient DCIM discovery and eligibility failures and partial render-enqueue failures now propagate
+  to the event consumer for redelivery instead of allowing the parent event to
+  be acknowledged after a failed handoff. Every eligible commit-message group
+  is attempted before reported enqueue failures trigger redelivery, so failed
+  groups do not prevent later groups from being attempted. Redelivery can produce occasional
+  extra renders; existing device coalescing and locking remain in place.
+- Queued renders retry transient DCIM and Config Store failures, including
+  connection errors, timeouts, truncated responses, HTTP 429/5xx responses, and
+  cancelled DCIM reads. Permanent data, authorization, and template errors are
+  acknowledged without using the delivery budget. Queued devices disabled
+  since enqueueing are skipped; manual renders retain their existing behavior.
+- Failed-attempt metrics retain concrete transient exception classes, including
+  failures wrapped by existing client exceptions. They count each delivery;
+  `nv_config_manager_nats_consumer_messages_given_up_total{reason="failed"}`
+  counts a device message once when its final delivery is terminated. Intentional
+  skips and permanent input failures do not enter that terminal-failure count.
+  Transient DCIM events also use the configured delivery budget and can appear
+  in the same give-up metric under their own consumer name.
 - Config Store schema migrations now run in a `migrate` init container on each
   Config Store API pod, so a new API image never serves against the previous
   schema. The `config-store-db-init` Job, a `post-install,post-upgrade` hook,

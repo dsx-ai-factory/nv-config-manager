@@ -65,7 +65,9 @@ def render_pipeline(monkeypatch):
         location=LocationRenderData(location=location),
     )
     dcim = AsyncMock()
-    dcim.get_render_device_status.return_value = SimpleNamespace(is_aggregate_managed=False)
+    dcim.get_render_device_status.return_value = SimpleNamespace(
+        is_aggregate_managed=False, render_enabled=True
+    )
     dcim.get_render_data.return_value = data
 
     @asynccontextmanager
