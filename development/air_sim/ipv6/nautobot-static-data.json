@@ -1,0 +1,54 @@
+{
+  "Dhcp6": {
+    "subnet6": [
+      {
+        "subnet": "fd00:6e76:636d:1::/64",
+        "relay": {
+          "ip-addresses": [
+            "fd00:6e76:636d:1::2"
+          ]
+        },
+        "pools": []
+      }
+    ],
+    "reservations": [
+      {
+        "duid": "00:03:00:01:02:00:00:00:06:01",
+        "ip-addresses": [
+          "fd00:6e76:636d:1::101"
+        ],
+        "hostname": "ipv6-mock-client"
+      },
+      {
+        "ip-addresses": [
+          "fd00:6e76:636d:1::102"
+        ],
+        "hostname": "oob-mleaf-01",
+        "duid": "00:01:00:01:c7:92:c8:cb:44:38:39:00:00:04"
+      }
+    ]
+  },
+  "Dhcp4": {
+    "subnet4": [
+      {
+        "subnet": "10.100.1.0/25",
+        "relay": {
+          "ip-addresses": [
+            "10.100.1.2"
+          ]
+        },
+        "pools": [],
+        "option-data": [],
+        "reservations-global": true,
+        "reservations-in-subnet": false
+      }
+    ],
+    "reservations": [
+      {
+        "hw-address": "02:00:00:00:06:01",
+        "ip-address": "10.100.1.101",
+        "hostname": "ipv4-mock-client"
+      }
+    ]
+  }
+}

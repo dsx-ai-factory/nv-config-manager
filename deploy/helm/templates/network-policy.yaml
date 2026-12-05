@@ -54,6 +54,10 @@ spec:
           port: 9090
         - protocol: TCP
           port: 9091  # DHCP confgen reconcile metrics (CONFGEN_METRICS_PORT)
+        {{- if .Values.networkDhcp.dhcp6.enabled }}
+        - protocol: TCP
+          port: 9092  # DHCPv6 reconcile metrics (CONFGEN_METRICS_PORT_V6)
+        {{- end }}
         - protocol: TCP
           port: {{ ($ztpSftpDownloads.metricsPort | default 9100) }}
         - protocol: TCP
@@ -155,102 +159,66 @@ spec:
 {{- end }}
 
 {{/*
-# =============================================================================
-# Network Policy - DHCP LoadBalancer Access (ipBlock-based)
-# =============================================================================
-# When using MetalLB or Cilium with externalTrafficPolicy: Local, the source IP
-# is preserved (not NAT'd through the LB namespace). This policy allows traffic
-# from the configured allowedPrefixes directly to DHCP pods on LB-exposed ports.
-# =============================================================================
+External device access uses the same independent family ingress configuration
+as the LoadBalancer Services. Keep DHCPv4 and DHCPv6 source/port rules separate.
 */}}
 {{- if .Values.networkPolicy.enabled }}
-{{- $dhcpAllowedPrefixes := list }}
-{{- if and .Values.networkDhcp.ingress.cilium .Values.networkDhcp.ingress.cilium.allowedPrefixes }}
-  {{- $dhcpAllowedPrefixes = .Values.networkDhcp.ingress.cilium.allowedPrefixes }}
-{{- else if and .Values.networkDhcp.ingress.metallb .Values.networkDhcp.ingress.metallb.allowedPrefixes }}
-  {{- $dhcpAllowedPrefixes = .Values.networkDhcp.ingress.metallb.allowedPrefixes }}
+{{- range $component := list "dhcp" "ztp" }}
+{{- $config := $.Values.networkDhcp }}
+{{- $name := $dhcpName }}
+{{- if eq $component "ztp" }}{{ $config = $.Values.networkZtp }}{{ $name = $ztpName }}{{ end }}
+{{- $v6 := $config.dhcp6 }}
+{{- if eq $component "ztp" }}{{ $v6 = $config.ipv6 }}{{ end }}
+{{- $rules := list }}
+{{- range $six := list false true }}
+{{- $ingress := $config.ingress }}
+{{- if $six }}{{ $ingress = $v6.ingress }}{{ end }}
+{{- if or (not $six) $v6.enabled }}
+{{- range $provider := list "nlb" "cilium" "metallb" }}
+{{- $settings := index ($ingress | default dict) $provider | default dict }}
+{{- with $settings.allowedPrefixes }}
+{{- $rules = append $rules (dict "prefixes" . "six" $six) }}
 {{- end }}
-{{- if $dhcpAllowedPrefixes }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- if $rules }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: dhcp-loadbalancer-access
-  namespace: {{ .Values.global.namespace }}
+  name: {{ $component }}-loadbalancer-access
+  namespace: {{ $.Values.global.namespace }}
   labels:
-    {{- include "nv-config-manager.labels" . | nindent 4 }}
+    {{- include "nv-config-manager.labels" $ | nindent 4 }}
 spec:
-  # Apply only to DHCP pods
   podSelector:
     matchLabels:
-      app: {{ $dhcpName }}
+      app: {{ $name }}
   policyTypes:
     - Ingress
   ingress:
-    # Allow traffic from configured OOB network prefixes to DHCP ports
+    {{- range $rule := $rules }}
     - from:
-        {{- range $dhcpAllowedPrefixes }}
+        {{- range $rule.prefixes }}
         - ipBlock:
             cidr: {{ . }}
         {{- end }}
       ports:
-        # DHCP (UDP 67)
+        {{- if eq $component "dhcp" }}
         - protocol: UDP
-          port: 67
-        # Healthcheck (HTTP 9090)
+          port: {{ ternary 547 67 $rule.six }}
         - protocol: TCP
           port: 9090
-{{- end }}
-{{- end }}
-
-{{/*
-# =============================================================================
-# Network Policy - ZTP LoadBalancer Access (ipBlock-based)
-# =============================================================================
-# When using MetalLB or Cilium with externalTrafficPolicy: Local, the source IP
-# is preserved (not NAT'd through the LB namespace). This policy allows traffic
-# from the configured allowedPrefixes directly to ZTP pods on LB-exposed ports.
-# =============================================================================
-*/}}
-{{- if .Values.networkPolicy.enabled }}
-{{- $ztpAllowedPrefixes := list }}
-{{- if and .Values.networkZtp.ingress.cilium .Values.networkZtp.ingress.cilium.allowedPrefixes }}
-  {{- $ztpAllowedPrefixes = .Values.networkZtp.ingress.cilium.allowedPrefixes }}
-{{- else if and .Values.networkZtp.ingress.metallb .Values.networkZtp.ingress.metallb.allowedPrefixes }}
-  {{- $ztpAllowedPrefixes = .Values.networkZtp.ingress.metallb.allowedPrefixes }}
-{{- end }}
-{{- if $ztpAllowedPrefixes }}
----
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: ztp-loadbalancer-access
-  namespace: {{ .Values.global.namespace }}
-  labels:
-    {{- include "nv-config-manager.labels" . | nindent 4 }}
-spec:
-  # Apply only to ZTP pods
-  podSelector:
-    matchLabels:
-      app: {{ $ztpName }}
-  policyTypes:
-    - Ingress
-  ingress:
-    # Allow traffic from configured OOB network prefixes to ZTP ports
-    - from:
-        {{- range $ztpAllowedPrefixes }}
-        - ipBlock:
-            cidr: {{ . }}
-        {{- end }}
-      ports:
-        # HTTP API (port 8000)
+        {{- else }}
         - protocol: TCP
           port: 8000
-        # HTTP API (port 9000, for internal/gateway access)
         - protocol: TCP
           port: 9000
-        # SFTP (port 2222)
         - protocol: TCP
           port: 2222
+        {{- end }}
+    {{- end }}
+{{- end }}
 {{- end }}
 {{- end }}

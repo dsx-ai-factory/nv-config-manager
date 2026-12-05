@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import shlex
 import signal
@@ -23,9 +24,11 @@ import subprocess
 from datetime import UTC, datetime
 from io import StringIO
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import MagicMock, Mock
 
 import pytest
+import requests
+from air_sdk.exceptions import AirError
 
 import nv_config_manager_installer.air_sim.sim_manager as sim_manager_module
 from nv_config_manager_installer.air_sim.models import NVCMServerConfig
@@ -156,6 +159,26 @@ def test_configure_nat_rules_enables_dhcp_relay(monkeypatch: pytest.MonkeyPatch)
         oob_gateway="10.100.0.1",
         relay_return_networks=["10.100.0.0/16"],
         internal_iface="eth1",
+    )
+
+    assert not any(
+        "-A POSTROUTING -d 172.18.0.0/16 -j MASQUERADE" in command for command in commands
+    )
+    assert any("-D POSTROUTING -d 172.18.0.0/16 -j MASQUERADE" in command for command in commands)
+    accepts = [command for command in commands if "-I DOCKER-USER" in command]
+    assert len(accepts) == 4
+    assert all(
+        "-d 172.18.255." in command or "--ctstate ESTABLISHED,RELATED" in command
+        for command in accepts
+    )
+    assert any(
+        "-d 172.18.255.201 -p tcp -m multiport --dports 80,443,2222" in command
+        for command in accepts
+    )
+    assert any("-d 172.18.255.202 -p udp --dport 67" in command for command in accepts)
+    assert any("-d 172.18.255.202 -p tcp --dport 80" in command for command in accepts)
+    assert any(
+        "-p udp --dport 67 -j SNAT --to-source 172.18.255.202" in command for command in commands
     )
 
     relay_config = next(command for command in commands if "/etc/default/isc-dhcp-relay" in command)
@@ -632,3 +655,129 @@ def test_temporal_rollout_deadline_is_independent_of_retry_delay(monkeypatch, ro
     assert f"--timeout={rollout_timeout}s" in command
     assert timeout == rollout_timeout + 15
     assert sleeps == [2]
+
+
+def test_cloud_init_does_not_update_a_shared_legacy_object():
+    manager = AirSimulationManager.__new__(AirSimulationManager)
+    manager.client = MagicMock()
+    manager.org_id = "test-org"
+    node = MagicMock()
+    node.name = "oob-mgmt-server"
+    legacy = MagicMock()
+    legacy.name = "oob-mgmt-server-cloud-init"
+    manager.client.nodes.list.return_value = [node]
+    manager.client.user_configs.list.return_value = [legacy]
+    manager.client.user_configs.create.return_value = SimpleNamespace(id="private-config")
+    manager.client.simulations.get.return_value = SimpleNamespace(creator="test-owner")
+    manager.attach_cloud_init("simulation-id", node.name, "#cloud-config")
+    legacy.update.assert_not_called()
+    assert (
+        manager.client.user_configs.create.call_args.kwargs["name"]
+        == f"nvcm-{hashlib.sha256(b'test-owner').hexdigest()[:16]}-oob-mgmt-server-simulation-id-cloud-init"
+    )
+    node.set_cloud_init_assignment.assert_called_once_with({"user_data": "private-config"})
+
+
+def test_delete_simulation_removes_only_its_scoped_cloud_init():
+    manager = AirSimulationManager.__new__(AirSimulationManager)
+    manager.client = MagicMock()
+    owned = SimpleNamespace(id="owned", name="oob-mgmt-server-sim-one-cloud-init")
+    legacy = SimpleNamespace(id="legacy", name="oob-mgmt-server-cloud-init")
+    other = SimpleNamespace(id="other", name="oob-mgmt-server-sim-two-cloud-init")
+    manager.client.user_configs.list.return_value = [owned, legacy, other]
+    manager.delete_simulation("sim-one")
+    manager.client.simulations.delete.assert_called_once_with("sim-one")
+    manager.client.user_configs.delete.assert_called_once_with("owned")
+
+
+def test_failed_simulation_delete_preserves_cloud_init():
+    manager = AirSimulationManager.__new__(AirSimulationManager)
+    manager.client = MagicMock()
+    manager.client.user_configs.list.return_value = [
+        SimpleNamespace(id="owned", name="oob-mgmt-server-sim-one-cloud-init")
+    ]
+    manager.client.simulations.delete.side_effect = RuntimeError("Air unavailable")
+    with pytest.raises(RuntimeError, match="Air unavailable"):
+        manager.delete_simulation("sim-one")
+    manager.client.user_configs.delete.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        "gone",
+        "forbidden",
+        "unavailable",
+        "network",
+        "delete-race",
+        "delete-denied",
+        "list-error",
+        "not-created",
+    ],
+)
+def test_new_lab_cleanup_is_owned_and_best_effort(failure):
+    manager = AirSimulationManager.__new__(AirSimulationManager)
+    manager.client = MagicMock()
+    manager.org_id = "test-org"
+    gone = "11111111-1111-1111-1111-111111111111"
+    current = "22222222-2222-2222-2222-222222222222"
+    if failure != "not-created":
+        manager._created_simulation_owners = {current: "test-owner"}
+    owner_prefix = f"nvcm-{hashlib.sha256(b'test-owner').hexdigest()[:16]}-"
+    node = SimpleNamespace(name="oob-mgmt-server", set_cloud_init_assignment=Mock())
+    manager.client.nodes.list.return_value = [node]
+    orphan = SimpleNamespace(
+        id="orphan",
+        kind="cloud-init-user-data",
+        name=f"{owner_prefix}oob-mgmt-server-{gone}-cloud-init",
+    )
+    live = SimpleNamespace(
+        id="live",
+        kind="cloud-init-user-data",
+        name=f"{owner_prefix}oob-mgmt-server-{current}-cloud-init",
+        update=Mock(),
+    )
+    shared = SimpleNamespace(
+        id="shared", kind="cloud-init-user-data", name="oob-mgmt-server-cloud-init"
+    )
+    other_owner = SimpleNamespace(
+        id="other",
+        kind="cloud-init-user-data",
+        name=f"nvcm-OTHER-oob-mgmt-server-{gone}-cloud-init",
+    )
+    unmarked = SimpleNamespace(
+        id="unmarked", kind="cloud-init-user-data", name=f"oob-mgmt-server-{gone}-cloud-init"
+    )
+    configs = [orphan, live, shared, other_owner, unmarked]
+    manager.client.user_configs.list.return_value = configs
+    if failure == "list-error":
+        manager.client.user_configs.list.side_effect = [
+            requests.ConnectionError(),
+            configs,
+            configs,
+        ]
+
+    def get_simulation(pk):
+        if pk == current:
+            return SimpleNamespace(creator="test-owner")
+        assert pk == gone
+        if failure == "network":
+            raise requests.ConnectionError()
+        status = {"forbidden": 403, "unavailable": 503}.get(failure, 404)
+        raise AirError("lookup", status_code=status)
+
+    manager.client.simulations.get.side_effect = get_simulation
+    if failure in ("delete-race", "delete-denied"):
+        manager.client.user_configs.delete.side_effect = AirError(
+            "delete", status_code=404 if failure == "delete-race" else 403
+        )
+    manager.attach_cloud_init(current, node.name, "#cloud-config")
+    # A second fixture host attachment must not repeat the global cleanup.
+    manager.attach_cloud_init(current, node.name, "#cloud-config")
+    if failure in ("gone", "delete-race", "delete-denied"):
+        manager.client.user_configs.delete.assert_called_once_with("orphan")
+    else:
+        manager.client.user_configs.delete.assert_not_called()
+    assert live.update.call_count == 2
+    assert node.set_cloud_init_assignment.call_count == 2
+    assert manager.client.user_configs.list.call_count == (2 if failure == "not-created" else 3)

@@ -1,0 +1,23 @@
+# Independent IPv4 and IPv6 Services on the same dedicated dual-stack Air lab.
+networkDhcp:
+  ingress:
+    metallb:
+      staticIP: "172.18.255.202"
+      allowedPrefixes: ["10.100.1.0/25", "172.18.0.0/16"]
+  dhcp6:
+    enabled: true
+    ingress:
+      metallb:
+        staticIP: "fd00:6e76:636d:18::ff02"
+        allowedPrefixes: ["fd00:6e76:636d:1::/64", "fd00:6e76:636d:18::/64"]
+networkZtp:
+  ingress:
+    metallb:
+      staticIP: "172.18.255.201"
+      allowedPrefixes: ["10.100.1.0/25", "172.18.0.0/16"]
+  ipv6:
+    enabled: true
+    ingress:
+      metallb:
+        staticIP: "fd00:6e76:636d:18::ff01"
+        allowedPrefixes: ["fd00:6e76:636d:1::/64", "fd00:6e76:636d:18::/64"]

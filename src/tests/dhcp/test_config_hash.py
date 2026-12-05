@@ -14,6 +14,7 @@
 # limitations under the License.
 """Tests for sharing the verified Kea configuration hash."""
 
+from configparser import ConfigParser
 from pathlib import Path
 
 import pytest
@@ -27,7 +28,7 @@ def test_write_expected_config_hash_returns_false_for_oserror(
 ) -> None:
     """A filesystem failure leaves readiness unpublished without escaping."""
     expected_hash_file = tmp_path / "expected-config-hash-v4"
-    monkeypatch.setenv(config_hash.EXPECTED_CONFIG_HASH_FILE_ENV, str(expected_hash_file))
+    monkeypatch.setattr(config_hash, "EXPECTED_CONFIG_HASH_FILE", str(expected_hash_file))
 
     def fail_to_create_directory(*args, **kwargs) -> None:
         raise OSError("disk full")
@@ -43,7 +44,7 @@ def test_write_expected_config_hash_does_not_swallow_unexpected_errors(
 ) -> None:
     """Programming errors still propagate instead of masquerading as I/O failures."""
     expected_hash_file = tmp_path / "expected-config-hash-v4"
-    monkeypatch.setenv(config_hash.EXPECTED_CONFIG_HASH_FILE_ENV, str(expected_hash_file))
+    monkeypatch.setattr(config_hash, "EXPECTED_CONFIG_HASH_FILE", str(expected_hash_file))
 
     def fail_unexpectedly(*args, **kwargs) -> None:
         raise RuntimeError("unexpected failure")
@@ -60,7 +61,7 @@ def test_write_expected_config_hash_ignores_cleanup_oserror(
 ) -> None:
     """A cleanup failure cannot terminate config-sync after a write failure."""
     expected_hash_file = tmp_path / "expected-config-hash-v4"
-    monkeypatch.setenv(config_hash.EXPECTED_CONFIG_HASH_FILE_ENV, str(expected_hash_file))
+    monkeypatch.setattr(config_hash, "EXPECTED_CONFIG_HASH_FILE", str(expected_hash_file))
 
     def fail_to_replace(*args, **kwargs) -> None:
         raise OSError("replace failed")
@@ -80,7 +81,7 @@ def test_write_expected_config_hash_does_not_swallow_unexpected_cleanup_errors(
 ) -> None:
     """Unexpected cleanup errors remain visible to expose programming defects."""
     expected_hash_file = tmp_path / "expected-config-hash-v4"
-    monkeypatch.setenv(config_hash.EXPECTED_CONFIG_HASH_FILE_ENV, str(expected_hash_file))
+    monkeypatch.setattr(config_hash, "EXPECTED_CONFIG_HASH_FILE", str(expected_hash_file))
 
     def fail_to_replace(*args, **kwargs) -> None:
         raise OSError("replace failed")
@@ -93,3 +94,22 @@ def test_write_expected_config_hash_does_not_swallow_unexpected_cleanup_errors(
 
     with pytest.raises(RuntimeError, match="unexpected cleanup failure"):
         config_hash.write_expected_config_hash("verified-hash")
+
+
+@pytest.mark.parametrize("ini_override", [False, True])
+def test_expected_hash_legacy_path_and_family_ini_precedence(monkeypatch, tmp_path, ini_override):
+    legacy = tmp_path / "legacy-hash"
+    monkeypatch.setenv("CONFIG_SYNC_EXPECTED_HASH_FILE", str(legacy))
+    config = ConfigParser()
+    if ini_override:
+        config.read_dict(
+            {"dhcp.sync": {f"expected_hash_file_v{v}": str(tmp_path / f"hash{v}") for v in (4, 6)}}
+        )
+    monkeypatch.setattr(config_hash, "load_config", lambda: config)
+    for version in (4, 6):
+        selected = tmp_path / f"hash{version}" if ini_override else legacy
+        assert config_hash.write_expected_config_hash(f"HASH{version}", ip_version=version)
+        assert selected.read_text().strip() == f"HASH{version}"
+        assert config_hash.read_expected_config_hash(ip_version=version) == f"HASH{version}"
+    if ini_override:
+        assert not legacy.exists()

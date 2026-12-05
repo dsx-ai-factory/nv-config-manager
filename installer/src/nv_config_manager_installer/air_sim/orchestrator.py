@@ -582,6 +582,7 @@ class SimOrchestrator:
                 relay_return_networks=" ".join(builder.relay_return_prefixes),
                 bgp_asn=bgp_asn,
                 local_config_manager_repo=bool(local_repo),
+                ipv6_enabled=cfg.ipv6_enabled,
             )
             manager.attach_cloud_init(simulation_id, cfg.oob_server_name, cloud_init)
             self._log(
