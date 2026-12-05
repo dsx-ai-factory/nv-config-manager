@@ -16,8 +16,10 @@
 
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
 
+import pytest
 import yaml
 
 from nv_config_manager_installer.air_sim.cloud_init import generate_server_cloud_init
@@ -82,3 +84,133 @@ def test_local_repository_mode_prepares_directory_without_cloning() -> None:
 
     assert "git clone" not in setup_script
     assert "install -d -o nvcm -g nvcm /home/nvcm/nv-config-manager" in setup_script
+
+
+def test_dual_stack_bootstrap_configures_kind_pool_and_host_ipv6():
+    user_data = generate_server_cloud_init(
+        internal_mac="44:38:39:01:00:01",
+        oob_ssh_password="test-password",
+        internal_ip="10.100.1.2/25",
+        site_name="IPV6",
+        oob_gateway=None,
+        local_config_manager_repo=True,
+        ipv6_enabled=True,
+    )
+    files = {f["path"]: f for f in yaml.safe_load(user_data)["write_files"]}
+    kind = yaml.safe_load(files["/opt/kind-config.yaml"]["content"])
+    assert kind["networking"]["ipFamily"] == "dual"
+    script = files["/opt/nvcm-setup.sh"]["content"]
+    assert 'ip -4 addr flush dev "$INT_IFACE"' in script
+    assert 'ip addr flush dev "$INT_IFACE"' not in script
+    assert "docker network create --driver bridge --ipv6" in script
+    assert "fd00:6e76:636d:18::ff00/120" in script
+    netplan = yaml.safe_load(files["/etc/netplan/99-air-config.yaml"]["content"])
+    assert "fd00:6e76:636d:1::2/64" in netplan["network"]["ethernets"]["eth1-internal"]["addresses"]
+
+
+@pytest.mark.parametrize(
+    "subnet,expected", [("fd00:6e76:636d:18::/64", 0), ("fc00:f853:ccd:e793::/64", 1)]
+)
+def test_dual_stack_rerun_checks_existing_network_subnet(subnet, expected):
+    user_data = generate_server_cloud_init(
+        internal_mac="44:38:39:01:00:01",
+        oob_ssh_password="test-password",
+        internal_ip="10.100.1.2/25",
+        site_name="IPV6",
+        oob_gateway=None,
+        local_config_manager_repo=True,
+        ipv6_enabled=True,
+    )
+    files = {f["path"]: f for f in yaml.safe_load(user_data)["write_files"]}
+    script = files["/opt/nvcm-setup.sh"]["content"]
+    start = script.index("if docker network inspect kind")
+    guard = script[start : script.index("kind create cluster --name nvcm", start)]
+    # Exercise the generated shell with a pre-existing IPv6 Docker network.
+    stub = (
+        'docker() { case "$*" in '
+        "'network inspect kind') return 0 ;; "
+        "*EnableIPv6*) echo true ;; "
+        "*.IPAM.Config*) echo '172.18.0.0/16 " + subnet + " ' ;; "
+        "*) return 99 ;; esac; }; "
+    )
+    result = subprocess.run(
+        ["bash", "-c", "set -eu; " + stub + guard], capture_output=True, text=True
+    )
+    assert result.returncode == expected, result.stderr
+    if expected:
+        assert "incompatible IPv6 subnet" in result.stderr
+
+
+@pytest.mark.parametrize("legacy_rules", [0, 1, 2])
+def test_bootstrap_removes_legacy_source_masking_without_adding_snat(legacy_rules):
+    user_data = generate_server_cloud_init(
+        internal_mac="44:38:39:00:00:01",
+        oob_ssh_password="test-password",
+        internal_ip="10.100.1.2/25",
+        site_name="IPV6",
+        local_config_manager_repo=True,
+        oob_gateway=None,
+    )
+    files = {f["path"]: f for f in yaml.safe_load(user_data)["write_files"]}
+    script = files["/opt/nvcm-setup.sh"]["content"]
+    start = script.index("while iptables -t nat -C POSTROUTING -d 172.18.0.0/16")
+    cleanup = script[start : script.index("done", start) + 4]
+    assert "iptables -t nat -A POSTROUTING -d 172.18.0.0/16" not in script
+    # Model a retained lab containing zero, one, or duplicate legacy rules.
+    stub = (
+        f"rules={legacy_rules}; "
+        + """
+iptables() {
+  case "$*" in
+    '-t nat -C POSTROUTING -d 172.18.0.0/16 -j MASQUERADE') [ "$rules" -gt 0 ] ;;
+    '-t nat -D POSTROUTING -d 172.18.0.0/16 -j MASQUERADE') rules=$((rules - 1)) ;;
+    *) return 99 ;;
+  esac
+}
+"""
+    )
+    result = subprocess.run(
+        ["bash", "-c", "set -eu; " + stub + cleanup + "\n" + cleanup + '\n[ "$rules" = 0 ]'],
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize("ipv6", [False, True])
+def test_forwarding_is_limited_to_oob_vip_pool_and_device_ports(ipv6):
+    user_data = generate_server_cloud_init(
+        internal_mac="44:38:39:00:00:01",
+        oob_ssh_password="test-password",
+        internal_ip="10.100.1.2/25",
+        site_name="IPV6",
+        oob_gateway=None,
+        local_config_manager_repo=True,
+        ipv6_enabled=ipv6,
+    )
+    files = {f["path"]: f for f in yaml.safe_load(user_data)["write_files"]}
+    script = files["/opt/nvcm-setup.sh"]["content"]
+    assert (
+        subprocess.run(["bash", "-n"], input=script, text=True, capture_output=True).returncode == 0
+    )
+    start = script.index("allow_lb_forwarding()")
+    rules = script[start : script.index('ip route add "$FRR_METALLB_PREFIX"', start)]
+    stub = """
+iptables() { [ "$1" != -C ] || return 1; printf '%s\n' "$*"; }
+ip6tables() { [ "$1" != -C ] || return 1; printf '%s\n' "$*"; }
+INT_IFACE=eth1
+BRIDGE_ID=0123456789ab
+METALLB_RANGE=172.18.255.200-172.18.255.220
+"""
+    result = subprocess.run(
+        ["bash", "-c", "set -eu; " + stub + rules], capture_output=True, text=True
+    )
+    assert result.returncode == 0, result.stderr
+    emitted = result.stdout.splitlines()
+    assert len(emitted) == (4 if ipv6 else 2)
+    assert all("-i eth1 -o br-0123456789ab" in line for line in emitted)
+    assert sum("--dst-range 172.18.255.200-172.18.255.220" in line for line in emitted) == 2
+    assert sum("-d fd00:6e76:636d:18::ff00/120" in line for line in emitted) == (2 if ipv6 else 0)
+    assert sum("--dports 80,443,2222" in line for line in emitted) == (2 if ipv6 else 1)
+    assert sum("--dport 67" in line for line in emitted) == 1
+    assert sum("--dport 547" in line for line in emitted) == (1 if ipv6 else 0)

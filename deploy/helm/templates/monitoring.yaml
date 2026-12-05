@@ -289,7 +289,7 @@ spec:
       metricRelabelings:
         {{- include "nv-config-manager.podMonitorMetricRelabelings" . | nindent 8 }}
       {{- end }}
-    {{- if or .Values.networkZtp.ingress.nlb .Values.networkZtp.ingress.cilium .Values.networkZtp.ingress.metallb }}
+    {{- if or .Values.networkZtp.ingress.nlb .Values.networkZtp.ingress.cilium .Values.networkZtp.ingress.metallb (and .Values.networkZtp.ipv6.enabled (or .Values.networkZtp.ipv6.ingress.nlb .Values.networkZtp.ipv6.ingress.cilium .Values.networkZtp.ipv6.ingress.metallb)) }}
     - port: http-lb
       path: /metrics
       interval: {{ $scrapeInterval }}
@@ -359,6 +359,16 @@ spec:
       metricRelabelings:
         {{- include "nv-config-manager.podMonitorMetricRelabelings" . | nindent 8 }}
       {{- end }}
+    {{- if .Values.networkDhcp.dhcp6.enabled }}
+    - port: sync6-metrics
+      path: /metrics
+      interval: {{ $scrapeInterval }}
+      scrapeTimeout: {{ $scrapeTimeout }}
+      {{- if .Values.global.customLabels }}
+      metricRelabelings:
+        {{- include "nv-config-manager.podMonitorMetricRelabelings" . | nindent 8 }}
+      {{- end }}
+    {{- end }}
 {{- end }}
 
 {{- /* Network DHCP Refresh PodMonitor
@@ -396,6 +406,16 @@ spec:
       metricRelabelings:
         {{- include "nv-config-manager.podMonitorMetricRelabelings" . | nindent 8 }}
       {{- end }}
+    {{- if .Values.networkDhcp.dhcp6.enabled }}
+    - port: refresh6-metric
+      path: /metrics
+      interval: {{ $scrapeInterval }}
+      scrapeTimeout: {{ $scrapeTimeout }}
+      {{- if .Values.global.customLabels }}
+      metricRelabelings:
+        {{- include "nv-config-manager.podMonitorMetricRelabelings" . | nindent 8 }}
+      {{- end }}
+    {{- end }}
 {{- end }}
 
 {{- /* Config Store PodMonitor */}}

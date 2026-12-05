@@ -1,0 +1,68 @@
+# SPDX-FileCopyrightText: Copyright (c) 2024-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+"""Exercise INI-driven Kea process startup without starting daemons."""
+
+import json
+import runpy
+from configparser import ConfigParser
+from pathlib import Path
+from unittest.mock import Mock
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+def test_supervisor_and_control_agent_use_same_ini_switch(tmp_path: Path, enabled: bool) -> None:
+    module = runpy.run_path(str(ROOT / "build/kea/start-supervisor.py"))
+    ini = ConfigParser()
+    ini.read_dict({"dhcp.kea": {"dhcp6_enabled": str(enabled)}})
+    supervisor = tmp_path / "dhcp6.conf"
+    supervisor.write_text("[program:kea-dhcp6]\nautostart=false\ncommand=kea-dhcp6\n")
+    control = tmp_path / "control.json"
+    control.write_text(json.dumps({"Control-agent": {"control-sockets": {"dhcp4": {}}}}))
+    module["prepare_runtime"](ini, supervisor, control)
+    parsed = ConfigParser()
+    parsed.read(supervisor)
+    assert parsed.getboolean("program:kea-dhcp6", "autostart") is enabled
+    assert (
+        "dhcp6" in json.loads(control.read_text())["Control-agent"]["control-sockets"]
+    ) is enabled
+    # Repeat in the opposite direction to catch stale rendered startup state.
+    ini.set("dhcp.kea", "dhcp6_enabled", str(not enabled))
+    module["prepare_runtime"](ini, supervisor, control)
+    assert (
+        "dhcp6" in json.loads(control.read_text())["Control-agent"]["control-sockets"]
+    ) is not enabled
+
+
+def test_explicit_missing_ini_cannot_silently_disable_dhcp6(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("NV_CONFIG_MANAGER_INI", str(tmp_path / "missing.ini"))
+    execv = Mock()
+    monkeypatch.setattr("os.execv", execv)
+    with pytest.raises(FileNotFoundError):
+        runpy.run_path(str(ROOT / "build/kea/start-supervisor.py"), run_name="__main__")
+    execv.assert_not_called()
+
+
+def test_ini_enablement_rejects_invalid_boolean(tmp_path: Path) -> None:
+    module = runpy.run_path(str(ROOT / "build/kea/start-supervisor.py"))
+    ini = ConfigParser()
+    ini.read_dict({"dhcp.kea": {"dhcp6_enabled": "not-a-boolean"}})
+    with pytest.raises(ValueError, match="Not a boolean"):
+        module["prepare_runtime"](ini, tmp_path / "supervisor.conf", tmp_path / "control.json")

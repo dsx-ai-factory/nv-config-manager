@@ -1,10 +1,25 @@
 ---
-tags: ["deployment"]
+tags: ["deployment", "dhcp", "provisioning", "networking"]
 ---
 
 ## Unreleased
 
 ### Added
+
+- Opt-in DHCPv6 serving and dual-stack DHCP/ZTP load balancers. Enable
+  `networkDhcp.dhcp6.enabled` after configuring IPv6-capable cluster networking,
+  load balancer addresses, allowed prefixes, and firewall rules. See the
+  [DHCPv6 configuration guide](../../dhcp/index.mdx#enable-dhcpv6-and-dual-stack-services)
+  and [firewall requirements](../../firewall-ports/index.mdx). As of Cumulus
+  Linux 5.19, ZTP over DHCP remains IPv4-only; DHCPv6 can allocate switch
+  addresses outside bringup with the NVUE client enabled. Device IPv6 options
+  use `dhcp.options.ipv6` so IPv4 boot options do not leak into Kea6 configuration.
+- Air cloud-init templates are scoped to each simulation, preventing one launch
+  from overwriting another lab's template. Later lab launches clean up the same
+  creator's marked templates after Air confirms their simulation is gone.
+  Unmarked and shared templates are preserved. Templates remain available for
+  live simulations to support rebuilding those labs; cleanup errors do not
+  abort a new launch.
 
 - Added opt-in RuntimeClass selection for chart-owned application Deployments
   and hook Jobs through `global.runtimeClassName` and per-component
@@ -19,3 +34,26 @@ tags: ["deployment"]
   [Kata enablement guide](../../install/index.mdx#optional-kata-runtime).
   The guide also links the proxy setup required to expose SPIRE's host
   Workload API socket inside Kata guests.
+
+### Changed
+
+- Air lab setup preserves device/relay source IPs by removing the legacy
+  destination masquerade rule and admitting only OOB device ports to the Kind
+  load-balancer pool through Docker bridge isolation.
+
+- DHCP and ZTP use separate IPv4 and optional IPv6 external Services across
+  AWS NLB, Cilium, and MetalLB. Existing IPv4 Service names are retained; IPv6
+  adds `-v6`. Configure `networkDhcp.dhcp6.ingress` and
+  `networkZtp.ipv6.ingress` separately, with family-matched VIPs and source
+  ranges. Local traffic routing and same-family targets preserve client IPs;
+  publish A records from IPv4 and AAAA records from IPv6. IPv6 NLB hostname
+  automation requires explicit confirmation of DNS alias-family support in
+  chart values; manually managed DNS remains supported. Backend security-group
+  rule management remains an explicit per-ingress choice.
+
+- DHCPv6 startup, DHCP/ZTP listeners, bootstrap Kea endpoints, reconciliation
+  timing, and family-specific state paths use the shared INI. Released Kea
+  endpoint and `CONFIG_SYNC_*` environment inputs remain compatibility fallbacks
+  for container-only upgrades when the corresponding INI option is absent.
+  These variables are deprecated for removal in the next major release (2.0).
+  New charts emit configuration through the INI; pod IPs remain runtime metadata.
