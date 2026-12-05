@@ -391,7 +391,9 @@ metadata:
   annotations:
     "helm.sh/hook": post-install,post-upgrade
     "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
-    # Config-store migrations run at weight 5; rendering requires the new schema.
+    # Rendering requires the new config-store schema. Each config-store API pod
+    # migrates in an init container, so the API rollout that this hook follows
+    # (Helm --wait, Argo CD PostSync) completes only with the schema at head.
     "helm.sh/hook-weight": "10"
 spec:
   ttlSecondsAfterFinished: {{ .Values.renderService.templateUpdater.ttlSecondsAfterFinished }}

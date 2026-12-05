@@ -89,9 +89,9 @@ def _render(tmp_path: Path, global_values: dict, method: str = "kubernetes") -> 
         pod = doc["spec"]["template"]["spec"]
         for container in pod.get("initContainers", []) + pod.get("containers", []):
             name = container["name"]
-            if name in INIT_CONTAINERS | {"db-init", "health-check"}:
+            if name in INIT_CONTAINERS | {"migrate", "health-check"}:
                 containers[(doc["metadata"]["name"], name)] = container.get("resources", {})
-    expected = INIT_CONTAINERS | {"db-init", "health-check"}
+    expected = INIT_CONTAINERS | {"migrate", "health-check"}
     if method != "kubernetes":
         expected -= {"assembler"}
     assert {name for _, name in containers} == expected
@@ -142,7 +142,7 @@ def test_setting_one_budget_does_not_change_other_container_budgets(tmp_path: Pa
     for (_, name), resources in containers.items():
         if name == "health-check":
             assert resources == LEGACY_HEALTH_BUDGET
-        elif name == "db-init":
+        elif name == "migrate":
             assert resources == {}
         else:
             assert resources == {"requests": {"memory": "1Gi"}}

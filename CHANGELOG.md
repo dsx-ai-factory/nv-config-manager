@@ -70,6 +70,28 @@ The promotion workflow extracts GitHub release notes from that commit.
   The metric name and label names are unchanged. Update dashboards and alerts
   that filter specifically on the previous exception-class value.
 
+### Fixed
+
+- Config Store schema migrations now run in a `migrate` init container on each
+  Config Store API pod, so a new API image never serves against the previous
+  schema. The `config-store-db-init` Job, a `post-install,post-upgrade` hook,
+  is removed: it ran only after every chart resource was healthy (Argo CD
+  PostSync), and upgrades that change the schema, such as migration `004`,
+  returned HTTP 500 for config reads until then. Replicas that start together
+  serialize on a PostgreSQL advisory lock. If the database is at a revision the
+  image does not have, `migrate` fails with a message naming the revision. In a
+  rolling update the previous pods keep serving; with the `Recreate` strategy
+  they are already gone. To roll back across a schema change, downgrade
+  the schema with the newer release first, or set
+  `configStore.api.allowNewerSchema: true` once you have confirmed that the older
+  release can read the newer schema; the schema is then left unchanged. Images
+  built before this change ignore that setting.
+  The chart sets the database host, port and name in the environment of both
+  containers, so changing the target through Helm replaces the pod and migrates
+  that target even while ESO is still updating the INI. Credentials continue to
+  come from the INI, so if the new target needs different ones, `migrate`
+  retries until the INI has them.
+
 ## 1.4.3
 
 Changes since 1.4.2.

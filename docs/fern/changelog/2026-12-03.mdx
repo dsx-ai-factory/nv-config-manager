@@ -57,3 +57,31 @@ tags: ["deployment", "dhcp", "provisioning", "networking"]
   for container-only upgrades when the corresponding INI option is absent.
   These variables are deprecated for removal in the next major release (2.0).
   New charts emit configuration through the INI; pod IPs remain runtime metadata.
+
+### Fixed
+
+- Config Store API pods now apply schema migrations in a `migrate` init
+  container before the API container starts. The `config-store-db-init` hook
+  Job is removed: it ran only after every chart resource was healthy, so after
+  an upgrade that changed the schema, the new API returned HTTP 500 for config
+  reads until then. Replicas that start together serialize on a PostgreSQL
+  advisory lock.
+  - **Rolling updates:** API pods of the previous version still running can
+    see the new schema until the rollout replaces them. Avoiding that needs
+    schema changes that stay compatible with the previous release.
+  - **Rollback:** if the database is at a revision the image does not have,
+    `migrate` fails with a message naming the revision. In a rolling update
+    the previous pods keep serving; with the `Recreate` strategy they are
+    already gone. Downgrade the schema with the newer release first, or set
+    `configStore.api.allowNewerSchema: true` once you have confirmed that the
+    older release can read the newer schema. Images built before this change
+    ignore that setting.
+  - **Database target:** the chart sets the Config Store database host, port
+    and name in the environment of both containers, where they take
+    precedence over the INI. Changing the target through Helm replaces the pod
+    and migrates that target even while ESO is still updating the INI.
+    Credentials still come from the INI, so if the new target needs different
+    ones, `migrate` retries until the INI has them.
+  - **Template updater:** it still runs after the migration under Argo CD and
+    `helm upgrade --wait`. A plain `helm upgrade` without `--wait` does not
+    guarantee that order.
