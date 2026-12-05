@@ -11,6 +11,17 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ### Added
 
+- Opt-in DHCPv6 serving, configuration synchronization, and dual-stack DHCP/ZTP
+  load balancers. Configure IPv6 networking, addresses, allowed prefixes, and
+  firewall rules before enabling `networkDhcp.dhcp6.enabled`. Cumulus ZTP over
+  DHCP remains IPv4-only as of Cumulus 5.19; DHCPv6 address allocation outside
+  bringup is supported through the NVUE client. Device DHCPv6 option templates
+  use `dhcp.options.ipv6`, independently of legacy IPv4 options.
+- Air cloud-init templates are isolated per simulation and marked by creator.
+  On later lab launches, cleanup removes that creator's marked templates after
+  Air confirms their simulation is gone. Unmarked, shared, and live templates
+  are preserved; cleanup failures do not block the new launch.
+
 - Added opt-in RuntimeClass selection for chart-owned application Deployments
   and hook Jobs through `global.runtimeClassName` and per-component
   `global.runtimeClassOverrides`, including support for pre-installed Kata
@@ -22,6 +33,27 @@ The promotion workflow extracts GitHub release notes from that commit.
   operator-managed dependencies are configured separately.
 
 ### Changed
+
+- Air lab setup preserves device/relay source IPs by removing the legacy
+  destination masquerade rule and admitting only OOB device ports to the Kind
+  load-balancer pool through Docker bridge isolation.
+
+- DHCP and ZTP use separate IPv4 and optional IPv6 external Services across
+  AWS NLB, Cilium, and MetalLB. Existing IPv4 Service names are retained; IPv6
+  adds `-v6`. Configure `networkDhcp.dhcp6.ingress` and
+  `networkZtp.ipv6.ingress` separately, with family-matched VIPs and source
+  ranges. Local traffic routing and same-family targets preserve client IPs;
+  publish A records from IPv4 and AAAA records from IPv6. IPv6 NLB hostname
+  automation requires explicit confirmation of DNS alias-family support in
+  chart values; manually managed DNS remains supported. Backend security-group
+  rule management remains an explicit per-ingress choice.
+
+- DHCPv6 startup, DHCP/ZTP listeners, bootstrap Kea endpoints, reconciliation
+  timing, and family-specific state paths use the shared INI. Released Kea
+  endpoint and `CONFIG_SYNC_*` environment inputs remain compatibility fallbacks
+  for container-only upgrades when the corresponding INI option is absent.
+  These variables are deprecated for removal in the next major release (2.0).
+  New charts emit configuration through the INI; pod IPs remain runtime metadata.
 
 - The template `asn` filter now returns an ASPLAIN decimal string, including
   when the device ASN is supplied in ASDOT notation. Templates using

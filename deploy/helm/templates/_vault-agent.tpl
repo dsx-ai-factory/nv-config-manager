@@ -529,6 +529,9 @@ nv-config-manager.ini body (consul-template): must stay in sync with vault-secre
           # DHCP Service Configuration
           # -----------------------------------------------------------------
           [dhcp]
+          listen_host = {{ ternary "::" "0.0.0.0" $root.Values.networkDhcp.dhcp6.enabled }}
+          api_port = 9000
+          healthcheck_port = 9090
           # Internal endpoint for service-to-service calls
           # Uses sidecar port when auth sidecars are enabled for header injection
           api_service = http://{{ $dhcpName }}-internal:{{ $internalPort }}
@@ -540,10 +543,25 @@ nv-config-manager.ini body (consul-template): must stay in sync with vault-secre
           {{- end }}
 
           [dhcp.kea]
+          dhcp6_enabled = {{ $root.Values.networkDhcp.dhcp6.enabled }}
+          bootstrap_server = {{ $dhcpName }}-kea-bootstrap
+          bootstrap_port = 8000
           server = {{ $dhcpName }}-internal
           port = 8000
           thread_pool_size = {{ include "nv-config-manager.dhcp.threadPoolSize" $root }}
           packet_queue_size = {{ include "nv-config-manager.dhcp.packetQueueSize" $root }}
+
+          [dhcp.sync]
+          refresh_interval = 300
+          sync_interval = 10
+          redis_timeout = 10
+          kea_timeout = 15
+          startup_apply_attempts = 30
+          heartbeat_max_age = 90
+          heartbeat_file_v4 = /tmp/config-sync-v4.heartbeat
+          heartbeat_file_v6 = /tmp/config-sync-v6.heartbeat
+          expected_hash_file_v4 = /tmp/nv-config-manager-dhcp-state/expected-config-hash-v4
+          expected_hash_file_v6 = /tmp/nv-config-manager-dhcp-state/expected-config-hash-v6
 
           [dhcp.lease_db]
           local = false
@@ -559,6 +577,10 @@ nv-config-manager.ini body (consul-template): must stay in sync with vault-secre
           # ZTP Service Configuration
           # -----------------------------------------------------------------
           [ztp]
+          listen_host = {{ $root.Values.networkZtp.listenHost | default (ternary "::" "0.0.0.0" $root.Values.networkZtp.ipv6.enabled) }}
+          api_port = 9000
+          device_port = 8000
+          sftp_port = 2222
           # Internal endpoint for service-to-service calls
           # Uses sidecar port when auth sidecars are enabled for header injection
           api_service = http://{{ $ztpName }}-api:{{ $internalPort }}

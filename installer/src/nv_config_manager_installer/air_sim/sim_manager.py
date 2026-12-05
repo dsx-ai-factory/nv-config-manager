@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import ipaddress
 import json
 import logging
@@ -36,6 +37,7 @@ from uuid import uuid4
 
 from air_sdk import AirApi
 from air_sdk.endpoints.user_configs import UserConfig as UserConfigModel
+from air_sdk.exceptions import AirError
 
 from nv_config_manager_installer.air_sim.constants import (
     AGGRESSIVE_DHCLIENT_CONF,
@@ -191,6 +193,10 @@ class AirSimulationManager:
             name=name,
         )
 
+        # Imported simulations belong to the authenticated caller. Remember that
+        # provenance; attaching to a pre-existing shared lab cannot establish it.
+        owners = getattr(self, "_created_simulation_owners", {})
+        self._created_simulation_owners = owners | {str(simulation.id): simulation.creator}
         LOG.info(f"Created simulation: {simulation.id}")
         return simulation.id
 
@@ -256,6 +262,50 @@ class AirSimulationManager:
     # Cloud-init UserConfig attach / cleanup
     # ------------------------------------------------------------------
 
+    def _cleanup_orphaned_cloud_init(self, simulation_id: str, owner_prefix: str) -> None:
+        """Best-effort cleanup, once per launch, of this creator's marked configs.
+
+        Air can hide another user's simulation behind a 404, so names without
+        this creator's marker must never be treated as orphaned. Shared legacy
+        configs remain available for explicit cleanup by their owner.
+        """
+        cleaned: set[str] = getattr(self, "_cloud_init_cleanup_done_for", set())
+        if simulation_id in cleaned:
+            return
+        self._cloud_init_cleanup_done_for = cleaned | {simulation_id}
+        try:
+            configs = list(self.client.user_configs.list())
+        except Exception as exc:
+            LOG.warning("Skipping cloud-init cleanup: %s", type(exc).__name__)
+            return
+        for cfg in configs:
+            try:
+                # The SDK annotates this runtime class constant as instance-only.
+                if cfg.kind != UserConfigModel.KIND_CLOUD_INIT_USER_DATA:  # type: ignore[misc]
+                    continue
+                match = re.fullmatch(
+                    re.escape(owner_prefix)
+                    + r".+-([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})-cloud-init",
+                    cfg.name,
+                )
+                if not match or match.group(1) == simulation_id:
+                    continue
+                try:
+                    self.client.simulations.get(match.group(1))
+                except AirError as exc:
+                    if exc.status_code != 404:
+                        raise
+                    try:
+                        self.client.user_configs.delete(cfg.id)
+                    except AirError as delete_exc:
+                        if delete_exc.status_code != 404:
+                            raise
+                    LOG.info("Removed orphaned simulation-scoped UserConfig %s", cfg.id)
+            except Exception as exc:
+                LOG.warning(
+                    "Preserving cloud-init config after cleanup failure: %s", type(exc).__name__
+                )
+
     def attach_cloud_init(
         self,
         simulation_id: str,
@@ -264,7 +314,7 @@ class AirSimulationManager:
     ) -> None:
         """Create a cloud-init UserConfig and attach it to a node.
 
-        Uses a fixed, deterministic name so that repeated runs reuse
+        Uses a simulation-scoped deterministic name so that repeated runs reuse
         the same UserConfig rather than creating orphans.  Must be
         called *before* the simulation is started so that cloud-init
         runs on first boot.
@@ -287,7 +337,14 @@ class AirSimulationManager:
         if not target_node:
             raise ValueError(f"Node '{node_name}' not found in simulation {simulation_id}")
 
-        config_name = f"{node_name}-cloud-init"
+        creator = self.client.simulations.get(simulation_id).creator
+        if not isinstance(creator, str) or not creator:
+            raise ValueError("Air simulation creator is required for private cloud-init ownership")
+        owner = hashlib.sha256(creator.encode()).hexdigest()[:16]
+        owner_prefix = f"nvcm-{owner}-"
+        if getattr(self, "_created_simulation_owners", {}).get(simulation_id) == creator:
+            self._cleanup_orphaned_cloud_init(simulation_id, owner_prefix)
+        config_name = f"{owner_prefix}{node_name}-{simulation_id}-cloud-init"
 
         user_config = None
         for cfg in self.client.user_configs.list():
@@ -1057,17 +1114,15 @@ class AirSimulationManager:
         relay_return_networks: list[str] | None = None,
         internal_iface: str = "eth1",
     ) -> bool:
-        """Set up forwarding, routing, MASQUERADE, and isc-dhcp-relay.
+        """Set up source-preserving device forwarding, routing, and isc-dhcp-relay.
 
         Mirrors ``nvcm-box-setup.sh configure_forwarding()`` (standard
         mode) with DSX Air-specific additions for relay-return networks.
 
-        1. DOCKER-USER  -- allow forwarding internal <-> Kind bridge
+        1. DOCKER-USER  -- allow device ports to VIPs and established replies
         2. ZTP DNAT     -- TCP 80/443 from internal -> ZTP MetalLB IP
                            (needed before switches have BGP routes)
-        3. MASQUERADE   -- general to 172.18.0.0/16, with exemptions
-                           for relay source IP (UDP 67) and per-rr_net
-                           ZTP client IP preservation
+        3. Legacy SNAT  -- remove broad destination masquerade
         4. DHCP reply SNAT -- per relay-return network, to Kea MetalLB IP
         5. Kind node routes -- relay-return prefixes via host
         6. Host route   -- relay-return prefixes via OOB switch
@@ -1116,20 +1171,32 @@ class AirSimulationManager:
         LOG.info("DHCP service IP: %s", dhcp_ip)
 
         try:
-            # -- 1. DOCKER-USER forwarding (internal <-> Kind bridge) ----------
+            # -- 1. Source-preserving forwarding to device Service VIPs -------
             bridge_name = _ssh(
                 "sudo docker network inspect kind -f '{{.Id}}' 2>/dev/null | cut -c1-12"
             ).stdout.strip()
             br_iface = f"br-{bridge_name}" if bridge_name else ""
             if br_iface:
+                # Older post-deploy runs admitted everything in both directions.
                 for direction in [
                     f"-i {internal_iface} -o {br_iface}",
                     f"-i {br_iface} -o {internal_iface}",
                 ]:
                     _ssh(
-                        f"sudo iptables -C DOCKER-USER {direction} -j ACCEPT"
-                        f" 2>/dev/null ||"
-                        f" sudo iptables -I DOCKER-USER 1 {direction} -j ACCEPT"
+                        f"while sudo iptables -D DOCKER-USER {direction} -j ACCEPT"
+                        " 2>/dev/null; do true; done"
+                    )
+                forwards = [
+                    f"-i {internal_iface} -o {br_iface} -d {ztp_ip}"
+                    " -p tcp -m multiport --dports 80,443,2222",
+                    f"-i {internal_iface} -o {br_iface} -d {dhcp_ip} -p udp --dport 67",
+                    f"-i {internal_iface} -o {br_iface} -d {dhcp_ip} -p tcp --dport 80",
+                    f"-i {br_iface} -o {internal_iface} -m conntrack --ctstate ESTABLISHED,RELATED",
+                ]
+                for rule in forwards:
+                    _ssh(
+                        f"sudo iptables -C DOCKER-USER {rule} -j ACCEPT 2>/dev/null ||"
+                        f" sudo iptables -I DOCKER-USER 1 {rule} -j ACCEPT"
                     )
 
             # -- 2. ZTP DNAT (TCP 80/443 from internal iface) -----------------
@@ -1153,27 +1220,10 @@ class AirSimulationManager:
             )
             _ssh(f"sudo iptables -t nat -I PREROUTING 1 -i {internal_iface} -j ZTP-FWD")
 
-            # -- 3. MASQUERADE exemptions (preserve client IP) ----------------
-            for rr_net in rr_nets:
-                _ssh(
-                    f"sudo iptables -t nat -C POSTROUTING -s {rr_net}"
-                    f" -d {ztp_ip} -j RETURN 2>/dev/null ||"
-                    f" sudo iptables -t nat -I POSTROUTING 1 -s {rr_net}"
-                    f" -d {ztp_ip} -j RETURN"
-                )
-            # DHCP: preserve relay source IP so Kea sees giaddr source
+            # -- 3. Remove legacy destination SNAT (keep real device peers) ---
             _ssh(
-                "sudo iptables -t nat -C POSTROUTING -d 172.18.0.0/16"
-                " -p udp --dport 67 -j RETURN 2>/dev/null ||"
-                " sudo iptables -t nat -I POSTROUTING -d 172.18.0.0/16"
-                " -p udp --dport 67 -j RETURN"
-            )
-            # General MASQUERADE for all traffic to the Kind network
-            _ssh(
-                "sudo iptables -t nat -C POSTROUTING -d 172.18.0.0/16"
-                " -j MASQUERADE 2>/dev/null ||"
-                " sudo iptables -t nat -A POSTROUTING -d 172.18.0.0/16"
-                " -j MASQUERADE"
+                "while sudo iptables -t nat -D POSTROUTING -d 172.18.0.0/16"
+                " -j MASQUERADE 2>/dev/null; do true; done"
             )
 
             # -- 4. SNAT for DHCP replies (pod -> relay-return nets) ----------
@@ -1229,19 +1279,15 @@ class AirSimulationManager:
             ifc = internal_iface
             LOG.info(
                 "Forwarding + routing configured:"
-                "\n  DOCKER-USER:     %s <-> Kind bridge (ACCEPT)"
+                "\n  DOCKER-USER:     %s -> device VIP ports; established replies"
                 "\n  ZTP DNAT:        %s TCP 80/443 -> %s"
-                "\n  MASQUERADE skip: -s %s -d %s (ZTP client IP preserved)"
-                "\n  MASQUERADE skip: -d 172.18.0.0/16 UDP 67 (relay source)"
-                "\n  MASQUERADE:      -d 172.18.0.0/16 (general Kind traffic)"
+                "\n  Source IPs:      broad destination masquerade removed"
                 "\n  SNAT:            -d %s UDP 67 -> %s (DHCP reply)"
                 "\n  Kind routes:     %s via 172.18.0.1"
                 "\n  Host route:      %s via %s dev %s"
                 "\n  isc-dhcp-relay:  %s + %s -> %s",
                 ifc,
                 ifc,
-                ztp_ip,
-                rr_str,
                 ztp_ip,
                 rr_str,
                 dhcp_ip,
@@ -2690,5 +2736,16 @@ echo "  Password: {secrets["nautobot_password"]}"
             simulation_id: ID of the simulation to delete
         """
         LOG.info(f"Deleting simulation {simulation_id}...")
+        # UserConfigs are independent organization-level objects. Keep legacy
+        # shared templates and other simulations' credentials intact.
+        suffix = f"-{simulation_id}-cloud-init"
+        configs = [
+            cfg
+            for cfg in self.client.user_configs.list()
+            if getattr(cfg, "name", "").endswith(suffix)
+        ]
         self.client.simulations.delete(simulation_id)
-        LOG.info("Simulation deleted")
+        for cfg in configs:
+            self.client.user_configs.delete(cfg.id)
+            LOG.info("Deleted simulation-scoped UserConfig %s", cfg.id)
+        LOG.info("Simulation and scoped cloud-init configs deleted")

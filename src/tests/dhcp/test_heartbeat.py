@@ -27,9 +27,11 @@ import asyncio
 import os
 import stat
 import time
+from configparser import ConfigParser
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from click import ClickException
 from click.testing import CliRunner
 
 from nv_config_manager.dhcp import cli, heartbeat
@@ -572,3 +574,156 @@ async def test_run_once_startup_apply_failure_is_fatal(sync_env, mocker) -> None
 
     assert sync_env.kea.set_config.await_count == 2
     assert sync_env.record.call_count == 0
+
+
+def test_ipv6_probe_uses_its_own_derived_heartbeat(tmp_path, monkeypatch):
+    monkeypatch.setattr(heartbeat, "DEFAULT_HEARTBEAT_FILE", str(tmp_path / "sync-v4.heartbeat"))
+    heartbeat.touch_heartbeat(heartbeat.heartbeat_path(6))
+    result = CliRunner().invoke(cli_group, ["check-sync-heartbeat", "--ip-version", "6"])
+    assert result.exit_code == 0, result.output
+    assert not (tmp_path / "sync-v4.heartbeat").exists()
+
+
+@pytest.mark.parametrize("ini_override", [False, True])
+def test_heartbeat_legacy_path_and_age_with_ini_precedence(monkeypatch, tmp_path, ini_override):
+    legacy = tmp_path / "legacy"
+    selected = tmp_path / "selected" if ini_override else legacy
+    heartbeat.touch_heartbeat(str(selected))
+    old = time.time() - 30
+    os.utime(selected, (old, old))
+    monkeypatch.setenv("CONFIG_SYNC_HEARTBEAT_FILE", str(legacy))
+    monkeypatch.setenv("CONFIG_SYNC_HEARTBEAT_MAX_AGE", "invalid" if ini_override else "60")
+    config = ConfigParser()
+    if ini_override:
+        config.read_dict(
+            {"dhcp.sync": {"heartbeat_file_v6": str(selected), "heartbeat_max_age": "60"}}
+        )
+    monkeypatch.setattr(cli, "load_config", lambda: config)
+    monkeypatch.setattr(heartbeat, "load_config", lambda: config)
+    assert heartbeat.heartbeat_path(6) == str(selected)
+    result = CliRunner().invoke(cli_group, ["check-sync-heartbeat", "--ip-version", "6"])
+    assert result.exit_code == 0, result.output
+    result = CliRunner().invoke(
+        cli_group, ["check-sync-heartbeat", "--ip-version", "6", "--max-age", "1"]
+    )
+    assert result.exit_code == 1
+    explicit = tmp_path / "explicit"
+    heartbeat.touch_heartbeat(str(explicit))
+    result = CliRunner().invoke(
+        cli_group, ["check-sync-heartbeat", "--heartbeat-file", str(explicit), "--max-age", "1"]
+    )
+    assert result.exit_code == 0, result.output
+
+
+@pytest.mark.parametrize("ini_override", [False, True])
+async def test_redis_timeout_legacy_fallback_and_ini_precedence(monkeypatch, ini_override):
+    config = ConfigParser()
+    if ini_override:
+        config.read_dict({"dhcp.sync": {"redis_timeout": "7"}})
+    monkeypatch.setenv("CONFIG_SYNC_REDIS_TIMEOUT", "invalid" if ini_override else "11")
+    monkeypatch.setattr(cli, "load_config", lambda: config)
+    timeouts = []
+
+    async def wait_for(awaitable, timeout):
+        timeouts.append(timeout)
+        return await awaitable
+
+    monkeypatch.setattr(cli.asyncio, "wait_for", wait_for)
+    redis = MagicMock(load_kea_config=AsyncMock(return_value=CONFIG))
+    assert await cli._load_kea_config_with_timeout(redis, 4) == CONFIG
+    assert timeouts == [7 if ini_override else 11]
+
+
+@pytest.mark.parametrize("ini_override", [False, True])
+async def test_kea_timeout_legacy_fallback_and_ini_precedence(monkeypatch, ini_override):
+    config = ConfigParser()
+    if ini_override:
+        config.read_dict({"dhcp.sync": {"kea_timeout": "7"}})
+    monkeypatch.setenv("CONFIG_SYNC_KEA_TIMEOUT", "invalid" if ini_override else "11")
+    monkeypatch.setattr(cli, "load_config", lambda: config)
+    timeouts = []
+
+    async def wait_for(awaitable, timeout):
+        timeouts.append(timeout)
+        return await awaitable
+
+    monkeypatch.setattr(cli.asyncio, "wait_for", wait_for)
+    kea = MagicMock(
+        set_config=AsyncMock(return_value="HASH"), get_config_hash=AsyncMock(return_value="HASH")
+    )
+    assert await cli._apply_and_verify_kea_config(kea, CONFIG, 4) == ("HASH", True)
+    assert timeouts == [7 if ini_override else 11] * 2
+
+
+@pytest.mark.parametrize("ini_override", [False, True])
+async def test_startup_attempts_legacy_fallback_and_ini_precedence(
+    sync_env, mocker, monkeypatch, ini_override
+):
+    config = ConfigParser()
+    if ini_override:
+        config.read_dict({"dhcp.sync": {"startup_apply_attempts": "2"}})
+    monkeypatch.setenv("CONFIG_SYNC_STARTUP_APPLY_ATTEMPTS", "invalid" if ini_override else "2")
+    mocker.patch.object(cli, "load_config", return_value=config)
+    sync_env.redis.load_kea_config = AsyncMock(return_value=_BAD_CONFIG)
+    sync_env.kea.set_config = AsyncMock(side_effect=_reject_only(_BAD_CONFIG))
+    mocker.patch.object(cli.asyncio, "sleep", new=AsyncMock())
+    with pytest.raises(KeaException, match="after 2 attempts"):
+        await cli._sync_kea_configuration_async(4, 0, False, sync_env.hb)
+    assert sync_env.kea.set_config.await_count == 2
+
+
+@pytest.mark.parametrize(
+    "variable",
+    ["CONFIG_SYNC_REDIS_TIMEOUT", "CONFIG_SYNC_KEA_TIMEOUT", "CONFIG_SYNC_STARTUP_APPLY_ATTEMPTS"],
+)
+async def test_invalid_legacy_setting_exits_before_dependency_loop(monkeypatch, variable):
+    monkeypatch.setenv(variable, "invalid")
+    monkeypatch.setattr(cli, "load_config", ConfigParser)
+    client = MagicMock()
+    monkeypatch.setattr(cli.KeaClient, "from_config", client)
+    with pytest.raises(ClickException, match="Invalid DHCP sync setting"):
+        await cli._sync_kea_configuration_async(4, 10, False)
+    client.assert_not_called()
+
+
+def test_empty_legacy_max_age_uses_default(monkeypatch, tmp_path):
+    monkeypatch.setenv("CONFIG_SYNC_HEARTBEAT_MAX_AGE", "")
+    monkeypatch.setattr(cli, "load_config", ConfigParser)
+    hb = tmp_path / "heartbeat"
+    heartbeat.touch_heartbeat(str(hb))
+    result = CliRunner().invoke(cli_group, ["check-sync-heartbeat", "--heartbeat-file", str(hb)])
+    assert result.exit_code == 0, result.output
+    assert "90.0s" in result.output
+
+
+@pytest.mark.parametrize(
+    "command,option",
+    [
+        ("sync-kea-configuration", "sync_interval"),
+        ("refresh-kea-configuration", "refresh_interval"),
+    ],
+)
+def test_watch_retains_explicit_cli_interval(monkeypatch, command, option):
+    config = ConfigParser()
+    config.read_dict({"dhcp.sync": {option: "41"}})
+    monkeypatch.setattr(cli, "load_config", lambda: config)
+    monkeypatch.setattr(cli, "_set_config_path", lambda path: None)
+    monkeypatch.setattr(cli, "_start_metrics_server", lambda *args: None)
+    monkeypatch.setattr(cli, "restart_on_config_change", lambda: None)
+    calls = []
+
+    async def loop(*args):
+        calls.append(args)
+
+    def run(coro, **kwargs):
+        asyncio.run(coro)
+
+    monkeypatch.setattr(cli, "_run_until_sigterm", run)
+    monkeypatch.setattr(
+        cli,
+        "_sync_kea_configuration_async" if command.startswith("sync") else "_refresh_loop_async",
+        loop,
+    )
+    result = CliRunner().invoke(cli_group, [command, "--watch", "--refresh-interval", "23"])
+    assert result.exit_code == 0, result.output
+    assert calls[0][1 if command.startswith("sync") else 2] == 23

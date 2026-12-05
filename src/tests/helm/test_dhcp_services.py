@@ -207,8 +207,11 @@ def test_config_refresh_targets_bootstrap_service() -> None:
     containers = _containers(docs, f"{_DHCP_NAME}-refresh")
     env = {e["name"]: e.get("value") for e in containers["config-refresh-v4"].get("env", [])}
 
-    assert env.get("NV_CONFIG_MANAGER_KEA_SERVER") == f"{_DHCP_NAME}-kea-bootstrap"
-    assert env.get("NV_CONFIG_MANAGER_KEA_PORT") == "8000"
+    assert "NV_CONFIG_MANAGER_KEA_SERVER" not in env
+    assert "NV_CONFIG_MANAGER_KEA_PORT" not in env
+    ini = _render(template=_INI_TEMPLATE)
+    assert f"bootstrap_server = {_DHCP_NAME}-kea-bootstrap" in ini
+    assert "bootstrap_port = 8000" in ini
     assert "NV_CONFIG_MANAGER_KEA_THREAD_POOL_SIZE" not in env
     assert "NV_CONFIG_MANAGER_KEA_PACKET_QUEUE_SIZE" not in env
 
@@ -496,3 +499,305 @@ def test_config_sync_liveness_is_the_heartbeat_probe() -> None:
         "check-sync-heartbeat",
     ]
     assert "httpGet" not in probe
+
+
+@pytest.mark.parametrize(
+    "provider,annotation",
+    [
+        ("cilium", "lbipam.cilium.io/ips"),
+        ("metallb", "metallb.io/loadBalancerIPs"),
+    ],
+)
+def test_opt_in_dhcp6_has_independent_sync_and_services(provider, annotation):
+    docs = _load_docs(
+        _render(
+            "networkDhcp.dhcp6.enabled=true",
+            f"networkDhcp.ingress.{provider}.staticIP=192.0.2.10",
+            f"networkDhcp.dhcp6.ingress.{provider}.staticIP=2001:db8::10",
+        )
+    )
+    service = _services(docs)[f"{_DHCP_NAME}-service"]
+    assert service["spec"]["ipFamilies"] == ["IPv4"]
+    assert service["spec"]["ipFamilyPolicy"] == "SingleStack"
+    assert service["metadata"]["annotations"][annotation] == "192.0.2.10"
+    assert 547 not in {p["port"] for p in service["spec"]["ports"]}
+    service6 = _services(docs)[f"{_DHCP_NAME}-service-v6"]
+    assert service6["spec"]["ipFamilies"] == ["IPv6"]
+    assert service6["metadata"]["annotations"][annotation] == "2001:db8::10"
+    assert {p["port"] for p in service6["spec"]["ports"]} == {547, 80}
+    containers = _containers(docs, _DHCP_NAME)
+    sync = containers["config-sync-v6"]
+    assert "6" in sync["command"]
+    assert sync["ports"][0]["containerPort"] == 9092
+    env = {e["name"]: e.get("value") for e in sync["env"]}
+    assert "CONFIG_SYNC_HEARTBEAT_FILE" not in env
+    assert sync["livenessProbe"]["exec"]["command"][-3:] == [
+        "check-sync-heartbeat",
+        "--ip-version",
+        "6",
+    ]
+    refresh = _containers(docs, f"{_DHCP_NAME}-refresh")["config-refresh-v6"]
+    assert "6" in refresh["command"]
+    assert all(
+        len(port["name"]) <= 15
+        for container in containers.values()
+        for port in container.get("ports", [])
+    )
+    assert all(len(port["name"]) <= 15 for port in refresh.get("ports", []))
+    assert "NV_CONFIG_MANAGER_KEA_SERVER" not in {e["name"] for e in refresh["env"]}
+
+
+def test_ipv4_default_does_not_enable_dhcp6():
+    docs = _load_docs(_render(*_NLB_SET))
+    assert "config-sync-v6" not in _containers(docs, _DHCP_NAME)
+    assert 547 not in {p["port"] for p in _services(docs)[f"{_DHCP_NAME}-service"]["spec"]["ports"]}
+
+
+@pytest.mark.parametrize(
+    "method,template",
+    [
+        ("eso", "templates/vault-secrets.yaml"),
+        ("kubernetes", "templates/kubernetes-secrets.yaml"),
+        ("vault-agent", "templates/vault-agent-configmap.yaml"),
+    ],
+)
+@pytest.mark.parametrize("enabled", [False, True])
+def test_runtime_configuration_is_rendered_into_every_ini_provider(method, template, enabled):
+    rendered = _render(
+        f"secrets.method={method}",
+        f"networkDhcp.dhcp6.enabled={str(enabled).lower()}",
+        "networkZtp.listenHost=::",
+        template=template,
+    )
+    assert f"dhcp6_enabled = {str(enabled).lower()}" in rendered
+    assert f"bootstrap_server = {_DHCP_NAME}-kea-bootstrap" in rendered
+    assert "bootstrap_port = 8000" in rendered
+    assert "listen_host = ::" in rendered
+    assert "sftp_port = 2222" in rendered
+    assert "heartbeat_max_age = 90" in rendered
+    for version in (4, 6):
+        assert f"heartbeat_file_v{version} = /tmp/config-sync-v{version}.heartbeat" in rendered
+        assert (
+            f"expected_hash_file_v{version} = /tmp/nv-config-manager-dhcp-state/expected-config-hash-v{version}"
+            in rendered
+        )
+    docs = _load_docs(_render(f"networkDhcp.dhcp6.enabled={str(enabled).lower()}"))
+    for deployment in (_DHCP_NAME, f"{_DHCP_NAME}-refresh"):
+        for container in _containers(docs, deployment).values():
+            env = {e["name"] for e in container.get("env", [])}
+            assert not env.intersection(
+                {
+                    "KEA_DHCP6_ENABLED",
+                    "CONFIG_SYNC_HEARTBEAT_FILE",
+                    "NV_CONFIG_MANAGER_KEA_SERVER",
+                    "NV_CONFIG_MANAGER_KEA_PORT",
+                }
+            )
+
+
+@pytest.mark.parametrize("provider", ["nlb", "cilium", "metallb"])
+@pytest.mark.parametrize("component,v6key", [("Dhcp", "dhcp6"), ("Ztp", "ipv6")])
+def test_device_services_preserve_family_ports_and_client_ip(provider, component, v6key):
+    key = f"network{component}"
+    settings = [f"{key}.{v6key}.enabled=true", "externalDns.aliasRecordTypesSupported=true"]
+    for path, address, suffix in [
+        ("ingress", "192.0.2.10", "v4"),
+        (f"{v6key}.ingress", "2001:db8::10", "v6"),
+    ]:
+        settings += [f"{key}.{path}.{provider}.hostname=devices.example.com"]
+        if provider == "nlb":
+            settings += [f"{key}.{path}.nlb.name=devices-{suffix}", f"{key}.{path}.nlb.sg=sg-test"]
+        else:
+            settings += [f"{key}.{path}.{provider}.staticIP={address}"]
+    services = _services(
+        _load_docs(_render(*settings, template=f"templates/{component.lower()}.yaml"))
+    )
+    name = f"test-nv-config-manager-{component.lower()}-service"
+    external = {n: s for n, s in services.items() if s["spec"]["type"] == "LoadBalancer"}
+    assert set(external) == {name, f"{name}-v6"}
+    for six, family in [(False, "IPv4"), (True, "IPv6")]:
+        service = external[name + ("-v6" if six else "")]
+        spec = service["spec"]
+        assert spec["ipFamilyPolicy"] == "SingleStack"
+        assert spec["ipFamilies"] == [family]
+        assert spec["externalTrafficPolicy"] == "Local"
+        assert not spec.get("publishNotReadyAddresses", False)
+        ports = {(p["port"], p["protocol"]) for p in spec["ports"]}
+        expected = (
+            {(547 if six else 67, "UDP"), (80, "TCP")}
+            if component == "Dhcp"
+            else {(80, "TCP"), (443, "TCP"), (2222, "TCP")}
+        )
+        assert ports == expected
+        annotations = service["metadata"]["annotations"]
+        assert annotations["external-dns.alpha.kubernetes.io/hostname"] == "devices.example.com"
+        if provider == "nlb":
+            prefix = "service.beta.kubernetes.io/aws-load-balancer-"
+            assert annotations[prefix + "ip-address-type"] == ("dualstack" if six else "ipv4")
+            assert annotations[prefix + "nlb-target-type"] == "ip"
+            assert (
+                annotations[prefix + "target-group-attributes"] == "preserve_client_ip.enabled=true"
+            )
+            assert prefix + "manage-backend-security-group-rules" not in annotations
+            assert annotations["external-dns.alpha.kubernetes.io/alias"] == ("AAAA" if six else "A")
+            assert (prefix + "enable-prefix-for-ipv6-source-nat" in annotations) == (
+                six and component == "Dhcp"
+            )
+    assert external[name]["spec"]["selector"] == external[name + "-v6"]["spec"]["selector"]
+
+
+@pytest.mark.parametrize("component,v6key", [("Dhcp", "dhcp6"), ("Ztp", "ipv6")])
+@pytest.mark.parametrize(
+    "invalid,message",
+    [
+        ("missing", "configure its own ingress"),
+        ("address", "one IPv6 address"),
+        ("prefix", "allowedPrefixes must match IPv6"),
+        ("instance", "require IP targets"),
+        ("name", "NLB names must be different"),
+        ("providers", "exactly one load-balancer provider"),
+    ],
+)
+def test_invalid_family_service_configuration_fails(component, v6key, invalid, message):
+    key = f"network{component}"
+    settings = [f"{key}.{v6key}.enabled=true", f"{key}.ingress.nlb.name=v4"]
+    if invalid != "missing":
+        settings += [f"{key}.{v6key}.ingress.nlb.name=v6"]
+    extras = {
+        "missing": [],
+        "address": [f"{key}.{v6key}.ingress.nlb.staticIP=192.0.2.1"],
+        "prefix": [f"{key}.{v6key}.ingress.nlb.allowedPrefixes={{192.0.2.0/24}}"],
+        "instance": [f"{key}.{v6key}.ingress.nlb.target_type=instance"],
+        "name": [f"{key}.{v6key}.ingress.nlb.name=v4"],
+        "providers": [f"{key}.{v6key}.ingress.metallb.staticIP=2001:db8::10"],
+    }
+    result = _render_result(*settings, *extras[invalid])
+    assert result.returncode != 0
+    assert message in result.stderr
+
+
+@pytest.mark.parametrize(
+    "method,template",
+    [
+        ("eso", "templates/vault-secrets.yaml"),
+        ("kubernetes", "templates/kubernetes-secrets.yaml"),
+        ("vault-agent", "templates/vault-agent-configmap.yaml"),
+    ],
+)
+@pytest.mark.parametrize("enabled,host", [(False, "0.0.0.0"), (True, "::")])
+def test_ztp_listener_automatically_accepts_enabled_families(method, template, enabled, host):
+    rendered = _render(
+        f"secrets.method={method}",
+        f"networkZtp.ipv6.enabled={str(enabled).lower()}",
+        template=template,
+    )
+    assert re.search(rf"\[ztp\]\s+listen_host = {re.escape(host)}\s", rendered)
+
+
+def test_ztp_ipv6_rejects_ipv4_only_listener():
+    result = _render_result("networkZtp.ipv6.enabled=true", "networkZtp.listenHost=0.0.0.0")
+    assert result.returncode != 0
+    assert "requires listenHost" in result.stderr
+
+
+@pytest.mark.parametrize("provider", ["nlb", "cilium", "metallb"])
+@pytest.mark.parametrize("component,v6key", [("Dhcp", "dhcp6"), ("Ztp", "ipv6")])
+@pytest.mark.parametrize("enabled", [False, True])
+def test_network_policies_follow_each_family_ingress(provider, component, v6key, enabled):
+    key = f"network{component}"
+    rendered = _render(
+        "networkPolicy.enabled=true",
+        f"{key}.ingress.{provider}.allowedPrefixes={{192.0.2.0/24}}",
+        f"{key}.{v6key}.enabled={str(enabled).lower()}",
+        f"{key}.{v6key}.ingress.{provider}.allowedPrefixes={{2001:db8::/64}}",
+        template="templates/network-policy.yaml",
+    )
+    policy = next(
+        d
+        for d in _load_docs(rendered)
+        if d.get("metadata", {}).get("name") == f"{component.lower()}-loadbalancer-access"
+    )
+    rules = policy["spec"]["ingress"]
+    prefixes = {peer["ipBlock"]["cidr"] for rule in rules for peer in rule["from"]}
+    assert prefixes == ({"192.0.2.0/24", "2001:db8::/64"} if enabled else {"192.0.2.0/24"})
+    if component == "Dhcp":
+        for rule in rules:
+            families = {":" in peer["ipBlock"]["cidr"] for peer in rule["from"]}
+            assert len(families) == 1
+            assert {(p["protocol"], p["port"]) for p in rule["ports"]} == {
+                ("TCP", 9090),
+                ("UDP", 547 if True in families else 67),
+            }
+
+
+@pytest.mark.parametrize("component,v6key", [("Dhcp", "dhcp6"), ("Ztp", "ipv6")])
+def test_ipv6_nlb_dns_requires_verified_alias_support(component, v6key):
+    key = f"network{component}"
+    result = _render_result(
+        f"{key}.{v6key}.enabled=true", f"{key}.{v6key}.ingress.nlb.dns_name=devices.example.com"
+    )
+    assert result.returncode != 0
+    assert "ExternalDNS >=0.22.0" in result.stderr
+
+
+@pytest.mark.parametrize("value", ["true", "false"])
+def test_nlb_backend_security_rule_management_is_explicit(value):
+    service = _services(
+        _load_docs(
+            _render(
+                *_NLB_SET, f"networkDhcp.ingress.nlb.manage_backend_security_group_rules={value}"
+            )
+        )
+    )[f"{_DHCP_NAME}-service"]
+    assert (
+        service["metadata"]["annotations"][
+            "service.beta.kubernetes.io/aws-load-balancer-manage-backend-security-group-rules"
+        ]
+        == value
+    )
+
+
+def test_existing_ipv4_nlb_retains_dns_and_security_management_defaults():
+    service = _services(
+        _load_docs(_render(*_NLB_SET, "networkDhcp.ingress.nlb.dns_name=dhcp.example.com"))
+    )[f"{_DHCP_NAME}-service"]
+    annotations = service["metadata"]["annotations"]
+    assert annotations["external-dns.alpha.kubernetes.io/hostname"] == "dhcp.example.com"
+    assert "external-dns.alpha.kubernetes.io/alias" not in annotations
+    assert (
+        "service.beta.kubernetes.io/aws-load-balancer-manage-backend-security-group-rules"
+        not in annotations
+    )
+
+
+@pytest.mark.parametrize("provider", ["nlb", "cilium", "metallb"])
+def test_ipv6_only_ztp_ingress_includes_device_http_listener(provider):
+    docs = _load_docs(
+        _render(
+            "networkZtp.ipv6.enabled=true",
+            f"networkZtp.ipv6.ingress.{provider}.name=test",
+            template="templates/ztp.yaml",
+        )
+    )
+    containers = _containers(docs, "test-nv-config-manager-ztp")
+    assert "--device" in containers["http-lb"]["args"]
+    services = _services(docs)
+    assert "test-nv-config-manager-ztp-service-v6" in services
+    assert "test-nv-config-manager-ztp-service" not in services
+    monitoring = _load_docs(
+        _render(
+            "networkZtp.ipv6.enabled=true",
+            f"networkZtp.ipv6.ingress.{provider}.name=test",
+            "monitoring.enabled=true",
+            "monitoring.podMonitors.enabled=true",
+            template="templates/monitoring.yaml",
+        )
+    )
+    monitor = next(
+        d
+        for d in monitoring
+        if d.get("kind") == "PodMonitor"
+        and d["spec"].get("selector", {}).get("matchLabels", {}).get("app")
+        == "test-nv-config-manager-ztp"
+    )
+    assert "http-lb" in {e["port"] for e in monitor["spec"]["podMetricsEndpoints"]}

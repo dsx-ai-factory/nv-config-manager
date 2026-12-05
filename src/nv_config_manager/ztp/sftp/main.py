@@ -50,6 +50,7 @@ from paramiko.sftp import (
 from paramiko.transport import Transport
 from prometheus_client import start_http_server
 
+from nv_config_manager.common.config.loader import load_config
 from nv_config_manager.common.config.storage import get_storage_client
 from nv_config_manager.common.config_watch import restart_on_config_change
 from nv_config_manager.common.log import (
@@ -62,6 +63,7 @@ from nv_config_manager.common.log import (
 from nv_config_manager.dcim import dcim_client_session
 from nv_config_manager.ztp.device import DeviceData
 from nv_config_manager.ztp.download_control import ThreadDownloadLimiter, get_positive_int_config
+from nv_config_manager.ztp.network import normalize_address
 from nv_config_manager.ztp.storage import (
     ObjectStorageClient,
     ObjectStorageDownload,
@@ -96,7 +98,7 @@ SFTP_DOWNLOAD_LIMITER = ThreadDownloadLimiter(
 
 def is_localhost(addr: tuple[str, int]) -> bool:
     """Check if the connection is from localhost."""
-    return addr[0] in ("127.0.0.1", "::1", "localhost")
+    return normalize_address(addr[0]) in ("127.0.0.1", "::1", "localhost")
 
 
 def get_logger_for_addr(addr: tuple[str, int]) -> logging.Logger | logging.LoggerAdapter:
@@ -438,13 +440,16 @@ class ZTPSFTPServer(SFTPServerInterface):
         )
 
         # Check if client is from localhost (bypass IP auth for testing/healthchecks)
-        client_is_localhost = self._client_addr in ("127.0.0.1", "::1", "localhost")
+        client_addr = self._client_addr or ""
+        client_is_localhost = is_localhost((client_addr, 0))
 
         async def get_device_and_file() -> tuple[Any, str | None]:
             async with dcim_client_session() as client:
                 device = DeviceData.from_dcim(await client.get_ztp_device(device_id))
             # Bypass IP validation for localhost connections (testing/port-forward)
-            if not client_is_localhost and self._client_addr not in device.addresses:
+            if not client_is_localhost and normalize_address(client_addr) not in {
+                normalize_address(address) for address in device.addresses
+            }:
                 raise PermissionError(
                     f"Access denied. Expected IP(s): {device.addresses}, Actual IP: {self._client_addr}"
                 )
@@ -809,7 +814,10 @@ def start_server(host: str = "0.0.0.0", port: int = 8222, level: str = "INFO") -
     host_keys = _generate_host_keys()
     logger.info("RSA and ECDSA host keys generated")
 
-    server_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    family = socket.AF_INET6 if ":" in host else socket.AF_INET
+    server_socket = socket.socket(family, socket.SOCK_STREAM)
+    if family == socket.AF_INET6:
+        server_socket.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
     server_socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, True)
     server_socket.bind((host, port))
     server_socket.listen(10)
@@ -862,10 +870,10 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Start the SFTP server")
     parser.add_argument(
         "--host",
-        default="0.0.0.0",  # nosec: B104
+        default=None,
         help="Host to bind to (default: 0.0.0.0)",
     )
-    parser.add_argument("--port", type=int, default=8222, help="Port to listen on (default: 8222)")
+    parser.add_argument("--port", type=int, default=None, help="Override the INI SFTP port")
     parser.add_argument(
         "--level",
         default="INFO",
@@ -874,8 +882,11 @@ def main() -> None:
     )
 
     args = parser.parse_args()
+    ini = load_config()
+    host = args.host if args.host is not None else ini.get("ztp", "listen_host", fallback="0.0.0.0")
+    port = args.port if args.port is not None else ini.getint("ztp", "sftp_port", fallback=2222)
     restart_on_config_change(shutdown_grace=CONFIG_RESTART_GRACE_SECONDS)
-    start_server(host=args.host, port=args.port, level=args.level)
+    start_server(host=host, port=port, level=args.level)
 
 
 if __name__ == "__main__":
