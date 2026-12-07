@@ -363,12 +363,12 @@ jobs:
           helm dependency build deploy/helm/
       - name: Helm render tests
         run: |
-          # src/tests/helm skips when helm or the vendored chart dependencies
+          # Helm suites skip when helm or the vendored chart dependencies
           # are missing. Both are installed above, so any skip here means the
           # tests silently stopped exercising the chart: fail instead.
           set -euo pipefail
           uv sync --frozen
-          uv run pytest src/tests/helm -v -rs | tee /tmp/nvcm-helm-pytest.log
+          uv run pytest src/tests/helm ci/tests/test_config_store_migrations.py ci/tests/test_helm_hook_order.py -v -rs | tee /tmp/nvcm-helm-pytest.log
           if grep -q '^SKIPPED' /tmp/nvcm-helm-pytest.log; then
             echo "ERROR: Helm render tests were skipped; helm and chart dependencies must be available"
             exit 1
