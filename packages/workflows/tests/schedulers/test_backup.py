@@ -140,6 +140,7 @@ def test_scheduler_preserves_backup_schedule_names_and_cadence() -> None:
     assert BACKUP_SCHEDULE_PREFIX == "backup-"
     assert BackupScheduler.INTERVAL == timedelta(hours=12)
     assert BackupScheduler.JITTER == timedelta(hours=1)
+    assert BackupScheduler.EXECUTION_TIMEOUT == timedelta(minutes=30)
     assert BackupScheduler.RECONCILIATION_INTERVAL_SECONDS == 600
 
 
@@ -152,15 +153,17 @@ def test_device_spec_offsets_the_shared_cadence_by_a_stable_device_hash() -> Non
     )
 
 
-def test_device_offsets_spread_across_the_whole_interval() -> None:
+def test_device_offsets_keep_each_backup_inside_its_interval_window() -> None:
     devices = [str(UUID(int=index)) for index in range(1440)]
-    offsets = [BackupScheduler.spec_for(device).intervals[0].offset for device in devices]
+    offsets = [
+        BackupScheduler.spec_for(device).intervals[0].offset or timedelta(0) for device in devices
+    ]
 
-    hours = {int(offset.total_seconds() // 3600) for offset in offsets if offset is not None}
-    assert hours == set(range(12))
-    assert all(
-        offset is None or timedelta(0) < offset < BackupScheduler.INTERVAL for offset in offsets
-    )
+    # The latest start is offset plus the full jitter; the backup may then run
+    # until its execution timeout, which must still end by the next boundary.
+    latest_end = timedelta(hours=1, minutes=30)
+    assert all(offset + latest_end <= timedelta(hours=12) for offset in offsets)
+    assert {int(offset.total_seconds() // 3600) for offset in offsets} == set(range(11))
 
 
 @pytest.mark.asyncio

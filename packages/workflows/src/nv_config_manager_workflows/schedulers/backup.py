@@ -71,6 +71,7 @@ class BackupScheduler:
     scheduler_identity = "builtin.backup"
     INTERVAL = timedelta(hours=12)
     JITTER = timedelta(hours=1)
+    EXECUTION_TIMEOUT = timedelta(minutes=30)
     RECONCILIATION_INTERVAL_SECONDS = timedelta(minutes=10).seconds
 
     logger = get_logger(__name__, category=LogCategory.TEMPORAL_WORKFLOW)
@@ -79,11 +80,16 @@ class BackupScheduler:
 
     @classmethod
     def spec_for(cls, device_uuid: str) -> ScheduleSpec:
-        """Return the device's backup cadence, offset so devices do not all start together."""
+        """Return the device's backup cadence, offset so devices do not all start together.
+
+        Offsets leave room for the full jitter and execution timeout, so every
+        backup starts and finishes inside its 12-hour UTC window.
+        """
+        offset_range = cls.INTERVAL - cls.JITTER - cls.EXECUTION_TIMEOUT
         # hashlib, not hash(): the offset must be identical in every process.
         digest = hashlib.sha256(device_uuid.encode()).digest()
         offset = timedelta(
-            seconds=int.from_bytes(digest[:8], "big") % int(cls.INTERVAL.total_seconds())
+            seconds=int.from_bytes(digest[:8], "big") % int(offset_range.total_seconds())
         )
         return ScheduleSpec(
             # Temporal omits a zero offset, so describing the schedule returns None.
@@ -161,7 +167,7 @@ class BackupScheduler:
                     ),
                     id=str(uuid4()),
                     task_queue="default-task-queue",
-                    execution_timeout=timedelta(minutes=30),
+                    execution_timeout=self.EXECUTION_TIMEOUT,
                     typed_search_attributes=typed_search_attributes,
                 ),
                 spec=self.spec_for(device_uuid),
