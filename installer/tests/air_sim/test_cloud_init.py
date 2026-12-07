@@ -104,6 +104,12 @@ def test_dual_stack_bootstrap_configures_kind_pool_and_host_ipv6():
     assert 'ip addr flush dev "$INT_IFACE"' not in script
     assert "docker network create --driver bridge --ipv6" in script
     assert "fd00:6e76:636d:18::ff00/120" in script
+    assert "ip -6 route replace fd00:6e76:636d::/48 via fd00:6e76:636d:18::1" in script
+    assert "neighbor fd00:6e76:636d:1::1 activate" in script
+    assert "redistribute kernel route-map RM-EXPORT-V6" in script
+    assert "match ipv6 address prefix-list PL-METALLB-V6" in script
+    assert "__IPV6_" not in script
+    subprocess.run(["bash", "-n"], input=script, text=True, check=True)
     netplan = yaml.safe_load(files["/etc/netplan/99-air-config.yaml"]["content"])
     assert "fd00:6e76:636d:1::2/64" in netplan["network"]["ethernets"]["eth1-internal"]["addresses"]
 

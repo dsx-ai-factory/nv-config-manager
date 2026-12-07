@@ -104,6 +104,12 @@
               "address": "10.120.1.1/24",
               "mask_length": 24,
               "ip_version": 4
+            },
+            {
+              "address": "fd00:6e76:636d:2::1/64",
+              "mask_length": 64,
+              "ip_version": 6,
+              "dhcp_disabled": true
             }
           ]
         },

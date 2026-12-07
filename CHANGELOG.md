@@ -17,10 +17,6 @@ The promotion workflow extracts GitHub release notes from that commit.
   DHCP remains IPv4-only as of Cumulus 5.19; DHCPv6 address allocation outside
   bringup is supported through the NVUE client. Device DHCPv6 option templates
   use `dhcp.options.ipv6`, independently of legacy IPv4 options.
-- Air cloud-init templates are isolated per simulation and marked by creator.
-  On later lab launches, cleanup removes that creator's marked templates after
-  Air confirms their simulation is gone. Unmarked, shared, and live templates
-  are preserved; cleanup failures do not block the new launch.
 
 - Added opt-in RuntimeClass selection for chart-owned application Deployments
   and hook Jobs through `global.runtimeClassName` and per-component
@@ -54,7 +50,8 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 - The built-in Air trial and SuperPOD demos now include IPv6 management IPAM
   data, primary IPv6 assignments, and DUID templates through their normal topology
-  job. Both presets enable IPv6 services by default. CI uses the same data path;
+  job. Both presets enable IPv6 services by default, including management gateways,
+  IPv6 BGP service routes, and Kind return routes. CI uses the same data path;
   the separate IPv6 lab directory and post-deployment seed scripts are removed.
 
 - DHCPv6 startup, DHCP/ZTP listeners, bootstrap Kea endpoints, reconciliation

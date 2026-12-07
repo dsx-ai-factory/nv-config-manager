@@ -16,7 +16,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import ipaddress
 import json
 import logging
@@ -37,7 +36,6 @@ from uuid import uuid4
 
 from air_sdk import AirApi
 from air_sdk.endpoints.user_configs import UserConfig as UserConfigModel
-from air_sdk.exceptions import AirError
 
 from nv_config_manager_installer.air_sim.constants import (
     AGGRESSIVE_DHCLIENT_CONF,
@@ -193,10 +191,6 @@ class AirSimulationManager:
             name=name,
         )
 
-        # Imported simulations belong to the authenticated caller. Remember that
-        # provenance; attaching to a pre-existing shared lab cannot establish it.
-        owners = getattr(self, "_created_simulation_owners", {})
-        self._created_simulation_owners = owners | {str(simulation.id): simulation.creator}
         LOG.info(f"Created simulation: {simulation.id}")
         return simulation.id
 
@@ -262,50 +256,6 @@ class AirSimulationManager:
     # Cloud-init UserConfig attach / cleanup
     # ------------------------------------------------------------------
 
-    def _cleanup_orphaned_cloud_init(self, simulation_id: str, owner_prefix: str) -> None:
-        """Best-effort cleanup, once per launch, of this creator's marked configs.
-
-        Air can hide another user's simulation behind a 404, so names without
-        this creator's marker must never be treated as orphaned. Shared legacy
-        configs remain available for explicit cleanup by their owner.
-        """
-        cleaned: set[str] = getattr(self, "_cloud_init_cleanup_done_for", set())
-        if simulation_id in cleaned:
-            return
-        self._cloud_init_cleanup_done_for = cleaned | {simulation_id}
-        try:
-            configs = list(self.client.user_configs.list())
-        except Exception as exc:
-            LOG.warning("Skipping cloud-init cleanup: %s", type(exc).__name__)
-            return
-        for cfg in configs:
-            try:
-                # The SDK annotates this runtime class constant as instance-only.
-                if cfg.kind != UserConfigModel.KIND_CLOUD_INIT_USER_DATA:  # type: ignore[misc]
-                    continue
-                match = re.fullmatch(
-                    re.escape(owner_prefix)
-                    + r".+-([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})-cloud-init",
-                    cfg.name,
-                )
-                if not match or match.group(1) == simulation_id:
-                    continue
-                try:
-                    self.client.simulations.get(match.group(1))
-                except AirError as exc:
-                    if exc.status_code != 404:
-                        raise
-                    try:
-                        self.client.user_configs.delete(cfg.id)
-                    except AirError as delete_exc:
-                        if delete_exc.status_code != 404:
-                            raise
-                    LOG.info("Removed orphaned simulation-scoped UserConfig %s", cfg.id)
-            except Exception as exc:
-                LOG.warning(
-                    "Preserving cloud-init config after cleanup failure: %s", type(exc).__name__
-                )
-
     def attach_cloud_init(
         self,
         simulation_id: str,
@@ -314,7 +264,7 @@ class AirSimulationManager:
     ) -> None:
         """Create a cloud-init UserConfig and attach it to a node.
 
-        Uses a simulation-scoped deterministic name so that repeated runs reuse
+        Uses a fixed, deterministic name so that repeated runs reuse
         the same UserConfig rather than creating orphans.  Must be
         called *before* the simulation is started so that cloud-init
         runs on first boot.
@@ -337,14 +287,7 @@ class AirSimulationManager:
         if not target_node:
             raise ValueError(f"Node '{node_name}' not found in simulation {simulation_id}")
 
-        creator = self.client.simulations.get(simulation_id).creator
-        if not isinstance(creator, str) or not creator:
-            raise ValueError("Air simulation creator is required for private cloud-init ownership")
-        owner = hashlib.sha256(creator.encode()).hexdigest()[:16]
-        owner_prefix = f"nvcm-{owner}-"
-        if getattr(self, "_created_simulation_owners", {}).get(simulation_id) == creator:
-            self._cleanup_orphaned_cloud_init(simulation_id, owner_prefix)
-        config_name = f"{owner_prefix}{node_name}-{simulation_id}-cloud-init"
+        config_name = f"{node_name}-cloud-init"
 
         user_config = None
         for cfg in self.client.user_configs.list():
@@ -2736,26 +2679,5 @@ echo "  Password: {secrets["nautobot_password"]}"
             simulation_id: ID of the simulation to delete
         """
         LOG.info(f"Deleting simulation {simulation_id}...")
-        # UserConfigs are independent organization-level objects. Keep legacy
-        # shared templates and other simulations' credentials intact.
-        suffix = f"-{simulation_id}-cloud-init"
-        try:
-            configs = [
-                cfg
-                for cfg in self.client.user_configs.list()
-                if getattr(cfg, "name", "").endswith(suffix)
-            ]
-        except Exception as exc:
-            # Cleanup must not make simulation deletion depend on this endpoint.
-            LOG.warning(
-                "Could not list scoped UserConfigs; proceeding with simulation deletion: %s", exc
-            )
-            configs = []
         self.client.simulations.delete(simulation_id)
-        for cfg in configs:
-            try:
-                self.client.user_configs.delete(cfg.id)
-                LOG.info("Deleted simulation-scoped UserConfig %s", cfg.id)
-            except Exception as exc:
-                LOG.warning("Could not delete simulation-scoped UserConfig %s: %s", cfg.id, exc)
-        LOG.info("Simulation deleted; scoped cloud-init cleanup attempted")
+        LOG.info("Simulation deleted")

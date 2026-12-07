@@ -21,7 +21,9 @@ data. CI's full SuperPOD blueprint uses the same design path; there is no
 separate IPv6 fixture directory or post-deployment seed command.
 
 The installer renders DHCPv6 and IPv6 ZTP settings into the shared INI and creates
-separate IPv6 device Services. IPv4 remains the factory Cumulus ZTP path. Demo
+separate IPv6 device Services. The normal demo data also models IPv6 OOB links
+and management gateways; BGP exchanges the IPv6 service VIP routes, and cloud-init
+installs the Kind return routes. IPv4 remains the factory Cumulus ZTP path. Demo
 DUIDs describe the synthetic data; use a client's actual DUID when validating
 native DHCPv6 allocation with that client.
 

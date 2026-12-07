@@ -67,6 +67,11 @@ def test_topology_loads_ipv6_ipam_and_primary_addresses(
     context._load_aggregate_prefixes()
     context._load_prefixes()
     context._assign_ip_address_parent_prefixes()
+    context._load_prefix_gateway_relationships()
+    assert all(
+        ipaddress.ip_address(relationship["gateway"]).version == 4
+        for relationship in context.json["prefix_gateway_relationships"]
+    )
     dhcp_prefixes = {p["prefix"] for p in context.json["prefixes"] if "dhcp-subnet" in p["tags"]}
     seen_addresses = set()
     cumulus = [
@@ -92,7 +97,16 @@ def test_topology_loads_ipv6_ipam_and_primary_addresses(
             global_defaults={"namespace": "Global", "ip_address_status": "Active"},
         )
     )["ip_addresses"]
+    routing_only = {
+        ip["address"]
+        for device in context.json["devices"]
+        for interface in device["interfaces"]
+        for ip in interface.get("ip_addresses", [])
+        if ip.get("dhcp_disabled")
+    }
     for address in addresses:
+        if address["!create_or_update:address"] in routing_only:
+            assert "tags" not in address
         if (
             ":" in address["!create_or_update:address"]
             and ipaddress.ip_interface(address["!create_or_update:address"]).ip in seen_addresses

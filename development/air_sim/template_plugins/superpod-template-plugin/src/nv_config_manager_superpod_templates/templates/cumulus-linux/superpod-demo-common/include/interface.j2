@@ -111,6 +111,11 @@
           address:
             {{ vlan.primary_ipv4 }}: {}
 {% endif %}
+{% if vlan.primary_ipv6 %}
+        ipv6:
+          address:
+            {{ vlan.primary_ipv6 }}: {}
+{% endif %}
 {% if vlan.vrf != "default" %}
         vrf: {{ vlan.vrf }}
 {% endif %}

@@ -94,6 +94,12 @@
               "address": "10.100.1.1/25",
               "mask_length": 25,
               "ip_version": 4
+            },
+            {
+              "address": "fd00:6e76:636d:2::1/64",
+              "mask_length": 64,
+              "ip_version": 6,
+              "dhcp_disabled": true
             }
           ],
           "description": "OOB management gateway for devices cabled to su01-oob-mleaf01",
@@ -329,6 +335,12 @@
               "address": "10.101.0.0/31",
               "mask_length": 31,
               "ip_version": 4
+            },
+            {
+              "address": "fd00:6e76:636d:4::100/64",
+              "mask_length": 64,
+              "ip_version": 6,
+              "dhcp_disabled": true
             }
           ],
           "description": "su00-oob-spine01:swp1",
@@ -359,6 +371,12 @@
               "address": "10.101.0.2/31",
               "mask_length": 31,
               "ip_version": 4
+            },
+            {
+              "address": "fd00:6e76:636d:5::100/64",
+              "mask_length": 64,
+              "ip_version": 6,
+              "dhcp_disabled": true
             }
           ],
           "description": "su00-oob-spine02:swp1",

@@ -12,6 +12,7 @@
 {% endfor %}
 {% set routed_swp = [] %}
 {% set neighbors = [] %}
+{% set neighbors6 = [] %}
 {% set peer_groups = [] %}
 {% for intf in device_data|interfaces(prefix="swp") %}
 {% if intf.primary_ipv4 %}
@@ -22,6 +23,9 @@
 {% if peer.asn or peer.role == "OOB-Server" %}
 {% set peer_group = peer.peer_group or "FABRIC-PEER" %}
 {% set _ = neighbors.append({"ip": peer.peer_ipv4, "name": peer.name, "asn": peer.asn, "role": peer.role, "peer_group": peer_group}) %}
+{% if intf.primary_ipv6 and peer.peer_ipv6 %}
+{% set _ = neighbors6.append({"ip": peer.peer_ipv6, "name": peer.name, "asn": peer.asn}) %}
+{% endif %}
 {% if peer_group not in peer_groups %}
 {% set _ = peer_groups.append(peer_group) %}
 {% endif %}
@@ -52,6 +56,13 @@
                   connected:
                     state: enabled
                     route-map: REDISTRIBUTE-CONNECTED
+{% if neighbors6 %}
+              ipv6-unicast:
+                state: enabled
+                redistribute:
+                  connected:
+                    state: enabled
+{% endif %}
 {% if spectrumx %}
               l2vpn-evpn:
                 state: enabled
@@ -70,12 +81,27 @@
 {% endif %}
                 type: numbered
 {% endfor %}
+{% for neighbor in neighbors6|sort(attribute="ip") %}
+              {{ neighbor.ip }}:
+                description: {{ neighbor.name }}
+                peer-group: IPV6-MANAGEMENT
+                remote-as: {{ neighbor.asn|asplain if neighbor.asn else 'external' }}
+                type: numbered
+{% endfor %}
 {% endif %}
             path-selection:
               multipath:
                 aspath-ignore: enabled
 {% if peer_groups %}
             peer-group:
+{% if neighbors6 %}
+              IPV6-MANAGEMENT:
+                address-family:
+                  ipv4-unicast:
+                    state: disabled
+                  ipv6-unicast:
+                    state: enabled
+{% endif %}
 {% for peer_group in peer_groups|sort %}
               {{ peer_group }}:
                 address-family:
@@ -123,6 +149,13 @@
               via:
                 {{ eth0.primary_ipv4|gateway }}:
                   type: ipv4-address
+{% if eth0.primary_ipv6 %}
+            '::/0':
+              address-family: ipv6-unicast
+              via:
+                {{ eth0.primary_ipv6|gateway }}:
+                  type: ipv6-address
+{% endif %}
 {% endif %}
 {% if cin_leaf %}
 {% for vrf in device_data|attached_vrfs %}

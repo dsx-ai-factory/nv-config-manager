@@ -22,6 +22,8 @@ from jinja2 import ChoiceLoader, FileSystemLoader
 from nv_config_manager_dcim import (
     DeviceRenderData,
     LocationRenderData,
+    RenderConnectedDevice,
+    RenderConnectedInterface,
     RenderData,
     RenderDeviceIdentity,
     RenderFirmwareData,
@@ -157,3 +159,72 @@ def test_demo_management_interface_renders_its_ipv6_address() -> None:
     )
     rendered = yaml.safe_load(renderer.render(INTERFACE_TEMPLATE, render_data))
     assert rendered["interface"]["eth0"]["ipv6"]["address"] == {"fd00::10/64": {}}
+
+
+def test_air_ipv6_management_renders_gateway_and_bgp_paths() -> None:
+    location = RenderLocation(name="TRIAL01", kind="Site")
+
+    def address(value: str) -> RenderIPAddress:
+        parsed = ipaddress.ip_interface(value)
+        return RenderIPAddress(address=parsed, host=parsed.ip, version=parsed.version)
+
+    render_data = RenderData(
+        device=DeviceRenderData(
+            identity=RenderDeviceIdentity(
+                id="oob",
+                name="oob",
+                platform="Cumulus Linux",
+                role="OOB-MLEAF",
+                model="Cumulus VX",
+                location=location,
+            ),
+            interfaces=(
+                RenderInterface(
+                    name="swp1",
+                    type="1000BASE_T",
+                    enabled=True,
+                    addresses=(address("10.120.0.1/31"), address("fd00:6e76:636d:1::1/64")),
+                    connected_interface=RenderConnectedInterface(
+                        name="eth1",
+                        addresses=(address("10.120.0.0/31"), address("fd00:6e76:636d:1::2/64")),
+                        device=RenderConnectedDevice(
+                            name="server", role="OOB-Server", routing_asn="65000"
+                        ),
+                    ),
+                ),
+                RenderInterface(
+                    name="Vlan100",
+                    type="VIRTUAL",
+                    enabled=True,
+                    untagged_vlan=RenderVlan(vid=100),
+                    addresses=(address("10.120.1.1/24"), address("fd00:6e76:636d:2::1/64")),
+                ),
+                RenderInterface(
+                    name="eth0",
+                    type="1000BASE_T",
+                    enabled=True,
+                    addresses=(address("192.0.2.10/24"), address("fd00:10::10/64")),
+                ),
+            ),
+            firmware=RenderFirmwareData(desired_version="5.16.1"),
+        ),
+        location=LocationRenderData(location=location),
+    )
+    renderer = Renderer(enable_plugins=False)
+    renderer.environment.loader = ChoiceLoader(
+        [FileSystemLoader(PLUGIN_TEMPLATE_ROOT), renderer.environment.loader]
+    )
+    config = yaml.safe_load(
+        renderer.render("cumulus-linux/superpod-demo-common/include/vrf.j2", render_data)
+    )["vrf"]
+    bgp = config["default"]["router"]["bgp"]
+    assert bgp["address-family"]["ipv6-unicast"]["redistribute"]["connected"]["state"] == "enabled"
+    assert bgp["neighbor"]["fd00:6e76:636d:1::2"]["peer-group"] == "IPV6-MANAGEMENT"
+    assert (
+        bgp["peer-group"]["IPV6-MANAGEMENT"]["address-family"]["ipv6-unicast"]["state"] == "enabled"
+    )
+    assert config["mgmt"]["router"]["static"]["::/0"]["via"] == {
+        "fd00:10::1": {"type": "ipv6-address"}
+    }
+    interfaces = yaml.safe_load(renderer.render(INTERFACE_TEMPLATE, render_data))["interface"]
+    assert interfaces["Vlan100"]["ipv6"]["address"] == {"fd00:6e76:636d:2::1/64": {}}

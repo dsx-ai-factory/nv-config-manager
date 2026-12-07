@@ -17,7 +17,9 @@ ip_addresses:
     {% set is_smn = device.role is defined and device.role and device.role.name.startswith('SMN') %}
     {% set is_dhcp_pool = intf.dhcp_pool | default(false) %}
     {% set is_dhcp_reserve = intf.dhcp_reserve | default(false) %}
-    {% if ip.dhcp_reserve | default(false) %}
+    {% if ip.dhcp_disabled | default(false) %}
+    {# Routing-only addresses must not inherit interface DHCP allocation tags. #}
+    {% elif ip.dhcp_reserve | default(false) %}
     tags:
       - "!get:name": dhcp-reserve
     {% elif is_dhcp_pool %}

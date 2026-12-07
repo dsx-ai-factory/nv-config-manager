@@ -131,6 +131,12 @@
               "address": "10.101.0.7/31",
               "mask_length": 31,
               "ip_version": 4
+            },
+            {
+              "address": "fd00:6e76:636d:1000::1/127",
+              "mask_length": 127,
+              "ip_version": 6,
+              "dhcp_disabled": true
             }
           ],
           "description": "su01-oob-mleaf02:swp50",
@@ -161,6 +167,12 @@
               "address": "10.101.0.11/31",
               "mask_length": 31,
               "ip_version": 4
+            },
+            {
+              "address": "fd00:6e76:636d:1001::1/127",
+              "mask_length": 127,
+              "ip_version": 6,
+              "dhcp_disabled": true
             }
           ],
           "description": "su01-oob-hleaf01:swp50",
@@ -191,6 +203,12 @@
               "address": "10.101.0.15/31",
               "mask_length": 31,
               "ip_version": 4
+            },
+            {
+              "address": "fd00:6e76:636d:1002::1/127",
+              "mask_length": 127,
+              "ip_version": 6,
+              "dhcp_disabled": true
             }
           ],
           "description": "su01-oob-hleaf02:swp50",

@@ -16,7 +16,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import shlex
 import signal
@@ -27,8 +26,6 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock
 
 import pytest
-import requests
-from air_sdk.exceptions import AirError
 
 import nv_config_manager_installer.air_sim.sim_manager as sim_manager_module
 from nv_config_manager_installer.air_sim.models import NVCMServerConfig
@@ -657,151 +654,48 @@ def test_temporal_rollout_deadline_is_independent_of_retry_delay(monkeypatch, ro
     assert sleeps == [2]
 
 
-def test_cloud_init_does_not_update_a_shared_legacy_object():
+def test_cloud_init_reuses_one_global_node_config_across_simulations():
     manager = AirSimulationManager.__new__(AirSimulationManager)
     manager.client = MagicMock()
     manager.org_id = "test-org"
-    node = MagicMock()
-    node.name = "oob-mgmt-server"
-    legacy = MagicMock()
-    legacy.name = "oob-mgmt-server-cloud-init"
+    node = SimpleNamespace(name="oob-mgmt-server", set_cloud_init_assignment=Mock())
+    shared = SimpleNamespace(name="oob-mgmt-server-cloud-init", id="shared", update=Mock())
     manager.client.nodes.list.return_value = [node]
-    manager.client.user_configs.list.return_value = [legacy]
-    manager.client.user_configs.create.return_value = SimpleNamespace(id="private-config")
-    manager.client.simulations.get.return_value = SimpleNamespace(creator="test-owner")
-    manager.attach_cloud_init("simulation-id", node.name, "#cloud-config")
-    legacy.update.assert_not_called()
-    assert (
-        manager.client.user_configs.create.call_args.kwargs["name"]
-        == f"nvcm-{hashlib.sha256(b'test-owner').hexdigest()[:16]}-oob-mgmt-server-simulation-id-cloud-init"
-    )
-    node.set_cloud_init_assignment.assert_called_once_with({"user_data": "private-config"})
-
-
-def test_delete_simulation_removes_only_its_scoped_cloud_init():
-    manager = AirSimulationManager.__new__(AirSimulationManager)
-    manager.client = MagicMock()
-    owned = SimpleNamespace(id="owned", name="oob-mgmt-server-sim-one-cloud-init")
-    legacy = SimpleNamespace(id="legacy", name="oob-mgmt-server-cloud-init")
-    other = SimpleNamespace(id="other", name="oob-mgmt-server-sim-two-cloud-init")
-    manager.client.user_configs.list.return_value = [owned, legacy, other]
-    manager.delete_simulation("sim-one")
-    manager.client.simulations.delete.assert_called_once_with("sim-one")
-    manager.client.user_configs.delete.assert_called_once_with("owned")
-
-
-def test_failed_simulation_delete_preserves_cloud_init():
-    manager = AirSimulationManager.__new__(AirSimulationManager)
-    manager.client = MagicMock()
-    manager.client.user_configs.list.return_value = [
-        SimpleNamespace(id="owned", name="oob-mgmt-server-sim-one-cloud-init")
+    manager.client.user_configs.list.return_value = [shared]
+    manager.attach_cloud_init("first-simulation", node.name, "#first")
+    manager.attach_cloud_init("second-simulation", node.name, "#second")
+    assert [call.kwargs["content"] for call in shared.update.call_args_list] == [
+        "#first",
+        "#second",
     ]
-    manager.client.simulations.delete.side_effect = RuntimeError("Air unavailable")
-    with pytest.raises(RuntimeError, match="Air unavailable"):
-        manager.delete_simulation("sim-one")
+    assert all(
+        call.args == ({"user_data": "shared"},)
+        for call in node.set_cloud_init_assignment.call_args_list
+    )
+    assert node.set_cloud_init_assignment.call_count == 2
+    manager.client.user_configs.create.assert_not_called()
     manager.client.user_configs.delete.assert_not_called()
 
 
-@pytest.mark.parametrize(
-    "failure",
-    [
-        "gone",
-        "forbidden",
-        "unavailable",
-        "network",
-        "delete-race",
-        "delete-denied",
-        "list-error",
-        "not-created",
-    ],
-)
-def test_new_lab_cleanup_is_owned_and_best_effort(failure):
+def test_cloud_init_creates_global_node_config_when_missing():
     manager = AirSimulationManager.__new__(AirSimulationManager)
     manager.client = MagicMock()
     manager.org_id = "test-org"
-    gone = "11111111-1111-1111-1111-111111111111"
-    current = "22222222-2222-2222-2222-222222222222"
-    if failure != "not-created":
-        manager._created_simulation_owners = {current: "test-owner"}
-    owner_prefix = f"nvcm-{hashlib.sha256(b'test-owner').hexdigest()[:16]}-"
     node = SimpleNamespace(name="oob-mgmt-server", set_cloud_init_assignment=Mock())
     manager.client.nodes.list.return_value = [node]
-    orphan = SimpleNamespace(
-        id="orphan",
-        kind="cloud-init-user-data",
-        name=f"{owner_prefix}oob-mgmt-server-{gone}-cloud-init",
+    manager.client.user_configs.list.return_value = []
+    manager.client.user_configs.create.return_value = SimpleNamespace(id="shared")
+    manager.attach_cloud_init("simulation", node.name, "#cloud-config")
+    assert (
+        manager.client.user_configs.create.call_args.kwargs["name"] == "oob-mgmt-server-cloud-init"
     )
-    live = SimpleNamespace(
-        id="live",
-        kind="cloud-init-user-data",
-        name=f"{owner_prefix}oob-mgmt-server-{current}-cloud-init",
-        update=Mock(),
-    )
-    shared = SimpleNamespace(
-        id="shared", kind="cloud-init-user-data", name="oob-mgmt-server-cloud-init"
-    )
-    other_owner = SimpleNamespace(
-        id="other",
-        kind="cloud-init-user-data",
-        name=f"nvcm-OTHER-oob-mgmt-server-{gone}-cloud-init",
-    )
-    unmarked = SimpleNamespace(
-        id="unmarked", kind="cloud-init-user-data", name=f"oob-mgmt-server-{gone}-cloud-init"
-    )
-    configs = [orphan, live, shared, other_owner, unmarked]
-    manager.client.user_configs.list.return_value = configs
-    if failure == "list-error":
-        manager.client.user_configs.list.side_effect = [
-            requests.ConnectionError(),
-            configs,
-            configs,
-        ]
-
-    def get_simulation(pk):
-        if pk == current:
-            return SimpleNamespace(creator="test-owner")
-        assert pk == gone
-        if failure == "network":
-            raise requests.ConnectionError()
-        status = {"forbidden": 403, "unavailable": 503}.get(failure, 404)
-        raise AirError("lookup", status_code=status)
-
-    manager.client.simulations.get.side_effect = get_simulation
-    if failure in ("delete-race", "delete-denied"):
-        manager.client.user_configs.delete.side_effect = AirError(
-            "delete", status_code=404 if failure == "delete-race" else 403
-        )
-    manager.attach_cloud_init(current, node.name, "#cloud-config")
-    # A second fixture host attachment must not repeat the global cleanup.
-    manager.attach_cloud_init(current, node.name, "#cloud-config")
-    if failure in ("gone", "delete-race", "delete-denied"):
-        manager.client.user_configs.delete.assert_called_once_with("orphan")
-    else:
-        manager.client.user_configs.delete.assert_not_called()
-    assert live.update.call_count == 2
-    assert node.set_cloud_init_assignment.call_count == 2
-    assert manager.client.user_configs.list.call_count == (2 if failure == "not-created" else 3)
+    node.set_cloud_init_assignment.assert_called_once_with({"user_data": "shared"})
 
 
-def test_simulation_deletion_survives_userconfig_listing_failure():
+def test_simulation_deletion_preserves_shared_cloud_init():
     manager = AirSimulationManager.__new__(AirSimulationManager)
     manager.client = MagicMock()
-    manager.client.user_configs.list.side_effect = RuntimeError("listing unavailable")
-    manager.delete_simulation("owned-sim")
-    manager.client.simulations.delete.assert_called_once_with("owned-sim")
+    manager.delete_simulation("simulation")
+    manager.client.simulations.delete.assert_called_once_with("simulation")
+    manager.client.user_configs.list.assert_not_called()
     manager.client.user_configs.delete.assert_not_called()
-
-
-def test_simulation_cleanup_continues_after_one_userconfig_delete_failure():
-    manager = AirSimulationManager.__new__(AirSimulationManager)
-    manager.client = MagicMock()
-    manager.client.user_configs.list.return_value = [
-        SimpleNamespace(id=name, name=f"{name}-owned-sim-cloud-init")
-        for name in ("first", "second")
-    ]
-    manager.client.user_configs.delete.side_effect = [RuntimeError("cleanup unavailable"), None]
-    manager.delete_simulation("owned-sim")
-    assert [c.args[0] for c in manager.client.user_configs.delete.call_args_list] == [
-        "first",
-        "second",
-    ]

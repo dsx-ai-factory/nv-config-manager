@@ -332,6 +332,7 @@ _SETUP_SCRIPT_TEMPLATE = textwrap.dedent("""\
     ip route add "$FRR_METALLB_PREFIX" dev "br-${BRIDGE_ID}" \\
         2>/dev/null || true
 
+    __IPV6_ROUTES__
     cat > /etc/frr/frr.conf << FRREOF
     frr version 10
     frr defaults traditional
@@ -346,6 +347,7 @@ _SETUP_SCRIPT_TEMPLATE = textwrap.dedent("""\
      match ip address prefix-list PL-METALLB
     route-map RM-EXPORT deny 9999
     !
+    __IPV6_FRR_POLICY__
     router bgp ${BGP_ASN}
      bgp router-id __ZTP_URL_HOST__
      no bgp ebgp-requires-policy
@@ -355,6 +357,7 @@ _SETUP_SCRIPT_TEMPLATE = textwrap.dedent("""\
       redistribute kernel route-map RM-EXPORT
       neighbor ${OOB_SWITCH_GW} route-map RM-EXPORT out
      exit-address-family
+    __IPV6_FRR_PEER__
     !
     FRREOF
 
@@ -472,6 +475,7 @@ def generate_setup_script(
     relay_return_networks: str,
     bgp_asn: str,
     clone_repository: bool = True,
+    ipv6_enabled: bool = False,
 ) -> str:
     """Build the full OOB-server setup bash script from the template.
 
@@ -519,6 +523,38 @@ def generate_setup_script(
         clone_lines = tokenless_clone
 
     script = _SETUP_SCRIPT_TEMPLATE
+    ipv6_parts = {
+        "__IPV6_ROUTES__": "\n".join(
+            [
+                'ip -6 route replace fd00:6e76:636d:18::ff00/120 dev "br-${BRIDGE_ID}"',
+                "for kind_node in $(kind get nodes --name nvcm); do",
+                '    docker exec "$kind_node" ip -6 route replace fd00:6e76:636d::/48 via fd00:6e76:636d:18::1',
+                "done",
+            ]
+        ),
+        "__IPV6_FRR_POLICY__": "\n".join(
+            [
+                "ipv6 prefix-list PL-METALLB-V6 seq 10 permit fd00:6e76:636d:18::ff00/120",
+                "ipv6 prefix-list PL-METALLB-V6 seq 9999 deny any",
+                "route-map RM-EXPORT-V6 permit 10",
+                " match ipv6 address prefix-list PL-METALLB-V6",
+                "route-map RM-EXPORT-V6 deny 9999",
+                "!",
+            ]
+        ),
+        "__IPV6_FRR_PEER__": "\n".join(
+            [
+                " neighbor fd00:6e76:636d:1::1 remote-as external",
+                " address-family ipv6 unicast",
+                "  redistribute kernel route-map RM-EXPORT-V6",
+                "  neighbor fd00:6e76:636d:1::1 activate",
+                "  neighbor fd00:6e76:636d:1::1 route-map RM-EXPORT-V6 out",
+                " exit-address-family",
+            ]
+        ),
+    }
+    for marker, content in ipv6_parts.items():
+        script = script.replace(marker + "\n", content + "\n" if ipv6_enabled else "")
     script = script.replace("__GIT_TOKEN_FILE__", shlex.quote(GIT_TOKEN_FILE))
     script = script.replace("__DEPLOY_SIZE__", shlex.quote(deploy_size))
     script = script.replace("__INTERNAL_IP__", shlex.quote(internal_ip))
@@ -618,6 +654,7 @@ def generate_server_cloud_init(
             relay_return_networks=relay_return_networks,
             bgp_asn=bgp_asn,
             clone_repository=not local_config_manager_repo,
+            ipv6_enabled=ipv6_enabled,
         )
         kind_config = generate_kind_config(deploy_size, ipv6_enabled=ipv6_enabled)
         if ipv6_enabled:
