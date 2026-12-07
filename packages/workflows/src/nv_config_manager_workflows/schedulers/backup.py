@@ -19,16 +19,17 @@ from collections.abc import Sequence
 from datetime import timedelta
 from uuid import uuid4
 
+from google.protobuf.duration_pb2 import Duration
 from nv_config_manager_dcim import DCIMError
 from nv_config_manager_logging import LogCategory, get_logger
+from temporalio.api.schedule import v1 as schedule_pb
+from temporalio.api.workflowservice import v1 as workflowservice_pb
 from temporalio.client import (
     Client,
     Schedule,
     ScheduleActionStartWorkflow,
     ScheduleIntervalSpec,
     ScheduleSpec,
-    ScheduleUpdate,
-    ScheduleUpdateInput,
 )
 from temporalio.common import (
     SearchAttributeKey,
@@ -56,6 +57,12 @@ from nv_config_manager_workflows.workflows.backup import (
 )
 
 SCHEDULER_USER = "nv-config-manager-temporal"
+
+
+def _duration(value: timedelta) -> Duration:
+    duration = Duration()
+    duration.FromTimedelta(value)
+    return duration
 
 
 class BackupScheduler:
@@ -163,23 +170,42 @@ class BackupScheduler:
 
     async def realign_device(self, device_uuid: str, temporal_client: Client) -> bool:
         """Move one existing backup schedule to the device's spec, returning whether it changed."""
+        schedule_id = f"{BACKUP_SCHEDULE_PREFIX}{device_uuid}"
         spec = self.spec_for(device_uuid)
-        changed = False
+        description = await temporal_client.get_schedule_handle(schedule_id).describe()
+        current = description.schedule.spec
+        if current.intervals == spec.intervals and current.jitter == spec.jitter:
+            return False
 
-        def realign(update_input: ScheduleUpdateInput) -> ScheduleUpdate | None:
-            nonlocal changed
-            schedule = update_input.description.schedule
-            changed = (
-                schedule.spec.intervals != spec.intervals or schedule.spec.jitter != spec.jitter
+        (interval,) = spec.intervals
+        schedule = schedule_pb.Schedule()
+        schedule.CopyFrom(description.raw_description.schedule)
+        schedule.spec.CopyFrom(
+            schedule_pb.ScheduleSpec(
+                interval=[
+                    schedule_pb.IntervalSpec(
+                        interval=_duration(interval.every),
+                        phase=_duration(interval.offset) if interval.offset else None,
+                    )
+                ],
+                jitter=_duration(self.JITTER),
             )
-            if not changed:
-                return None
-            schedule.spec = spec
-            return ScheduleUpdate(schedule=schedule)
-
-        handle = temporal_client.get_schedule_handle(f"{BACKUP_SCHEDULE_PREFIX}{device_uuid}")
-        await handle.update(realign)
-        return changed
+        )
+        # ScheduleHandle.update sends no conflict token, so it would overwrite a
+        # pause or other change accepted after the describe. With the token,
+        # Temporal drops a conflicting update and the schedule keeps its old
+        # spec until the next startup.
+        await temporal_client.workflow_service.update_schedule(
+            workflowservice_pb.UpdateScheduleRequest(
+                namespace=temporal_client.namespace,
+                schedule_id=schedule_id,
+                schedule=schedule,
+                conflict_token=description.raw_description.conflict_token,
+                identity=temporal_client.identity,
+                request_id=str(uuid4()),
+            )
+        )
+        return True
 
     async def realign_schedules(self, devices: set[str], temporal_client: Client) -> None:
         """Move existing backup schedules created with an older spec to their device spec."""
