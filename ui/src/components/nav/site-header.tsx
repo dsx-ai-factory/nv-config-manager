@@ -233,7 +233,7 @@ const UserRolesMenu = () => {
 export function SiteHeader() {
   return (
     <header className="bg-surface-navigation sticky top-0 z-40 w-full border-b border-base">
-      <div className="container grid min-h-16 grid-cols-[minmax(0,1fr)_auto] items-center gap-density-md py-density-md sm:flex sm:h-16 sm:justify-between sm:py-0">
+      <div className="mx-auto grid h-16 w-full max-w-[1400px] grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 px-8 sm:flex sm:justify-between sm:gap-x-0">
         <MainNav items={siteConfig.mainNav} />
         <div className="col-start-2 row-start-1 flex shrink-0 items-center justify-end">
           <nav className="flex items-center gap-density-xs">

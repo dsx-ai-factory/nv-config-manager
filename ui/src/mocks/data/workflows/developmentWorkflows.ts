@@ -1,0 +1,67 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import { ALL_WORKFLOW_DATA } from "./index";
+
+type WorkflowSummary = (typeof ALL_WORKFLOW_DATA.workflows)[number];
+
+const developmentWorkflowCount = 200;
+const firstDevelopmentStart = Date.UTC(2025, 2, 18, 8);
+const sites = ["PDX01", "RNO1", "SJC01"];
+const users = ["dev-operator", "dev-automation", "dev-reviewer", "dev-admin"];
+const states = [
+  { status: "COMPLETED", pendingApproval: false },
+  { status: "RUNNING", pendingApproval: false },
+  { status: "FAILED", pendingApproval: false },
+  { status: "RUNNING", pendingApproval: true },
+  { status: "TERMINATED", pendingApproval: false },
+  { status: "NOT_STARTED", pendingApproval: false },
+];
+
+const additionalWorkflows = Array.from(
+  { length: Math.max(0, developmentWorkflowCount - ALL_WORKFLOW_DATA.workflows.length) },
+  (_, index): WorkflowSummary => {
+    const template = ALL_WORKFLOW_DATA.workflows[index % ALL_WORKFLOW_DATA.workflows.length];
+    const { status, pendingApproval } = states[index % states.length];
+    const serial = String(index + 1).padStart(4, "0");
+    const id = `dev-table-workflow-${serial}`;
+    const site = sites[index % sites.length];
+    const user = users[index % users.length];
+    const isInfiniBand = /^(Infiniband|IB)/.test(template.workflow_type);
+    const role = isInfiniBand ? "ib-leaf" : index % 2 === 0 ? "cin-leaf" : "cin-spine";
+    const startedAt = firstDevelopmentStart + index * 30 * 60_000;
+    const terminal = status === "COMPLETED" || status === "FAILED" || status === "TERMINATED";
+    const failedStage = status === "FAILED";
+
+    return {
+      ...template,
+      id,
+      started_by: user,
+      start_time: new Date(startedAt).toISOString(),
+      close_time: terminal ? new Date(startedAt + (3 + index % 18) * 60_000).toISOString() : null,
+      status,
+      pending_approval: pendingApproval,
+      failed_stage: failedStage,
+      search_attributes: {
+        ...template.search_attributes,
+        Site: [site],
+        DeviceID: [`00000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`],
+        DeviceName: [`DEV-${site}-${isInfiniBand ? "IB" : "SW"}-${serial}`],
+        DeviceRole: [role],
+        DevicePlatform: [isInfiniBand ? "mlnx-os" : "cumulus-linux"],
+        User: [user],
+        PendingApproval: [pendingApproval],
+        FailedStage: [failedStage],
+      },
+      href: `https://temporal-ui.example.com/namespaces/default/workflows/${id}`,
+    };
+  }
+);
+
+// Keep expanded data out of the shared fixture exports used by Playwright tests.
+export const DEVELOPMENT_WORKFLOWS: WorkflowSummary[] = [
+  ...ALL_WORKFLOW_DATA.workflows,
+  ...additionalWorkflows,
+];

@@ -18,6 +18,8 @@
 
 import * as React from "react";
 import { DataTable } from "@/components/data-table/data-table";
+import { PageContainer } from "@/components/layout/page-container";
+import { PageHeader } from "@/components/layout/page-header";
 import { getWorkflowColumns } from "./columns";
 import type { WorkflowCatalogEntry } from "@/types/workflow-catalog.types";
 
@@ -36,12 +38,10 @@ const WorkflowTable: React.FC<WorkflowTableProps> = ({
   );
 
   return (
-    <div className="w-full px-8 py-6" key={title}>
-      <div className="mb-4 flex flex-row items-center justify-between">
-        <h1 className="mr-4 text-display-lg">{title}</h1>
-      </div>
+    <PageContainer key={title}>
+      <PageHeader title={title} className="mb-8" headingClassName="mr-4" />
       <DataTable columns={workflowColumns} />
-    </div>
+    </PageContainer>
   );
 };
 

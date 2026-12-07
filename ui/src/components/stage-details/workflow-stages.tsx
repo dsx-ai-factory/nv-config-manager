@@ -420,11 +420,11 @@ export const WorkflowClientComponent: React.FC<
       <ResizablePanelGroup className="h-full" direction="horizontal">
         <ResizablePanel defaultSize={25} className="flex flex-col">
           <div className="my-density-lg flex min-w-0 shrink-0 flex-col items-center px-density-xs">
-            <h1 className="max-w-full text-center text-title-xs [overflow-wrap:anywhere] sm:text-title-sm lg:text-display-lg">
+            <h1 className="max-w-full text-center text-title-xs leading-8 [overflow-wrap:anywhere] sm:text-title-sm sm:leading-8 lg:text-title-md lg:leading-8">
               Workflow Details
             </h1>
             {workflow.workflow_type && (
-              <h2 className="max-w-full text-center text-body-semibold-sm text-secondary [overflow-wrap:anywhere] sm:text-title-sm lg:text-title-md">
+              <h2 className="max-w-full text-center text-body-regular-sm leading-7 text-secondary [overflow-wrap:anywhere] sm:text-body-regular-xl sm:leading-7">
                 {workflow.workflow_type}
               </h2>
             )}
@@ -476,11 +476,11 @@ export const WorkflowClientComponent: React.FC<
           <div className="flex h-full w-full min-w-0 items-center justify-center p-density-md sm:p-density-2xl">
             {stage ? (
               <Card
-                className="h-full w-full min-w-0 justify-center overflow-auto"
+                className="h-full w-full min-h-0 min-w-0 justify-start overflow-auto"
                 key={stage.name}
               >
-                <CardHeader className="p-density-lg sm:p-density-2xl">
-                  <CardTitle className="[overflow-wrap:anywhere]">{stage.description}</CardTitle>
+                <CardHeader className="p-6">
+                  <CardTitle className="leading-6 [overflow-wrap:anywhere]">{stage.description}</CardTitle>
                   <div className="flex flex-wrap gap-density-md">
                     <Badge
                       className={handleBadgeClassName(
@@ -495,9 +495,9 @@ export const WorkflowClientComponent: React.FC<
                       )}
                   </div>
                 </CardHeader>
-                <CardContent className="min-w-0 px-density-lg sm:px-density-2xl">
+                <CardContent className="min-w-0 px-6 text-body-regular-lg">
                   <>
-                    <span className="text-body-bold-md">Description:</span>
+                    <span className="text-body-bold-lg">Description:</span>
                     <span className="ml-2">{stage.description}</span>
                   </>
                   <Accordion type="multiple" defaultValue={["item-2"]}>
@@ -544,7 +544,7 @@ export const WorkflowClientComponent: React.FC<
                     </AccordionItem>
                   </Accordion>
                 </CardContent>
-                <CardFooter className="px-density-lg sm:px-density-2xl">
+                <CardFooter className="px-6">
                   {handleStageFooterButtons(
                     stage.state as StateHistory["state"]
                   )}

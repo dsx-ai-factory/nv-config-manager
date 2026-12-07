@@ -46,6 +46,7 @@ import type {
 } from "@/types/dhcp.types";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { PageHeader } from "@/components/layout/page-header";
 import {
   Card,
   CardContent,
@@ -443,37 +444,39 @@ function DashboardHeader({
 
   return (
     <CardHeader className="border-b bg-surface-raised border-base">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-        <div>
-          <CardTitle className="flex items-center gap-2 text-title-md">
+      <PageHeader
+        headingAs="h3"
+        headingClassName="flex items-center gap-2"
+        title={
+          <>
             <Network className="h-6 w-6 text-primary" /> DHCP lease activity
-          </CardTitle>
-          <CardDescription className="mt-2">
-            Live address allocations, configured reservations, and address pools.
-          </CardDescription>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {grafanaUrl && (
-            <Button variant="outline" size="sm" asChild>
-              <a href={grafanaUrl} target="_blank" rel="noreferrer">
-                <BarChart3 className="mr-2 h-4 w-4" />
-                View Grafana
-              </a>
+          </>
+        }
+        description="Live address allocations, configured reservations, and address pools."
+        actions={
+          <div className="flex flex-wrap gap-2">
+            {grafanaUrl && (
+              <Button variant="outline" size="sm" asChild>
+                <a href={grafanaUrl} target="_blank" rel="noreferrer">
+                  <BarChart3 className="mr-2 h-4 w-4" />
+                  View Grafana
+                </a>
+              </Button>
+            )}
+            <Button
+              aria-label="Reload DHCP data"
+              title="Re-fetch the latest data shown here. This does not run the background DHCP config sync."
+              variant="outline"
+              size="sm"
+              onClick={onReload}
+              disabled={isReloading}
+            >
+              <RefreshCw className={reloadIconClassName} />
+              Reload data
             </Button>
-          )}
-          <Button
-            aria-label="Reload DHCP data"
-            title="Re-fetch the latest data shown here. This does not run the background DHCP config sync."
-            variant="outline"
-            size="sm"
-            onClick={onReload}
-            disabled={isReloading}
-          >
-            <RefreshCw className={reloadIconClassName} />
-            Reload data
-          </Button>
-        </div>
-      </div>
+          </div>
+        }
+      />
       <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Metric
           icon={<Activity className="h-4 w-4" />}

@@ -28,11 +28,22 @@ import {
 
 import { cn } from "@/lib/utils";
 
+export type TableContainerProps = Omit<React.ComponentPropsWithRef<"div">, "children"> & {
+  "data-testid"?: string;
+};
+
+export interface TableProps extends React.HTMLAttributes<HTMLTableElement> {
+  containerProps?: TableContainerProps;
+}
+
 const Table = React.forwardRef<
   HTMLTableElement,
-  React.HTMLAttributes<HTMLTableElement>
->(({ className, children, ...props }, ref) => (
-  <div className="relative w-full overflow-auto">
+  TableProps
+>(({ className, children, containerProps, ...props }, ref) => (
+  <div
+    {...containerProps}
+    className={cn("relative w-full overflow-auto", containerProps?.className)}
+  >
     <FoundationsTableRoot
       background="none"
       fullWidth

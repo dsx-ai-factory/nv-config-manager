@@ -1,0 +1,100 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import { readFileSync, readdirSync } from "node:fs";
+
+import { setupServer } from "msw/node";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { mockApiURL } from "@/config/mockApiUrl";
+import { ALL_WORKFLOW_DATA } from "@/mocks/data/workflows";
+import { DEVELOPMENT_WORKFLOWS } from "@/mocks/data/workflows/developmentWorkflows";
+import { workflowFetchingHandlers } from "@/mocks/handlers/workflowHandlers";
+import type { WorkflowListResponse } from "@/types/data-table.types";
+
+const server = setupServer(...workflowFetchingHandlers);
+beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
+afterAll(() => server.close());
+
+describe("development workflow table data", () => {
+  it("provides 200 unique summaries without expanding the shared fixtures", () => {
+    expect(DEVELOPMENT_WORKFLOWS).toHaveLength(200);
+    expect(new Set(DEVELOPMENT_WORKFLOWS.map(({ id }) => id)).size).toBe(200);
+    expect(ALL_WORKFLOW_DATA.workflows).toHaveLength(39);
+    expect(DEVELOPMENT_WORKFLOWS.slice(0, 39)).toEqual(ALL_WORKFLOW_DATA.workflows);
+
+    const fixtureDirectory = new URL("../../src/mocks/data/workflows/fixtures/", import.meta.url);
+    const originals = readdirSync(fixtureDirectory)
+      .filter((name) => name.endsWith(".json"))
+      .flatMap((name) => {
+        const collection = JSON.parse(readFileSync(new URL(name, fixtureDirectory), "utf8")) as {
+          workflows: typeof ALL_WORKFLOW_DATA.workflows;
+        };
+        return collection.workflows;
+      });
+    const byId = (left: { id: string }, right: { id: string }) => left.id.localeCompare(right.id);
+    expect([...ALL_WORKFLOW_DATA.workflows].sort(byId)).toEqual(originals.sort(byId));
+  });
+
+  it("covers varied workflows and coherent synthetic execution states", () => {
+    const generated = DEVELOPMENT_WORKFLOWS.filter(({ id }) => id.startsWith("dev-table-workflow-"));
+    expect(generated).toHaveLength(161);
+    expect(new Set(generated.map(({ workflow_type }) => workflow_type)).size).toBeGreaterThan(20);
+    expect(new Set(generated.map(({ search_attributes }) => search_attributes.Site[0])).size).toBeGreaterThan(1);
+    expect(new Set(generated.map(({ started_by }) => started_by)).size).toBeGreaterThan(1);
+    expect(new Set(generated.map(({ search_attributes }) => search_attributes.DeviceID[0])).size).toBe(161);
+    expect(new Set(generated.map(({ status }) => status))).toEqual(new Set([
+      "COMPLETED", "RUNNING", "FAILED", "TERMINATED", "NOT_STARTED",
+    ]));
+    expect(generated.some(({ pending_approval }) => pending_approval)).toBe(true);
+
+    for (const workflow of generated) {
+      const startedAt = Date.parse(workflow.start_time);
+      expect(Number.isFinite(startedAt)).toBe(true);
+      expect(new Date(startedAt).getUTCFullYear()).toBe(2025);
+      expect(new Date(startedAt).getUTCMonth()).toBe(2);
+      expect(workflow.search_attributes.User).toEqual([workflow.started_by]);
+      expect(workflow.search_attributes.PendingApproval).toEqual([workflow.pending_approval]);
+      expect(workflow.search_attributes.FailedStage).toEqual([workflow.failed_stage]);
+      expect(workflow.failed_stage).toBe(workflow.status === "FAILED");
+      expect(workflow.href.endsWith(`/${workflow.id}`)).toBe(true);
+      if (workflow.pending_approval) expect(workflow.status).toBe("RUNNING");
+      if (["COMPLETED", "FAILED", "TERMINATED"].includes(workflow.status)) {
+        expect(workflow.close_time).not.toBeNull();
+        expect(Date.parse(workflow.close_time!)).toBeGreaterThan(startedAt);
+      } else {
+        expect(workflow.close_time).toBeNull();
+      }
+    }
+  });
+
+  it("serves complete 50/100-row pagination and filters generated rows through MSW", async () => {
+    const generated = DEVELOPMENT_WORKFLOWS.find(({ id }) => id.startsWith("dev-table-workflow-"))!;
+    const getPage = async (params: Record<string, string>): Promise<WorkflowListResponse> => {
+      const response = await fetch(`${mockApiURL}/v1/workflow?${new URLSearchParams(params)}`);
+      expect(response.ok).toBe(true);
+      return response.json();
+    };
+    const [last50, first100, last100, exact, byType] = await Promise.all([
+      getPage({ limit: "50", next_page_token: "3" }),
+      getPage({ limit: "100" }),
+      getPage({ limit: "100", next_page_token: "1" }),
+      getPage({ workflow_id: generated.id }),
+      getPage({ workflow_type: generated.workflow_type, limit: "200" }),
+    ]);
+
+    expect(last50).toMatchObject({ total_count: 200, page_count: 4, next_page_token: null });
+    expect(last50.workflows).toHaveLength(50);
+    expect(first100).toMatchObject({ total_count: 200, page_count: 2, next_page_token: "1" });
+    expect(last100).toMatchObject({ total_count: 200, page_count: 2, next_page_token: null });
+    expect(first100.workflows).toHaveLength(100);
+    expect(last100.workflows).toHaveLength(100);
+    expect(new Set([...first100.workflows, ...last100.workflows].map(({ id }) => id)).size).toBe(200);
+    expect(exact.total_count).toBe(1);
+    expect(exact.workflows).toEqual([generated]);
+    expect(byType.workflows.every(({ workflow_type }) => workflow_type === generated.workflow_type)).toBe(true);
+    expect(byType.workflows.some(({ id }) => id === generated.id)).toBe(true);
+  });
+});

@@ -72,7 +72,7 @@ const WorkflowLoadingPage = () => {
         <ResizableHandle id="workflow-loading-resize" />
         <ResizablePanel id="workflow-loading-details">
           <div className="flex w-full h-full items-center justify-center p-6">
-            <Card className="w-full h-full justify-center overflow-auto">
+            <Card className="w-full h-full min-h-0 justify-start overflow-auto">
               <CardHeader>
                 <CardTitle>
                   <Skeleton className="h-6 w-40" />

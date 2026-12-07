@@ -79,27 +79,25 @@ test("keeps the page header fluid, centered, and padded across desktop widths", 
   }
 });
 
-test("uses the Foundations title/md typography for the DHCP card heading", async ({
-  page,
-}) => {
-  await page.goto("/dhcp");
-  const dashboard = page.getByTestId("dhcp-dashboard");
-  const title = dashboard.getByRole("heading", {
-    name: "DHCP lease activity",
-    exact: true,
-  });
-  await expect(title).toBeVisible();
-  await expect(
-    dashboard.getByRole("row").filter({ hasText: "leaf-01" })
-  ).toBeVisible();
-  await page.evaluate(async () => { await document.fonts.ready; });
+for (const [path, name] of [
+  ["/", "NVIDIA Config Manager"],
+  ["/workflows", "Workflows"],
+  ["/configs", "Device Configurations"],
+  ["/dhcp", "DHCP lease activity"],
+]) {
+  test(`${path} matches Explore title typography`, async ({ page }) => {
+    await page.goto(path);
+    const title = page.getByRole("heading", { name, exact: true });
+    await expect(title).toBeVisible();
+    await page.evaluate(async () => { await document.fonts.ready; });
 
-  const typography = await title.evaluate((element) => {
-    const style = getComputedStyle(element);
-    return { size: style.fontSize, weight: style.fontWeight, lineHeight: style.lineHeight };
+    const typography = await title.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return { size: style.fontSize, weight: style.fontWeight, lineHeight: style.lineHeight };
+    });
+    expect(typography).toEqual({ size: "36px", weight: "700", lineHeight: "40px" });
+    const bounds = await title.boundingBox();
+    expect(bounds).not.toBeNull();
+    expect(bounds!.height).toBeCloseTo(40, 1);
   });
-  expect(typography).toEqual({ size: "24px", weight: "700", lineHeight: "30px" });
-  const bounds = await title.boundingBox();
-  expect(bounds).not.toBeNull();
-  expect(bounds!.height).toBeCloseTo(30, 1);
-});
+}

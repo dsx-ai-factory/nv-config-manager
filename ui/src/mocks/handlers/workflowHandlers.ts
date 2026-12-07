@@ -17,8 +17,8 @@
 import { delay, http, HttpResponse } from "msw";
 import { sanitizeUrl } from "@/lib/utils";
 import { mockApiURL as apiURL } from "@/config/mockApiUrl";
-import { ALL_WORKFLOW_DATA, workflowsMockData } from "@/mocks/data";
 import { FORBIDDEN_WORKFLOW_ID } from "@/mocks/data/formData";
+import { DEVELOPMENT_WORKFLOWS } from "@/mocks/data/workflows/developmentWorkflows";
 import { createGenericWorkflow } from "@/mocks/data/workflows/genericWorkflow";
 import { getWorkflowFormFixture } from "@/mocks/data/workflowForms";
 import workflowFormIds from "@/config/workflow-form-ids.json";
@@ -329,20 +329,13 @@ export const workflowFetchingHandlers = [
   }),
   http.get(sanitizeUrl(`${apiURL}/v1/workflow`), async ({ request }) => {
     const url = new URL(request.url);
-    const workflowType = url.searchParams.get("workflow_type");
     const nextPageToken = url.searchParams.get("next_page_token");
     const limit = url.searchParams.get("limit");
 
     const pageSize = limit ? Number.parseInt(limit, 10) : 10;
     const page = nextPageToken ? Number.parseInt(nextPageToken, 10) : 0;
 
-    const workflows = filterWorkflows(
-      workflowType
-        ? workflowsMockData[workflowType as keyof typeof workflowsMockData]
-            ?.workflows || []
-        : ALL_WORKFLOW_DATA.workflows,
-      url
-    );
+    const workflows = filterWorkflows(DEVELOPMENT_WORKFLOWS, url);
     const paginatedWorkflows = workflows.slice(
       page * pageSize,
       (page + 1) * pageSize

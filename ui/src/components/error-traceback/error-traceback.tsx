@@ -231,10 +231,10 @@ const ErrorFrame = ({ frame }: { frame: TracebackFrame }) => (
 
 const ErrorWithCauses = ({ error }: { error: ParsedError }) => (
   <div className="mb-4">
-    <div className="bg-feedback-danger p-4 border-l-4 border-feedback-danger">
+    <div className="p-4 border-l-4 border-feedback-danger">
       <div
         data-testid="error-traceback-type"
-        className="text-mono-md text-primary"
+        className="text-mono-md text-feedback-danger"
       >
         {error.type}
       </div>
@@ -274,7 +274,7 @@ export function ErrorTracebackViewer({
   return (
     <Card data-testid="error-traceback-card" className={cn("w-full overflow-hidden", className)}>
       <CardHeader className="bg-feedback-danger border-b border-base">
-        <div className="flex items-center justify-between">
+        <div className="flex w-full flex-wrap items-center justify-between gap-density-md">
           <CardTitle className="text-primary">
             <span>Traceback</span>
           </CardTitle>

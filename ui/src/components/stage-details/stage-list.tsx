@@ -72,7 +72,7 @@ export const StagesList: React.FC<StagesListProps> = ({
                   <div className="pointer-events-none relative px-density-xs py-density-xl sm:px-density-md">
                     <div className="flex min-w-0 flex-col gap-density-lg">
                       <div>
-                        <h3 className="text-body-semibold-sm text-primary [overflow-wrap:anywhere] sm:text-title-sm lg:text-title-md">
+                        <h3 className="text-body-semibold-lg text-primary [overflow-wrap:anywhere]">
                           {stage.description}
                         </h3>
                       </div>

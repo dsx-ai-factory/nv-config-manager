@@ -19,6 +19,7 @@
 import { Loader2 } from "lucide-react";
 
 import { LeaseDashboard } from "@/components/dhcp";
+import { PageContainer } from "@/components/layout/page-container";
 import { useRuntimeConfig } from "@/config/runtime";
 
 export const dynamic = "force-dynamic";
@@ -29,19 +30,19 @@ export default function DhcpPage() {
 
   if (isLoading || !config) {
     return (
-      <div className="container flex min-h-[60vh] items-center justify-center py-8">
+      <PageContainer className="flex min-h-[60vh] items-center justify-center">
         <Loader2 className="h-8 w-8 animate-spin" />
         <p className="ml-2">Loading DHCP dashboard...</p>
-      </div>
+      </PageContainer>
     );
   }
 
   return (
-    <main className="container py-8">
+    <PageContainer as="main">
       <LeaseDashboard
         dhcpUrl={config.dhcpUrl}
         grafanaUrl={config.grafanaUrl}
       />
-    </main>
+    </PageContainer>
   );
 }

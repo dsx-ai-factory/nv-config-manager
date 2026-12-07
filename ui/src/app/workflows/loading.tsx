@@ -23,11 +23,12 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Skeleton } from "@/components/ui/skeleton";
+import { PageContainer } from "@/components/layout/page-container";
 
 const WorkflowsListSkeleton = () => {
   return (
-    <div className="w-full px-8 py-6">
-      <div className="mb-4 flex flex-row items-center justify-between">
+    <PageContainer>
+      <div className="mb-8 flex flex-row items-center justify-between">
         <div className="flex flex-col gap-density-xl">
           <Skeleton className="h-8 w-36" />
           <Skeleton className="h-5 w-48" />
@@ -44,7 +45,7 @@ const WorkflowsListSkeleton = () => {
         </div>
       </div>
       <SkeletonDataTable />
-    </div>
+    </PageContainer>
   );
 };
 

@@ -17,6 +17,8 @@
  */
 
 import { useRuntimeConfig } from "@/config/runtime";
+import { PageContainer } from "@/components/layout/page-container";
+import { PageHeader } from "@/components/layout/page-header";
 import {
   Card,
   CardContent,
@@ -59,16 +61,16 @@ function ServiceCard({ service }: Readonly<ServiceCardProps>) {
   const iconBgClass =
     service.type === "api"
       ? "bg-background-subtle text-primary"
-      : "bg-background-subtle text-primary";
+      : "bg-brand/10 text-brand";
 
   const cardContent = (
-    <Card className="cursor-pointer transition-all hover:shadow-lg hover:border-brand h-full">
-      <CardHeader>
+    <Card className="h-full cursor-pointer rounded-lg shadow-sm transition-all hover:shadow-lg hover:border-brand">
+      <CardHeader className="p-6">
         <div className="flex items-center gap-3">
           <div className={`rounded-lg p-2 ${iconBgClass}`}>{service.icon}</div>
           <div className="flex-1">
             <div className="flex items-center gap-2">
-              <CardTitle className="text-title-md">{service.name}</CardTitle>
+              <CardTitle className="text-body-semibold-xl font-[600] leading-none tracking-[-0.025em]">{service.name}</CardTitle>
               {isExternal && (
                 <ExternalLink className="h-4 w-4 text-secondary" />
               )}
@@ -76,8 +78,8 @@ function ServiceCard({ service }: Readonly<ServiceCardProps>) {
           </div>
         </div>
       </CardHeader>
-      <CardContent>
-        <CardDescription className="text-body-regular-md">
+      <CardContent className="px-6 pb-6">
+        <CardDescription className="text-body-regular-md leading-5">
           {service.description}
         </CardDescription>
       </CardContent>
@@ -90,7 +92,7 @@ function ServiceCard({ service }: Readonly<ServiceCardProps>) {
         href={service.url}
         target="_blank"
         rel="noopener noreferrer"
-        className="card-link"
+        className="card-link border-b-2 border-transparent"
       >
         {cardContent}
       </a>
@@ -98,7 +100,7 @@ function ServiceCard({ service }: Readonly<ServiceCardProps>) {
   }
 
   return (
-    <Link href={service.url} className="card-link">
+    <Link href={service.url} className="card-link border-b-2 border-transparent">
       {cardContent}
     </Link>
   );
@@ -113,9 +115,9 @@ function ServiceSection({ title, services }: Readonly<ServiceSectionProps>) {
   if (services.length === 0) return null;
 
   return (
-    <section className="flex flex-col gap-density-xl">
-      <h2 className="text-title-md">{title}</h2>
-      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+    <section className="flex flex-col gap-4">
+      <h2 className="text-title-md font-[600] leading-8 tracking-[-0.025em]">{title}</h2>
+      <div className="grid gap-4 md:grid-cols-2 min-[64rem]:grid-cols-3">
         {services.map((service) => (
           <ServiceCard key={service.name} service={service} />
         ))}
@@ -130,12 +132,12 @@ export default function HomePage() {
 
   if (isLoading || !config) {
     return (
-      <div className="container py-6">
+      <PageContainer className="py-6 text-body-regular-lg">
         <div className="flex items-center justify-center min-h-[60vh]">
           <Loader2 className="h-8 w-8 animate-spin" />
           <p className="ml-2">Loading services...</p>
         </div>
-      </div>
+      </PageContainer>
     );
   }
 
@@ -236,20 +238,18 @@ export default function HomePage() {
   const apiServices = services.filter((s) => s.type === "api");
 
   return (
-    <div className="container py-8">
+    <PageContainer>
       <div className="flex flex-col gap-8">
-        {/* Header */}
-        <div className="flex flex-col gap-density-md">
-          <h1 className="text-display-lg">NVIDIA Config Manager</h1>
-          <p className="text-body-regular-xl text-secondary">
-            Network automation and configuration management platform
-          </p>
-        </div>
+        <PageHeader
+          title="NVIDIA Config Manager"
+          description="Network automation and configuration management platform"
+          descriptionClassName="text-body-regular-xl text-(length:--text-20) leading-7"
+        />
 
         <ServiceSection title="User Interfaces" services={internalServices} />
         <ServiceSection title="External Services" services={externalServices} />
         <ServiceSection title="API Documentation" services={apiServices} />
       </div>
-    </div>
+    </PageContainer>
   );
 }

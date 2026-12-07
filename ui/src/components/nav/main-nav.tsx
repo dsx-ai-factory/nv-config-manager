@@ -16,43 +16,44 @@
  */
 import * as React from "react"
 import Link from "next/link"
+import { usePathname } from "next/navigation"
+import { HorizontalNav } from "@nvidia/foundations-react-core/HorizontalNav"
 
 import { NavItem } from "@/types/nav.types"
 import { siteConfig } from "@/config/site"
-import { cn } from "@/lib/utils"
 
 interface MainNavProps {
   items?: NavItem[]
 }
 
 export function MainNav({ items }: Readonly<MainNavProps>) {
+  const pathname = usePathname()
+  const activeHref = items?.find(
+    (item) => item.href && (pathname === item.href || pathname.startsWith(`${item.href}/`))
+  )?.href ?? ""
+
   return (
-    <div className="contents sm:flex sm:items-center sm:gap-density-2xl md:gap-density-3xl">
+    <div className="contents sm:flex sm:gap-6 md:gap-10">
       <Link
         href="/"
-        className="col-start-1 row-start-1 flex min-w-0 items-center text-body-bold-md"
+        className="col-start-1 row-start-1 flex min-w-0 items-center text-body-bold-md sm:text-body-bold-lg sm:leading-[26px]"
         aria-label={siteConfig.name}
       >
         <span>{siteConfig.name}</span>
       </Link>
       {items?.length ? (
-        <nav className="col-span-2 row-start-2 flex min-w-0 flex-wrap gap-x-density-2xl gap-y-density-md">
-          {items?.map(
-            (item) =>
-              item.href && (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  className={cn(
-                    "flex items-center text-body-regular-md text-secondary",
-                    item.disabled && "cursor-not-allowed opacity-80"
-                  )}
-                >
-                  {item.title}
-                </Link>
-              )
-          )}
-        </nav>
+        <div className="col-span-2 row-start-2 min-w-0">
+          <HorizontalNav
+            value={activeHref}
+            items={items.flatMap((item) => item.href ? [{
+              value: item.href,
+              href: item.href,
+              children: item.title,
+              disabled: item.disabled,
+            }] : [])}
+            renderLink={({ href, children }) => <Link href={href}>{children}</Link>}
+          />
+        </div>
       ) : null}
     </div>
   )

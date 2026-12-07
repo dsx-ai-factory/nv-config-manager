@@ -17,6 +17,8 @@
  */
 
 import { useState, useEffect, useMemo } from "react";
+import { PageContainer } from "@/components/layout/page-container";
+import { PageHeader } from "@/components/layout/page-header";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -159,24 +161,22 @@ export default function ConfigsPage() {
 
   if (configLoading) {
     return (
-      <div className="container py-6">
+      <PageContainer>
         <div className="flex items-center justify-center">
           <Loader2 className="h-6 w-6 animate-spin" />
           <p className="ml-2">Loading configuration...</p>
         </div>
-      </div>
+      </PageContainer>
     );
   }
 
   return (
-    <div className="container py-6">
-      <div className="flex flex-col gap-6">
-        <div>
-          <h1 className="text-display-lg">Device Configurations</h1>
-          <p className="text-secondary mt-2">
-            Search and browse device configuration files
-          </p>
-        </div>
+    <PageContainer>
+      <div className="flex flex-col gap-8">
+        <PageHeader
+          title="Device Configurations"
+          description="Search and browse device configuration files"
+        />
 
         {/* File Type Tabs */}
         <Tabs value={fileType} onValueChange={(value) => setFileType(value as "intended" | "backup")}>
@@ -185,7 +185,7 @@ export default function ConfigsPage() {
             <TabsTrigger value="backup">Backup Configs</TabsTrigger>
           </TabsList>
 
-          <TabsContent value={fileType} className="flex flex-col gap-density-2xl">
+          <TabsContent value={fileType} className="mt-4 flex flex-col gap-8">
             {/* Search Bar */}
             <Card>
               <CardHeader>
@@ -398,6 +398,6 @@ export default function ConfigsPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+    </PageContainer>
   );
 }

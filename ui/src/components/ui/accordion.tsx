@@ -55,7 +55,7 @@ const AccordionTrigger = React.forwardRef<
     <AccordionPrimitive.Trigger
       ref={ref}
       className={cn(
-        "nv-accordion-trigger nv-accordion-trigger--chevron-end flex-1",
+        "nv-accordion-trigger nv-accordion-trigger--chevron-end flex-1 px-0 py-4 text-body-semibold-lg",
         className
       )}
       {...props}
@@ -77,7 +77,7 @@ const AccordionContent = React.forwardRef<
     className="overflow-hidden transition-all data-[state=closed]:animate-accordion-up data-[state=open]:animate-accordion-down"
     {...props}
   >
-    <div className={cn("nv-accordion-content", className)}>{children}</div>
+    <div className={cn("nv-accordion-content px-0 pt-0 pb-4 text-body-regular-md leading-5", className)}>{children}</div>
   </AccordionPrimitive.Content>
 ))
 

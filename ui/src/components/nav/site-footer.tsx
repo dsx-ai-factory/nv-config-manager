@@ -25,7 +25,7 @@ export function SiteFooter() {
 
   return (
     <footer className="border-t py-4 border-base">
-      <div className="container flex h-10 items-center justify-between text-body-regular-md text-secondary">
+      <div className="mx-auto flex h-10 w-full max-w-[1400px] items-center justify-between px-8 text-body-regular-md leading-5 text-secondary">
         <span>{siteConfig.name}</span>
         {version && <span>v{version}</span>}
       </div>
