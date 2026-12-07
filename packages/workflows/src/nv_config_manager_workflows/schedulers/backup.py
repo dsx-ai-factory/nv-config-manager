@@ -76,7 +76,8 @@ class BackupScheduler:
 
     logger = get_logger(__name__, category=LogCategory.TEMPORAL_WORKFLOW)
 
-    _schedules_realigned = False
+    # None until the first successful reconciliation, then the devices still to realign.
+    _pending_realignment: set[str] | None = None
 
     @classmethod
     def spec_for(cls, device_uuid: str) -> ScheduleSpec:
@@ -199,17 +200,15 @@ class BackupScheduler:
         schedule.action.start_workflow.workflow_execution_timeout.CopyFrom(
             _duration(self.EXECUTION_TIMEOUT)
         )
-        schedule.spec.CopyFrom(
-            schedule_pb.ScheduleSpec(
-                interval=[
-                    schedule_pb.IntervalSpec(
-                        interval=_duration(interval.every),
-                        phase=_duration(interval.offset) if interval.offset else None,
-                    )
-                ],
-                jitter=_duration(self.JITTER),
+        # Other spec fields, such as an operator's end time or calendars, are kept.
+        schedule.spec.ClearField("interval")
+        schedule.spec.interval.append(
+            schedule_pb.IntervalSpec(
+                interval=_duration(interval.every),
+                phase=_duration(interval.offset) if interval.offset else None,
             )
         )
+        schedule.spec.jitter.CopyFrom(_duration(self.JITTER))
         # ScheduleHandle.update sends no conflict token, so it would overwrite a
         # pause or other change accepted after the describe. With the token,
         # Temporal drops a conflicting update and the schedule keeps its old
@@ -222,19 +221,28 @@ class BackupScheduler:
                 conflict_token=description.raw_description.conflict_token,
                 identity=temporal_client.identity,
                 request_id=str(uuid4()),
-            )
+            ),
+            retry=True,
         )
         return True
 
-    async def realign_schedules(self, devices: set[str], temporal_client: Client) -> None:
-        """Move existing backup schedules created with an older spec to their device spec."""
-        realigned = 0
+    async def realign_schedules(self, devices: set[str], temporal_client: Client) -> set[str]:
+        """Move existing backup schedules created with an older spec to their device spec.
+
+        Returns the devices whose schedule could not be realigned.
+        """
+        updated = 0
+        failed: set[str] = set()
         for device in devices:
             try:
-                realigned += await self.realign_device(device, temporal_client)
+                updated += await self.realign_device(device, temporal_client)
             except RPCError:
                 self.logger.exception("Failed to realign the backup schedule for %s", device)
-        self.logger.info("Realigned %s of %s backup schedules.", realigned, len(devices))
+                failed.add(device)
+        self.logger.info(
+            "Sent realignment updates for %s of %s backup schedules.", updated, len(devices)
+        )
+        return failed
 
     async def unschedule_device(
         self,
@@ -264,10 +272,16 @@ class BackupScheduler:
             await self.unschedule_device(device, temporal_client)
 
         # Reconciliation never updates kept schedules, so the first successful
-        # cycle after startup moves any created with an older spec.
-        if not self._schedules_realigned:
-            await self.realign_schedules(scheduled_devices & desired_devices, temporal_client)
-            self._schedules_realigned = True
+        # cycle after startup moves any created with an older spec. Later cycles
+        # retry only the schedules that failed and are still kept.
+        kept_devices = scheduled_devices & desired_devices
+        if self._pending_realignment is None:
+            self._pending_realignment = kept_devices
+        self._pending_realignment &= kept_devices
+        if self._pending_realignment:
+            self._pending_realignment = await self.realign_schedules(
+                self._pending_realignment, temporal_client
+            )
 
         self.logger.info("Backup scheduling updates complete.")
 
