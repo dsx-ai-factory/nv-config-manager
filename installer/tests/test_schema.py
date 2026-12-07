@@ -989,6 +989,7 @@ def test_inactive_static_ipv6_values_are_pruned(provider):
         ("dhcp_lb_ipv6", "fd00::1/64"),
         ("allowed_ipv6_prefixes", ["192.0.2.0/24"]),
         ("allowed_ipv6_prefixes", ["invalid"]),
+        ("allowed_ipv6_prefixes", ["fd00::1"]),
     ],
 )
 def test_ipv6_load_balancer_fields_reject_invalid_families(field, value):
