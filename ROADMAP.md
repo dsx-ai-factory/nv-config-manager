@@ -30,6 +30,12 @@ may change as requirements and priorities evolve.
   and intended configuration data.
 - **Status:** Planned.
 
+### DHCP reservation quarantine and dashboard
+
+- Isolate invalid reservations so healthy DHCP configuration updates can continue.
+- Surface isolated invalid reservations in the DHCP dashboard.
+- **Status:** Planned.
+
 ## Feedback and feature requests
 
 Start a [GitHub Discussion](https://github.com/dsx-ai-factory/nv-config-manager/discussions)
