@@ -14,6 +14,7 @@
 # limitations under the License.
 """Provider-neutral reconciliation for scheduled configuration backups."""
 
+import hashlib
 from collections.abc import Sequence
 from datetime import timedelta
 from uuid import uuid4
@@ -26,12 +27,15 @@ from temporalio.client import (
     ScheduleActionStartWorkflow,
     ScheduleIntervalSpec,
     ScheduleSpec,
+    ScheduleUpdate,
+    ScheduleUpdateInput,
 )
 from temporalio.common import (
     SearchAttributeKey,
     SearchAttributePair,
     TypedSearchAttributes,
 )
+from temporalio.service import RPCError
 
 from nv_config_manager_workflows.scheduler_identity import BACKUP_SCHEDULE_PREFIX
 from nv_config_manager_workflows.schedulers.runtime import (
@@ -58,13 +62,27 @@ class BackupScheduler:
     """Keep Temporal backup schedules synchronized with the desired device set."""
 
     scheduler_identity = "builtin.backup"
-    SPEC = ScheduleSpec(
-        intervals=[ScheduleIntervalSpec(every=timedelta(hours=12))],
-        jitter=timedelta(hours=1),
-    )
+    INTERVAL = timedelta(hours=12)
+    JITTER = timedelta(hours=1)
     RECONCILIATION_INTERVAL_SECONDS = timedelta(minutes=10).seconds
 
     logger = get_logger(__name__, category=LogCategory.TEMPORAL_WORKFLOW)
+
+    _schedules_realigned = False
+
+    @classmethod
+    def spec_for(cls, device_uuid: str) -> ScheduleSpec:
+        """Return the device's backup cadence, offset so devices do not all start together."""
+        # hashlib, not hash(): the offset must be identical in every process.
+        digest = hashlib.sha256(device_uuid.encode()).digest()
+        offset = timedelta(
+            seconds=int.from_bytes(digest[:8], "big") % int(cls.INTERVAL.total_seconds())
+        )
+        return ScheduleSpec(
+            # Temporal omits a zero offset, so describing the schedule returns None.
+            intervals=[ScheduleIntervalSpec(every=cls.INTERVAL, offset=offset or None)],
+            jitter=cls.JITTER,
+        )
 
     async def temporal_client(self) -> Client:
         """Connect a new Temporal client through the service host."""
@@ -139,9 +157,39 @@ class BackupScheduler:
                     execution_timeout=timedelta(minutes=30),
                     typed_search_attributes=typed_search_attributes,
                 ),
-                spec=self.SPEC,
+                spec=self.spec_for(device_uuid),
             ),
         )
+
+    async def realign_device(self, device_uuid: str, temporal_client: Client) -> bool:
+        """Move one existing backup schedule to the device's spec, returning whether it changed."""
+        spec = self.spec_for(device_uuid)
+        changed = False
+
+        def realign(update_input: ScheduleUpdateInput) -> ScheduleUpdate | None:
+            nonlocal changed
+            schedule = update_input.description.schedule
+            changed = (
+                schedule.spec.intervals != spec.intervals or schedule.spec.jitter != spec.jitter
+            )
+            if not changed:
+                return None
+            schedule.spec = spec
+            return ScheduleUpdate(schedule=schedule)
+
+        handle = temporal_client.get_schedule_handle(f"{BACKUP_SCHEDULE_PREFIX}{device_uuid}")
+        await handle.update(realign)
+        return changed
+
+    async def realign_schedules(self, devices: set[str], temporal_client: Client) -> None:
+        """Move existing backup schedules created with an older spec to their device spec."""
+        realigned = 0
+        for device in devices:
+            try:
+                realigned += await self.realign_device(device, temporal_client)
+            except RPCError:
+                self.logger.exception("Failed to realign the backup schedule for %s", device)
+        self.logger.info("Realigned %s of %s backup schedules.", realigned, len(devices))
 
     async def unschedule_device(
         self,
@@ -169,6 +217,12 @@ class BackupScheduler:
 
         for device in schedules_to_remove:
             await self.unschedule_device(device, temporal_client)
+
+        # Reconciliation never updates kept schedules, so the first successful
+        # cycle after startup moves any created with an older spec.
+        if not self._schedules_realigned:
+            await self.realign_schedules(scheduled_devices & desired_devices, temporal_client)
+            self._schedules_realigned = True
 
         self.logger.info("Backup scheduling updates complete.")
 

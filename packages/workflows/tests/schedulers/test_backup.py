@@ -32,10 +32,14 @@ from temporalio.client import (
     Client,
     Schedule,
     ScheduleActionStartWorkflow,
+    ScheduleDescription,
     ScheduleIntervalSpec,
     ScheduleSpec,
+    ScheduleUpdate,
+    ScheduleUpdateInput,
 )
 from temporalio.common import SearchAttributeKey, SearchAttributePair, TypedSearchAttributes
+from temporalio.service import RPCError, RPCStatusCode
 
 from nv_config_manager_workflows.converter import get_data_converter
 from nv_config_manager_workflows.scheduler_identity import BACKUP_SCHEDULE_PREFIX
@@ -85,6 +89,7 @@ def client() -> Mock:
     temporal_client = Mock()
     temporal_client.create_schedule = AsyncMock()
     temporal_client.get_schedule_handle.return_value.delete = AsyncMock()
+    temporal_client.get_schedule_handle.return_value.update = AsyncMock()
     return temporal_client
 
 
@@ -133,9 +138,29 @@ def async_schedule_listing(*schedule_ids: str) -> AsyncMock:
 def test_scheduler_preserves_backup_schedule_names_and_cadence() -> None:
     assert BackupScheduler.scheduler_identity == "builtin.backup"
     assert BACKUP_SCHEDULE_PREFIX == "backup-"
-    assert BackupScheduler.SPEC.intervals[0].every == timedelta(hours=12)
-    assert BackupScheduler.SPEC.jitter == timedelta(hours=1)
+    assert BackupScheduler.INTERVAL == timedelta(hours=12)
+    assert BackupScheduler.JITTER == timedelta(hours=1)
     assert BackupScheduler.RECONCILIATION_INTERVAL_SECONDS == 600
+
+
+def test_device_spec_offsets_the_shared_cadence_by_a_stable_device_hash() -> None:
+    assert BackupScheduler.spec_for("device-1") == ScheduleSpec(
+        intervals=[
+            ScheduleIntervalSpec(every=timedelta(hours=12), offset=timedelta(seconds=12620))
+        ],
+        jitter=timedelta(hours=1),
+    )
+
+
+def test_device_offsets_spread_across_the_whole_interval() -> None:
+    devices = [str(UUID(int=index)) for index in range(1440)]
+    offsets = [BackupScheduler.spec_for(device).intervals[0].offset for device in devices]
+
+    hours = {int(offset.total_seconds() // 3600) for offset in offsets if offset is not None}
+    assert hours == set(range(12))
+    assert all(
+        offset is None or timedelta(0) < offset < BackupScheduler.INTERVAL for offset in offsets
+    )
 
 
 @pytest.mark.asyncio
@@ -306,8 +331,9 @@ async def test_schedule_device_creates_the_golden_temporal_schedule(
     """The whole Schedule must equal the one main's service-owned scheduler created.
 
     The expected value is transcribed with literals from
-    ``main:src/nv_config_manager/temporal/ngc/schedulers/backup.py`` so that a
-    change to any scheduler constant fails here instead of moving the golden.
+    ``main:src/nv_config_manager/temporal/ngc/schedulers/backup.py``, plus the
+    per-device interval offset, so that a change to any scheduler constant
+    fails here instead of moving the golden.
     Temporal's ``Schedule``, ``ScheduleActionStartWorkflow``, ``ScheduleSpec``,
     ``ScheduleIntervalSpec`` and ``TypedSearchAttributes`` are value-comparing
     dataclasses, and the action stores the workflow as its registered type name.
@@ -351,7 +377,9 @@ async def test_schedule_device_creates_the_golden_temporal_schedule(
             ),
         ),
         spec=ScheduleSpec(
-            intervals=[ScheduleIntervalSpec(every=timedelta(hours=12))],
+            intervals=[
+                ScheduleIntervalSpec(every=timedelta(hours=12), offset=timedelta(seconds=12620))
+            ],
             jitter=timedelta(hours=1),
         ),
     )
@@ -421,7 +449,7 @@ async def test_schedule_device_serializes_to_the_golden_temporal_schedule_proto(
     start_workflow.ClearField("input")
     start_workflow.ClearField("search_attributes")
     assert MessageToDict(proto) == {
-        "spec": {"interval": [{"interval": "43200s"}], "jitter": "3600s"},
+        "spec": {"interval": [{"interval": "43200s", "phase": "12620s"}], "jitter": "3600s"},
         "action": {
             "startWorkflow": {
                 "workflowId": "12345678-1234-5678-1234-567812345678",
@@ -534,6 +562,127 @@ async def test_reconciliation_adds_and_removes_only_the_set_difference(
 
     schedule_device.assert_awaited_once_with("device-1", client)
     unschedule_device.assert_awaited_once_with("device-3", client)
+
+
+LEGACY_SPEC = ScheduleSpec(
+    intervals=[ScheduleIntervalSpec(every=timedelta(hours=12))],
+    jitter=timedelta(hours=1),
+)
+
+
+def serve_schedule_updates(
+    client: Mock,
+    current_specs: dict[str, ScheduleSpec],
+    failing_ids: frozenset[str] = frozenset(),
+) -> dict[str, ScheduleUpdate | None]:
+    """Answer each handle's ``update`` with its current spec and record the updater's result."""
+    results: dict[str, ScheduleUpdate | None] = {}
+
+    def handle_for(schedule_id: str) -> Mock:
+        async def update(updater: object) -> None:
+            if schedule_id in failing_ids:
+                raise RPCError("unavailable", RPCStatusCode.UNAVAILABLE, b"")
+            schedule = Schedule(action=Mock(), spec=current_specs[schedule_id])
+            description = cast(ScheduleDescription, SimpleNamespace(schedule=schedule))
+            results[schedule_id] = updater(ScheduleUpdateInput(description=description))  # type: ignore[operator]
+
+        handle = Mock()
+        handle.update = AsyncMock(side_effect=update)
+        handle.delete = AsyncMock()
+        return handle
+
+    client.get_schedule_handle.side_effect = handle_for
+    return results
+
+
+@pytest.mark.asyncio
+async def test_first_reconciliation_moves_kept_schedules_to_their_device_offset(
+    scheduler_runtime: SchedulerMocks,
+    builtin_runtime: BackupMocks,
+    client: Mock,
+) -> None:
+    builtin_runtime.desired_backup_devices.return_value = {"device-1", "device-2"}
+    client.list_schedules = AsyncMock(
+        return_value=async_schedule_listing("backup-device-1", "backup-device-3")
+    )
+    results = serve_schedule_updates(client, {"backup-device-1": LEGACY_SPEC})
+
+    await BackupScheduler().reconcile_schedules()
+
+    # device-2 is created with its offset and device-3 is deleted, so only the
+    # kept device-1 schedule is realigned.
+    update = results.pop("backup-device-1")
+    assert results == {}
+    assert update is not None
+    assert update.schedule.spec == BackupScheduler.spec_for("device-1")
+    assert update.search_attributes is None
+    client.create_schedule.assert_awaited_once()
+    assert client.create_schedule.await_args.args[0] == "backup-device-2"
+
+
+@pytest.mark.asyncio
+async def test_realignment_skips_schedules_already_at_their_device_offset(
+    scheduler_runtime: SchedulerMocks,
+    builtin_runtime: BackupMocks,
+    client: Mock,
+) -> None:
+    builtin_runtime.desired_backup_devices.return_value = {"device-1"}
+    client.list_schedules = AsyncMock(return_value=async_schedule_listing("backup-device-1"))
+    results = serve_schedule_updates(
+        client, {"backup-device-1": BackupScheduler.spec_for("device-1")}
+    )
+
+    await BackupScheduler().reconcile_schedules()
+
+    assert results == {"backup-device-1": None}
+
+
+@pytest.mark.asyncio
+async def test_realignment_runs_only_on_the_first_successful_reconciliation(
+    scheduler_runtime: SchedulerMocks,
+    builtin_runtime: BackupMocks,
+    client: Mock,
+) -> None:
+    builtin_runtime.desired_backup_devices.side_effect = [
+        DCIMConnectivityError("unavailable"),
+        {"device-1"},
+        {"device-1"},
+    ]
+    client.list_schedules = AsyncMock(side_effect=lambda: async_schedule_listing("backup-device-1"))
+    scheduler = BackupScheduler()
+
+    with pytest.raises(DCIMConnectivityError):
+        await scheduler.reconcile_schedules()
+    await scheduler.reconcile_schedules()
+    await scheduler.reconcile_schedules()
+
+    client.get_schedule_handle.return_value.update.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_realignment_failure_is_logged_and_other_schedules_still_realign(
+    caplog: pytest.LogCaptureFixture,
+    scheduler_runtime: SchedulerMocks,
+    builtin_runtime: BackupMocks,
+    client: Mock,
+) -> None:
+    builtin_runtime.desired_backup_devices.return_value = {"device-1", "device-2"}
+    client.list_schedules = AsyncMock(
+        return_value=async_schedule_listing("backup-device-1", "backup-device-2")
+    )
+    results = serve_schedule_updates(
+        client,
+        {"backup-device-2": LEGACY_SPEC},
+        failing_ids=frozenset({"backup-device-1"}),
+    )
+
+    with caplog.at_level(logging.ERROR, logger=backup_module.__name__):
+        await BackupScheduler().reconcile_schedules()
+
+    assert list(results) == ["backup-device-2"]
+    assert [(record.levelno, record.getMessage()) for record in caplog.records] == [
+        (logging.ERROR, "Failed to realign the backup schedule for device-1")
+    ]
 
 
 @pytest.mark.asyncio
