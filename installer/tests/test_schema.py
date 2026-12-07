@@ -978,3 +978,19 @@ def test_inactive_static_ipv6_values_are_pruned(provider):
     )
     lb = yaml.safe_load(config.to_yaml_str())["infrastructure"]["load_balancer"]
     assert not {"ztp_lb_ipv6", "dhcp_lb_ipv6", "allowed_ipv6_prefixes"}.intersection(lb)
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("ztp_lb_ipv6", "192.0.2.1"),
+        ("dhcp_lb_ipv6", "192.0.2.2"),
+        ("ztp_lb_ipv6", "bad-address"),
+        ("dhcp_lb_ipv6", "fd00::1/64"),
+        ("allowed_ipv6_prefixes", ["192.0.2.0/24"]),
+        ("allowed_ipv6_prefixes", ["invalid"]),
+    ],
+)
+def test_ipv6_load_balancer_fields_reject_invalid_families(field, value):
+    with pytest.raises(ValidationError):
+        LoadBalancerConfig.model_validate({field: value})

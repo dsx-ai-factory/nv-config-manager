@@ -21,6 +21,7 @@ Helm values and config-secrets.ini.
 
 from __future__ import annotations
 
+import ipaddress
 import os
 import re
 from enum import StrEnum
@@ -741,6 +742,23 @@ class LoadBalancerConfig(BaseModel):
     nlb_gateway: NLBGatewayConfig = Field(default_factory=NLBGatewayConfig)
     nlb_ztp: NLBServiceConfig = Field(default_factory=NLBServiceConfig)
     nlb_dhcp: NLBServiceConfig = Field(default_factory=NLBServiceConfig)
+
+    @field_validator("ztp_lb_ipv6", "dhcp_lb_ipv6")
+    @classmethod
+    def validate_device_ipv6_address(cls, value: str) -> str:
+        """Require a single native IPv6 address when a VIP is configured."""
+        if value and ipaddress.ip_address(value).version != 6:
+            raise ValueError("IPv6 load-balancer fields require IPv6 addresses")
+        return value
+
+    @field_validator("allowed_ipv6_prefixes")
+    @classmethod
+    def validate_device_ipv6_prefixes(cls, values: list[str]) -> list[str]:
+        """Keep device source ranges in the IPv6 address family."""
+        for value in values:
+            if ipaddress.ip_network(value, strict=False).version != 6:
+                raise ValueError("allowed_ipv6_prefixes requires IPv6 prefixes")
+        return values
 
 
 class ZTPOSImage(BaseModel):

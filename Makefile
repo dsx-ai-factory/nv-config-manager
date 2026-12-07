@@ -908,7 +908,12 @@ kind-up:
 		echo "Creating Kind cluster: $(KIND_CLUSTER_NAME)"; \
 		kind create cluster --name $(KIND_CLUSTER_NAME) --config $(KIND_CONFIG) --wait 5m; \
 	fi
-	@if ! kubectl --context kind-$(KIND_CLUSTER_NAME) get nodes -o jsonpath='{.items[*].spec.podCIDRs}' | grep -q ':'; then \
+	kind export kubeconfig --name $(KIND_CLUSTER_NAME)
+	@cidrs=$$(kubectl --context kind-$(KIND_CLUSTER_NAME) get nodes -o jsonpath='{.items[*].spec.podCIDRs}') || { \
+		echo "Cannot query Kind cluster $(KIND_CLUSTER_NAME). Check cluster connectivity and kubeconfig, then retry."; \
+		exit 1; \
+	}; \
+	if ! printf '%s' "$$cidrs" | grep -q ':'; then \
 		echo "IPv6 pod networking is required. Recreate this local cluster with make kind-down, then retry; enable host IPv6 first."; \
 		exit 1; \
 	fi
@@ -936,11 +941,15 @@ kind-up-secure:
 		echo "Creating Kind cluster: $(KIND_CLUSTER_NAME)"; \
 		kind create cluster --name $(KIND_CLUSTER_NAME) --config $(KIND_CONFIG) --wait 5m; \
 	fi
-	@if ! kubectl --context kind-$(KIND_CLUSTER_NAME) get nodes -o jsonpath='{.items[*].spec.podCIDRs}' | grep -q ':'; then \
+	kind export kubeconfig --name $(KIND_CLUSTER_NAME)
+	@cidrs=$$(kubectl --context kind-$(KIND_CLUSTER_NAME) get nodes -o jsonpath='{.items[*].spec.podCIDRs}') || { \
+		echo "Cannot query Kind cluster $(KIND_CLUSTER_NAME). Check cluster connectivity and kubeconfig, then retry."; \
+		exit 1; \
+	}; \
+	if ! printf '%s' "$$cidrs" | grep -q ':'; then \
 		echo "IPv6 pod networking is required. Recreate this local cluster with make kind-down, then retry; enable host IPv6 first."; \
 		exit 1; \
 	fi
-	kind export kubeconfig --name $(KIND_CLUSTER_NAME)
 	@# ``@``-prefixed so make does not echo the expanded recipe: these commands
 	@# carry --keycloak-admin-password / --oidc-client-secret, and make's default
 	@# command echo would print them verbatim into the (public) CI log. They are
