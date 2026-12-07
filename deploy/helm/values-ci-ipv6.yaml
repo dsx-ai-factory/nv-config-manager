@@ -1,0 +1,9 @@
+# Standard Kind integration coverage. Layer onto the installer's existing values.
+# Runtime configuration is rendered into the shared INI, not environment variables.
+# The CI Kind cluster must use networking.ipFamily: dual.
+networkDhcp:
+  dhcp6:
+    enabled: true
+networkZtp:
+  ipv6:
+    enabled: true

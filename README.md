@@ -379,6 +379,28 @@ uv run pytest src/tests/integration/ -v \
   --base-hostname config-manager.local
 ```
 
+DHCPv6 cases run by default in the integration suite. The Kind integration
+workflow creates a dual-stack cluster, seeds synthetic IPv6 subnets, pools, and
+native DUID reservations, and enables DHCPv6 and the IPv6 ZTP listeners for plain,
+observability, and security runs. A deployment missing DHCPv6 fails these tests;
+there is no separate IPv6 opt-in or automatic skip.
+
+For a targeted run against an equivalently configured deployment:
+
+```bash
+uv run pytest src/tests/integration/test_dhcp_ipv6.py -v \
+  --nv-config-manager-namespace nv-config-manager \
+  --base-hostname config-manager.local
+```
+
+These cases exercise Kea6 configuration, normalized collections, pagination,
+and address-family isolation through the administrative API. They do not prove
+IPv6 client transport or source preservation. The default laptop Kind profile
+still needs IPv6 enabled explicitly; the CI overlay is
+`deploy/helm/values-ci-ipv6.yaml`. See the
+[dual-stack Air runbook](development/air_sim/ipv6/README.md) for packet-level
+DHCPv6 and IPv6 HTTP/SFTP checks.
+
 With real OIDC authentication:
 
 ```bash
