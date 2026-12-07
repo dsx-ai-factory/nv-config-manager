@@ -14,6 +14,7 @@
 # limitations under the License.
 """Regression tests for the DSX Air template plugin."""
 
+import ipaddress
 from pathlib import Path
 
 import yaml
@@ -25,6 +26,7 @@ from nv_config_manager_dcim import (
     RenderDeviceIdentity,
     RenderFirmwareData,
     RenderInterface,
+    RenderIPAddress,
     RenderL2Vni,
     RenderLocation,
     RenderOverlayData,
@@ -117,3 +119,41 @@ def test_bridge_uses_provider_neutral_overlay_data() -> None:
     rendered = yaml.safe_load(renderer.render(BRIDGE_TEMPLATE, render_data))
 
     assert rendered["bridge"]["domain"]["br_default"]["vlan"]["100"]["vni"] == {"10100": {}}
+
+
+def test_demo_management_interface_renders_its_ipv6_address() -> None:
+    location = RenderLocation(name="SPO01", kind="Site")
+    render_data = RenderData(
+        device=DeviceRenderData(
+            identity=RenderDeviceIdentity(
+                id="demo",
+                name="demo",
+                platform="Cumulus Linux",
+                role="TAN-HLEAF",
+                model="SN5600",
+                location=location,
+            ),
+            interfaces=(
+                RenderInterface(
+                    name="eth0",
+                    type="1000BASE_T",
+                    enabled=True,
+                    addresses=(
+                        RenderIPAddress(
+                            address=ipaddress.ip_interface("fd00::10/64"),
+                            host=ipaddress.ip_address("fd00::10"),
+                            version=6,
+                        ),
+                    ),
+                ),
+            ),
+            firmware=RenderFirmwareData(desired_version="5.16.1"),
+        ),
+        location=LocationRenderData(location=location),
+    )
+    renderer = Renderer(enable_plugins=False)
+    renderer.environment.loader = ChoiceLoader(
+        [FileSystemLoader(PLUGIN_TEMPLATE_ROOT), renderer.environment.loader]
+    )
+    rendered = yaml.safe_load(renderer.render(INTERFACE_TEMPLATE, render_data))
+    assert rendered["interface"]["eth0"]["ipv6"]["address"] == {"fd00::10/64": {}}

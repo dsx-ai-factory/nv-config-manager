@@ -34,6 +34,10 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ### Changed
 
+- Local Kind profiles now require host IPv6 support and dual-stack pod networking.
+  Existing IPv4-only local clusters must be recreated with `make kind-down`
+  followed by `make kind-up`; deleting the cluster removes its local data.
+
 - Air lab setup preserves device/relay source IPs by removing the legacy
   destination masquerade rule and admitting only OOB device ports to the Kind
   load-balancer pool through Docker bridge isolation.
@@ -47,6 +51,11 @@ The promotion workflow extracts GitHub release notes from that commit.
   automation requires explicit confirmation of DNS alias-family support in
   chart values; manually managed DNS remains supported. Backend security-group
   rule management remains an explicit per-ingress choice.
+
+- The built-in Air trial and SuperPOD demos now include IPv6 management IPAM
+  data, primary IPv6 assignments, and DUID templates through their normal topology
+  job. Both presets enable IPv6 services by default. CI uses the same data path;
+  the separate IPv6 lab directory and post-deployment seed scripts are removed.
 
 - DHCPv6 startup, DHCP/ZTP listeners, bootstrap Kea endpoints, reconciliation
   timing, and family-specific state paths use the shared INI. Released Kea

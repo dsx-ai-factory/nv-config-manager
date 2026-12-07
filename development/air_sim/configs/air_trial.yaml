@@ -26,3 +26,4 @@ wait_timeout: 1800
 deploy_timeout: 3600
 no_aggressive_dhcp: false
 no_reset_before_dhcp: false
+ipv6_enabled: true

@@ -261,6 +261,8 @@ Consul-template prelude: declare $secret vars for nv-config-manager.ini (same KV
 nv-config-manager.ini body (consul-template): must stay in sync with vault-secrets.yaml unified ExternalSecret template
 */}}
 {{- define "nv-config-manager.vaultAgent.configManagerIniBody" -}}
+{{- $dhcp6Enabled := (.Values.networkDhcp.dhcp6 | default dict).enabled | default false -}}
+{{- $ztp6Enabled := (.Values.networkZtp.ipv6 | default dict).enabled | default false -}}
 {{- $root := . -}}
 {{- $dcimProvider := $root.Values.dcim.provider | default "nautobot-2x" -}}
 {{- $dhcpName := include "nv-config-manager.componentName" (dict "root" $root "component" "dhcp") -}}
@@ -529,7 +531,7 @@ nv-config-manager.ini body (consul-template): must stay in sync with vault-secre
           # DHCP Service Configuration
           # -----------------------------------------------------------------
           [dhcp]
-          listen_host = {{ ternary "::" "0.0.0.0" $root.Values.networkDhcp.dhcp6.enabled }}
+          listen_host = {{ ternary "::" "0.0.0.0" $dhcp6Enabled }}
           api_port = 9000
           healthcheck_port = 9090
           # Internal endpoint for service-to-service calls
@@ -543,7 +545,7 @@ nv-config-manager.ini body (consul-template): must stay in sync with vault-secre
           {{- end }}
 
           [dhcp.kea]
-          dhcp6_enabled = {{ $root.Values.networkDhcp.dhcp6.enabled }}
+          dhcp6_enabled = {{ $dhcp6Enabled }}
           bootstrap_server = {{ $dhcpName }}-kea-bootstrap
           bootstrap_port = 8000
           server = {{ $dhcpName }}-internal
@@ -577,7 +579,7 @@ nv-config-manager.ini body (consul-template): must stay in sync with vault-secre
           # ZTP Service Configuration
           # -----------------------------------------------------------------
           [ztp]
-          listen_host = {{ $root.Values.networkZtp.listenHost | default (ternary "::" "0.0.0.0" $root.Values.networkZtp.ipv6.enabled) }}
+          listen_host = {{ $root.Values.networkZtp.listenHost | default (ternary "::" "0.0.0.0" $ztp6Enabled) }}
           api_port = 9000
           device_port = 8000
           sftp_port = 2222

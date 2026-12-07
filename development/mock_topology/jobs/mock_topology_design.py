@@ -460,6 +460,7 @@ class MockTopologyDesign(DesignJob):
             "designs/overlay_assignments.yaml.j2",
             "designs/interfaces.yaml.j2",
             "designs/primary_ip4.yaml.j2",
+            "designs/primary_ip6.yaml.j2",
             "designs/cables.yaml.j2",
             "designs/managed_devices.yaml.j2",
             "designs/infiniband_pkeys.yaml.j2",

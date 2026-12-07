@@ -13,6 +13,11 @@
           gateway:
             {{ eth0.primary_ipv4|gateway }}: {}
 {% endif %}
+{% if eth0.primary_ipv6 %}
+        ipv6:
+          address:
+            {{ eth0.primary_ipv6 }}: {}
+{% endif %}
         type: eth
         vrf: mgmt
 {% endif %}

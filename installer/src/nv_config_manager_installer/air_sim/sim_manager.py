@@ -2739,13 +2739,23 @@ echo "  Password: {secrets["nautobot_password"]}"
         # UserConfigs are independent organization-level objects. Keep legacy
         # shared templates and other simulations' credentials intact.
         suffix = f"-{simulation_id}-cloud-init"
-        configs = [
-            cfg
-            for cfg in self.client.user_configs.list()
-            if getattr(cfg, "name", "").endswith(suffix)
-        ]
+        try:
+            configs = [
+                cfg
+                for cfg in self.client.user_configs.list()
+                if getattr(cfg, "name", "").endswith(suffix)
+            ]
+        except Exception as exc:
+            # Cleanup must not make simulation deletion depend on this endpoint.
+            LOG.warning(
+                "Could not list scoped UserConfigs; proceeding with simulation deletion: %s", exc
+            )
+            configs = []
         self.client.simulations.delete(simulation_id)
         for cfg in configs:
-            self.client.user_configs.delete(cfg.id)
-            LOG.info("Deleted simulation-scoped UserConfig %s", cfg.id)
-        LOG.info("Simulation and scoped cloud-init configs deleted")
+            try:
+                self.client.user_configs.delete(cfg.id)
+                LOG.info("Deleted simulation-scoped UserConfig %s", cfg.id)
+            except Exception as exc:
+                LOG.warning("Could not delete simulation-scoped UserConfig %s: %s", cfg.id, exc)
+        LOG.info("Simulation deleted; scoped cloud-init cleanup attempted")

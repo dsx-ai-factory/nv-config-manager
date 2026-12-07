@@ -164,8 +164,7 @@ jobs:
           # Every integration run includes IPv6; retain IPv4 as the primary
           # family for existing gateway hostnames and admin API clients.
           sudo sysctl -w net.ipv6.conf.all.disable_ipv6=0 net.ipv6.conf.default.disable_ipv6=0
-          kind_config="${RUNNER_TEMP}/kind-config-dual-stack.yaml"
-          yq '.networking.ipFamily = "dual"' deploy/kind-config.yaml > "${kind_config}"
+          kind_config=deploy/kind-config.yaml
           dockerhub_mirror="$(scripts/configure-kind-dockerhub-mirror \
             --input "${kind_config}" \
             --output "${RUNNER_TEMP}/kind-config-dockerhub-mirror.yaml")"
@@ -276,21 +275,13 @@ jobs:
           echo "REQUESTS_CA_BUNDLE=${kind_ca_bundle}" >>"${GITHUB_ENV}"
 
           kubectl get pods -n "${NV_CONFIG_MANAGER_NAMESPACE}" -o wide
-      - name: Configure default IPv6 integration coverage
-        timeout-minutes: 10
+      - name: Publish default DHCPv6 topology data
+        timeout-minutes: 3
         run: |
           set -euo pipefail
-          # Only seed the ephemeral cluster created by this workflow.
           test "$(kubectl config current-context)" = "kind-${KIND_CLUSTER_NAME}"
-          kubectl exec -i -n "${NV_CONFIG_MANAGER_NAMESPACE}" \
-            "deploy/${NV_CONFIG_MANAGER_RELEASE}-nautobot" -c nautobot -- \
-            nautobot-server nbshell --command "$(cat ci/seed_dhcpv6.py)" \
-            < ci/fixtures/dhcpv6.json
-          # Apply after every deploy path, retaining security/observability,
-          # credentials, and all installer-generated values.
-          helm upgrade "${NV_CONFIG_MANAGER_RELEASE}" deploy/helm \
-            -n "${NV_CONFIG_MANAGER_NAMESPACE}" --reuse-values \
-            -f deploy/helm/values-ci-ipv6.yaml --wait --timeout 8m
+          # MockTopologyDesign already created IPv6 through the regular data path.
+          # Publish now rather than waiting for the periodic refresh interval.
           kubectl exec -n "${NV_CONFIG_MANAGER_NAMESPACE}" \
             "deploy/${NV_CONFIG_MANAGER_RELEASE}-dhcp-refresh" -c config-refresh-v6 -- \
             nv-config-manager-dhcp-confgen refresh-kea-configuration --ip-version 6

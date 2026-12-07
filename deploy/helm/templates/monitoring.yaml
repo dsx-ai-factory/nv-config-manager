@@ -1,3 +1,7 @@
+{{- $dhcp6Enabled := (.Values.networkDhcp.dhcp6 | default dict).enabled | default false -}}
+{{- $ztp6 := .Values.networkZtp.ipv6 | default dict -}}
+{{- $ztp6Enabled := $ztp6.enabled | default false -}}
+{{- $ztp6Ingress := $ztp6.ingress | default dict -}}
 # Copyright (c) 2025, NVIDIA CORPORATION.  All rights reserved.
 #
 # PodMonitor resources for Prometheus Operator
@@ -289,7 +293,7 @@ spec:
       metricRelabelings:
         {{- include "nv-config-manager.podMonitorMetricRelabelings" . | nindent 8 }}
       {{- end }}
-    {{- if or .Values.networkZtp.ingress.nlb .Values.networkZtp.ingress.cilium .Values.networkZtp.ingress.metallb (and .Values.networkZtp.ipv6.enabled (or .Values.networkZtp.ipv6.ingress.nlb .Values.networkZtp.ipv6.ingress.cilium .Values.networkZtp.ipv6.ingress.metallb)) }}
+    {{- if or .Values.networkZtp.ingress.nlb .Values.networkZtp.ingress.cilium .Values.networkZtp.ingress.metallb (and $ztp6Enabled (or $ztp6Ingress.nlb $ztp6Ingress.cilium $ztp6Ingress.metallb)) }}
     - port: http-lb
       path: /metrics
       interval: {{ $scrapeInterval }}
@@ -359,7 +363,7 @@ spec:
       metricRelabelings:
         {{- include "nv-config-manager.podMonitorMetricRelabelings" . | nindent 8 }}
       {{- end }}
-    {{- if .Values.networkDhcp.dhcp6.enabled }}
+    {{- if $dhcp6Enabled }}
     - port: sync6-metrics
       path: /metrics
       interval: {{ $scrapeInterval }}
@@ -406,7 +410,7 @@ spec:
       metricRelabelings:
         {{- include "nv-config-manager.podMonitorMetricRelabelings" . | nindent 8 }}
       {{- end }}
-    {{- if .Values.networkDhcp.dhcp6.enabled }}
+    {{- if $dhcp6Enabled }}
     - port: refresh6-metric
       path: /metrics
       interval: {{ $scrapeInterval }}

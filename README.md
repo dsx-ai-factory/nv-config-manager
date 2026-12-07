@@ -147,6 +147,11 @@ The bundled profiles in `deploy/configs/` are ready-to-run examples. Override th
 make kind-up
 ```
 
+The local Kind profiles require host IPv6 support and a dual-stack cluster.
+If you have an older IPv4-only local cluster, run `make kind-down` (which deletes
+its local data), then `make kind-up` to recreate it. The deployment checks the
+cluster pod CIDRs before installing services.
+
 The default `make kind-up` target creates the Kind cluster if needed, builds local images, loads them into Kind, installs required operators, and deploys using `deploy/configs/local-superpod.yaml`.
 
 Populate or refresh mock topology data:
@@ -379,13 +384,11 @@ uv run pytest src/tests/integration/ -v \
   --base-hostname config-manager.local
 ```
 
-DHCPv6 cases run by default in the integration suite. The Kind integration
-workflow creates a dual-stack cluster, seeds synthetic IPv6 subnets, pools, and
-native DUID reservations, and enables DHCPv6 and the IPv6 ZTP listeners for plain,
-observability, and security runs. A deployment missing DHCPv6 fails these tests;
-there is no separate IPv6 opt-in or automatic skip.
-
-For a targeted run against an equivalently configured deployment:
+DHCPv6 cases run by default in the integration suite. The Kind workflow deploys
+both address families and uses the IPv6 data created by the normal
+`MockTopologyDesign` job. The `air_trial` and `air_superpod` demos, plus CI's full
+`superpod` blueprint, include IPv6 management addresses and DUID configuration
+in their checked-in device data. No post-deployment seed script is required.
 
 ```bash
 uv run pytest src/tests/integration/test_dhcp_ipv6.py -v \
@@ -393,13 +396,15 @@ uv run pytest src/tests/integration/test_dhcp_ipv6.py -v \
   --base-hostname config-manager.local
 ```
 
-These cases exercise Kea6 configuration, normalized collections, pagination,
-and address-family isolation through the administrative API. They do not prove
-IPv6 client transport or source preservation. The default laptop Kind profile
-still needs IPv6 enabled explicitly; the CI overlay is
-`deploy/helm/values-ci-ipv6.yaml`. See the
-[dual-stack Air runbook](development/air_sim/ipv6/README.md) for packet-level
-DHCPv6 and IPv6 HTTP/SFTP checks.
+Both built-in Air demo presets enable IPv6 infrastructure by default. Installer
+configuration uses `services.dhcp6` and `services.ztp_ipv6`; static IPv6 ingress
+addresses and source prefixes live under `infrastructure.load_balancer` as
+`dhcp_lb_ipv6`, `ztp_lb_ipv6`, and `allowed_ipv6_prefixes`.
+
+These cases exercise Kea6 through the administrative API; IPv6 client transport
+and source preservation remain separate checks. See the
+[Air simulation guide](docs/user-guides/air-simulation/index.mdx) for the shared
+demo setup. Factory Cumulus ZTP still uses IPv4.
 
 With real OIDC authentication:
 

@@ -1,3 +1,6 @@
+{{- $ztp6 := .Values.networkZtp.ipv6 | default dict -}}
+{{- $ztp6Enabled := $ztp6.enabled | default false -}}
+{{- $ztp6Ingress := $ztp6.ingress | default dict -}}
 # Copyright (c) 2025, NVIDIA CORPORATION.  All rights reserved.
 {{- if .Values.networkZtp.enabled }}
 {{- $ztpName := include "nv-config-manager.componentName" (dict "root" . "component" "ztp") }}
@@ -125,7 +128,7 @@ spec:
           failureThreshold: 3
 
       # HTTP API container for device access via LoadBalancer (IP-based authorization)
-      {{- if or .Values.networkZtp.ingress.nlb .Values.networkZtp.ingress.cilium .Values.networkZtp.ingress.metallb (and .Values.networkZtp.ipv6.enabled (or .Values.networkZtp.ipv6.ingress.nlb .Values.networkZtp.ipv6.ingress.cilium .Values.networkZtp.ipv6.ingress.metallb)) }}
+      {{- if or .Values.networkZtp.ingress.nlb .Values.networkZtp.ingress.cilium .Values.networkZtp.ingress.metallb (and $ztp6Enabled (or $ztp6Ingress.nlb $ztp6Ingress.cilium $ztp6Ingress.metallb)) }}
       - name: http-lb
         image: "{{ include "nv-config-manager.image" (dict "root" . "image" .Values.global.images.nvConfigManager) }}"
         imagePullPolicy: {{ .Values.global.images.nvConfigManager.pullPolicy }}

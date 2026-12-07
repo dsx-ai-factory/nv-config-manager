@@ -908,6 +908,10 @@ kind-up:
 		echo "Creating Kind cluster: $(KIND_CLUSTER_NAME)"; \
 		kind create cluster --name $(KIND_CLUSTER_NAME) --config $(KIND_CONFIG) --wait 5m; \
 	fi
+	@if ! kubectl --context kind-$(KIND_CLUSTER_NAME) get nodes -o jsonpath='{.items[*].spec.podCIDRs}' | grep -q ':'; then \
+		echo "IPv6 pod networking is required. Recreate this local cluster with make kind-down, then retry; enable host IPv6 first."; \
+		exit 1; \
+	fi
 	cd installer && uv run nv-config-manager-installer deploy ../$(INSTALL_CONFIG) \
 		--image-source local \
 		--build-images \
@@ -931,6 +935,10 @@ kind-up-secure:
 	@if ! kind get clusters 2>/dev/null | grep -q "^$(KIND_CLUSTER_NAME)$$"; then \
 		echo "Creating Kind cluster: $(KIND_CLUSTER_NAME)"; \
 		kind create cluster --name $(KIND_CLUSTER_NAME) --config $(KIND_CONFIG) --wait 5m; \
+	fi
+	@if ! kubectl --context kind-$(KIND_CLUSTER_NAME) get nodes -o jsonpath='{.items[*].spec.podCIDRs}' | grep -q ':'; then \
+		echo "IPv6 pod networking is required. Recreate this local cluster with make kind-down, then retry; enable host IPv6 first."; \
+		exit 1; \
 	fi
 	kind export kubeconfig --name $(KIND_CLUSTER_NAME)
 	@# ``@``-prefixed so make does not echo the expanded recipe: these commands

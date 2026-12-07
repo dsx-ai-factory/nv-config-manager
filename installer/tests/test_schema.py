@@ -948,3 +948,33 @@ class TestKeaMultiThreadingConfig:
 
         loaded = NVConfigManagerInstallConfig.from_yaml(path)
         assert loaded.dhcp == config.dhcp
+
+
+@pytest.mark.parametrize("provider", ["metallb", "cilium", "nlb"])
+@pytest.mark.parametrize("service,flag", [("ztp", "ztp_ipv6"), ("dhcp", "dhcp6")])
+def test_ipv6_service_requires_supported_dedicated_ingress(provider, service, flag):
+    with pytest.raises(ValidationError, match="IPv6"):
+        NVConfigManagerInstallConfig.model_validate(
+            {
+                "services": {service: True, flag: True},
+                "infrastructure": {"load_balancer": {"provider": provider}},
+            }
+        )
+
+
+@pytest.mark.parametrize("provider", ["", "nlb"])
+def test_inactive_static_ipv6_values_are_pruned(provider):
+    config = NVConfigManagerInstallConfig.model_validate(
+        {
+            "infrastructure": {
+                "load_balancer": {
+                    "provider": provider,
+                    "ztp_lb_ipv6": "fd00::1",
+                    "dhcp_lb_ipv6": "fd00::2",
+                    "allowed_ipv6_prefixes": ["fd00::/64"],
+                }
+            },
+        }
+    )
+    lb = yaml.safe_load(config.to_yaml_str())["infrastructure"]["load_balancer"]
+    assert not {"ztp_lb_ipv6", "dhcp_lb_ipv6", "allowed_ipv6_prefixes"}.intersection(lb)

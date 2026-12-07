@@ -1,3 +1,4 @@
+{{- $dhcp6Enabled := (.Values.networkDhcp.dhcp6 | default dict).enabled | default false -}}
 # Copyright (c) 2025, NVIDIA CORPORATION.  All rights reserved.
 #
 {{- $dhcpName := include "nv-config-manager.componentName" (dict "root" . "component" "dhcp") }}
@@ -54,7 +55,7 @@ spec:
           port: 9090
         - protocol: TCP
           port: 9091  # DHCP confgen reconcile metrics (CONFGEN_METRICS_PORT)
-        {{- if .Values.networkDhcp.dhcp6.enabled }}
+        {{- if $dhcp6Enabled }}
         - protocol: TCP
           port: 9092  # DHCPv6 reconcile metrics (CONFGEN_METRICS_PORT_V6)
         {{- end }}
@@ -169,6 +170,7 @@ as the LoadBalancer Services. Keep DHCPv4 and DHCPv6 source/port rules separate.
 {{- if eq $component "ztp" }}{{ $config = $.Values.networkZtp }}{{ $name = $ztpName }}{{ end }}
 {{- $v6 := $config.dhcp6 }}
 {{- if eq $component "ztp" }}{{ $v6 = $config.ipv6 }}{{ end }}
+{{- $v6 = $v6 | default dict }}
 {{- $rules := list }}
 {{- range $six := list false true }}
 {{- $ingress := $config.ingress }}

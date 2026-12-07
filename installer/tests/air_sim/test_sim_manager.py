@@ -781,3 +781,27 @@ def test_new_lab_cleanup_is_owned_and_best_effort(failure):
     assert live.update.call_count == 2
     assert node.set_cloud_init_assignment.call_count == 2
     assert manager.client.user_configs.list.call_count == (2 if failure == "not-created" else 3)
+
+
+def test_simulation_deletion_survives_userconfig_listing_failure():
+    manager = AirSimulationManager.__new__(AirSimulationManager)
+    manager.client = MagicMock()
+    manager.client.user_configs.list.side_effect = RuntimeError("listing unavailable")
+    manager.delete_simulation("owned-sim")
+    manager.client.simulations.delete.assert_called_once_with("owned-sim")
+    manager.client.user_configs.delete.assert_not_called()
+
+
+def test_simulation_cleanup_continues_after_one_userconfig_delete_failure():
+    manager = AirSimulationManager.__new__(AirSimulationManager)
+    manager.client = MagicMock()
+    manager.client.user_configs.list.return_value = [
+        SimpleNamespace(id=name, name=f"{name}-owned-sim-cloud-init")
+        for name in ("first", "second")
+    ]
+    manager.client.user_configs.delete.side_effect = [RuntimeError("cleanup unavailable"), None]
+    manager.delete_simulation("owned-sim")
+    assert [c.args[0] for c in manager.client.user_configs.delete.call_args_list] == [
+        "first",
+        "second",
+    ]

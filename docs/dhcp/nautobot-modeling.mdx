@@ -167,7 +167,11 @@ For example:
 For IPv6 reservations identified by serial number, supply a
 `dhcp.options.ipv6.client_id_template` that renders the client's actual DUID
 in colon-separated hexadecimal bytes. The IPv4 serial encoding is not reused.
-Static `Dhcp6` configuration data remains explicitly scoped to IPv6.
+An explicit IPv6 DUID template also takes precedence over a MAC identifier when
+both are present and the device has a serial number. Devices without a serial
+retain the MAC identifier fallback. This lets demo data carry deterministic DUIDs without changing
+its IPv4 MAC reservations. Static `Dhcp6` configuration data remains explicitly
+scoped to IPv6.
 
 ### Interface Filtering
 

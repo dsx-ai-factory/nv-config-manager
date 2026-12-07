@@ -28,6 +28,7 @@ from nv_config_manager.dhcp.api import main as dhcp_main
 from nv_config_manager.dhcp.kea import KeaClient, KeaException
 from nv_config_manager.dhcp.kea_dhcp_confgen import (
     _add_reservation_identifier,
+    _generate_reservations,
     _get_subnet_options,
     _substitute_options,
     generate_config,
@@ -268,3 +269,69 @@ def test_environment_cannot_override_ini_enabled_families(monkeypatch):
     monkeypatch.setenv("KEA_DHCP6_ENABLED", "true")
     with patch("nv_config_manager.dhcp.api.load_config", return_value=ini):
         assert dhcp_api._enabled_ip_versions() == (4,)
+
+
+@pytest.mark.parametrize(
+    "automatic_address,static_address",
+    [
+        ("2001:db8::10", "2001:0db8:0:0:0:0:0:10"),
+        ("2001:0db8:0:0:0:0:0:10", "2001:db8::10"),
+    ],
+)
+def test_ipv6_conflict_detection_uses_canonical_keys(automatic_address, static_address):
+    automatic = {
+        "hostname": "automatic",
+        "duid": "00:03:00:01:02:00:00:00:00:01",
+        "ip-addresses": [automatic_address],
+    }
+    static = {
+        "hostname": "static",
+        "duid": "00:03:00:01:02:00:00:00:00:02",
+        "ip-addresses": [static_address],
+    }
+    distinct = {
+        "hostname": "distinct",
+        "duid": "00:03:00:01:02:00:00:00:00:03",
+        "ip-addresses": ["2001:0db8:0:0:0:0:0:20"],
+    }
+    result = _generate_reservations(
+        [{"Dhcp6": {"reservations": [static, distinct]}}], [automatic], 6
+    )
+    assert result == [automatic, distinct]
+    assert result[0]["ip-addresses"] == [automatic_address]
+    assert result[1]["ip-addresses"] == ["2001:0db8:0:0:0:0:0:20"]
+
+
+def test_explicit_ipv6_duid_template_takes_precedence_over_mac():
+    candidate = {
+        "address": ipaddress.ip_address("fd00::10"),
+        "mac_address": "02:00:00:00:00:01",
+        "serial": "DEMO-1",
+        "device_id": "demo",
+    }
+    contexts = {
+        "demo": {
+            "dhcp": {"options": {"ipv6": {"client_id_template": "00:03:00:01:02:00:00:00:00:01"}}}
+        }
+    }
+    entry = {}
+    _add_reservation_identifier(entry, candidate, contexts)
+    assert entry == {"duid": "00:03:00:01:02:00:00:00:00:01"}
+    candidate["address"] = ipaddress.ip_address("192.0.2.10")
+    entry = {}
+    _add_reservation_identifier(entry, candidate, contexts)
+    assert entry == {"hw-address": "02:00:00:00:00:01"}
+
+
+@pytest.mark.parametrize("template", ["00:03:00:01:02:00:00:00:00:01", "{{ serial | hex }}"])
+def test_ipv6_template_without_serial_keeps_mac_fallback(template):
+    candidate = {
+        "address": ipaddress.ip_address("fd00::10"),
+        "mac_address": "02:00:00:00:00:01",
+        "serial": "",
+        "device_id": "demo",
+    }
+    contexts = {"demo": {"dhcp": {"options": {"ipv6": {"client_id_template": template}}}}}
+    entry = {}
+    _add_reservation_identifier(entry, candidate, contexts)
+    assert entry == {"hw-address": "02:00:00:00:00:01"}

@@ -30,6 +30,21 @@
       "config_context": {
         "intended-firmware": {
           "version": "5.16.1"
+        },
+        "dhcp": {
+          "options": {
+            "ipv6": {
+              "client_id_template": "00:03:00:01:44:38:39:00:00:10",
+              "interface_names": {
+                "swp1": {
+                  "subnet_config": {
+                    "reservations-global": true,
+                    "reservations-in-subnet": false
+                  }
+                }
+              }
+            }
+          }
         }
       },
       "location": {
@@ -105,6 +120,12 @@
               "address": "10.100.0.1/31",
               "mask_length": 31,
               "ip_version": 4
+            },
+            {
+              "address": "fd00:6e76:636d:1::1/64",
+              "mask_length": 64,
+              "ip_version": 6,
+              "dhcp_reserve": true
             }
           ],
           "description": "oob-mgmt-server:eth1",
@@ -407,7 +428,8 @@
       "platform": {
         "name": "Cumulus Linux"
       },
-      "primary_ip4_interface": "lo"
+      "primary_ip4_interface": "lo",
+      "primary_ip6_interface": "swp1"
     }
   }
 }

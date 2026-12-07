@@ -9,6 +9,7 @@ legacy IPv4 name and allocate an independent IPv6 VIP/NLB only when opted in.
 {{- $dhcp := eq .component "dhcp" -}}
 {{- $v6 := $config.ipv6 -}}
 {{- if $dhcp }}{{ $v6 = $config.dhcp6 }}{{ end -}}
+{{- $v6 = $v6 | default dict -}}
 {{- $externalDns := $root.Values.externalDns | default dict -}}
 {{- $aliasRecordTypes := $externalDns.aliasRecordTypesSupported | default false -}}
 {{- if not (kindIs "bool" $aliasRecordTypes) -}}

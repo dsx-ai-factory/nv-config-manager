@@ -1,3 +1,4 @@
+{{- $dhcp6Enabled := (.Values.networkDhcp.dhcp6 | default dict).enabled | default false -}}
 # Copyright (c) 2025, NVIDIA CORPORATION.  All rights reserved.
 {{- if .Values.networkDhcp.enabled }}
 {{- $dhcpName := include "nv-config-manager.componentName" (dict "root" . "component" "dhcp") }}
@@ -83,7 +84,7 @@ spec:
         - name: NV_CONFIG_MANAGER_INI
           value: {{ include "nv-config-manager.vaultAgent.configManagerIniPathDhcp" . | quote }}
         ports:
-        {{- if .Values.networkDhcp.dhcp6.enabled }}
+        {{- if $dhcp6Enabled }}
         - containerPort: 547
           protocol: UDP
           name: dhcp6
@@ -230,7 +231,7 @@ spec:
         {{- include "nv-config-manager.dcimProviderPackageVolumeMount" . | nindent 8 }}
         - name: dhcp-sync-state
           mountPath: /tmp/nv-config-manager-dhcp-state
-      {{- if .Values.networkDhcp.dhcp6.enabled }}
+      {{- if $dhcp6Enabled }}
       - name: config-sync-v6
         image: "{{ include "nv-config-manager.image" (dict "root" . "image" .Values.global.images.nvConfigManager) }}"
         imagePullPolicy: {{ .Values.global.images.nvConfigManager.pullPolicy }}
@@ -373,7 +374,7 @@ spec:
           mountPath: /var/run/secrets/spiffe
           readOnly: true
         {{- end }}
-      {{- if .Values.networkDhcp.dhcp6.enabled }}
+      {{- if $dhcp6Enabled }}
       - name: config-refresh-v6
         image: "{{ include "nv-config-manager.image" (dict "root" . "image" .Values.global.images.nvConfigManager) }}"
         imagePullPolicy: {{ .Values.global.images.nvConfigManager.pullPolicy }}

@@ -103,7 +103,7 @@ def _add_auto_reservations(
         reservations.append(reservation)
         for address in reservation.get("ip-addresses", [reservation.get("ip-address")]):
             if address:
-                ip_to_reservation[address] = reservation
+                ip_to_reservation[str(ipaddress.ip_address(address))] = reservation
 
 
 def _is_ip_conflict(
@@ -112,7 +112,9 @@ def _is_ip_conflict(
 ) -> bool:
     """True if reservation's IP already exists in ip_to_reservation."""
     addresses = reservation.get("ip-addresses", [reservation.get("ip-address")])
-    return any(address in ip_to_reservation for address in addresses if address)
+    return any(
+        str(ipaddress.ip_address(address)) in ip_to_reservation for address in addresses if address
+    )
 
 
 def _add_or_skip_static_reservation(
@@ -182,16 +184,19 @@ def _generate_reservations(
                 address = next(
                     address
                     for address in reservation.get("ip-addresses", [reservation.get("ip-address")])
-                    if address in ip_to_reservation
+                    if str(ipaddress.ip_address(address)) in ip_to_reservation
                 )
                 conflicts.append(
                     {
                         "type": "static",
-                        "conflicting_reservation": ip_to_reservation[address],
+                        "conflicting_reservation": ip_to_reservation[
+                            str(ipaddress.ip_address(address))
+                        ],
                         "conflicted_reservation": reservation,
                         "ip_address": address,
                         "reservation_id": reservation.get(
-                            "hw-address", reservation.get("client-id", "unknown")
+                            "hw-address",
+                            reservation.get("client-id", reservation.get("duid", "unknown")),
                         ),
                     }
                 )
@@ -505,8 +510,15 @@ def _add_reservation_identifier(
     candidate: dict[str, Any],
     dhcp_contexts: dict[str, dict[str, Any]],
 ) -> None:
-    """Add hw-address or client-id to reservation entry."""
-    if candidate.get("mac_address"):
+    """Prefer an explicit IPv6 DUID template; otherwise use MAC or serial."""
+    device_context = dhcp_contexts.get(candidate.get("device_id") or "", {})
+    if (
+        candidate["address"].version == 6
+        and candidate.get("serial")
+        and _device_dhcp_options(device_context, 6).get("client_id_template")
+    ):
+        entry["duid"] = _get_client_id(candidate, device_context)
+    elif candidate.get("mac_address"):
         entry["hw-address"] = candidate["mac_address"]
     elif candidate.get("serial"):
         device_id: str | None = candidate.get("device_id")

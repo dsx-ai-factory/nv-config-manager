@@ -46,7 +46,11 @@ def find_containing_aggregate(ip_prefix: str, aggregates: list[dict]) -> dict | 
     for agg in aggregates:
         try:
             agg_net = ipaddress.ip_network(agg["prefix"], strict=False)
-            if target.subnet_of(agg_net) and target != agg_net:
+            if (
+                target.version == agg_net.version
+                and target.subnet_of(agg_net)
+                and target != agg_net
+            ):
                 containing.append((agg_net.prefixlen, agg))
         except ValueError:
             continue
