@@ -175,17 +175,30 @@ class BackupScheduler:
         )
 
     async def realign_device(self, device_uuid: str, temporal_client: Client) -> bool:
-        """Move one existing backup schedule to the device's spec, returning whether it changed."""
+        """Move one existing backup schedule to the device's spec and execution timeout.
+
+        Temporal enforces the execution timeout stored on each schedule, and the
+        offset only keeps backups inside their window if that timeout is
+        ``EXECUTION_TIMEOUT``. Returns whether the schedule changed.
+        """
         schedule_id = f"{BACKUP_SCHEDULE_PREFIX}{device_uuid}"
         spec = self.spec_for(device_uuid)
         description = await temporal_client.get_schedule_handle(schedule_id).describe()
         current = description.schedule.spec
-        if current.intervals == spec.intervals and current.jitter == spec.jitter:
+        start_workflow = description.raw_description.schedule.action.start_workflow
+        if (
+            current.intervals == spec.intervals
+            and current.jitter == spec.jitter
+            and start_workflow.workflow_execution_timeout.ToTimedelta() == self.EXECUTION_TIMEOUT
+        ):
             return False
 
         (interval,) = spec.intervals
         schedule = schedule_pb.Schedule()
         schedule.CopyFrom(description.raw_description.schedule)
+        schedule.action.start_workflow.workflow_execution_timeout.CopyFrom(
+            _duration(self.EXECUTION_TIMEOUT)
+        )
         schedule.spec.CopyFrom(
             schedule_pb.ScheduleSpec(
                 interval=[

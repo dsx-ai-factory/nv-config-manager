@@ -25,6 +25,7 @@ from unittest.mock import AsyncMock, Mock
 from uuid import UUID
 
 import pytest
+from google.protobuf.duration_pb2 import Duration
 from google.protobuf.json_format import MessageToDict
 from nv_config_manager_dcim import DCIMConnectivityError
 from temporalio.api.common import v1 as common_pb
@@ -576,12 +577,18 @@ LEGACY_SPEC = ScheduleSpec(
 )
 
 
-def described_schedule(schedule_id: str) -> schedule_pb.Schedule:
+def described_schedule(
+    schedule_id: str, execution_timeout: timedelta = timedelta(minutes=30)
+) -> schedule_pb.Schedule:
     """Return the raw schedule Temporal describes, paused by an operator."""
+    timeout = Duration()
+    timeout.FromTimedelta(execution_timeout)
     return schedule_pb.Schedule(
         action=schedule_pb.ScheduleAction(
             start_workflow=workflow_pb.NewWorkflowExecutionInfo(
-                workflow_id="wf", workflow_type=common_pb.WorkflowType(name="BackupWorkflow")
+                workflow_id="wf",
+                workflow_type=common_pb.WorkflowType(name="BackupWorkflow"),
+                workflow_execution_timeout=timeout,
             )
         ),
         state=schedule_pb.ScheduleState(paused=True, notes=f"operator pause on {schedule_id}"),
@@ -592,6 +599,7 @@ def serve_schedule_descriptions(
     client: Mock,
     current_specs: dict[str, ScheduleSpec],
     failing_ids: frozenset[str] = frozenset(),
+    execution_timeout: timedelta = timedelta(minutes=30),
 ) -> list[workflowservice_pb.UpdateScheduleRequest]:
     """Describe each schedule with its current spec and record every UpdateSchedule request."""
     requests: list[workflowservice_pb.UpdateScheduleRequest] = []
@@ -603,7 +611,7 @@ def serve_schedule_descriptions(
             return SimpleNamespace(
                 schedule=SimpleNamespace(spec=current_specs[schedule_id]),
                 raw_description=workflowservice_pb.DescribeScheduleResponse(
-                    schedule=described_schedule(schedule_id),
+                    schedule=described_schedule(schedule_id, execution_timeout),
                     conflict_token=f"token-{schedule_id}".encode(),
                 ),
             )
@@ -655,6 +663,35 @@ async def test_first_reconciliation_moves_kept_schedules_to_their_device_offset(
     assert request.schedule == described_schedule("backup-device-1")
     client.create_schedule.assert_awaited_once()
     assert client.create_schedule.await_args.args[0] == "backup-device-2"
+
+
+@pytest.mark.asyncio
+async def test_realignment_restores_the_execution_timeout_the_offset_assumes(
+    scheduler_runtime: SchedulerMocks,
+    builtin_runtime: BackupMocks,
+    client: Mock,
+) -> None:
+    builtin_runtime.desired_backup_devices.return_value = {"device-1"}
+    client.list_schedules = AsyncMock(return_value=async_schedule_listing("backup-device-1"))
+    requests = serve_schedule_descriptions(
+        client,
+        {"backup-device-1": BackupScheduler.spec_for("device-1")},
+        execution_timeout=timedelta(hours=2),
+    )
+
+    await BackupScheduler().reconcile_schedules()
+
+    # Temporal enforces the timeout stored on the schedule, so a schedule
+    # created with another timeout is corrected even when its spec matches.
+    (request,) = requests
+    start_workflow = request.schedule.action.start_workflow
+    assert start_workflow.workflow_execution_timeout.ToTimedelta() == timedelta(minutes=30)
+    assert MessageToDict(request.schedule.spec) == {
+        "interval": [{"interval": "43200s", "phase": "12620s"}],
+        "jitter": "3600s",
+    }
+    request.schedule.ClearField("spec")
+    assert request.schedule == described_schedule("backup-device-1")
 
 
 @pytest.mark.asyncio
