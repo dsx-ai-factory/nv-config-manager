@@ -37,6 +37,19 @@ The promotion workflow extracts GitHub release notes from that commit.
   `exception_class="FilterException"` rather than `exception_class="RenderException"`.
   The metric name and label names are unchanged. Update dashboards and alerts
   that filter specifically on the previous exception-class value.
+- Scheduled backups are now spread across each 12-hour UTC window instead of
+  all starting between 00:00-01:00 and 12:00-13:00 UTC. Each device's
+  `backup-<device-id>` schedule is offset by up to 10.5 hours, derived from a
+  hash of its device ID, so a backup that Temporal starts on time finishes
+  before the next 00:00 or 12:00 UTC boundary. On the first successful
+  reconciliation after startup, the backup scheduler moves existing schedules
+  to their offset and resets their jitter to one hour and their workflow
+  execution timeout to 30 minutes. It keeps paused state, notes, end times,
+  calendars, and intervals with another cadence.
+  - **Upgrade impact:** each moved device can go up to about 12 extra hours
+    without a scheduled backup once, until its new slot. In a cell with N
+    backup-enabled devices, the first startup describes N schedules, up to 10
+    at a time, and updates those that differ.
 
 ### Fixed
 

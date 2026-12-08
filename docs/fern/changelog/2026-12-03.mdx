@@ -1,5 +1,5 @@
 ---
-tags: ["deployment"]
+tags: ["deployment", "workflows"]
 ---
 
 ## Unreleased
@@ -19,6 +19,25 @@ tags: ["deployment"]
   [Kata enablement guide](../../install/index.mdx#optional-kata-runtime).
   The guide also links the proxy setup required to expose SPIRE's host
   Workload API socket inside Kata guests.
+
+### Changed
+
+- Scheduled backups are now spread across each 12-hour UTC window instead of
+  all starting in the hour after 00:00 and 12:00 UTC, which caused twice-daily
+  load bursts on Temporal in large cells. Each device's backup schedule is
+  offset by up to 10.5 hours, derived from a hash of its device ID. That
+  leaves room for the one-hour jitter and the 30-minute execution timeout, so
+  a backup that Temporal starts on time finishes inside its window.
+  - **Existing schedules:** on its first successful reconciliation after
+    startup, the backup scheduler moves existing `backup-<device-id>`
+    schedules to their offset and corrects their jitter and execution
+    timeout. Paused state, notes, end times, calendars, and intervals with
+    another cadence are kept. See
+    [Workflow schedulers](../../temporal/temporal-deployment.mdx#workflow-schedulers) for how
+    conflicts with operator changes and Temporal errors are handled.
+  - **Upgrade impact:** each moved device can go up to about 12 extra hours
+    without a scheduled backup once, until its new slot. After that, backups
+    are 12 hours apart again.
 
 ### Fixed
 
