@@ -636,11 +636,22 @@ def _get_options(
     )
 
 
+def _uri_host(value: Any) -> str:
+    """Bracket an evaluated IPv6 host without changing DNS or IPv4 results."""
+    text = str(value)
+    try:
+        address = ipaddress.ip_address(text)
+    except ValueError:
+        return text
+    return f"[{text}]" if address.version == 6 else text
+
+
 def _substitute_options(
     options: dict[str, str], device_context: dict[str, Any], reservation: dict[str, Any]
 ) -> dict[str, str]:
     """Substitute variables in DHCP options using Jinja2 templating."""
     env = SandboxedEnvironment(loader=BaseLoader(), autoescape=True)
+    env.filters["_nvcm_uri_host"] = _uri_host
 
     if reservation["address"].version == 4:
         ztp_servers = device_context.get("ztp", {}).get("ipv4", [])
@@ -667,7 +678,20 @@ def _substitute_options(
             if ztp_server and ":" in ztp_server and not ztp_server.startswith("["):
                 # Bracket a templated URL host before rendering so an explicit
                 # port stays outside the IPv6 address. Leave other literals alone.
-                value = re.sub(r"(://)(\{\{\s*ztp_server\s*\}\})", r"\1[\2]", value)
+                value = re.sub(
+                    r"(://)\{\{(?P<left>-?)\s*(?P<expression>ztp_server\b[^{}]*?)(?P<right>-?)\}\}",
+                    lambda match: (
+                        match[1]
+                        + "{{"
+                        + match["left"]
+                        + " ("
+                        + match["expression"].strip()
+                        + ") | _nvcm_uri_host "
+                        + match["right"]
+                        + "}}"
+                    ),
+                    value,
+                )
             template = env.from_string(value)
             rendered = template.render(context)
             if (

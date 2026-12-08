@@ -158,6 +158,9 @@ def test_kea_ipv6_control_endpoint_brackets_host():
     [
         ("http://2001:db8::10/", "http://2001:db8::10/"),
         ("http://{{ ztp_server }}:8080/", "http://[2001:db8::1]:8080/"),
+        ("http://{{- ztp_server -}}:8080/", "http://[2001:db8::1]:8080/"),
+        ("http://{{ ztp_server|lower }}:8080/", "http://[2001:db8::1]:8080/"),
+        ('http://{{ ztp_server|replace(":", "-") }}:8080/', "http://2001-db8--1:8080/"),
         ("http://[{{ ztp_server }}]:8080/", "http://[2001:db8::1]:8080/"),
         (
             "http://{{ ztp_server }}/x?next=http://2001:db8::10/",
