@@ -2042,15 +2042,18 @@ temporal:
     # KEDA's native temporal scaler from the frontend. No Prometheus needed.
     #
     # Prerequisites:
-    #   - KEDA >= 2.17 installed in the cluster (keda-operator)
+    #   - KEDA >= 2.18 installed in the cluster (keda-operator); earlier
+    #     releases ignore temporal.client.tls.serverName.
     #   - KEDA can reach the Temporal frontend gRPC port. With the bundled
-    #     server and networkPolicy.enabled, the chart opens that path from
-    #     networkPolicy.kedaNamespace.
+    #     server and networkPolicy.enabled, the chart opens that path to the
+    #     networkPolicy.kedaOperatorPodLabels pods in networkPolicy.kedaNamespace.
     #   - temporal.client.tls.secretName, when temporal.client.tls.enabled,
     #     is reused for the scaler's mTLS (ca.crt, tls.crt, tls.key).
     #
     # Scaling down drains a worker for its graceful shutdown window; activities
     # still running after that are retried by Temporal on another worker.
+    # The backlog does not count running activities, so scaling to zero is not
+    # supported: minReplicas must be at least 1.
     # -------------------------------------------------------------------------
     autoscaling:
       enabled: false
@@ -2060,10 +2063,6 @@ temporal:
       targetQueueSize: 10
       # Comma-separated subset of: workflow, activity.
       queueTypes: "workflow,activity"
-      # Only used when minReplicas is 0 (scale from zero).
-      activationTargetQueueSize: 0
-      pollingInterval: 30
-      cooldownPeriod: 300
       behavior:
         scaleUp:
           stabilizationWindowSeconds: 0
@@ -2577,6 +2576,10 @@ networkPolicy:
   # not cover it and the trigger would silently fail to resolve. Must match
   # where KEDA is installed (_KEDA_NAMESPACE in the installer's deployer.py).
   kedaNamespace: keda
+  # Labels selecting the KEDA operator pods within kedaNamespace. Only these
+  # pods may reach the bundled Temporal frontend for worker autoscaling.
+  kedaOperatorPodLabels:
+    app.kubernetes.io/name: keda-operator
 # =============================================================================
 # Reference Grants (for cross-namespace service references)
 # =============================================================================

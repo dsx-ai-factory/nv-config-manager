@@ -33,6 +33,7 @@ import socket
 import statistics
 import subprocess
 import sys
+import tempfile
 import time
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -154,6 +155,14 @@ def parse_args() -> argparse.Namespace:
         parser.error("--stages needs at least one positive rate")
     if args.max_in_flight < 1:
         parser.error("--max-in-flight must be >= 1")
+    if args.stage_seconds <= 0:
+        parser.error("--stage-seconds must be positive")
+    if args.drain_seconds < 0:
+        parser.error("--drain-seconds must not be negative")
+    if args.sample_seconds < 1:
+        parser.error("--sample-seconds must be at least 1, so sampling does not flood the frontend")
+    if not 1 <= args.local_port <= 65535:
+        parser.error("--local-port must be between 1 and 65535")
     return args
 
 
@@ -179,18 +188,29 @@ def start_port_forward(args: argparse.Namespace) -> subprocess.Popen[bytes] | No
         cmd += ["--context", args.kube_context]
     cmd += ["port-forward", "-n", args.kube_namespace, f"svc/{service}", f"{args.local_port}:7233"]
     print(f"Starting temporary port-forward: {' '.join(cmd)}")
-    process = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    # kubectl keeps its own copy of the descriptor, so ours is only read on failure.
+    with tempfile.TemporaryFile() as stderr_log:
+        process = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=stderr_log)
 
-    deadline = time.monotonic() + 30
-    while time.monotonic() < deadline:
-        if process.poll() is not None:
-            raise RuntimeError("kubectl port-forward exited before Temporal became reachable.")
-        if can_connect("127.0.0.1", args.local_port):
-            args.temporal_address = f"127.0.0.1:{args.local_port}"
-            return process
-        time.sleep(0.25)
-    process.terminate()
-    raise TimeoutError(f"Timed out waiting for Temporal on local port {args.local_port}")
+        def kubectl_stderr() -> str:
+            stderr_log.seek(0)
+            detail = stderr_log.read().decode(errors="replace").strip()
+            return f": {detail[-2000:]}" if detail else ""
+
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            if process.poll() is not None:
+                raise RuntimeError(
+                    f"kubectl port-forward exited with {process.returncode}{kubectl_stderr()}"
+                )
+            if can_connect("127.0.0.1", args.local_port):
+                args.temporal_address = f"127.0.0.1:{args.local_port}"
+                return process
+            time.sleep(0.25)
+        stop_port_forward(process)
+        raise TimeoutError(
+            f"Timed out waiting for Temporal on local port {args.local_port}{kubectl_stderr()}"
+        )
 
 
 def stop_port_forward(process: subprocess.Popen[bytes] | None) -> None:
@@ -219,9 +239,9 @@ class Counters:
 
 @dataclass
 class StageSummary:
-    """Totals for one stage, taken from the counters at its start and end."""
+    """Totals for one stage, credited when each start, completion or failure happens."""
 
-    rate: float
+    label: str
     started: int = 0
     completed: int = 0
     failed: int = 0
@@ -283,6 +303,7 @@ async def run_load(args: argparse.Namespace) -> int:
     counters = Counters()
     in_flight: set[asyncio.Task[None]] = set()
     current_rate = 0.0
+    current_stage = StageSummary(label="setup")
     run_start = time.monotonic()
 
     async def run_one(workflow_id: str) -> None:
@@ -296,14 +317,19 @@ async def run_load(args: argparse.Namespace) -> int:
                 search_attributes=search_attributes,
             )
             counters.started += 1
+            current_stage.started += 1
             await handle.result()
         except Exception as exc:
             counters.failed += 1
+            current_stage.failed += 1
             kind = type(exc).__name__
             counters.errors[kind] = counters.errors.get(kind, 0) + 1
             return
+        latency_ms = (time.monotonic() - started_at) * 1000
         counters.completed += 1
-        counters.latencies_ms.append((time.monotonic() - started_at) * 1000)
+        counters.latencies_ms.append(latency_ms)
+        current_stage.completed += 1
+        current_stage.latencies_ms.append(latency_ms)
 
     async def sample(writer: csv.DictWriter[str], handle_file: TextIO) -> None:
         while True:
@@ -325,7 +351,6 @@ async def run_load(args: argparse.Namespace) -> int:
                 print(f"backlog sample failed: {exc}", file=sys.stderr)
                 continue
             latencies, counters.latencies_ms = counters.latencies_ms, []
-            stage_latencies.extend(latencies)
             p50 = percentile(latencies, 0.5)
             p95 = percentile(latencies, 0.95)
             row = {
@@ -355,7 +380,6 @@ async def run_load(args: argparse.Namespace) -> int:
             )
 
     summaries: list[StageSummary] = []
-    stage_latencies: list[float] = []
     sequence = 0
     with out_path.open("w", newline="") as handle_file:
         writer = csv.DictWriter(handle_file, fieldnames=CSV_FIELDS)
@@ -364,8 +388,8 @@ async def run_load(args: argparse.Namespace) -> int:
         try:
             for rate in args.stage_rates:
                 current_rate = rate
-                before = (counters.started, counters.completed, counters.failed, counters.throttled)
-                stage_latencies = []
+                current_stage = StageSummary(label=f"{rate:g}/s")
+                summaries.append(current_stage)
                 print(
                     f"=== stage: {rate:g} workflows/s for {args.stage_seconds:g}s ===", flush=True
                 )
@@ -378,21 +402,16 @@ async def run_load(args: argparse.Namespace) -> int:
                     index += 1
                     if len(in_flight) >= args.max_in_flight:
                         counters.throttled += 1
+                        current_stage.throttled += 1
                         continue
                     sequence += 1
                     task = asyncio.create_task(run_one(f"{run_prefix}-{sequence:07d}"))
                     in_flight.add(task)
                     task.add_done_callback(in_flight.discard)
-                summary = StageSummary(rate=rate)
-                summary.started = counters.started - before[0]
-                summary.completed = counters.completed - before[1]
-                summary.failed = counters.failed - before[2]
-                summary.throttled = counters.throttled - before[3]
-                summary.latencies_ms = stage_latencies
-                summaries.append(summary)
 
             current_rate = 0.0
-            stage_latencies = []
+            current_stage = StageSummary(label="drain")
+            summaries.append(current_stage)
             print(
                 f"=== draining {len(in_flight)} workflows (up to {args.drain_seconds:g}s) ===",
                 flush=True,
@@ -405,13 +424,13 @@ async def run_load(args: argparse.Namespace) -> int:
             for task in in_flight:
                 task.cancel()
 
-    print("\n| Stage rate/s | Started | Completed | Failed | Throttled | p50 ms | p95 ms |")
+    print("\n| Stage | Started | Completed | Failed | Throttled | p50 ms | p95 ms |")
     print("|---:|---:|---:|---:|---:|---:|---:|")
     for summary in summaries:
         p50 = percentile(summary.latencies_ms, 0.5)
         p95 = percentile(summary.latencies_ms, 0.95)
         print(
-            f"| {summary.rate:g} | {summary.started} | {summary.completed} | {summary.failed} "
+            f"| {summary.label} | {summary.started} | {summary.completed} | {summary.failed} "
             f"| {summary.throttled} | {round(p50) if p50 is not None else '-'} "
             f"| {round(p95) if p95 is not None else '-'} |"
         )

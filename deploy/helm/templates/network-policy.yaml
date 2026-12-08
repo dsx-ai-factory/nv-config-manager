@@ -95,14 +95,18 @@ spec:
         - protocol: TCP
           port: 9090
     {{- end }}
-    {{- if and .Values.temporal.enabled .Values.temporal.server.enabled .Values.temporal.configManagerWorker.autoscaling.enabled }}
+    {{- if and .Values.temporal.server.enabled (include "nv-config-manager.temporalWorkerAutoscalingEnabled" .) }}
     # Allow KEDA's temporal scaler to read the worker task-queue backlog from
-    # the bundled frontend. A user-managed Temporal server is outside this
-    # namespace, so no rule is needed for it.
+    # the bundled frontend. The frontend serves the whole workflow API, so only
+    # the KEDA operator pods are admitted, not the rest of KEDA's namespace. A
+    # user-managed Temporal server is outside this namespace and needs no rule.
     - from:
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: {{ .Values.networkPolicy.kedaNamespace | default "keda" | quote }}
+          podSelector:
+            matchLabels:
+              {{- toYaml (.Values.networkPolicy.kedaOperatorPodLabels | default (dict "app.kubernetes.io/name" "keda-operator")) | nindent 14 }}
       ports:
         - protocol: TCP
           port: {{ .Values.temporal.services.frontend.port }}

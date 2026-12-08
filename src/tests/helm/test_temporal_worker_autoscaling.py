@@ -35,18 +35,18 @@ _EXTERNAL_TEMPORAL = (
 )
 
 
-def _helm_template(*set_args: str) -> subprocess.CompletedProcess[str]:
-    """Run ``helm template`` with the CI values plus any ``--set`` overrides."""
+def _helm_template(*set_args: str, full: bool = False) -> subprocess.CompletedProcess[str]:
+    """Run ``helm template`` with the CI values, the network policy on, and any ``--set`` overrides.
+
+    By default only the templates under test are rendered. ``--show-only`` fails on a
+    template that renders nothing, so the ScaledObject is requested only when
+    autoscaling is enabled; ``full=True`` renders the whole chart instead.
+    """
     if shutil.which("helm") is None:
         pytest.skip("helm binary not available")
     if not (_CHART_DIR / "charts").is_dir():
         pytest.skip("helm chart dependencies not vendored (run `helm dependency build`)")
 
-    # --show-only fails on a template that renders nothing, so the ScaledObject
-    # is only requested when autoscaling is on and the policy is always enabled.
-    templates = ["templates/temporal.yaml", "templates/network-policy.yaml"]
-    if _ENABLED in set_args:
-        templates.append(_SCALED_OBJECT_TEMPLATE)
     command = [
         "helm",
         "template",
@@ -54,21 +54,28 @@ def _helm_template(*set_args: str) -> subprocess.CompletedProcess[str]:
         str(_CHART_DIR),
         "--values",
         str(_CHART_DIR / "values-ci.yaml"),
+        "--set",
+        "networkPolicy.enabled=true",
     ]
-    command += ["--set", "networkPolicy.enabled=true"]
-    for template in templates:
-        command += ["--show-only", template]
+    if not full:
+        templates = ["templates/temporal.yaml", "templates/network-policy.yaml"]
+        if _ENABLED in set_args:
+            templates.append(_SCALED_OBJECT_TEMPLATE)
+        for template in templates:
+            command += ["--show-only", template]
     for set_arg in set_args:
         command += ["--set", set_arg]
     return subprocess.run(command, capture_output=True, text=True, check=False)
 
 
-def _render(*set_args: str) -> list[dict[str, Any]]:
+def _render(*set_args: str, full: bool = False) -> list[dict[str, Any]]:
     """Render the chart and return its resources."""
-    result = _helm_template(*set_args)
+    result = _helm_template(*set_args, full=full)
     if result.returncode != 0:
         pytest.fail(f"helm template failed:\n{result.stderr.strip()}")
     yaml = YAML(typ="safe", pure=True)
+    # Unrelated templates repeat a label key; this suite only inspects its own resources.
+    yaml.allow_duplicate_keys = True
     return [doc for doc in yaml.load_all(io.StringIO(result.stdout)) if isinstance(doc, dict)]
 
 
@@ -108,7 +115,7 @@ def _keda_frontend_rules(docs: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 def test_disabled_by_default() -> None:
     """Without autoscaling the Deployment keeps its fixed replica count and no ScaledObject renders."""
-    docs = _render()
+    docs = _render(full=True)
 
     deployment = _find(docs, "Deployment", _WORKER)
     assert deployment is not None
@@ -131,6 +138,7 @@ def test_scales_worker_on_its_task_queue_backlog() -> None:
     assert scaled_object["spec"]["minReplicaCount"] == 3
     assert scaled_object["spec"]["maxReplicaCount"] == 12
     assert "pollingInterval" not in scaled_object["spec"]
+    assert "cooldownPeriod" not in scaled_object["spec"]
 
     trigger = _trigger(docs)
     assert trigger["type"] == "temporal"
@@ -142,19 +150,68 @@ def test_scales_worker_on_its_task_queue_backlog() -> None:
         "queueTypes": "workflow,activity",
         "targetQueueSize": "10",
     }
-    assert len(_keda_frontend_rules(docs)) == 1
+    [rule] = _keda_frontend_rules(docs)
+    [peer] = rule["from"]
+    assert peer["podSelector"] == {"matchLabels": {"app.kubernetes.io/name": "keda-operator"}}
 
 
-def test_scale_to_zero_renders_activation_settings() -> None:
-    """minReplicas 0 is honored and brings the scale-from-zero knobs with it."""
-    docs = _render(_ENABLED, "temporal.configManagerWorker.autoscaling.minReplicas=0")
+@pytest.mark.parametrize("min_replicas", [0, -1])
+def test_rejects_scale_to_zero(min_replicas: int) -> None:
+    """The backlog ignores running activities, so a floor below one replica fails the render."""
+    result = _helm_template(
+        _ENABLED, f"temporal.configManagerWorker.autoscaling.minReplicas={min_replicas}"
+    )
+
+    assert result.returncode != 0
+    assert "minReplicas must be at least 1" in result.stderr
+
+
+def test_queue_types_are_emitted_as_validated() -> None:
+    """Whitespace around queue types is trimmed before the value reaches KEDA."""
+    docs = _render(
+        _ENABLED, "temporal.configManagerWorker.autoscaling.queueTypes=workflow\\, activity"
+    )
+
+    assert _trigger(docs)["metadata"]["queueTypes"] == "workflow,activity"
+
+
+def test_values_without_the_autoscaling_block_still_render() -> None:
+    """Values reused from an older chart (no autoscaling block) keep the fixed replica count."""
+    docs = _render("temporal.configManagerWorker.autoscaling=null")
+
+    deployment = _find(docs, "Deployment", _WORKER)
+    assert deployment is not None
+    assert deployment["spec"]["replicas"] == 3
+    assert _keda_frontend_rules(docs) == []
+
+
+def test_enabling_on_reused_values_falls_back_to_defaults() -> None:
+    """Turning autoscaling on over values without the other keys renders the template defaults."""
+    docs = _render(
+        _ENABLED,
+        *(
+            f"temporal.configManagerWorker.autoscaling.{key}=null"
+            for key in ("minReplicas", "maxReplicas", "targetQueueSize", "queueTypes", "behavior")
+        ),
+    )
 
     scaled_object = _find(docs, "ScaledObject", _WORKER)
     assert scaled_object is not None
-    assert scaled_object["spec"]["minReplicaCount"] == 0
-    assert scaled_object["spec"]["pollingInterval"] == 30
-    assert scaled_object["spec"]["cooldownPeriod"] == 300
-    assert _trigger(docs)["metadata"]["activationTargetQueueSize"] == "0"
+    assert scaled_object["spec"]["minReplicaCount"] == 1
+    assert scaled_object["spec"]["maxReplicaCount"] == 12
+    assert _trigger(docs)["metadata"]["queueTypes"] == "workflow,activity"
+
+
+def test_operator_pod_labels_are_configurable() -> None:
+    """Clusters that label the KEDA operator differently can select it explicitly."""
+    docs = _render(
+        _ENABLED,
+        "networkPolicy.kedaOperatorPodLabels.app\\.kubernetes\\.io/name=null",
+        "networkPolicy.kedaOperatorPodLabels.app=keda-operator",
+    )
+
+    [rule] = _keda_frontend_rules(docs)
+    assert rule["from"][0]["podSelector"] == {"matchLabels": {"app": "keda-operator"}}
 
 
 def test_external_temporal_uses_client_address_without_network_rule() -> None:

@@ -11,6 +11,14 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ### Added
 
+- Added opt-in KEDA autoscaling for the Temporal worker through
+  `temporal.configManagerWorker.autoscaling`. The worker scales on the backlog
+  of its task queue using KEDA's native `temporal` scaler, which needs KEDA
+  2.18 or later and no Prometheus. Client mTLS settings are reused, the bundled
+  frontend is opened only to the KEDA operator pods, and `minReplicas` must be
+  at least 1. Added `scripts/temporal-workflow-load` to drive the worker with
+  HelloWorld workflows and record the task-queue backlog for tuning.
+
 - Added opt-in RuntimeClass selection for chart-owned application Deployments
   and hook Jobs through `global.runtimeClassName` and per-component
   `global.runtimeClassOverrides`, including support for pre-installed Kata
