@@ -139,7 +139,11 @@ control endpoints. Older INIs without these settings retain their shared
 control-agent behavior. Set `networkDhcp.kea.interface` (INI
 `[dhcp.kea] interface`) to change the receiving interface from its default
 `eth0`; bootstrap, configuration generation, and local unicast binding use
-the same setting.
+the same setting. When Kubernetes pod addresses are provided, the selected
+interface must own the pod IPv6 address. Bootstrap and sync verify ownership
+through Linux `/proc/net/if_inet6` and reject a mismatch with a clear error.
+Secondary interfaces that do not own that address cannot receive DHCPv6
+LoadBalancer traffic through this binding; select the interface that owns it.
 
 Device DHCPv6 options use `dhcp.options.ipv6`; legacy device options apply only
 to DHCPv4. See [address family scope](nautobot-modeling.mdx#address-family-scope).

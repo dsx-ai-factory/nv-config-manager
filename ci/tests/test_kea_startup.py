@@ -103,11 +103,28 @@ def test_dhcp6_bootstrap_listener_uses_ini_interface(
     ini.read_dict({"dhcp.kea": {"interface": interface}})
     config_path = tmp_path / "kea6.json"
     config_path.write_text(json.dumps({"Dhcp6": {"interfaces-config": {"interfaces": ["eth0"]}}}))
-    module["prepare_listener"](config_path, ini, pod_ips)
+    addresses = tmp_path / "if_inet6"
+    addresses.write_text(f"fd000000000000000000000000000002 02 40 00 80 {interface}\n")
+    module["prepare_listener"](config_path, ini, pod_ips, addresses)
     expected = f"{interface}/fd00::2" if pod_ips else interface
     assert json.loads(config_path.read_text())["Dhcp6"]["interfaces-config"]["interfaces"] == [
         expected
     ]
+
+
+@pytest.mark.parametrize("contents", ["", "fd000000000000000000000000000002 02 40 00 80 eth0\n"])
+def test_dhcp6_rejects_pod_address_not_owned_by_interface(tmp_path: Path, contents: str) -> None:
+    module = runpy.run_path(str(ROOT / "build/kea/start-dhcp6.py"))
+    ini = ConfigParser()
+    ini.read_dict({"dhcp.kea": {"interface": "net1"}})
+    config_path = tmp_path / "kea6.json"
+    original = json.dumps({"Dhcp6": {"interfaces-config": {"interfaces": ["eth0"]}}})
+    config_path.write_text(original)
+    addresses = tmp_path / "if_inet6"
+    addresses.write_text(contents)
+    with pytest.raises(RuntimeError, match="not assigned to configured interface net1"):
+        module["prepare_listener"](config_path, ini, "fd00::2", addresses)
+    assert config_path.read_text() == original
 
 
 def test_dhcp4_bootstrap_listener_uses_ini_interface(tmp_path: Path) -> None:

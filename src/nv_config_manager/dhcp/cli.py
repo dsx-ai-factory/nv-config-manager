@@ -27,6 +27,7 @@ import signal
 import sys
 import time
 from collections.abc import Awaitable, Coroutine
+from pathlib import Path
 from traceback import format_tb
 from types import TracebackType
 from typing import Any
@@ -641,8 +642,22 @@ def _with_pod_unicast_listener(config: dict[str, Any], ip_version: int) -> dict[
     ipv6 = next((address for address in addresses if address.version == 6), None)
     if ipv6 is None:
         raise KeaException("DHCPv6 requires an IPv6 pod address; use a dual-stack cluster")
-    local_config = copy.deepcopy(config)
     interface = load_config().get("dhcp.kea", "interface", fallback="eth0")
+    try:
+        owned = any(
+            fields[-1] == interface and ipaddress.IPv6Address(int(fields[0], 16)) == ipv6
+            for line in Path("/proc/net/if_inet6").read_text().splitlines()
+            if len(fields := line.split()) == 6
+        )
+    except OSError as exc:
+        raise KeaException(
+            "Cannot verify DHCPv6 interface ownership from /proc/net/if_inet6"
+        ) from exc
+    if not owned:
+        raise KeaException(
+            f"DHCPv6 pod address {ipv6} is not assigned to configured interface {interface}"
+        )
+    local_config = copy.deepcopy(config)
     local_config["Dhcp6"]["interfaces-config"]["interfaces"] = [f"{interface}/{ipv6}"]
     return local_config
 

@@ -31,6 +31,10 @@ tags: ["deployment", "dhcp", "provisioning", "networking"]
 
 ### Changed
 
+- DHCPv6 bootstrap and sync reject an interface that does not own the supplied
+  pod IPv6 address. Installer cache refresh names now follow chart naming for
+  custom releases as well as the default release.
+
 - DHCPv4 and DHCPv6 now use separate serving and refresh Deployments,
   family-specific control endpoints, and independent readiness/liveness checks.
   Enabling IPv6 adds a second set of pods using the configured replica/resource

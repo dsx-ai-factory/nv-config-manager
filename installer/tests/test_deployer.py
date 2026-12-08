@@ -210,18 +210,21 @@ def test_project_root_defaults_to_installer_source_tree(
 
 
 @pytest.mark.parametrize("ipv6", [False, True])
-def test_post_deploy_refreshes_each_enabled_dhcp_family(ipv6):
+@pytest.mark.parametrize("release", ["nv-config-manager", "lab"])
+def test_post_deploy_refreshes_each_enabled_dhcp_family(ipv6, release):
     config = _make_config()
-    config.services.config_store = False
+    config.cluster.release_name = release
+    config.services.config_store = True
     config.services.dhcp = True
     config.services.dhcp6 = ipv6
     config.content.run_after_deploy = [PostDeployJob(job="jobs.bootstrap.SiteBootstrap")]
     deployer = Deployer(config, DeployOptions(), RecordingCallback())
     deployer._k8s = _mock_k8s()
     deployer._refresh_caches()
-    expected = [f"{config.cluster.release_name}-dhcp-refresh"]
+    base = "nv-config-manager" if release == "nv-config-manager" else "lab-nv-config-manager"
+    expected = [f"{base}-config-store-cache-refresh", f"{base}-dhcp-refresh"]
     if ipv6:
-        expected.append(f"{config.cluster.release_name}-dhcp-v6-refresh")
+        expected.append(f"{base}-dhcp-v6-refresh")
     assert [call.args[0] for call in deployer._k8s.restart_deployment.call_args_list] == expected
     assert [call.args[0] for call in deployer._k8s.wait_for_rollout.call_args_list] == expected
 

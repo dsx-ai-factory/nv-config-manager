@@ -183,6 +183,14 @@ def test_unicast_binding_uses_local_pod_ip_without_mutating_shared_payload(monke
     config = _dual_stack_ini()
     config.set("dhcp.kea", "interface", interface)
     monkeypatch.setattr(cli, "load_config", lambda: config)
+    monkeypatch.setattr(
+        cli.Path,
+        "read_text",
+        lambda self: (
+            f"fd000010000000000000000000000002 02 40 00 80 {interface}\n"
+            f"fd000010000000000000000000000003 02 40 00 80 {interface}\n"
+        ),
+    )
     monkeypatch.setenv("NV_CONFIG_MANAGER_POD_IPS", "10.244.0.2,fd00:10::2")
     first = cli._with_pod_unicast_listener(shared, 6)
     monkeypatch.setenv("NV_CONFIG_MANAGER_POD_IPS", "10.244.0.3,fd00:10::3")
@@ -191,6 +199,23 @@ def test_unicast_binding_uses_local_pod_ip_without_mutating_shared_payload(monke
     assert second["Dhcp6"]["interfaces-config"]["interfaces"] == [f"{interface}/fd00:10::3"]
     assert shared["Dhcp6"]["interfaces-config"]["interfaces"] == ["eth0"]
     assert cli._with_pod_unicast_listener(shared, 4) is shared
+
+
+@pytest.mark.parametrize("owner", ["eth0", ""])
+def test_unicast_binding_rejects_wrong_interface_without_mutating_payload(monkeypatch, owner):
+    config = _dual_stack_ini()
+    config.set("dhcp.kea", "interface", "net1")
+    monkeypatch.setattr(cli, "load_config", lambda: config)
+    monkeypatch.setenv("NV_CONFIG_MANAGER_POD_IPS", "fd00:10::2")
+    monkeypatch.setattr(
+        cli.Path,
+        "read_text",
+        lambda self: f"fd000010000000000000000000000002 02 40 00 80 {owner}\n" if owner else "",
+    )
+    shared = {"Dhcp6": {"interfaces-config": {"interfaces": ["net1"]}}}
+    with pytest.raises(KeaException, match="not assigned to configured interface net1"):
+        cli._with_pod_unicast_listener(shared, 6)
+    assert shared["Dhcp6"]["interfaces-config"]["interfaces"] == ["net1"]
 
 
 def test_ipv4_only_pod_cannot_claim_dhcp6_unicast_is_configured(monkeypatch):
