@@ -113,22 +113,37 @@ _SETUP_SCRIPT_TEMPLATE = textwrap.dedent("""\
     }
 
     apt_update() {
-        wait_for_apt
-        apt-get $APT_OPTS update "$@"
+        wait_for_apt || return 1
+        apt-get $APT_OPTS -o Acquire::Retries=3 -o Acquire::http::No-Cache=true \\
+            -o Acquire::https::No-Cache=true -o APT::Update::Error-Mode=any update "$@"
+    }
+
+    apt_transaction() {
+        for _apt_attempt in 1 2 3; do
+            # Refresh metadata on every attempt: retrying a stale package URL
+            # alone cannot recover when a mirror has replaced that version.
+            if apt_update && wait_for_apt && apt-get $APT_OPTS -o Acquire::Retries=3 "$@"; then
+                return 0
+            fi
+            if [ "$_apt_attempt" -lt 3 ]; then
+                echo "APT transaction failed; refreshing package metadata before retry $_apt_attempt..." >&2
+                sleep 10
+            fi
+        done
+        echo "APT transaction failed after 3 attempts." >&2
+        return 1
     }
 
     apt_install() {
-        wait_for_apt
-        apt-get $APT_OPTS install -y "$@"
+        apt_transaction install -y "$@"
     }
 
     apt_upgrade() {
-        wait_for_apt
-        apt-get $APT_OPTS upgrade -y
+        apt_transaction upgrade -y
     }
 
     echo ">>> Updating system packages..."
-    apt_update && apt_upgrade
+    apt_upgrade
 
     echo ">>> Installing Docker..."
     if ! command -v docker &>/dev/null; then
@@ -141,7 +156,6 @@ _SETUP_SCRIPT_TEMPLATE = textwrap.dedent("""\
         echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] \\
             https://download.docker.com/linux/ubuntu $VERSION_CODENAME stable" \\
             > /etc/apt/sources.list.d/docker.list
-        apt_update
         apt_install docker-ce docker-ce-cli containerd.io \\
             docker-buildx-plugin docker-compose-plugin
         usermod -aG docker nvcm
@@ -303,7 +317,7 @@ _SETUP_SCRIPT_TEMPLATE = textwrap.dedent("""\
     echo "deb [signed-by=/usr/share/keyrings/frrouting.gpg] \\
         https://deb.frrouting.org/frr $(lsb_release -s -c) $FRRVER" \\
         | tee /etc/apt/sources.list.d/frr.list
-    apt_update -qq && apt_install -qq frr frr-pythontools
+    apt_install -qq frr frr-pythontools
 
     sed -i 's/^bgpd=no/bgpd=yes/' /etc/frr/daemons
 

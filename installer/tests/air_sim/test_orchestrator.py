@@ -517,6 +517,47 @@ def test_staging_failure_marks_upload_step_failed(
     manager.run_deploy.assert_not_called()
 
 
+def test_failed_cloud_init_cannot_report_success_or_start_deployment(monkeypatch):
+    cfg = SimConfig(topology_path="fabric.yaml", no_aggressive_dhcp=True)
+    callback = Mock(spec=_Callback)
+    orchestrator = SimOrchestrator(cfg, callback)
+    manager = Mock(spec=AirSimulationManager)
+    manager.create_ssh_service.return_value = ("worker.example", 17117)
+    manager.wait_for_cloud_init.return_value = False
+    builder = Mock(
+        devices={
+            cfg.oob_server_name: SimpleNamespace(
+                interface_macs={"eth1": "00:11:22:33:44:55"},
+                air_enabled=True,
+            )
+        },
+        lb_allowed_prefixes=[],
+        relay_return_prefixes=[],
+    )
+    builder.cumulus_firmware_versions.return_value = []
+    builder.build_topology.return_value = {"nodes": {}, "links": []}
+    module = "nv_config_manager_installer.air_sim.orchestrator"
+    monkeypatch.setattr(f"{module}.AirTopologyBuilder", Mock(return_value=builder))
+    monkeypatch.setattr(
+        f"{module}._resolve_oob_server_ips_from_topology",
+        Mock(return_value=("192.0.2.2", "192.0.2.1")),
+    )
+    monkeypatch.setattr(f"{module}.generate_server_cloud_init", Mock(return_value="cloud-init"))
+    monkeypatch.setattr(f"{module}.shutil.which", Mock(return_value="/usr/bin/sshpass"))
+    monkeypatch.setattr(orchestrator, "_create_simulation_manager", Mock(return_value=manager))
+    monkeypatch.setattr(orchestrator, "_local_content_sources", Mock(return_value=[]))
+    staging = Mock()
+    monkeypatch.setattr(orchestrator, "_stage_local_sources", staging)
+    orchestrator.run()
+    callback.on_complete.assert_called_once_with(False, "", 0)
+    staging.assert_not_called()
+    manager.run_deploy.assert_not_called()
+    assert any(
+        call.args[:2] == ("wait-setup", StepStatus.FAILED)
+        for call in callback.on_step.call_args_list
+    )
+
+
 def test_derived_orchestrator_replaces_provider_post_deploy_behavior() -> None:
     pre_deploy_calls: list[tuple[str, int]] = []
     calls: list[tuple[str, int]] = []

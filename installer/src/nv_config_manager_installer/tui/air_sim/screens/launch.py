@@ -91,6 +91,7 @@ _DHCP_ACTIVITY_KEYWORDS = (
     "Validating configuration against KEA API",
     "Persisting configuration to Redis",
     "KEA DHCP4 Configuration Refresh Complete",
+    "KEA DHCP6 Configuration Refresh Complete",
     "error",
     "failed",
     "warning",

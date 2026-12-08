@@ -30,6 +30,72 @@ from nv_config_manager_installer.air_sim.cloud_init import generate_server_cloud
 FIXTURES_DIR = Path(__file__).parent / "fixtures"
 
 
+@pytest.mark.parametrize("operation", ["install", "upgrade"])
+@pytest.mark.parametrize("failures", [0, 1, 99])
+@pytest.mark.parametrize("failure_stage", ["update", "transaction"])
+def test_apt_transactions_refresh_metadata_and_retry_with_a_bound(
+    tmp_path, operation, failures, failure_stage
+):
+    user_data = generate_server_cloud_init(
+        internal_mac="44:38:39:00:00:01",
+        oob_ssh_password="test-password",
+        internal_ip="10.100.1.2/25",
+        site_name="TRIAL01",
+        oob_gateway=None,
+        local_config_manager_repo=True,
+    )
+    files = {f["path"]: f for f in yaml.safe_load(user_data)["write_files"]}
+    script = files["/opt/nvcm-setup.sh"]["content"]
+    helpers = script[
+        script.index("apt_update()") : script.index('echo ">>> Updating system packages..."')
+    ]
+    log = tmp_path / "apt.log"
+    stub = """
+set -eu
+APT_OPTS=''
+_apt_test_calls=0
+wait_for_apt() { return 0; }
+sleep() { return 0; }
+apt-get() {
+    case " $* " in
+        *" update "*)
+            printf 'update\\n' >> "$NVCM_TEST_APT_LOG"
+            if [ "$NVCM_TEST_APT_STAGE" = update ]; then
+                _apt_test_calls=$((_apt_test_calls + 1))
+                [ "$_apt_test_calls" -gt "$NVCM_TEST_APT_FAILURES" ] || return 100
+            fi
+            return 0 ;;
+    esac
+    printf 'transaction\\n' >> "$NVCM_TEST_APT_LOG"
+    if [ "$NVCM_TEST_APT_STAGE" = transaction ]; then
+        _apt_test_calls=$((_apt_test_calls + 1))
+        [ "$_apt_test_calls" -gt "$NVCM_TEST_APT_FAILURES" ] || return 100
+    fi
+    return 0
+}
+"""
+    command = "apt_install demo-package" if operation == "install" else "apt_upgrade"
+    result = subprocess.run(
+        ["bash", "-c", stub + helpers + command],
+        text=True,
+        capture_output=True,
+        env={
+            **os.environ,
+            "NVCM_TEST_APT_LOG": str(log),
+            "NVCM_TEST_APT_FAILURES": str(failures),
+            "NVCM_TEST_APT_STAGE": failure_stage,
+        },
+    )
+    assert (result.returncode == 0) is (failures < 3), result.stderr
+    expected = ["update", "transaction"] * min(failures + 1, 3)
+    if failure_stage == "update":
+        expected = ["update"] * min(failures, 3)
+        if failures < 3:
+            expected += ["update", "transaction"]
+    assert log.read_text().splitlines() == expected
+    assert "apt_update" not in script[script.index('echo ">>> Updating system packages..."') :]
+
+
 def test_generated_minimal_server_cloud_init_matches_golden_output() -> None:
     user_data = generate_server_cloud_init(
         internal_mac="44:38:39:00:00:01",

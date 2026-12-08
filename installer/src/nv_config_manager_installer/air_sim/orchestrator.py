@@ -654,8 +654,8 @@ class SimOrchestrator:
             self._step("wait-setup", StepStatus.FAILED)
             for step_id in ("upload-files", "run-deploy", "post-deploy"):
                 self._step(step_id, StepStatus.SKIPPED)
-            self._log(f"\nSetup timed out. Check: {_monitor_setup_command(host, port)}")
-            return host, port
+            self._log(f"\nSetup failed or timed out. Check: {_monitor_setup_command(host, port)}")
+            raise RuntimeError("Cloud-init setup failed or timed out before deployment")
         self._step("wait-setup", StepStatus.SUCCESS)
 
         self._step("upload-files", StepStatus.RUNNING)

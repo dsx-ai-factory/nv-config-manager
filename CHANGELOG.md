@@ -86,6 +86,8 @@ The promotion workflow extracts GitHub release notes from that commit.
   independently, including IPv6-only links. Numbered IPv6 peers skip link-local
   addresses when selecting their transport address.
   Air refresh restarts and log monitoring cover both DHCP family Deployments.
+  Air package setup refreshes metadata on each bounded install/upgrade retry;
+  failed cloud-init setup is reported as a failed launch, not successful completion.
   Failed post-deploy jobs report their stored traceback in installer logs.
 
 - DHCPv6 startup, DHCP/ZTP listeners, bootstrap Kea endpoints, reconciliation

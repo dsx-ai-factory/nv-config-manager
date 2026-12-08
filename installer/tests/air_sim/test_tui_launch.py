@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import json
 import shlex
 from dataclasses import dataclass
 from types import SimpleNamespace
@@ -337,16 +338,21 @@ def test_create_deploy_log_path_is_owner_only() -> None:
         log_path.unlink()
 
 
-def test_dhcp_activity_helpers_include_refresh_and_config_events() -> None:
-    refresh_line = '{"levelname": "INFO", "message": "KEA DHCP4 Configuration Refresh Complete."}'
-    config_line = "2026-05-31 00:50:03 DHCPSRV_CFGMGR_NEW_SUBNET4 a new subnet has been added"
+@pytest.mark.parametrize("family", [4, 6])
+def test_dhcp_activity_helpers_include_refresh_and_config_events(family: int) -> None:
+    refresh_line = json.dumps(
+        {"levelname": "INFO", "message": f"KEA DHCP{family} Configuration Refresh Complete."}
+    )
+    config_line = (
+        f"2026-05-31 00:50:03 DHCPSRV_CFGMGR_NEW_SUBNET{family} a new subnet has been added"
+    )
 
     clean_refresh = _clean_dhcp_line(refresh_line)
     clean_config = _clean_dhcp_line(config_line)
 
-    assert clean_refresh == "KEA DHCP4 Configuration Refresh Complete."
+    assert clean_refresh == f"KEA DHCP{family} Configuration Refresh Complete."
     assert _is_interesting_dhcp_line(clean_refresh)
-    assert clean_config.startswith("DHCPSRV_CFGMGR_NEW_SUBNET4")
+    assert clean_config.startswith(f"DHCPSRV_CFGMGR_NEW_SUBNET{family}")
     assert _is_interesting_dhcp_line(clean_config)
 
 

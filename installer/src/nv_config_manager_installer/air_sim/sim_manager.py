@@ -2272,7 +2272,7 @@ class AirSimulationManager:
 
         # -- Phase 2: tail cloud-init output --------------------------------
         LOG.info("Tailing cloud-init output ...")
-        LOG.info("(Ctrl+C to stop tailing and continue)\n")
+        LOG.info("(Ctrl+C to stop waiting; the launch will be reported as incomplete)\n")
 
         proc: subprocess.Popen[str] | None = None
         try:
