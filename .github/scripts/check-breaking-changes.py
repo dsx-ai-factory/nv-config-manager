@@ -173,8 +173,14 @@ def check_openapi(base: Tree, head: Tree, report: Report) -> None:
         if path not in head_specs:
             report.findings.append(Finding("OpenAPI", path, "The API specification was removed."))
 
-    compared = [path for path in base_specs if path in head_specs]
-    if not compared:
+    changed: list[tuple[str, str, str]] = []
+    for path in base_specs:
+        if path not in head_specs:
+            continue
+        base_text, head_text = base.read(path), head.read(path)
+        if base_text is not None and head_text is not None and base_text != head_text:
+            changed.append((path, base_text, head_text))
+    if not changed:
         return
     command = oasdiff_command()
     if command is None:
@@ -184,10 +190,7 @@ def check_openapi(base: Tree, head: Tree, report: Report) -> None:
         return
 
     with tempfile.TemporaryDirectory(prefix="breaking-changes-") as scratch:
-        for path in compared:
-            base_text, head_text = base.read(path), head.read(path)
-            if base_text is None or head_text is None or base_text == head_text:
-                continue
+        for path, base_text, head_text in changed:
             base_file = Path(scratch, "base.json")
             head_file = Path(scratch, "head.json")
             base_file.write_text(base_text, encoding="utf-8")

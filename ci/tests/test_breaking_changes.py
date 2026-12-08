@@ -16,6 +16,7 @@
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 from collections.abc import Callable
@@ -131,6 +132,26 @@ def test_unchanged_tree_reports_nothing(repo: Path) -> None:
 
     assert result.returncode == 0, result.stderr
     assert "No breaking changes detected." in result.stdout
+
+
+def test_unchanged_specs_do_not_need_oasdiff(repo: Path) -> None:
+    git_dir = Path(shutil.which("git") or "/usr/bin/git").parent
+    write(repo, {VALUES: BASE_FILES[VALUES] + "added: true\n"})
+
+    result = run(repo, "--base", "base", "--fail-on-breaking", env={"PATH": str(git_dir)})
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Note:" not in result.stdout
+
+
+def test_changed_specs_without_oasdiff_are_incomplete(repo: Path) -> None:
+    git_dir = Path(shutil.which("git") or "/usr/bin/git").parent
+    write(repo, {SPEC: '{"openapi": "3.1.0", "paths": {"/v1/x": {}}}\n'})
+
+    result = run(repo, "--base", "base", "--fail-on-breaking", env={"PATH": str(git_dir)})
+
+    assert result.returncode == 2, result.stdout + result.stderr
+    assert "Note: OpenAPI specifications were not compared" in result.stdout
 
 
 def test_removed_app_and_values_keys_are_reported(repo: Path) -> None:
