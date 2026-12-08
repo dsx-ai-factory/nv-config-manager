@@ -24,7 +24,6 @@ may change as requirements and priorities evolve.
 - Allow IPv4 and IPv6 services to operate alongside each other.
 - **Status:** Merged to `main`; awaiting release.
 - Related pull requests:
-  - [INI configuration cleanup (#618)](https://github.com/dsx-ai-factory/nv-config-manager/pull/618)
   - [IPv6 application and chart support (#619)](https://github.com/dsx-ai-factory/nv-config-manager/pull/619)
   - [IPv6 Air simulation updates (#620)](https://github.com/dsx-ai-factory/nv-config-manager/pull/620)
   - [IPv6 CI and integration coverage (#621)](https://github.com/dsx-ai-factory/nv-config-manager/pull/621)
