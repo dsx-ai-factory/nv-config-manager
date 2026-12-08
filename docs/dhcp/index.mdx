@@ -304,6 +304,12 @@ ordinary INI port. Legacy state-file paths remain literal per-process paths;
 when running both families, use distinct INI paths or isolate the legacy process
 environments to avoid sharing heartbeat or verified-hash state.
 
+`heartbeat_max_age` must be positive and finite. Sync validates it before
+starting, and the heartbeat probe validates its effective threshold. Explicit
+`--heartbeat-file` and `--max-age` options override INI values; the legacy
+`CONFIG_SYNC_HEARTBEAT_FILE` and `CONFIG_SYNC_HEARTBEAT_MAX_AGE` variables are
+fallbacks only when their corresponding INI options are absent.
+
 ### Chart upgrade notes
 
 - Chart-generated `[dhcp.sync]` values override the corresponding legacy

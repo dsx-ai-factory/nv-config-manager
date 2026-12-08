@@ -35,6 +35,10 @@ The promotion workflow extracts GitHub release notes from that commit.
   removal planned for 2.0. New charts configure the INI; explicit CLI options
   retain precedence. AGENTS.md discourages new application environment inputs.
 
+- DHCP sync validates a positive, finite `heartbeat_max_age` before starting.
+  Heartbeat CLI help describes INI-first settings and legacy environment
+  fallbacks; explicit heartbeat CLI options retain precedence.
+
 - Chart-generated `[dhcp.sync]` values override the corresponding legacy
   environment variables. Before upgrading, migrate custom numeric settings to
   persistent Helm values under `networkDhcp.sync`; manual edits to the generated

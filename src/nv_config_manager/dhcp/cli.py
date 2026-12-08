@@ -18,6 +18,7 @@
 import asyncio
 import hashlib
 import json
+import math
 import os
 import re
 import signal
@@ -696,6 +697,7 @@ def _validate_sync_settings() -> None:
         ("redis_timeout", float, REDIS_OP_TIMEOUT_SECONDS),
         ("kea_timeout", float, KEA_OP_TIMEOUT_SECONDS),
         ("startup_apply_attempts", int, STARTUP_APPLY_ATTEMPTS),
+        ("heartbeat_max_age", _heartbeat_max_age, DEFAULT_MAX_AGE_SECONDS),
     ):
         try:
             convert(sync_setting(config, option, str(default)))
@@ -703,6 +705,14 @@ def _validate_sync_settings() -> None:
             raise click.ClickException(
                 f"Invalid DHCP sync setting {option}: expected a number"
             ) from exc
+
+
+def _heartbeat_max_age(value: str | float) -> float:
+    """Reject invalid thresholds before they can disable heartbeat checks."""
+    age = float(value)
+    if not math.isfinite(age) or age <= 0:
+        raise ValueError("heartbeat_max_age must be a positive finite number")
+    return age
 
 
 def _watch_interval(interval: int, option: str, default: int) -> int:
@@ -1057,9 +1067,8 @@ async def _sync_kea_configuration_async(
 @click.option(
     "--heartbeat-file",
     default=None,
-    show_envvar=True,
     show_default=True,
-    help="path to the liveness heartbeat file touched after each reconcile attempt.",
+    help="Override the INI heartbeat_file_v4/v6 path. CONFIG_SYNC_HEARTBEAT_FILE is a fallback only when the INI setting is absent.",
 )
 @click.option("--watch", is_flag=True, help="Run continuously using the INI interval.")
 @click.option("--debug", is_flag=True, default=False, help="display tracebacks in error output.")
@@ -1097,18 +1106,16 @@ def sync_kea_configuration(
 @click.option(
     "--heartbeat-file",
     default=None,
-    show_envvar=True,
     show_default=True,
-    help="path to the liveness heartbeat file written by sync-kea-configuration.",
+    help="Override the INI heartbeat_file_v4/v6 path. CONFIG_SYNC_HEARTBEAT_FILE is a fallback only when the INI setting is absent.",
 )
 @click.option(
     "--max-age",
     "max_age_seconds",
     type=float,
     default=None,
-    show_envvar=True,
     show_default=True,
-    help="maximum allowed heartbeat age in seconds before it is considered stale.",
+    help="Override the INI heartbeat_max_age in seconds. CONFIG_SYNC_HEARTBEAT_MAX_AGE is a fallback only when the INI setting is absent.",
 )
 def check_sync_heartbeat(
     heartbeat_file: str | None, max_age_seconds: float | None, ip_version: str
@@ -1121,10 +1128,14 @@ def check_sync_heartbeat(
     mere dependency outage (which still advances the heartbeat) is not.
     """
     heartbeat_file = heartbeat_file or heartbeat_path(int(ip_version))
-    if max_age_seconds is None:
-        max_age_seconds = float(
-            sync_setting(load_config(), "heartbeat_max_age", str(DEFAULT_MAX_AGE_SECONDS))
+    try:
+        max_age_seconds = _heartbeat_max_age(
+            max_age_seconds
+            if max_age_seconds is not None
+            else sync_setting(load_config(), "heartbeat_max_age", str(DEFAULT_MAX_AGE_SECONDS))
         )
+    except ValueError as exc:
+        raise click.ClickException("heartbeat_max_age must be a positive finite number") from exc
     age = heartbeat_age_seconds(heartbeat_file)
     if age is None:
         click.echo(f"heartbeat missing or unreadable: {heartbeat_file}", err=True)

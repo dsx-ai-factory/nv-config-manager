@@ -674,7 +674,12 @@ async def test_startup_attempts_legacy_fallback_and_ini_precedence(
 
 @pytest.mark.parametrize(
     "variable",
-    ["CONFIG_SYNC_REDIS_TIMEOUT", "CONFIG_SYNC_KEA_TIMEOUT", "CONFIG_SYNC_STARTUP_APPLY_ATTEMPTS"],
+    [
+        "CONFIG_SYNC_REDIS_TIMEOUT",
+        "CONFIG_SYNC_KEA_TIMEOUT",
+        "CONFIG_SYNC_STARTUP_APPLY_ATTEMPTS",
+        "CONFIG_SYNC_HEARTBEAT_MAX_AGE",
+    ],
 )
 async def test_invalid_legacy_setting_exits_before_dependency_loop(monkeypatch, variable):
     monkeypatch.setenv(variable, "invalid")
@@ -694,6 +699,27 @@ def test_empty_legacy_max_age_uses_default(monkeypatch, tmp_path):
     result = CliRunner().invoke(cli_group, ["check-sync-heartbeat", "--heartbeat-file", str(hb)])
     assert result.exit_code == 0, result.output
     assert "90.0s" in result.output
+
+
+@pytest.mark.parametrize("value", ["invalid", "0", "-1", "nan", "inf"])
+def test_invalid_heartbeat_max_age_is_rejected_before_sync_and_by_probe(monkeypatch, value):
+    config = ConfigParser()
+    config.read_dict({"dhcp.sync": {"heartbeat_max_age": value}})
+    monkeypatch.setattr(cli, "load_config", lambda: config)
+    with pytest.raises(ClickException, match="Invalid DHCP sync setting heartbeat_max_age"):
+        cli._validate_sync_settings()
+    result = CliRunner().invoke(cli_group, ["check-sync-heartbeat"])
+    assert result.exit_code != 0
+    assert "positive finite number" in result.output
+
+
+@pytest.mark.parametrize("command", ["sync-kea-configuration", "check-sync-heartbeat"])
+def test_heartbeat_help_describes_ini_first_legacy_fallbacks(command):
+    result = CliRunner().invoke(cli_group, [command, "--help"])
+    assert result.exit_code == 0
+    assert "CONFIG_SYNC_HEARTBEAT_FILE" in result.output
+    assert "fallback only" in result.output
+    assert "[env var: CONFIG_SYNC_HEARTBEAT" not in result.output
 
 
 @pytest.mark.parametrize(
