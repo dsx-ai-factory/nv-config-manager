@@ -14,6 +14,7 @@
 # limitations under the License.
 """Render upgrades from releases whose values predate the IPv6 sections."""
 
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -25,6 +26,10 @@ CHART = Path(__file__).resolve().parents[3] / "deploy/helm"
 
 @pytest.mark.parametrize("method", ["kubernetes", "eso", "vault-agent"])
 def test_old_release_without_ipv6_sections_renders(method: str) -> None:
+    if shutil.which("helm") is None:
+        pytest.skip("helm binary not available")
+    if not (CHART / "charts").is_dir():
+        pytest.skip("helm chart dependencies not vendored (run `helm dependency build`)")
     result = subprocess.run(
         [
             "helm",

@@ -527,8 +527,12 @@ def generate_setup_script(
         "__IPV6_ROUTES__": "\n".join(
             [
                 'ip -6 route replace fd00:6e76:636d:18::ff00/120 dev "br-${BRIDGE_ID}"',
+                "kind_ipv6_gateway=$(docker network inspect kind | jq -er "
+                '\'.[0].IPAM.Config[] | select(.Subnet == "fd00:6e76:636d:18::/64") '
+                '| .Gateway | select(type == "string" and length > 0)\') || { '
+                "echo 'Cannot determine the kind network IPv6 gateway' >&2; exit 1; }",
                 "for kind_node in $(kind get nodes --name nvcm); do",
-                '    docker exec "$kind_node" ip -6 route replace fd00:6e76:636d::/48 via fd00:6e76:636d:18::1',
+                '    docker exec "$kind_node" ip -6 route replace fd00:6e76:636d::/48 via "$kind_ipv6_gateway"',
                 "done",
             ]
         ),

@@ -756,8 +756,12 @@ class LoadBalancerConfig(BaseModel):
     def validate_device_ipv6_prefixes(cls, values: list[str]) -> list[str]:
         """Keep device source ranges in the IPv6 address family."""
         for value in values:
-            if "/" not in value or ipaddress.ip_network(value, strict=False).version != 6:
-                raise ValueError("allowed_ipv6_prefixes requires IPv6 CIDR prefixes")
+            if (
+                "%" in value
+                or "/" not in value
+                or ipaddress.ip_network(value, strict=False).version != 6
+            ):
+                raise ValueError("allowed_ipv6_prefixes requires unscoped IPv6 CIDR prefixes")
         return values
 
 

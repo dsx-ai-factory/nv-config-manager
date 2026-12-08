@@ -16,6 +16,8 @@
 
 from __future__ import annotations
 
+import json
+import os
 import subprocess
 from pathlib import Path
 
@@ -104,7 +106,7 @@ def test_dual_stack_bootstrap_configures_kind_pool_and_host_ipv6():
     assert 'ip addr flush dev "$INT_IFACE"' not in script
     assert "docker network create --driver bridge --ipv6" in script
     assert "fd00:6e76:636d:18::ff00/120" in script
-    assert "ip -6 route replace fd00:6e76:636d::/48 via fd00:6e76:636d:18::1" in script
+    assert 'ip -6 route replace fd00:6e76:636d::/48 via "$kind_ipv6_gateway"' in script
     assert "neighbor fd00:6e76:636d:1::1 activate" in script
     assert "redistribute kernel route-map RM-EXPORT-V6" in script
     assert "match ipv6 address prefix-list PL-METALLB-V6" in script
@@ -112,6 +114,67 @@ def test_dual_stack_bootstrap_configures_kind_pool_and_host_ipv6():
     subprocess.run(["bash", "-n"], input=script, text=True, check=True)
     netplan = yaml.safe_load(files["/etc/netplan/99-air-config.yaml"]["content"])
     assert "fd00:6e76:636d:1::2/64" in netplan["network"]["ethernets"]["eth1-internal"]["addresses"]
+
+
+@pytest.mark.parametrize("gateway", ["fd00:6e76:636d:18::1", "fd00:6e76:636d:18::fe", None])
+def test_ipv6_return_routes_use_docker_ipam_gateway(tmp_path: Path, gateway: str | None) -> None:
+    user_data = generate_server_cloud_init(
+        internal_mac="44:38:39:01:00:01",
+        oob_ssh_password="test-password",
+        internal_ip="10.100.1.2/25",
+        site_name="IPV6",
+        oob_gateway=None,
+        local_config_manager_repo=True,
+        ipv6_enabled=True,
+    )
+    files = {f["path"]: f for f in yaml.safe_load(user_data)["write_files"]}
+    script = files["/opt/nvcm-setup.sh"]["content"]
+    start = script.index("ip -6 route replace fd00:6e76:636d:18::ff00/120")
+    routing = script[start : script.index("cat > /etc/frr/frr.conf", start)]
+    ipam = tmp_path / "ipam.json"
+    ipam.write_text(
+        json.dumps(
+            [
+                {
+                    "IPAM": {
+                        "Config": [
+                            {"Subnet": "172.18.0.0/16", "Gateway": "172.18.0.1"},
+                            {"Subnet": "fd00:6e76:636d:18::/64", "Gateway": gateway},
+                        ]
+                    }
+                }
+            ]
+        )
+    )
+    log = tmp_path / "routes.txt"
+    stub = """
+BRIDGE_ID=test-bridge
+ip() { return 0; }
+kind() { printf '%s\\n' node-one node-two; }
+docker() {
+    if [ "$1" = network ]; then
+        cat "$TEST_DOCKER_IPAM"
+    else
+        printf '%s\\n' "$*" >> "$TEST_ROUTE_LOG"
+    fi
+}
+"""
+    result = subprocess.run(
+        ["bash", "-c", "set -eu; " + stub + routing],
+        env={**os.environ, "TEST_DOCKER_IPAM": str(ipam), "TEST_ROUTE_LOG": str(log)},
+        text=True,
+        capture_output=True,
+    )
+    if gateway is None:
+        assert result.returncode != 0
+        assert "Cannot determine the kind network IPv6 gateway" in result.stderr
+        assert not log.exists()
+    else:
+        assert result.returncode == 0, result.stderr
+        assert log.read_text().splitlines() == [
+            f"exec {node} ip -6 route replace fd00:6e76:636d::/48 via {gateway}"
+            for node in ("node-one", "node-two")
+        ]
 
 
 @pytest.mark.parametrize(

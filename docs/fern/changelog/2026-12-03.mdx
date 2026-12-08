@@ -43,7 +43,8 @@ tags: ["deployment", "dhcp", "provisioning", "networking"]
   AWS NLB, Cilium, and MetalLB. Existing IPv4 Service names are retained; IPv6
   adds `-v6`. Configure `networkDhcp.dhcp6.ingress` and
   `networkZtp.ipv6.ingress` separately, with family-matched VIPs and source
-  ranges. Local traffic routing and same-family targets preserve client IPs;
+  ranges; IPv6 source prefixes reject interface scope identifiers. Local traffic
+  routing and same-family targets preserve client IPs;
   publish A records from IPv4 and AAAA records from IPv6. IPv6 NLB hostname
   automation requires explicit confirmation of DNS alias-family support in
   chart values; manually managed DNS remains supported. Backend security-group
@@ -52,7 +53,8 @@ tags: ["deployment", "dhcp", "provisioning", "networking"]
 - The built-in Air trial and SuperPOD demos now include IPv6 management IPAM
   data, primary IPv6 assignments, and DUID templates through their normal topology
   job. Both presets enable IPv6 services by default, including management gateways,
-  IPv6 BGP service routes, and Kind return routes. CI uses the same data path;
+  IPv6 BGP service routes, and Kind return routes through the Docker network's
+  configured IPv6 gateway. CI uses the same data path;
   the separate IPv6 lab directory and post-deployment seed scripts are removed.
 
 - DHCPv6 startup, DHCP/ZTP listeners, bootstrap Kea endpoints, reconciliation
