@@ -20,6 +20,7 @@ client packets crossed an IPv6 load balancer; transport coverage is separate.
 
 import base64
 import ipaddress
+import time
 from typing import Any
 
 import pytest
@@ -34,19 +35,38 @@ def _get(client: requests.Session, base_url: str, path: str, **params: Any) -> A
     return response.json()
 
 
+def _wait_for_dhcp6_config(client: requests.Session, base_url: str) -> dict[str, Any]:
+    """Wait for the sync loop to apply the published IPv6 desired state."""
+    deadline = time.monotonic() + 60
+    last_observed: Any = None
+    while time.monotonic() < deadline:
+        try:
+            payload = _get(client, base_url, "/config", ip_version=6)
+            last_observed = payload
+        except (requests.ConnectionError, requests.Timeout) as exc:
+            last_observed = str(exc)
+        except requests.HTTPError as exc:
+            if exc.response is None or exc.response.status_code not in (502, 503, 504):
+                raise
+            last_observed = str(exc)
+        else:
+            assert isinstance(payload, list) and len(payload) == 1, payload
+            result = payload[0]
+            assert result["result"] == 0, result
+            arguments = result["arguments"]
+            assert "Dhcp6" in arguments and "Dhcp4" not in arguments, arguments
+            config = arguments["Dhcp6"]
+            assert isinstance(config, dict), config
+            if config.get("subnet6"):
+                return config
+        time.sleep(1)
+    pytest.fail(f"Seeded IPv6 configuration did not converge; last observed: {last_observed!r}")
+
+
 @pytest.fixture(scope="module")
 def dhcp6_config(dhcp_client: requests.Session, dhcp_api_url: str) -> dict[str, Any]:
     """Require actual seeded Kea6 configuration rather than passing on empty data."""
-    payload = _get(dhcp_client, dhcp_api_url, "/config", ip_version=6)
-    assert isinstance(payload, list) and len(payload) == 1, payload
-    result = payload[0]
-    assert result["result"] == 0, result
-    arguments = result["arguments"]
-    assert "Dhcp6" in arguments and "Dhcp4" not in arguments, arguments
-    config = arguments["Dhcp6"]
-    assert isinstance(config, dict), config
-    assert config.get("subnet6"), "Seed at least one IPv6 subnet for the integration suite"
-    return config
+    return _wait_for_dhcp6_config(dhcp_client, dhcp_api_url)
 
 
 def test_dhcp6_running_subnets(dhcp6_config: dict[str, Any]) -> None:

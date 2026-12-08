@@ -44,6 +44,7 @@ adapter_module = _load_module(
 with patch.dict(sys.modules, {"tests.integration.dcim_adapter": adapter_module}):
     scale = _load_module("nvcm_scale_fixture", ROOT / "src/tests/integration/test_dhcp.py")
 NautobotIntegrationAdapter = adapter_module.NautobotIntegrationAdapter
+ipv6 = _load_module("nvcm_ipv6_fixture", ROOT / "src/tests/integration/test_dhcp_ipv6.py")
 
 
 @pytest.mark.parametrize("fail", [False, True])
@@ -167,4 +168,91 @@ def test_scale_fixture_does_not_retry_authorization_errors(monkeypatch: pytest.M
     with pytest.raises(requests.HTTPError):
         scale._wait_for_scale_subnet("http://dhcp", client, "198.18.0.0/16", 201)
 
+    sleep.assert_not_called()
+
+
+@pytest.mark.parametrize("failure_point", ["post", "status", "json"])
+@pytest.mark.parametrize("cleanup_fails", [False, True])
+def test_static_fixture_recovers_context_after_ambiguous_creation(
+    failure_point: str, cleanup_fails: bool
+) -> None:
+    adapter = NautobotIntegrationAdapter("http://nautobot", "test-token")
+    adapter.session = MagicMock()
+    lookup = MagicMock()
+    adapter.session.get.side_effect = [
+        MagicMock(json=lambda: {"results": [{"id": "schema-id"}]}),
+        lookup,
+    ]
+    error = requests.Timeout("creation outcome unknown")
+    response = adapter.session.post.return_value
+    if failure_point == "post":
+        adapter.session.post.side_effect = error
+    elif failure_point == "status":
+        response.raise_for_status.side_effect = error
+    else:
+        response.json.side_effect = error
+
+    def matching_contexts() -> dict[str, Any]:
+        name = adapter.session.post.call_args.kwargs["json"]["name"]
+        return {
+            "results": [{"name": name, "id": "created-id"}, {"name": "unrelated", "id": "keep"}]
+        }
+
+    lookup.json.side_effect = matching_contexts
+    if cleanup_fails:
+        adapter.session.delete.side_effect = requests.ConnectionError("cleanup unavailable")
+    with pytest.raises(requests.Timeout) as raised:
+        with adapter.temporary_dhcp_subnet({"subnet": "198.18.0.0/16"}):
+            pytest.fail("An uncertain creation must never enter the context body")
+    assert raised.value is error
+    name = adapter.session.post.call_args.kwargs["json"]["name"]
+    adapter.session.get.assert_called_with(
+        "http://nautobot/api/extras/config-contexts/", params={"name": name}, timeout=30
+    )
+    adapter.session.delete.assert_called_once_with(
+        "http://nautobot/api/extras/config-contexts/created-id/", timeout=30
+    )
+
+
+@pytest.mark.parametrize("first_observed", ["empty", "connection", "unready"])
+def test_ipv6_fixture_waits_for_running_subnets(
+    monkeypatch: pytest.MonkeyPatch, first_observed: str
+) -> None:
+    config = {"subnet6": [{"subnet": "fd00::/64"}]}
+    ready = [{"result": 0, "arguments": {"Dhcp6": config}}]
+    first = {
+        "empty": [{"result": 0, "arguments": {"Dhcp6": {"subnet6": []}}}],
+        "connection": requests.ConnectionError("not ready"),
+        "unready": requests.HTTPError(response=MagicMock(status_code=503)),
+    }[first_observed]
+    get = MagicMock(side_effect=[first, ready])
+    monkeypatch.setattr(ipv6, "_get", get)
+    monkeypatch.setattr(ipv6.time, "monotonic", lambda: 0)
+    sleep = MagicMock()
+    monkeypatch.setattr(ipv6.time, "sleep", sleep)
+    assert ipv6._wait_for_dhcp6_config(MagicMock(), "http://dhcp") == config
+    assert get.call_count == 2
+    sleep.assert_called_once_with(1)
+
+
+def test_ipv6_fixture_timeout_reports_last_observed_payload(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    times = iter([0, 0, 61])
+    monkeypatch.setattr(ipv6.time, "monotonic", lambda: next(times))
+    monkeypatch.setattr(ipv6.time, "sleep", lambda _: None)
+    payload = [{"result": 0, "arguments": {"Dhcp6": {"subnet6": []}}}]
+    monkeypatch.setattr(ipv6, "_get", lambda *args, **kwargs: payload)
+    with pytest.raises(pytest.fail.Exception, match="did not converge.*subnet6"):
+        ipv6._wait_for_dhcp6_config(MagicMock(), "http://dhcp")
+
+
+def test_ipv6_fixture_fails_fast_on_authorization_errors(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        ipv6, "_get", MagicMock(side_effect=requests.HTTPError(response=MagicMock(status_code=403)))
+    )
+    sleep = MagicMock()
+    monkeypatch.setattr(ipv6.time, "sleep", sleep)
+    with pytest.raises(requests.HTTPError):
+        ipv6._wait_for_dhcp6_config(MagicMock(), "http://dhcp")
     sleep.assert_not_called()
