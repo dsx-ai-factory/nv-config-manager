@@ -1,7 +1,8 @@
 {{/*
 SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 SPDX-License-Identifier: Apache-2.0
-*/}}{{- if and .Values.gateway.enabled .Values.gateway.create }}
+*/ -}}
+{{- if and .Values.gateway.enabled .Values.gateway.create }}
 {{- $tlsCertName := include "nv-config-manager.componentName" (dict "root" . "component" "gateway-tls") }}
 apiVersion: gateway.networking.k8s.io/v1
 kind: Gateway

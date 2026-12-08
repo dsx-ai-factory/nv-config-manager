@@ -1,7 +1,8 @@
 {{/*
 SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 SPDX-License-Identifier: Apache-2.0
-*/}}{{/* GatewayClass ownership belongs to Envoy Gateway when chart-managed. */}}
+*/ -}}
+{{/* GatewayClass ownership belongs to Envoy Gateway when chart-managed. */}}
 {{- $createGatewayClass := true }}
 {{- if hasKey .Values.gateway "createGatewayClass" }}
   {{- $createGatewayClass = .Values.gateway.createGatewayClass }}

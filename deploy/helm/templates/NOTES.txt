@@ -1,7 +1,8 @@
 {{/*
 SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 SPDX-License-Identifier: Apache-2.0
-*/}}{{- if and .Values.temporal.enabled .Values.temporal.server.enabled -}}
+*/ -}}
+{{- if and .Values.temporal.enabled .Values.temporal.server.enabled -}}
 {{- $temporalName := include "nv-config-manager.componentName" (dict "root" . "component" "temporal") -}}
 {{- $configMapName := printf "%s-config" $temporalName -}}
 {{- $existingConfigMap := lookup "v1" "ConfigMap" .Values.global.namespace $configMapName -}}

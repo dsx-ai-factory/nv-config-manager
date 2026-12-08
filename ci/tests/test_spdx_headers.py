@@ -27,6 +27,19 @@ LICENSE = "SPDX-License-Identifier: Apache-2.0"
         ("page.j2", f"{{#\n{COPYRIGHT}\n{LICENSE}\n#}}output"),
         ("components/app/templates/view.html", f"{{# {COPYRIGHT} #}}{{# {LICENSE} #}}"),
         (
+            "components/app/templates/page.html",
+            f'{{% extends "base.html" %}}\n{{% comment %}}\n{COPYRIGHT}\n{LICENSE}\n'
+            "{% endcomment %}\n{% block body %}Content{% endblock %}",
+        ),
+        (
+            "components/app/templates/partial.html",
+            f"{{% comment %}}\n{COPYRIGHT}\n{LICENSE}\n{{% endcomment %}}\n<div>Content</div>",
+        ),
+        (
+            "deploy/helm/templates/view.yaml",
+            f"{{{{/*\n{COPYRIGHT}\n{LICENSE}\n*/ -}}}}\napiVersion: v1",
+        ),
+        (
             "deploy/helm/templates/view.yaml",
             f"{{{{/*\n{COPYRIGHT}\n{LICENSE}\n*/}}}}apiVersion: v1",
         ),
@@ -45,6 +58,10 @@ def test_accepts_source_comments(path: str, text: str) -> None:
         ("docs/test.mdx", f"---\ntitle: Test\n---\n# Heading\n{{/*\n{COPYRIGHT}\n{LICENSE}\n*/}}"),
         ("page.j2", f"{{#\n{COPYRIGHT}\n{LICENSE}\n"),
         ("deploy/helm/templates/view.yaml", f"# {COPYRIGHT}\n# {LICENSE}\napiVersion: v1"),
+        (
+            "deploy/helm/templates/view.yaml",
+            f"{{{{/*\n{COPYRIGHT}\n{LICENSE}\n*/-}}}}\napiVersion: v1",
+        ),
         ("bindings/go/config-store/manual.go", "package configstore\n"),
     ],
 )

@@ -36,7 +36,7 @@ BLOCK_MARKERS = {
     ".mdc": ("<!--", "-->"),
     ".mdx": ("{/*", "*/}"),
     ".tcss": ("/*", "*/"),
-    ".tpl": ("{{/*", "*/}}"),
+    ".tpl": ("{{/*", "*/"),
 }
 GENERATED_GO_DIRS = {"config-store", "dhcp", "render", "temporal", "ztp"}
 GENERATED_FILES = {
@@ -52,6 +52,8 @@ LICENSE = "SPDX-License-Identifier: Apache-2.0"
 SHEBANG = re.compile(r"\A#![^\n]*(?:\n|$)")
 FRONT_MATTER = re.compile(r"\A---[^\S\n]*\n.*?^---[^\S\n]*(?:\n|$)", re.MULTILINE | re.DOTALL)
 DOCTYPE = re.compile(r"\A<!doctype\s+[^>]+>", re.IGNORECASE)
+DJANGO_EXTENDS = re.compile(r"\A\{%[ \t]+extends[ \t]+[^\r\n]+?%\}")
+HELM_COMMENT_END = re.compile(r"(?:[ \t]+-)?}}")
 
 
 def helm_template(path: Path) -> bool:
@@ -114,7 +116,16 @@ def leading_comments(source: str, kind: str) -> Iterator[str]:
         elif kind in {".html", "django"}:
             source = DOCTYPE.sub("", source, count=1)
         line_marker = None
-        block_markers = ("{#", "#}") if kind == "django" else BLOCK_MARKERS[kind]
+        if kind == "django":
+            # Django requires extends to be the first block tag, even before a block comment.
+            source = DJANGO_EXTENDS.sub("", source.lstrip(), count=1)
+            block_markers = (
+                ("{% comment %}", "{% endcomment %}")
+                if source.lstrip().startswith("{% comment %}")
+                else ("{#", "#}")
+            )
+        else:
+            block_markers = BLOCK_MARKERS[kind]
 
     source = source.lstrip()
     while source:
@@ -126,6 +137,11 @@ def leading_comments(source: str, kind: str) -> Iterator[str]:
             comment, matched, source = source[len(opener) :].partition(closer)
             if not matched:
                 return
+            if kind == ".tpl":
+                end = HELM_COMMENT_END.match(source)
+                if end is None:
+                    return
+                source = source[end.end() :]
             for line in comment.splitlines():
                 yield line.strip().removeprefix("*").strip()
         else:

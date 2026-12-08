@@ -1,7 +1,8 @@
 {{/*
 SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 SPDX-License-Identifier: Apache-2.0
-*/}}{{- /* -----------------------------------------------------------------------
+*/ -}}
+{{- /* -----------------------------------------------------------------------
   Shared retry policy, emitted into every BackendTrafficPolicy below rather
   than set once on the Gateway. A policy targeting an HTTPRoute overrides the
   Gateway-level policy for that route instead of merging with it, so the ZTP

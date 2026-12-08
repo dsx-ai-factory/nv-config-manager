@@ -1,7 +1,8 @@
 {{/*
 SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 SPDX-License-Identifier: Apache-2.0
-*/}}{{- define "nv-config-manager.failedStageRetryTimeoutSeconds" -}}
+*/ -}}
+{{- define "nv-config-manager.failedStageRetryTimeoutSeconds" -}}
 {{- $seconds := .Values.temporal.configManagerWorker.failedStageRetryTimeoutSeconds -}}
 {{- /*
 Missing or null, e.g. after helm upgrade --reuse-values from a release that predates

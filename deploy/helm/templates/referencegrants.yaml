@@ -1,7 +1,8 @@
 {{/*
 SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 SPDX-License-Identifier: Apache-2.0
-*/}}{{- if and .Values.referenceGrants.enabled .Values.referenceGrants.allowedNamespaces }}
+*/ -}}
+{{- if and .Values.referenceGrants.enabled .Values.referenceGrants.allowedNamespaces }}
 {{- range .Values.referenceGrants.allowedNamespaces }}
 ---
 apiVersion: gateway.networking.k8s.io/v1beta1

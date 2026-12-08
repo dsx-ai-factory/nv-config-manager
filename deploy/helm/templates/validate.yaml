@@ -1,7 +1,8 @@
 {{/*
 SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 SPDX-License-Identifier: Apache-2.0
-*/}}{{- $cnpgBackupClusters := include "nv-config-manager.cnpg.backupClusters" . -}}
+*/ -}}
+{{- $cnpgBackupClusters := include "nv-config-manager.cnpg.backupClusters" . -}}
 {{- if $cnpgBackupClusters -}}
   {{- $cnpgBackup := .Values.cnpg.backup | default dict -}}
   {{- $cnpgDest := $cnpgBackup.destinationType | default "" -}}

@@ -1,7 +1,8 @@
 {{/*
 SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 SPDX-License-Identifier: Apache-2.0
-*/}}{{- if .Values.ui.enabled }}
+*/ -}}
+{{- if .Values.ui.enabled }}
 # =============================================================================
 {{- $uiName := include "nv-config-manager.componentName" (dict "root" . "component" "ui") }}
 # NVIDIA Config Manager UI - Unified React/Next.js Application

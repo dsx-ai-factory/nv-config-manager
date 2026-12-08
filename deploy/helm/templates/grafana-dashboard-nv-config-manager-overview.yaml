@@ -1,7 +1,8 @@
 {{/*
 SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 SPDX-License-Identifier: Apache-2.0
-*/}}{{- /*
+*/ -}}
+{{- /*
 ConfigMap picked up by the Grafana dashboard sidecar.
 
 Only rendered when the in-chart Grafana subchart is enabled (i.e. the

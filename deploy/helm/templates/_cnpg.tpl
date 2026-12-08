@@ -1,7 +1,8 @@
 {{/*
 SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 SPDX-License-Identifier: Apache-2.0
-*/}}{{/*
+*/ -}}
+{{/*
 Names of rendered CNPG clusters that have backups enabled (space-separated).
 Mirrors the render conditions in cnpg-clusters.yaml (clusterList entries plus
 the special-cased Nautobot cluster). Empty when no rendered cluster backs up.
