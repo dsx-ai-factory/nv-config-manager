@@ -18,7 +18,6 @@ import "@/styles/globals.css";
 import { Metadata } from "next";
 import { siteConfig } from "@/config/site";
 import { HealthProvider } from "@/app/contexts/health";
-import { MSWProvider } from "@/app/contexts/msw";
 import Body from "./body";
 
 export const metadata: Metadata = {
@@ -55,9 +54,7 @@ export default function RootLayout({ children }: Readonly<RootLayoutProps>) {
           media="(prefers-color-scheme: dark)"
         />
       </head>
-      <Body>
-          <MSWProvider>{content}</MSWProvider>
-      </Body>
+      <Body>{content}</Body>
     </html>
   );
 }

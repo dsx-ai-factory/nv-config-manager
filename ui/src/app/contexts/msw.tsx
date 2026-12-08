@@ -17,15 +17,15 @@
  */
 
 import { Suspense, use } from "react";
+import { shouldEnableMocksFromGlobals } from "@/mocks/shouldEnableMocks";
 
 const mockingEnabledPromise =
-  typeof globalThis.window !== "undefined" &&
-  !globalThis.window.BYPASS_MSW &&
-  process.env.NODE_ENV === 'development'
+  shouldEnableMocksFromGlobals()
     ? Promise.all([
         import("@/mocks/browser"),
         import("@/mocks/handlers"),
       ]).then(async ([{ worker }, { handlers }]) => {
+        worker.use(...handlers);
         await worker.start({
           onUnhandledRequest(request, print) {
             if (request.url.includes("_next")) {
@@ -34,7 +34,6 @@ const mockingEnabledPromise =
             print.warning();
           },
         });
-        worker.use(...handlers);
       })
     : Promise.resolve();
 
