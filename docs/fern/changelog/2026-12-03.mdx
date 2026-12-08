@@ -61,6 +61,10 @@ tags: ["deployment", "dhcp", "provisioning", "networking"]
   and keeps explicitly templated ports outside address brackets. ZTP device
   request metrics now increment their counter for each eligible request.
 
+- Local Kind profiles now require host IPv6 support and dual-stack pod networking.
+  Existing IPv4-only local clusters must be recreated with `make kind-down`
+  followed by `make kind-up`; deleting the cluster removes its local data.
+
 - Air lab setup preserves device/relay source IPs by removing the legacy
   destination masquerade rule and admitting only OOB device ports to the Kind
   load-balancer pool through Docker bridge isolation.

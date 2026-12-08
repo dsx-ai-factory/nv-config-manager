@@ -147,6 +147,11 @@ The bundled profiles in `deploy/configs/` are ready-to-run examples. Override th
 make kind-up
 ```
 
+The local Kind profiles require host IPv6 support and a dual-stack cluster.
+If you have an older IPv4-only local cluster, run `make kind-down` (which deletes
+its local data), then `make kind-up` to recreate it. The deployment checks the
+cluster pod CIDRs before installing services.
+
 The default `make kind-up` target creates the Kind cluster if needed, builds local images, loads them into Kind, installs required operators, and deploys using `deploy/configs/local-superpod.yaml`.
 
 Populate or refresh mock topology data:
@@ -378,6 +383,28 @@ uv run pytest src/tests/integration/ -v \
   --nv-config-manager-namespace nv-config-manager \
   --base-hostname config-manager.local
 ```
+
+DHCPv6 cases run by default in the integration suite. The Kind workflow deploys
+both address families and uses the IPv6 data created by the normal
+`MockTopologyDesign` job. The `air_trial` and `air_superpod` demos, plus CI's full
+`superpod` blueprint, include IPv6 management addresses and DUID configuration
+in their checked-in device data. No post-deployment seed script is required.
+
+```bash
+uv run pytest src/tests/integration/test_dhcp_ipv6.py -v \
+  --nv-config-manager-namespace nv-config-manager \
+  --base-hostname config-manager.local
+```
+
+Both built-in Air demo presets enable IPv6 infrastructure by default. Installer
+configuration uses `services.dhcp6` and `services.ztp_ipv6`; static IPv6 ingress
+addresses and source prefixes live under `infrastructure.load_balancer` as
+`dhcp_lb_ipv6`, `ztp_lb_ipv6`, and `allowed_ipv6_prefixes`.
+
+These cases exercise Kea6 through the administrative API; IPv6 client transport
+and source preservation remain separate checks. See the
+[Air simulation guide](docs/user-guides/air-simulation/index.mdx) for the shared
+demo setup. Factory Cumulus ZTP still uses IPv4.
 
 With real OIDC authentication:
 

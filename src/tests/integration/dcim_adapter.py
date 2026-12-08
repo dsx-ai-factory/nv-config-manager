@@ -21,8 +21,11 @@ an adapter instead of leaking provider GraphQL schemas into common tests.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import AbstractContextManager, contextmanager
 from importlib import import_module
 from typing import Any, Protocol
+from uuid import uuid4
 
 import requests
 
@@ -40,6 +43,8 @@ class DCIMIntegrationAdapter(Protocol):
     token_environment_variable: str
 
     def __init__(self, server: str, token: str): ...
+
+    def temporary_dhcp_subnet(self, subnet: dict[str, Any]) -> AbstractContextManager[None]: ...
 
     def list_devices(
         self,
@@ -84,6 +89,38 @@ class NautobotIntegrationAdapter:
             {"Authorization": f"Token {token}", "Content-Type": "application/json"}
         )
         self.session.verify = False
+
+    @contextmanager
+    def temporary_dhcp_subnet(self, subnet: dict[str, Any]) -> Iterator[None]:
+        """Publish test-only desired DHCP data and remove it even on failure."""
+        schemas = self.session.get(
+            f"{self.server}/api/extras/config-context-schemas/",
+            params={"name": "nv-config-manager-kea-static-data"},
+            timeout=30,
+        )
+        schemas.raise_for_status()
+        matches = schemas.json()["results"]
+        assert len(matches) == 1, "Expected the Kea static-data config context schema"
+        response = self.session.post(
+            f"{self.server}/api/extras/config-contexts/",
+            json={
+                "name": f"nvcm-pagination-scale-{uuid4().hex}",
+                "schema": matches[0]["id"],
+                "is_active": True,
+                "weight": 10000,
+                "data": {"Dhcp4": {"subnet4": [subnet]}},
+            },
+            timeout=30,
+        )
+        response.raise_for_status()
+        context_id = response.json()["id"]
+        try:
+            yield
+        finally:
+            deleted = self.session.delete(
+                f"{self.server}/api/extras/config-contexts/{context_id}/", timeout=30
+            )
+            deleted.raise_for_status()
 
     def _graphql(self, query: str) -> dict[str, Any]:
         response = self.session.post(

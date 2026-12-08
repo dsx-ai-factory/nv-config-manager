@@ -161,6 +161,9 @@ jobs:
           # pulls a docker.io image in-cluster can hit this, not just the
           # security stack, so discover the mirror once here and hand the patched
           # config to every deploy path below.
+          # Every integration run includes IPv6; retain IPv4 as the primary
+          # family for existing gateway hostnames and admin API clients.
+          sudo sysctl -w net.ipv6.conf.all.disable_ipv6=0 net.ipv6.conf.default.disable_ipv6=0
           kind_config=deploy/kind-config.yaml
           dockerhub_mirror="$(scripts/configure-kind-dockerhub-mirror \
             --input "${kind_config}" \
@@ -272,6 +275,16 @@ jobs:
           echo "REQUESTS_CA_BUNDLE=${kind_ca_bundle}" >>"${GITHUB_ENV}"
 
           kubectl get pods -n "${NV_CONFIG_MANAGER_NAMESPACE}" -o wide
+      - name: Publish default DHCPv6 topology data
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          test "$(kubectl config current-context)" = "kind-${KIND_CLUSTER_NAME}"
+          # MockTopologyDesign already created IPv6 through the regular data path.
+          # Publish now rather than waiting for the periodic refresh interval.
+          kubectl exec -n "${NV_CONFIG_MANAGER_NAMESPACE}" \
+            "deploy/${NV_CONFIG_MANAGER_RELEASE}-dhcp-refresh" -c config-refresh-v6 -- \
+            nv-config-manager-dhcp-confgen refresh-kea-configuration --ip-version 6
       - name: Temporal history shard warning
         run: bash deploy/helm/tests/temporal-history-shard-warning.sh
       - name: Run integration tests
