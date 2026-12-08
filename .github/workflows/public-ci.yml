@@ -760,15 +760,26 @@ jobs:
           uv run --no-project --with pyyaml==6.0.3 python .github/scripts/check-breaking-changes.py \
             --base "origin/${BASE_REF}" --merge-base --markdown "$RUNNER_TEMP/breaking-changes.md"
       - name: Update breaking-change comment
-        if: steps.check.outcome == 'success'
+        # Also runs when the check step failed, so an earlier comment does not go stale.
+        if: always() && steps.get-pr-info.outcome == 'success'
         env:
+          CHECK_OUTCOME: ${{ steps.check.outcome }}
           FINDINGS: ${{ steps.check.outputs.findings }}
           INCOMPLETE: ${{ steps.check.outputs.incomplete }}
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ fromJSON(steps.get-pr-info.outputs.pr-info).number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
           marker="<!-- nv-config-manager-breaking-changes -->"
+          report="$RUNNER_TEMP/breaking-changes.md"
+          if [ "$CHECK_OUTCOME" != "success" ]; then
+            INCOMPLETE=true
+            if [ ! -s "$report" ]; then
+              printf '%s\n### ⚠️ Breaking-change check incomplete\n\nThe comparison did not run, so breaking changes may be missing. See the [workflow run](%s).\n' \
+                "$marker" "$RUN_URL" > "$report"
+            fi
+          fi
           comment_id="$(gh api "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" --paginate \
             --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | contains(\"${marker}\"))) | .id" \
             | head -n 1)"
@@ -782,11 +793,11 @@ jobs:
           if [ -n "$comment_id" ]; then
             gh api "repos/${GITHUB_REPOSITORY}/issues/comments/${comment_id}" \
               --method PATCH \
-              --field body=@"$RUNNER_TEMP/breaking-changes.md" >/dev/null
+              --field body=@"$report" >/dev/null
           else
             gh api "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" \
               --method POST \
-              --field body=@"$RUNNER_TEMP/breaking-changes.md" >/dev/null
+              --field body=@"$report" >/dev/null
           fi
 
   github-automation:
