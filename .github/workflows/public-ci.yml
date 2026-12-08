@@ -728,8 +728,7 @@ jobs:
     continue-on-error: true
     permissions:
       contents: read
-      issues: write
-      pull-requests: read
+      pull-requests: write
     steps:
       - uses: *actions_checkout
         with:

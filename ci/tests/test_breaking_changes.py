@@ -205,15 +205,78 @@ def test_openapi_levels_and_removed_specs(
     assert "informational" not in result.stdout
 
 
-def test_oasdiff_failure_is_a_note_not_a_failure(
+def test_oasdiff_failure_fails_only_enforced_runs(
     repo: Path, fake_oasdiff: Callable[[object, int], dict[str, str]]
 ) -> None:
     write(repo, {SPEC: '{"openapi": "3.1.0", "paths": {"/v1/x": {}}}\n'})
+    env = fake_oasdiff("not json", 2)
 
-    result = run(repo, "--base", "base", "--fail-on-breaking", env=fake_oasdiff("not json", 2))
+    report_only = run(repo, "--base", "base", env=env)
+    assert report_only.returncode == 0, report_only.stderr
+    assert f"Note: oasdiff could not compare `{SPEC}`" in report_only.stdout
+
+    enforced = run(repo, "--base", "base", "--fail-on-breaking", env=env)
+    assert enforced.returncode == 2
+    assert "Some comparisons did not complete" in enforced.stderr
+
+
+@pytest.mark.parametrize(
+    "config,configmap,removed",
+    [
+        (
+            'PLUGINS: list[str] = [\n    "nv_config_manager",\n    "nautobot_firewall_models",\n]\n',
+            "NAUTOBOT_PLUGINS: 'nv_config_manager,nautobot_firewall_models'\n",
+            False,
+        ),
+        (
+            'PLUGINS: list[str] = ["nv_config_manager"]\n',
+            "NAUTOBOT_PLUGINS: 'nv_config_manager'\n",
+            True,
+        ),
+        (
+            'PLUGINS = ["nv_config_manager", "nautobot_firewall_models"]\n',
+            "NAUTOBOT_PLUGINS: nv_config_manager,nautobot_firewall_models  # enabled apps\n",
+            False,
+        ),
+    ],
+)
+def test_app_lists_accept_equivalent_syntax(
+    repo: Path, config: str, configmap: str, removed: bool
+) -> None:
+    write(repo, {NAUTOBOT_CONFIG: config, CONFIGMAP: configmap})
+
+    result = run(repo, "--base", "base", "--fail-on-breaking")
+
+    assert result.returncode == (1 if removed else 0), result.stdout + result.stderr
+    assert ("`nautobot_firewall_models` was removed" in result.stdout) is removed
+    assert result.stdout.count("`nautobot_firewall_models` was removed") == (2 if removed else 0)
+
+
+def test_unparsable_app_list_is_incomplete_not_removed(repo: Path) -> None:
+    write(repo, {CONFIGMAP: "NAUTOBOT_PLUGINS: {{ .Values.plugins }}\n"})
+
+    result = run(repo, "--base", "base", "--fail-on-breaking")
+
+    assert result.returncode == 2
+    assert "was removed" not in result.stdout
+    assert f"Note: The Nautobot app list in `{CONFIGMAP}` could not be parsed." in result.stdout
+
+
+def test_git_location_variables_are_ignored(repo: Path, tmp_path: Path) -> None:
+    other = tmp_path / "other"
+    other.mkdir()
+    git = make_git(other)
+    git("init", "--quiet", "-b", "main")
+    git("config", "user.name", "Other")
+    git("config", "user.email", "other@example.invalid")
+    write(other, {**BASE_FILES, VALUES: "unrelated: true\n"})
+    commit(other, "Other repository")
+    git("tag", "base")
+
+    result = run(repo, "--base", "base", env={"GIT_DIR": str(other / ".git")})
 
     assert result.returncode == 0, result.stderr
-    assert f"Note: oasdiff could not compare `{SPEC}`" in result.stdout
+    assert "No breaking changes detected." in result.stdout
 
 
 def test_merge_base_ignores_later_base_branch_changes(repo: Path) -> None:

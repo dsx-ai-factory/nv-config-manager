@@ -22,9 +22,10 @@ tree) and reports:
 - Nautobot apps removed from the bundled image or the chart's enabled apps,
 - Helm chart values keys removed from ``deploy/helm/values.yaml``.
 
-It only reports by default. ``--fail-on-breaking`` makes breaking findings fail,
-and ``--release`` compares a release version with the previous stable tag and
-only fails when that version is not a major release.
+It only reports by default. ``--fail-on-breaking`` fails on breaking findings
+and on comparisons that could not run. ``--release`` compares a release version
+with the previous stable tag and only fails when that version is not a major
+release.
 """
 
 from __future__ import annotations
@@ -59,6 +60,21 @@ OASDIFF_ERR = 3
 OASDIFF_WARN = 2
 COLLAPSE_AFTER_ROWS = 10
 MAX_TABLE_ROWS = 100
+GIT_LOCATION_VARIABLES = frozenset(
+    {
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_COMMON_DIR",
+        "GIT_DIR",
+        "GIT_INDEX_FILE",
+        "GIT_NAMESPACE",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_WORK_TREE",
+    }
+)
+CONFIGMAP_PLUGINS = re.compile(
+    r"""^\s*NAUTOBOT_PLUGINS:\s*(?:"([^"]*)"|'([^']*)'|([\w.-]+(?:\s*,\s*[\w.-]+)*))\s*(?:#.*)?$""",
+    re.MULTILINE,
+)
 
 Version = tuple[int, int, int]
 
@@ -109,6 +125,7 @@ class Tree:
         result = subprocess.run(
             ["git", "show", f"{self.rev}:{path}"],
             cwd=self.root,
+            env=git_env(),
             capture_output=True,
             text=True,
             check=False,
@@ -124,8 +141,15 @@ class Tree:
         return sorted(line for line in output.splitlines() if line.endswith(".json"))
 
 
+def git_env() -> dict[str, str]:
+    """Return the environment without variables that point Git at another repository."""
+    return {key: value for key, value in os.environ.items() if key not in GIT_LOCATION_VARIABLES}
+
+
 def git(root: Path, *args: str) -> str:
-    result = subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, check=False)
+    result = subprocess.run(
+        ["git", *args], cwd=root, env=git_env(), capture_output=True, text=True, check=False
+    )
     if result.returncode != 0:
         raise CheckError(f"git {' '.join(args)} failed: {result.stderr.strip()}")
     return result.stdout.strip()
@@ -207,16 +231,18 @@ def plugin_list(source: str | None) -> list[str] | None:
     except SyntaxError:
         return None
     for node in module.body:
-        if (
-            isinstance(node, ast.Assign)
-            and any(
-                isinstance(target, ast.Name) and target.id == "PLUGINS" for target in node.targets
-            )
-            and isinstance(node.value, (ast.List, ast.Tuple))
-        ):
+        if isinstance(node, ast.Assign):
+            targets, value = node.targets, node.value
+        elif isinstance(node, ast.AnnAssign) and node.value is not None:
+            targets, value = [node.target], node.value
+        else:
+            continue
+        if any(
+            isinstance(target, ast.Name) and target.id == "PLUGINS" for target in targets
+        ) and isinstance(value, (ast.List, ast.Tuple)):
             return [
                 element.value
-                for element in node.value.elts
+                for element in value.elts
                 if isinstance(element, ast.Constant) and isinstance(element.value, str)
             ]
     return None
@@ -226,10 +252,11 @@ def configmap_plugins(source: str | None) -> list[str] | None:
     """Return the apps listed in the chart's NAUTOBOT_PLUGINS setting."""
     if source is None:
         return None
-    match = re.search(r'^\s*NAUTOBOT_PLUGINS:\s*"([^"]*)"', source, re.MULTILINE)
+    match = CONFIGMAP_PLUGINS.search(source)
     if match is None:
         return None
-    return [name.strip() for name in match.group(1).split(",") if name.strip()]
+    value = next(group for group in match.groups() if group is not None)
+    return [name.strip() for name in value.split(",") if name.strip()]
 
 
 def check_nautobot_apps(base: Tree, head: Tree, report: Report) -> None:
@@ -238,8 +265,13 @@ def check_nautobot_apps(base: Tree, head: Tree, report: Report) -> None:
         (NAUTOBOT_CONFIGMAP, configmap_plugins, "the chart's enabled Nautobot apps"),
     )
     for path, parse, where in sources:
-        before, after = parse(base.read(path)), parse(head.read(path))
+        before = parse(base.read(path))
         if before is None:
+            continue
+        head_text = head.read(path)
+        after = parse(head_text)
+        if head_text is not None and after is None:
+            report.notes.append(f"The Nautobot app list in `{path}` could not be parsed.")
             continue
         remaining = set(after or [])
         for name in before:
@@ -426,7 +458,10 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument(
         "--fail-on-breaking",
         action="store_true",
-        help="Exit 1 on breaking findings. With --release, only for non-major releases.",
+        help=(
+            "Exit 1 on breaking findings and 2 on incomplete comparisons. "
+            "With --release, only for non-major releases."
+        ),
     )
     parser.add_argument("--markdown", type=Path, help="Also write the Markdown report here.")
     parser.add_argument("--repo", type=Path, default=Path.cwd(), help="Repository root.")
@@ -488,6 +523,10 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 1
+    if enforce and report.notes:
+        # A comparison that did not run cannot show that the release is compatible.
+        print("Some comparisons did not complete; see the notes above.", file=sys.stderr)
+        return 2
     return 0
 
 

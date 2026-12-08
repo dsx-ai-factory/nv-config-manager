@@ -287,7 +287,9 @@ entry-point, Pydantic model, event, render-data, and test contract.
    breaking OpenAPI changes, removed Nautobot apps, or removed Helm values keys.
    It does not block the pull request. When a change is intended, describe the
    migration in `CHANGELOG.md`; otherwise keep the old behavior available. Run
-   `make breaking-check` to see the same report locally.
+   `make breaking-check` to see the same report locally. Comparing OpenAPI
+   specifications needs `oasdiff` or Go on your `PATH`; without either, the
+   report skips them and prints a note.
 
 5. **Address review feedback** promptly and constructively
 
