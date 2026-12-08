@@ -11,23 +11,33 @@
 {% endfor %}
 {% endfor %}
 {% set routed_swp = [] %}
+{% set routed_ipv4 = [] %}
+{% set routed_ipv6 = [] %}
 {% set neighbors = [] %}
 {% set neighbors6 = [] %}
 {% set peer_groups = [] %}
 {% for intf in device_data|interfaces(prefix="swp") %}
-{% if intf.primary_ipv4 %}
+{% if intf.primary_ipv4 or intf.primary_ipv6 %}
 {% set _ = routed_swp.append(intf.name) %}
 {% endif %}
-{% if intf.vrf == "default" and intf.primary_ipv4 and intf.connected_interface and intf.connected_interface.device.peer_ipv4 %}
+{% if intf.primary_ipv4 %}
+{% set _ = routed_ipv4.append(intf.name) %}
+{% endif %}
+{% if intf.primary_ipv6 %}
+{% set _ = routed_ipv6.append(intf.name) %}
+{% endif %}
+{% if intf.vrf == "default" and intf.connected_interface %}
 {% set peer = intf.connected_interface.device %}
 {% if peer.asn or peer.role == "OOB-Server" %}
+{% if intf.primary_ipv4 and peer.peer_ipv4 %}
 {% set peer_group = peer.peer_group or "FABRIC-PEER" %}
 {% set _ = neighbors.append({"ip": peer.peer_ipv4, "name": peer.name, "asn": peer.asn, "role": peer.role, "peer_group": peer_group}) %}
-{% if intf.primary_ipv6 and peer.peer_ipv6 %}
-{% set _ = neighbors6.append({"ip": peer.peer_ipv6, "name": peer.name, "asn": peer.asn}) %}
-{% endif %}
 {% if peer_group not in peer_groups %}
 {% set _ = peer_groups.append(peer_group) %}
+{% endif %}
+{% endif %}
+{% if intf.primary_ipv6 and peer.peer_ipv6 %}
+{% set _ = neighbors6.append({"ip": peer.peer_ipv6, "name": peer.name, "asn": peer.asn}) %}
 {% endif %}
 {% endif %}
 {% endif %}
@@ -43,6 +53,7 @@
         router:
           bgp:
             address-family:
+{% if routed_ipv4 %}
               ipv4-unicast:
 {% if superpod_p2p_aggregates %}
                 aggregate-route:
@@ -56,7 +67,8 @@
                   connected:
                     state: enabled
                     route-map: REDISTRIBUTE-CONNECTED
-{% if neighbors6 %}
+{% endif %}
+{% if routed_ipv6 %}
               ipv6-unicast:
                 state: enabled
                 redistribute:
@@ -68,7 +80,7 @@
                 state: enabled
 {% endif %}
             state: enabled
-{% if neighbors %}
+{% if neighbors or neighbors6 %}
             neighbor:
 {% for neighbor in neighbors|sort(attribute="ip") %}
               {{ neighbor.ip }}:
@@ -92,7 +104,7 @@
             path-selection:
               multipath:
                 aspath-ignore: enabled
-{% if peer_groups %}
+{% if peer_groups or neighbors6 %}
             peer-group:
 {% if neighbors6 %}
               IPV6-MANAGEMENT:
@@ -140,15 +152,17 @@
 {% endif %}
 {% endif %}
 {% set eth0 = device_data|interface_by_name("eth0", false) %}
-{% if eth0 and eth0.primary_ipv4 %}
+{% if eth0 and (eth0.primary_ipv4 or eth0.primary_ipv6) %}
       mgmt:
         router:
           static:
+{% if eth0.primary_ipv4 %}
             0.0.0.0/0:
               address-family: ipv4-unicast
               via:
                 {{ eth0.primary_ipv4|gateway }}:
                   type: ipv4-address
+{% endif %}
 {% if eth0.primary_ipv6 %}
             '::/0':
               address-family: ipv6-unicast
