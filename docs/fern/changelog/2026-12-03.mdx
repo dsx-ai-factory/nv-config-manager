@@ -31,7 +31,9 @@ tags: ["deployment", "dhcp"]
 - Chart-generated `[dhcp.sync]` values override the corresponding legacy
   environment variables. Before upgrading, migrate custom numeric settings to
   persistent Helm values under `networkDhcp.sync`; manual edits to the generated
-  INI are overwritten by Helm. The mappings and defaults are:
+  INI are overwritten by Helm. Upgrades using `--reuse-values` retain historical
+  defaults when the old values omit the sync map or individual settings.
+  The mappings and defaults are:
 
   | INI setting | Default | Legacy environment variable | Helm value under `networkDhcp.sync` |
   | --- | --- | --- | --- |
