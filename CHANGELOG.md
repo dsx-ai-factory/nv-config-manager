@@ -37,6 +37,10 @@ The promotion workflow extracts GitHub release notes from that commit.
   `exception_class="FilterException"` rather than `exception_class="RenderException"`.
   The metric name and label names are unchanged. Update dashboards and alerts
   that filter specifically on the previous exception-class value.
+- Updated the bundled Temporal server, bootstrap, and admin tools from 1.31.5
+  to 1.31.6. This patch release rebuilds Temporal with Apache Thrift 0.25.0,
+  klauspost/compress 1.20.2 or later, and golang.org/x/net 0.62.0, and keeps the
+  same PostgreSQL schema versions, so no database migration is needed.
 
 ### Fixed
 
