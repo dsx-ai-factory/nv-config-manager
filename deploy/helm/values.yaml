@@ -2033,7 +2033,50 @@ temporal:
     # renders as <temporal component>-nv-config-manager-worker.
     nameSuffix: nv-config-manager-worker
     nameOverride: ""
+    # Ignored while autoscaling.enabled is true; KEDA owns the replica count.
     replicas: 3
+    # -------------------------------------------------------------------------
+    # KEDA Autoscaling (Temporal task-queue backlog)
+    # -------------------------------------------------------------------------
+    # Scales the worker on the backlog of its Temporal task queue, read by
+    # KEDA's native temporal scaler from the frontend. No Prometheus needed.
+    #
+    # Prerequisites:
+    #   - KEDA >= 2.17 installed in the cluster (keda-operator)
+    #   - KEDA can reach the Temporal frontend gRPC port. With the bundled
+    #     server and networkPolicy.enabled, the chart opens that path from
+    #     networkPolicy.kedaNamespace.
+    #   - temporal.client.tls.secretName, when temporal.client.tls.enabled,
+    #     is reused for the scaler's mTLS (ca.crt, tls.crt, tls.key).
+    #
+    # Scaling down drains a worker for its graceful shutdown window; activities
+    # still running after that are retried by Temporal on another worker.
+    # -------------------------------------------------------------------------
+    autoscaling:
+      enabled: false
+      minReplicas: 3
+      maxReplicas: 12
+      # Backlogged tasks per replica before KEDA adds one.
+      targetQueueSize: 10
+      # Comma-separated subset of: workflow, activity.
+      queueTypes: "workflow,activity"
+      # Only used when minReplicas is 0 (scale from zero).
+      activationTargetQueueSize: 0
+      pollingInterval: 30
+      cooldownPeriod: 300
+      behavior:
+        scaleUp:
+          stabilizationWindowSeconds: 0
+          policies:
+            percent: 100
+            pods: 4
+            periodSeconds: 30
+        scaleDown:
+          stabilizationWindowSeconds: 300
+          policies:
+            percent: 25
+            pods: 2
+            periodSeconds: 60
     # Written to the [temporal.worker] INI section. Each cached workflow keeps
     # its sandbox in memory, so size the cache to the memory limit below. While
     # the cache is enabled, the task slot count must be at least 2.
@@ -2527,11 +2570,12 @@ networkPolicy:
   # Useful for: cnpg-system (CNPG operator needs HTTP to instance status port 8000),
   # monitoring (prometheus), logging, or other platform services
   additionalAllowedNamespaces: []
-  # Namespace the KEDA operator runs in. Only used when render autoscaling is on
-  # *and* Prometheus runs in this namespace (the observability overlay): KEDA
-  # queries it from its own namespace, so the same-namespace rule above does not
-  # cover it and the trigger would silently fail to resolve. Must match where
-  # KEDA is installed (_KEDA_NAMESPACE in the installer's deployer.py).
+  # Namespace the KEDA operator runs in. Used when render autoscaling is on
+  # *and* Prometheus runs in this namespace (the observability overlay), and
+  # when Temporal worker autoscaling is on with the bundled Temporal server:
+  # KEDA queries from its own namespace, so the same-namespace rule above does
+  # not cover it and the trigger would silently fail to resolve. Must match
+  # where KEDA is installed (_KEDA_NAMESPACE in the installer's deployer.py).
   kedaNamespace: keda
 # =============================================================================
 # Reference Grants (for cross-namespace service references)

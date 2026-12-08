@@ -1,0 +1,198 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+"""Helm rendering contracts for KEDA autoscaling of the Temporal worker."""
+
+from __future__ import annotations
+
+import io
+import shutil
+import subprocess
+from pathlib import Path
+from typing import Any
+
+import pytest
+from ruamel.yaml import YAML
+
+_CHART_DIR = Path(__file__).resolve().parents[3] / "deploy" / "helm"
+_WORKER = "test-nv-config-manager-temporal-nv-config-manager-worker"
+_ENABLED = "temporal.configManagerWorker.autoscaling.enabled=true"
+_SCALED_OBJECT_TEMPLATE = "templates/temporal-worker-scaledobject.yaml"
+_EXTERNAL_TEMPORAL = (
+    "temporal.server.enabled=false",
+    "temporal.client.address=temporal.example.com:7233",
+)
+
+
+def _helm_template(*set_args: str) -> subprocess.CompletedProcess[str]:
+    """Run ``helm template`` with the CI values plus any ``--set`` overrides."""
+    if shutil.which("helm") is None:
+        pytest.skip("helm binary not available")
+    if not (_CHART_DIR / "charts").is_dir():
+        pytest.skip("helm chart dependencies not vendored (run `helm dependency build`)")
+
+    # --show-only fails on a template that renders nothing, so the ScaledObject
+    # is only requested when autoscaling is on and the policy is always enabled.
+    templates = ["templates/temporal.yaml", "templates/network-policy.yaml"]
+    if _ENABLED in set_args:
+        templates.append(_SCALED_OBJECT_TEMPLATE)
+    command = [
+        "helm",
+        "template",
+        "test",
+        str(_CHART_DIR),
+        "--values",
+        str(_CHART_DIR / "values-ci.yaml"),
+    ]
+    command += ["--set", "networkPolicy.enabled=true"]
+    for template in templates:
+        command += ["--show-only", template]
+    for set_arg in set_args:
+        command += ["--set", set_arg]
+    return subprocess.run(command, capture_output=True, text=True, check=False)
+
+
+def _render(*set_args: str) -> list[dict[str, Any]]:
+    """Render the chart and return its resources."""
+    result = _helm_template(*set_args)
+    if result.returncode != 0:
+        pytest.fail(f"helm template failed:\n{result.stderr.strip()}")
+    yaml = YAML(typ="safe", pure=True)
+    return [doc for doc in yaml.load_all(io.StringIO(result.stdout)) if isinstance(doc, dict)]
+
+
+def _find(docs: list[dict[str, Any]], kind: str, name: str) -> dict[str, Any] | None:
+    """Return the rendered resource with the given kind and name, if any."""
+    for doc in docs:
+        if doc.get("kind") == kind and doc["metadata"]["name"] == name:
+            return doc
+    return None
+
+
+def _trigger(docs: list[dict[str, Any]]) -> dict[str, Any]:
+    """Return the single trigger of the worker ScaledObject."""
+    scaled_object = _find(docs, "ScaledObject", _WORKER)
+    assert scaled_object is not None
+    [trigger] = scaled_object["spec"]["triggers"]
+    return trigger
+
+
+def _keda_frontend_rules(docs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Return namespace-isolation ingress rules admitting the KEDA namespace on the frontend port."""
+    policy = _find(docs, "NetworkPolicy", "namespace-isolation")
+    assert policy is not None
+    return [
+        rule
+        for rule in policy["spec"]["ingress"]
+        if any(
+            peer.get("namespaceSelector", {})
+            .get("matchLabels", {})
+            .get("kubernetes.io/metadata.name")
+            == "keda"
+            for peer in rule.get("from", [])
+        )
+        and {"protocol": "TCP", "port": 7233} in rule.get("ports", [])
+    ]
+
+
+def test_disabled_by_default() -> None:
+    """Without autoscaling the Deployment keeps its fixed replica count and no ScaledObject renders."""
+    docs = _render()
+
+    deployment = _find(docs, "Deployment", _WORKER)
+    assert deployment is not None
+    assert deployment["spec"]["replicas"] == 3
+    assert _find(docs, "ScaledObject", _WORKER) is None
+    assert _keda_frontend_rules(docs) == []
+
+
+def test_scales_worker_on_its_task_queue_backlog() -> None:
+    """The ScaledObject targets the worker and reads the queue it polls from the bundled frontend."""
+    docs = _render(_ENABLED)
+
+    deployment = _find(docs, "Deployment", _WORKER)
+    assert deployment is not None
+    assert "replicas" not in deployment["spec"]
+
+    scaled_object = _find(docs, "ScaledObject", _WORKER)
+    assert scaled_object is not None
+    assert scaled_object["spec"]["scaleTargetRef"] == {"name": _WORKER}
+    assert scaled_object["spec"]["minReplicaCount"] == 3
+    assert scaled_object["spec"]["maxReplicaCount"] == 12
+    assert "pollingInterval" not in scaled_object["spec"]
+
+    trigger = _trigger(docs)
+    assert trigger["type"] == "temporal"
+    assert "authenticationRef" not in trigger
+    assert trigger["metadata"] == {
+        "endpoint": "test-nv-config-manager-temporal-frontend-service.nv-config-manager-ci.svc.cluster.local:7233",
+        "namespace": "default",
+        "taskQueue": "default-task-queue",
+        "queueTypes": "workflow,activity",
+        "targetQueueSize": "10",
+    }
+    assert len(_keda_frontend_rules(docs)) == 1
+
+
+def test_scale_to_zero_renders_activation_settings() -> None:
+    """minReplicas 0 is honored and brings the scale-from-zero knobs with it."""
+    docs = _render(_ENABLED, "temporal.configManagerWorker.autoscaling.minReplicas=0")
+
+    scaled_object = _find(docs, "ScaledObject", _WORKER)
+    assert scaled_object is not None
+    assert scaled_object["spec"]["minReplicaCount"] == 0
+    assert scaled_object["spec"]["pollingInterval"] == 30
+    assert scaled_object["spec"]["cooldownPeriod"] == 300
+    assert _trigger(docs)["metadata"]["activationTargetQueueSize"] == "0"
+
+
+def test_external_temporal_uses_client_address_without_network_rule() -> None:
+    """A user-managed server is dialed at its client address; nothing in this namespace needs opening."""
+    docs = _render(_ENABLED, *_EXTERNAL_TEMPORAL)
+
+    assert _trigger(docs)["metadata"]["endpoint"] == "temporal.example.com:7233"
+    assert _keda_frontend_rules(docs) == []
+
+
+def test_client_tls_is_reused_for_the_scaler() -> None:
+    """With client mTLS on, the scaler authenticates with the same Secret as the SDK clients."""
+    docs = _render(
+        _ENABLED,
+        *_EXTERNAL_TEMPORAL,
+        "temporal.client.tls.enabled=true",
+        "temporal.client.tls.secretName=temporal-client-tls",
+        "temporal.client.tls.serverName=temporal.example.com",
+    )
+
+    trigger = _trigger(docs)
+    assert trigger["authenticationRef"] == {"name": f"{_WORKER}-temporal-auth"}
+    assert trigger["metadata"]["tlsServerName"] == "temporal.example.com"
+
+    auth = _find(docs, "TriggerAuthentication", f"{_WORKER}-temporal-auth")
+    assert auth is not None
+    assert auth["spec"]["secretTargetRef"] == [
+        {"parameter": "ca", "name": "temporal-client-tls", "key": "ca.crt"},
+        {"parameter": "cert", "name": "temporal-client-tls", "key": "tls.crt"},
+        {"parameter": "key", "name": "temporal-client-tls", "key": "tls.key"},
+    ]
+
+
+def test_rejects_unknown_queue_types() -> None:
+    """A typo in queueTypes fails the render instead of producing a trigger KEDA rejects."""
+    result = _helm_template(
+        _ENABLED, "temporal.configManagerWorker.autoscaling.queueTypes=workflow\\,nexus"
+    )
+
+    assert result.returncode != 0
+    assert "queueTypes may contain only workflow and activity" in result.stderr
