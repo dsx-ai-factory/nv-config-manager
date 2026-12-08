@@ -11,7 +11,7 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ## 1.4.4
 
-Changes since 1.4.3. This maintenance release contains only the fix below.
+Changes since 1.4.3. This maintenance release contains the changes below.
 
 ### Fixed
 
@@ -27,6 +27,14 @@ Changes since 1.4.3. This maintenance release contains only the fix below.
     `nautobot-server migrate nautobot_firewall_models zero`, 1.4.4 recreates
     empty tables. Restore those records from the backup taken before cleanup.
   - Refer to [Firewall Models in 1.4.3 and 1.4.4](https://github.com/dsx-ai-factory/nv-config-manager/blob/1.4.4/docs/nautobot/nautobot-integration.mdx#firewall-models-in-143-and-144).
+
+### Security
+
+- Updated the bundled Temporal server, bootstrap, and admin tools from 1.31.5
+  to 1.31.6. This patch release rebuilds Temporal with Apache Thrift 0.25.0,
+  klauspost/compress 1.20.2 or later, and golang.org/x/net 0.62.0, which fix
+  the Thrift CVEs, GO-2026-6865 and GO-2026-6860. 1.31.6 keeps the same
+  PostgreSQL schema versions, so no database migration is needed.
 
 ## 1.4.3
 
