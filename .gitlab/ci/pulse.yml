@@ -93,7 +93,7 @@
       export PULSE_REGISTRY_NGC_PASSWORD="$image_token"
 
 include:
-  - component: $CI_SERVER_FQDN/security/devops-tools/ci-cd-components/pulse-container-scanner/scan-images@3.0.5
+  - component: $CI_SERVER_FQDN/security/devops-tools/ci-cd-components/pulse-container-scanner/scan-images@3.0.15
     inputs:
       nspect_id: "$PULSE_NSPECT_ID"
       use_default_policy: true

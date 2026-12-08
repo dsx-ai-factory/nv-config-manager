@@ -37,6 +37,10 @@ The promotion workflow extracts GitHub release notes from that commit.
   `exception_class="FilterException"` rather than `exception_class="RenderException"`.
   The metric name and label names are unchanged. Update dashboards and alerts
   that filter specifically on the previous exception-class value.
+- Updated the bundled Temporal server, bootstrap, and admin tools from 1.31.5
+  to 1.31.6. This patch release rebuilds Temporal with Apache Thrift 0.25.0,
+  klauspost/compress 1.20.2 or later, and golang.org/x/net 0.62.0, and keeps the
+  same PostgreSQL schema versions, so no database migration is needed.
 
 ### Fixed
 
@@ -50,6 +54,15 @@ The promotion workflow extracts GitHub release notes from that commit.
   heartbeat probe allows for the refresh interval plus one full sync iteration
   at the configured deadline.
   See [Kea Control Timeouts](docs/dhcp/index.mdx#kea-control-timeouts).
+- Restored the `nautobot_firewall_models` app in the bundled Nautobot image
+  and its enabled apps. 1.4.3 removed the app, which was an incompatible
+  change for a patch release. The image again bundles Firewall Models 2.4.0,
+  the same version as 1.4.2. The 1.4.3 upgrade did not drop firewall tables
+  or content types, so firewall data that was not explicitly deleted becomes
+  available again. If an operator ran
+  `nautobot-server migrate nautobot_firewall_models zero`, the upgrade
+  recreates empty tables; restore those records from the backup taken before
+  cleanup.
 - Config Store schema migrations now run in a `migrate` init container on each
   Config Store API pod, so a new API image never serves against the previous
   schema. The `config-store-db-init` Job, a `post-install,post-upgrade` hook,
