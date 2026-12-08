@@ -22,7 +22,9 @@ may change as requirements and priorities evolve.
 - Add DHCPv6 address reservations and configuration management.
 - Support IPv6 access to ZTP HTTP and SFTP services.
 - Allow IPv4 and IPv6 services to operate alongside each other.
-- **Status:** Planned.
+- **Status:** Merged to `main`; awaiting release.
+- Related pull request:
+  - [IPv6 support for DHCP and ZTP (#616)](https://github.com/dsx-ai-factory/nv-config-manager/pull/616)
 
 ### Nautobot 3.x support
 
