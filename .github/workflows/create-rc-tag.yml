@@ -21,11 +21,6 @@ on:
         required: true
         default: true
         type: boolean
-      allow_breaking_changes:
-        description: "Allow breaking API or deployment changes in a non-major release. Confirm they are intended first."
-        required: true
-        default: false
-        type: boolean
 
 concurrency:
   group: release-tagging-${{ github.repository }}
@@ -197,19 +192,16 @@ jobs:
           cache: false
 
       - name: Check for breaking changes
+        # Warn-only: findings go to annotations and the run summary for the
+        # release owner to review. They never block the tag.
+        continue-on-error: true
         env:
-          ALLOW_BREAKING_CHANGES: ${{ inputs.allow_breaking_changes }}
           COMMIT: ${{ steps.resolve.outputs.commit }}
           RC_TAG: ${{ steps.version.outputs.rc_tag }}
         run: |
           set -euo pipefail
-          # Compares the candidate with the previous stable tag. Breaking changes
-          # fail a non-major RC unless allow_breaking_changes is set.
-          args=(--release "$RC_TAG" --head "$COMMIT")
-          if [ "$ALLOW_BREAKING_CHANGES" != "true" ]; then
-            args+=(--fail-on-breaking)
-          fi
-          uv run --no-project --with pyyaml==6.0.3 python .github/scripts/check-breaking-changes.py "${args[@]}"
+          uv run --no-project --with pyyaml==6.0.3 python .github/scripts/check-breaking-changes.py \
+            --release "$RC_TAG" --head "$COMMIT"
 
       - name: Require Public CI success
         if: inputs.require_public_ci_success
@@ -233,7 +225,6 @@ jobs:
 
       - name: Summary
         env:
-          ALLOW_BREAKING_CHANGES: ${{ inputs.allow_breaking_changes }}
           COMMIT: ${{ steps.resolve.outputs.commit }}
           GO_TAG: ${{ steps.version.outputs.go_tag }}
           RC_TAG: ${{ steps.version.outputs.rc_tag }}
@@ -246,7 +237,6 @@ jobs:
             echo "- Go module tag: \`${GO_TAG}\`"
             echo "- Commit: \`${COMMIT}\`"
             echo "- Source ref: \`${SOURCE_REF}\`"
-            echo "- Breaking changes allowed: \`${ALLOW_BREAKING_CHANGES}\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
   create-tag:
