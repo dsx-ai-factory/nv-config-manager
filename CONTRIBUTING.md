@@ -288,7 +288,10 @@ entry-point, Pydantic model, event, render-data, and test contract.
    (possibly breaking), or when the comparison could not complete. It does not
    block the pull request. When a change is intended, describe the
    migration in `CHANGELOG.md`; otherwise keep the old behavior available. Run
-   `make breaking-check` to see the same report locally. Comparing OpenAPI
+   `make breaking-check` to see the same report locally. It compares with your
+   local `origin/main` by default, so fetch the base branch first, and set
+   `BREAKING_BASE` when the pull request targets another branch, for example
+   `make breaking-check BREAKING_BASE=origin/release/1.4.4`. Comparing OpenAPI
    specifications needs `oasdiff` or Go on your `PATH`; without either, the
    report skips them and prints a note.
 

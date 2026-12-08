@@ -39,7 +39,10 @@ Run both tagging workflows from `main`; their inputs select the source.
    are listed as possibly breaking and do not fail the run. If the changes are
    intended and the release notes document the migration, start a new
    **Create RC Tag** run with `allow_breaking_changes=true`. Rerunning the failed
-   run reuses its inputs.
+   run reuses its inputs. The override covers every change in the commit it
+   tags, so bind it to the commit you reviewed: for a `main` RC, set `source_ref`
+   to the commit SHA that the failed run compared. For a maintenance RC, keep
+   `source_ref=release/X.Y.Z` and confirm the branch tip is still that commit.
 1. Validate the candidate using the project's release qualification process.
 1. Run **Promote Release** for the validated candidate. The workflow promotes the
    same commit and publishes a GitHub Release using its changelog section. The
