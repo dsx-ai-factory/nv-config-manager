@@ -1,7 +1,8 @@
 {#
 SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 SPDX-License-Identifier: Apache-2.0
-#}{% extends "cumulus-linux/superpod-common/include/interface.j2" %}
+-#}
+{% extends "cumulus-linux/superpod-common/include/interface.j2" %}
 
 {% block bond %}
 {% for intf in device_data|interfaces(prefix="bond") %}

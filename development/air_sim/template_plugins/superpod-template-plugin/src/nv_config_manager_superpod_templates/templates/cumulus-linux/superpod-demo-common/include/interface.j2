@@ -1,7 +1,8 @@
 {#
 SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 SPDX-License-Identifier: Apache-2.0
-#}    interface:
+#}
+    interface:
 {% set spectrumx = superpod_spectrumx|default(false) %}
 {% set eth0 = device_data|interface_by_name("eth0", false) %}
 {% if eth0 %}

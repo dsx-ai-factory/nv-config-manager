@@ -1,7 +1,8 @@
 {#
 SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 SPDX-License-Identifier: Apache-2.0
-#}{# Base firmware update template that uses config contexts for firmware bundle mapping #}
+-#}
+{# Base firmware update template that uses config contexts for firmware bundle mapping #}
 {# This template uses custom filters defined in filters/device.py to access firmware bundle data #}
 
 {% set bmc_fw = device_data|firmware_component('bmc') %}

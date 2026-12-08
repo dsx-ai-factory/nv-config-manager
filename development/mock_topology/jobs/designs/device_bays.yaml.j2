@@ -1,7 +1,8 @@
 {#
 SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 SPDX-License-Identifier: Apache-2.0
-#}---
+-#}
+---
 
 {% set children = json.devices | default([]) | selectattr('parent_bay', 'defined') | selectattr('parent_bay') | list %}
 {% if children %}
