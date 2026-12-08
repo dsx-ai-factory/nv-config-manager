@@ -30,6 +30,7 @@ from nv_config_manager.dcim import DCIMNotFoundError, dcim_client_session
 from nv_config_manager.ztp.api.schemas import ChecksumResponse
 from nv_config_manager.ztp.api.streaming import create_object_storage_streaming_response
 from nv_config_manager.ztp.device import DeviceData
+from nv_config_manager.ztp.network import normalize_address
 from nv_config_manager.ztp.storage import ObjectStorageNotFoundException
 
 logger = get_logger(__name__, category=LogCategory.ZTP_API)
@@ -69,12 +70,13 @@ async def _authorize_request(request: Request, device_uuid: str) -> DeviceData |
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     # Copy rather than append: the caller reuses this device data.
-    allowed_addresses = [*device_data.addresses, "127.0.0.1"]
+    allowed_addresses = {normalize_address(address) for address in device_data.addresses}
+    allowed_addresses.update(("127.0.0.1", "::1"))
 
     if request.client is None:
         raise HTTPException(status_code=403, detail="Unable to determine client IP address.")
 
-    client_ip = request.client.host
+    client_ip = normalize_address(request.client.host)
 
     if client_ip not in allowed_addresses:
         logger.warning(

@@ -1432,8 +1432,25 @@ renderService:
 # =============================================================================
 # Service: Network ZTP
 # =============================================================================
+# ExternalDNS itself is managed by the platform. Opt in only after verifying
+# Route53 alias A/AAAA support (ExternalDNS >=0.22.0) and configuring
+# --annotation-prefix=external-dns.alpha.kubernetes.io/ for our annotations.
+# Required only when setting a hostname on an IPv6 NLB; otherwise manage DNS
+# explicitly. IPv4 hostname annotations retain their legacy behavior by default.
+externalDns:
+  aliasRecordTypesSupported: false
+
 networkZtp:
   enabled: true
+  # Empty selects :: when IPv6 is enabled, otherwise 0.0.0.0.
+  listenHost: ""
+  ipv6:
+    enabled: false
+    # Configure one provider independently from the existing IPv4 ingress.
+    # Example: metallb: {staticIP: "2001:db8::10"}
+    # NLB: use a distinct name, target_type: ip, and IPv6-capable subnets.
+    # Optional NLB ipv6_addresses selects one IPv6 frontend address per subnet.
+    ingress: {}
   # Gateway routing - subdomain based
   gateway:
     # Hostname: ztp.<baseHostname> (OIDC+JWT, browser access)
@@ -1465,6 +1482,9 @@ networkZtp:
     #   sg: "sg-xxxxxxxxx,sg-yyyyyyyyy"
     #   subnets: "subnet-xxxxxxxx,subnet-yyyyyyyy"
     #   ips: "10.x.x.x,10.y.y.y"
+    #   # Optional: ask the controller to manage backend SG rules.
+    #   # Otherwise maintain backend rules yourself, as in existing deployments.
+    #   # manage_backend_security_group_rules: true
     #   cross_zone_load_balancing_enabled: true  # Set false to disable cross-zone load balancing
     #   dns_name: "ztp-ext.config-manager.example.com"
 
@@ -1663,6 +1683,13 @@ networkDhcp:
     keaTimeout: 15
     startupApplyAttempts: 30
     heartbeatMaxAge: 90
+  dhcp6:
+    enabled: false
+    # Configure one provider independently from the existing IPv4 ingress.
+    # Example: metallb: {staticIP: "2001:db8::10"}
+    # NLB: use a distinct name, target_type: ip, and IPv6-capable subnets.
+    # Optional NLB ipv6_addresses selects one IPv6 frontend address per subnet.
+    ingress: {}
   # Gateway routing - subdomain based
   gateway:
     # Hostname: dhcp.<baseHostname> (OIDC+JWT, browser access)
@@ -1679,7 +1706,8 @@ networkDhcp:
   # ---------------------------------------------------------------------------
   # LoadBalancer Configuration (for network device access)
   # ---------------------------------------------------------------------------
-  # The LoadBalancer exposes DHCP (UDP 67) and healthcheck (9090) to devices.
+  # IPv4 exposes DHCP UDP 67 and healthcheck TCP 80 -> 9090.
+  # The optional IPv6 Service exposes UDP 547 and the same healthcheck.
   # NOTE: The API is NOT exposed on LoadBalancer - only via Ingress for users.
   # This is SEPARATE from the Ingress/Gateway which provides user/SSO access.
   # Choose ONE provider: nlb (AWS), cilium, or metallb.
@@ -1695,6 +1723,9 @@ networkDhcp:
     #   sg: "sg-xxxxxxxxx,sg-yyyyyyyyy"
     #   subnets: "subnet-xxxxxxxx,subnet-yyyyyyyy"
     #   ips: "10.x.x.x,10.y.y.y"
+    #   # Optional: ask the controller to manage backend SG rules.
+    #   # Otherwise maintain backend rules yourself, as in existing deployments.
+    #   # manage_backend_security_group_rules: true
     #   cross_zone_load_balancing_enabled: true  # Set false to disable cross-zone load balancing
     #   dns_name: "dhcp-ext.config-manager.example.com"
 

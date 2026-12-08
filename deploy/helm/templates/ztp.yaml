@@ -1,3 +1,6 @@
+{{- $ztp6 := .Values.networkZtp.ipv6 | default dict -}}
+{{- $ztp6Enabled := $ztp6.enabled | default false -}}
+{{- $ztp6Ingress := $ztp6.ingress | default dict -}}
 # Copyright (c) 2025, NVIDIA CORPORATION.  All rights reserved.
 {{- if .Values.networkZtp.enabled }}
 {{- $ztpName := include "nv-config-manager.componentName" (dict "root" . "component" "ztp") }}
@@ -125,12 +128,12 @@ spec:
           failureThreshold: 3
 
       # HTTP API container for device access via LoadBalancer (IP-based authorization)
-      {{- if or .Values.networkZtp.ingress.nlb .Values.networkZtp.ingress.cilium .Values.networkZtp.ingress.metallb }}
+      {{- if or .Values.networkZtp.ingress.nlb .Values.networkZtp.ingress.cilium .Values.networkZtp.ingress.metallb (and $ztp6Enabled (or $ztp6Ingress.nlb $ztp6Ingress.cilium $ztp6Ingress.metallb)) }}
       - name: http-lb
         image: "{{ include "nv-config-manager.image" (dict "root" . "image" .Values.global.images.nvConfigManager) }}"
         imagePullPolicy: {{ .Values.global.images.nvConfigManager.pullPolicy }}
         {{- include "nv-config-manager.containerSecurityContext" . | nindent 8 }}
-        {{- include "nv-config-manager.networkZtpEntrypoint" (dict "root" . "command" (list "nv-config-manager-ztp-api") "args" (list "--port" "8000")) | nindent 8 }}
+        {{- include "nv-config-manager.networkZtpEntrypoint" (dict "root" . "command" (list "nv-config-manager-ztp-api") "args" (list "--device")) | nindent 8 }}
         env:
         - name: NV_CONFIG_MANAGER_INI
           value: {{ include "nv-config-manager.vaultAgent.configManagerIniPathApp" . | quote }}
@@ -196,7 +199,7 @@ spec:
         image: "{{ include "nv-config-manager.image" (dict "root" . "image" .Values.global.images.nvConfigManager) }}"
         imagePullPolicy: {{ .Values.global.images.nvConfigManager.pullPolicy }}
         {{- include "nv-config-manager.containerSecurityContext" . | nindent 8 }}
-        {{- include "nv-config-manager.networkZtpEntrypoint" (dict "root" . "command" (list "nv-config-manager-ztp-sftp" "--host" "0.0.0.0" "--port" "2222" "--level" "INFO")) | nindent 8 }}
+        {{- include "nv-config-manager.networkZtpEntrypoint" (dict "root" . "command" (list "nv-config-manager-ztp-sftp")) | nindent 8 }}
         env:
         - name: NV_CONFIG_MANAGER_INI
           value: {{ include "nv-config-manager.vaultAgent.configManagerIniPathApp" . | quote }}
@@ -302,89 +305,5 @@ spec:
     name: sftp-metrics
   selector:
     app: {{ $ztpName }}
----
-# Network ZTP Service (LoadBalancer for device access)
-# Exposes HTTP (80), HTTPS (443), and SFTP (2222) to network devices on OOB network.
-# Only created when an LB provider is configured (nlb, cilium, or metallb).
-{{- if or .Values.networkZtp.ingress.nlb .Values.networkZtp.ingress.cilium .Values.networkZtp.ingress.metallb }}
-apiVersion: v1
-kind: Service
-metadata:
-  name: {{ $ztpName }}-service
-  namespace: {{ .Values.global.namespace }}
-  {{- if .Values.networkZtp.ingress.cilium }}
-  labels:
-    app: {{ $ztpName }}
-    component: ztp
-    bgp.scp.nvidia.com/scope: site-local
-  {{- else }}
-  labels:
-    app: {{ $ztpName }}
-    component: ztp
-  {{- end }}
-  annotations:
-    {{- /* AWS NLB annotations */ -}}
-    {{- if .Values.networkZtp.ingress.nlb }}
-    service.beta.kubernetes.io/aws-load-balancer-type: {{ .Values.networkZtp.ingress.nlb.type | default "external" }}
-    service.beta.kubernetes.io/aws-load-balancer-nlb-target-type: {{ .Values.networkZtp.ingress.nlb.target_type | default "ip" }}
-    service.beta.kubernetes.io/aws-load-balancer-name: {{ .Values.networkZtp.ingress.nlb.name }}
-    service.beta.kubernetes.io/aws-load-balancer-target-group-attributes: preserve_client_ip.enabled=true
-    service.beta.kubernetes.io/aws-load-balancer-security-groups: {{ .Values.networkZtp.ingress.nlb.sg }}
-    service.beta.kubernetes.io/aws-load-balancer-subnets: {{ .Values.networkZtp.ingress.nlb.subnets }}
-    {{- if .Values.networkZtp.ingress.nlb.ips }}
-    service.beta.kubernetes.io/aws-load-balancer-private-ipv4-addresses: {{ .Values.networkZtp.ingress.nlb.ips }}
-    {{- end }}
-    service.beta.kubernetes.io/aws-load-balancer-healthcheck-protocol: http
-    service.beta.kubernetes.io/aws-load-balancer-healthcheck-port: "8000"
-    service.beta.kubernetes.io/aws-load-balancer-healthcheck-path: /healthcheck
-    service.beta.kubernetes.io/aws-load-balancer-cross-zone-load-balancing-enabled: {{ dig "cross_zone_load_balancing_enabled" true .Values.networkZtp.ingress.nlb | quote }}
-    {{- end }}
-    {{- /* Cilium annotations */ -}}
-    {{- if and .Values.networkZtp.ingress.cilium .Values.networkZtp.ingress.cilium.staticIP }}
-    lbipam.cilium.io/ips: {{ .Values.networkZtp.ingress.cilium.staticIP }}
-    {{- end }}
-    {{- /* MetalLB annotations */ -}}
-    {{- if and .Values.networkZtp.ingress.metallb .Values.networkZtp.ingress.metallb.staticIP }}
-    metallb.io/loadBalancerIPs: {{ .Values.networkZtp.ingress.metallb.staticIP }}
-    {{- end }}
-    {{- include "nv-config-manager.externalDnsHostname" .Values.networkZtp.ingress }}
-spec:
-  type: LoadBalancer
-  {{- /* Cilium-specific settings */ -}}
-  {{- if .Values.networkZtp.ingress.cilium }}
-  externalTrafficPolicy: Local
-  loadBalancerClass: io.cilium/bgp-control-plane
-  {{- if .Values.networkZtp.ingress.cilium.allowedPrefixes }}
-  loadBalancerSourceRanges:
-  {{- range $prefix := .Values.networkZtp.ingress.cilium.allowedPrefixes }}
-  - {{ $prefix }}
-  {{- end }}
-  {{- end }}
-  {{- end }}
-  {{- /* MetalLB-specific settings */ -}}
-  {{- if .Values.networkZtp.ingress.metallb }}
-  externalTrafficPolicy: Local
-  {{- if .Values.networkZtp.ingress.metallb.allowedPrefixes }}
-  loadBalancerSourceRanges:
-  {{- range $prefix := .Values.networkZtp.ingress.metallb.allowedPrefixes }}
-  - {{ $prefix }}
-  {{- end }}
-  {{- end }}
-  {{- end }}
-  ports:
-  - port: 80
-    targetPort: 8000
-    protocol: TCP
-    name: http
-  - port: 443
-    targetPort: 8443
-    protocol: TCP
-    name: https
-  - port: 2222
-    targetPort: 2222
-    protocol: TCP
-    name: sftp
-  selector:
-    app: {{ $ztpName }}
-{{- end }}
+{{ include "nv-config-manager.deviceServices" (dict "root" . "config" .Values.networkZtp "name" $ztpName "component" "ztp") }}
 {{- end }}

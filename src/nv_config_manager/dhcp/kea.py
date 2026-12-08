@@ -87,7 +87,8 @@ class KeaClient:
 
     def __init__(self, host: str | None = None, port: int = 8000) -> None:
         """Initialize a KEA REST Client."""
-        self.url = f"http://{host}:{port}/"
+        authority = f"[{host}]" if host and ":" in host and not host.startswith("[") else host
+        self.url = f"http://{authority}:{port}/"
         self._session: aiohttp.ClientSession | None = None
 
     async def _get_session(self) -> aiohttp.ClientSession:
@@ -183,7 +184,7 @@ class KeaClient:
             data = {
                 "command": "config-write",
                 "service": [f"dhcp{version}"],
-                "arguments": {"filename": "/etc/kea/kea-dhcp4.conf"},
+                "arguments": {"filename": f"/etc/kea/kea-dhcp{version}.conf"},
             }
             async with session.post(self.url, json=data) as rsp:
                 result = await rsp.json()

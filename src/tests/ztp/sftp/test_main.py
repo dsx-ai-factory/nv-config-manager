@@ -98,8 +98,10 @@ def test_read(sftp_handle):
     assert result == b"cont"
 
 
-def test_load_ztp_file(sftp_server):
+@pytest.mark.parametrize("peer", ["192.168.1.1", "::ffff:192.168.1.1", "::ffff:127.0.0.1", "::1"])
+def test_load_ztp_file(sftp_server, peer):
     """Test loading ZTP configuration file."""
+    sftp_server._client_addr = peer
     dcim_device = ZTPDevice(
         device_id="device1",
         name="device-1",

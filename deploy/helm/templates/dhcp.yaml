@@ -1,3 +1,4 @@
+{{- $dhcp6Enabled := (.Values.networkDhcp.dhcp6 | default dict).enabled | default false -}}
 # Copyright (c) 2025, NVIDIA CORPORATION.  All rights reserved.
 {{- if .Values.networkDhcp.enabled }}
 {{- $dhcpName := include "nv-config-manager.componentName" (dict "root" . "component" "dhcp") }}
@@ -76,9 +77,18 @@ spec:
         image: "{{ include "nv-config-manager.image" (dict "root" . "image" .Values.global.images.kea) }}"
         imagePullPolicy: {{ .Values.global.images.kea.pullPolicy }}
         env:
+        - name: NV_CONFIG_MANAGER_POD_IPS
+          valueFrom:
+            fieldRef:
+              fieldPath: status.podIPs
         - name: NV_CONFIG_MANAGER_INI
           value: {{ include "nv-config-manager.vaultAgent.configManagerIniPathDhcp" . | quote }}
         ports:
+        {{- if $dhcp6Enabled }}
+        - containerPort: 547
+          protocol: UDP
+          name: dhcp6
+        {{- end }}
         - containerPort: 67
           protocol: UDP
           name: dhcp
@@ -91,9 +101,9 @@ spec:
         # without an explicit probe. Use the /livez endpoint served by the
         # healthcheck sidecar (same pod = shared network namespace, so
         # 127.0.0.1:9090 reaches it). /livez ONLY checks that the Kea DHCP
-        # process/control channel is alive: when kea-dhcp4 is dead, kea-ctrl-agent
+        # process/control channel is alive: when an enabled Kea server is dead, kea-ctrl-agent
         # reports it offline, /livez returns 500, and kubelet recycles the kea
-        # container so supervisord starts kea-dhcp4 fresh.
+        # container so supervisord restarts the enabled Kea servers.
         #
         # Liveness deliberately does NOT use the strict /healthcheck readiness
         # endpoint -- a config mismatch (desired config not yet applied) must
@@ -112,7 +122,7 @@ spec:
         imagePullPolicy: {{ .Values.global.images.nvConfigManager.pullPolicy }}
         {{- include "nv-config-manager.containerSecurityContext" . | nindent 8 }}
         command: ["nv-config-manager-dhcp-api"]
-        args: ["--port", "9090"]
+        args: ["--healthcheck"]
         env:
         - name: NV_CONFIG_MANAGER_INI
           value: {{ include "nv-config-manager.vaultAgent.configManagerIniPathDhcp" . | quote }}
@@ -221,6 +231,59 @@ spec:
         {{- include "nv-config-manager.dcimProviderPackageVolumeMount" . | nindent 8 }}
         - name: dhcp-sync-state
           mountPath: /tmp/nv-config-manager-dhcp-state
+      {{- if $dhcp6Enabled }}
+      - name: config-sync-v6
+        image: "{{ include "nv-config-manager.image" (dict "root" . "image" .Values.global.images.nvConfigManager) }}"
+        imagePullPolicy: {{ .Values.global.images.nvConfigManager.pullPolicy }}
+        {{- include "nv-config-manager.containerSecurityContext" . | nindent 8 }}
+        command: ["nv-config-manager-dhcp-confgen", "sync-kea-configuration", "--ip-version", "6", "--watch"]
+        env:
+        - name: NV_CONFIG_MANAGER_POD_IPS
+          valueFrom:
+            fieldRef:
+              fieldPath: status.podIPs
+        - name: NV_CONFIG_MANAGER_INI
+          value: {{ include "nv-config-manager.vaultAgent.configManagerIniPathDhcp" . | quote }}
+        {{- include "nv-config-manager.dcimProviderPythonPath" . | nindent 8 }}
+        {{- include "nv-config-manager.customLabelsEnv" . | nindent 8 }}
+        ports:
+        # Reconcile metrics for this sidecar. Must stay in sync with
+        # CONFGEN_METRICS_PORT_V6 in dhcp/cli.py, the PodMonitor endpoint in
+        # monitoring.yaml, and the Prometheus allow-list in network-policy.yaml.
+        - containerPort: 9092
+          name: sync6-metrics
+        # Self-contained backstop livenessProbe for the case where the reconcile
+        # loop in _sync_kea_configuration_async wedges (e.g. a Redis/Kea call
+        # suspends the asyncio event loop). The loop touches a heartbeat file
+        # after every completed attempt; check-sync-heartbeat fails once that
+        # file goes stale. On failure kubelet recycles this container, which
+        # restarts the Python process and runs the "Run once" set_config() at
+        # startup -- healing the deadlock.
+        #
+        # Unlike an HTTP probe against the shared healthcheck sidecar's /livez,
+        # this depends only on this container's own event-loop progress. Kea
+        # process health is already covered by the kea container's own /livez
+        # probe, and a recoverable dependency outage (Redis/PostgreSQL/Kea)
+        # still advances the heartbeat, so it does NOT trigger a restart --
+        # only a genuinely stalled loop does.
+        #
+        # Thresholds are deliberately looser than the kea/healthcheck/api probes
+        # (failureThreshold * periodSeconds = 300s of failure) so the in-loop
+        # recovery wins under normal conditions and we only recycle the sidecar
+        # if the loop itself is stuck.
+        {{- include "nv-config-manager.probe" (dict "kind" "liveness" "indent" 8 "probes" .Values.networkDhcp.probes.confgen "handler" (dict "exec" (dict "command" (list "nv-config-manager-dhcp-confgen" "check-sync-heartbeat" "--ip-version" "6")))) }}
+        {{- include "nv-config-manager.probe" (dict "kind" "readiness" "indent" 8 "probes" .Values.networkDhcp.probes.confgen "handler" (dict "exec" (dict "command" (list "nv-config-manager-dhcp-confgen" "check-sync-heartbeat" "--ip-version" "6")))) }}
+        {{- include "nv-config-manager.probe" (dict "kind" "startup" "indent" 8 "probes" .Values.networkDhcp.probes.confgen "handler" (dict "exec" (dict "command" (list "nv-config-manager-dhcp-confgen" "check-sync-heartbeat" "--ip-version" "6")))) }}
+        resources:
+          {{- toYaml .Values.networkDhcp.resources.confgen | nindent 10 }}
+        volumeMounts:
+        # Directory mount, not subPath: a subPath file is frozen at container
+        # start and never receives Secret updates.
+        {{- include "nv-config-manager.vaultAgent.configManagerSecretsDirEtcVault" . | nindent 8 }}
+        {{- include "nv-config-manager.dcimProviderPackageVolumeMount" . | nindent 8 }}
+        - name: dhcp-sync-state
+          mountPath: /tmp/nv-config-manager-dhcp-state
+      {{- end }}
       {{- /* SPIFFE helper sidecar for outbound JWT-SVID */ -}}
       {{- include "nv-config-manager.authSidecar" (dict "root" . "serviceName" "network-dhcp") | nindent 6 }}
       volumes:
@@ -291,6 +354,7 @@ spec:
         - name: NV_CONFIG_MANAGER_INI
           value: {{ include "nv-config-manager.vaultAgent.configManagerIniPathDhcp" . | quote }}
         {{- include "nv-config-manager.dcimProviderPythonPath" . | nindent 8 }}
+        # The refresh process selects [dhcp.kea] bootstrap_server/bootstrap_port.
         {{- include "nv-config-manager.customLabelsEnv" . | nindent 8 }}
         ports:
         # config_generation / config_test failures are counted in this process's
@@ -310,6 +374,37 @@ spec:
           mountPath: /var/run/secrets/spiffe
           readOnly: true
         {{- end }}
+      {{- if $dhcp6Enabled }}
+      - name: config-refresh-v6
+        image: "{{ include "nv-config-manager.image" (dict "root" . "image" .Values.global.images.nvConfigManager) }}"
+        imagePullPolicy: {{ .Values.global.images.nvConfigManager.pullPolicy }}
+        {{- include "nv-config-manager.containerSecurityContext" . | nindent 8 }}
+        command: ["nv-config-manager-dhcp-confgen", "refresh-kea-configuration", "--ip-version", "6", "--watch"]
+        env:
+        - name: NV_CONFIG_MANAGER_INI
+          value: {{ include "nv-config-manager.vaultAgent.configManagerIniPathDhcp" . | quote }}
+        {{- include "nv-config-manager.dcimProviderPythonPath" . | nindent 8 }}
+        # The refresh process selects [dhcp.kea] bootstrap_server/bootstrap_port.
+        {{- include "nv-config-manager.customLabelsEnv" . | nindent 8 }}
+        ports:
+        # config_generation / config_test failures are counted in this process's
+        # own registry. Same port as config-sync-v6 (separate Deployment, so no
+        # conflict); see CONFGEN_METRICS_PORT_V6 in dhcp/cli.py.
+        - containerPort: 9092
+          name: refresh6-metric
+        resources:
+          {{- toYaml .Values.networkDhcp.resources.confgen | nindent 10 }}
+        volumeMounts:
+        # Directory mount, not subPath: a subPath file is frozen at container
+        # start and never receives Secret updates.
+        {{- include "nv-config-manager.vaultAgent.configManagerSecretsDirEtcVault" . | nindent 8 }}
+        {{- include "nv-config-manager.dcimProviderPackageVolumeMount" . | nindent 8 }}
+        {{- if .Values.spiffe.enabled }}
+        - name: spiffe-jwt-svid
+          mountPath: /var/run/secrets/spiffe
+          readOnly: true
+        {{- end }}
+      {{- end }}
       {{- include "nv-config-manager.spiffeClientSidecar" (dict "root" .) | nindent 6 }}
       volumes:
       {{- include "nv-config-manager.vaultAgent.projectedSATokenVolume" . | nindent 6 }}
@@ -317,92 +412,7 @@ spec:
       {{- include "nv-config-manager.dcimProviderPackageVolumes" . | nindent 6 }}
       {{- /* SPIFFE volumes for outbound mTLS */ -}}
       {{- include "nv-config-manager.spiffeClientVolumes" (dict "root" .) | nindent 6 }}
----
-# Network DHCP Service (LoadBalancer for device access)
-# Exposes DHCP (UDP 67) and healthcheck (9090) to network devices on OOB network.
-# NOTE: API is NOT exposed here - use Ingress/Gateway for user access.
-# NOTE: This external Service intentionally does NOT set
-# publishNotReadyAddresses, so it selects ONLY Ready pods. Combined with the
-# strict /healthcheck readiness gate, an unconfigured pod can never become an
-# external DHCP target. The Kea control port 8000 is also intentionally NOT
-# exposed here -- bootstrap/config-test reaches Kea via the internal
-# *-kea-bootstrap Service only.
-# Only created when an LB provider is configured (nlb, cilium, or metallb).
-{{- if or .Values.networkDhcp.ingress.nlb .Values.networkDhcp.ingress.cilium .Values.networkDhcp.ingress.metallb }}
-apiVersion: v1
-kind: Service
-metadata:
-  name: {{ $dhcpName }}-service
-  namespace: {{ .Values.global.namespace }}
-  {{- if .Values.networkDhcp.ingress.cilium }}
-  labels:
-    app: {{ $dhcpName }}
-    component: dhcp
-    bgp.scp.nvidia.com/scope: site-local
-  {{- else }}
-  labels:
-    app: {{ $dhcpName }}
-    component: dhcp
-  {{- end }}
-  annotations:
-    {{- /* AWS NLB annotations */ -}}
-    {{- if .Values.networkDhcp.ingress.nlb }}
-    service.beta.kubernetes.io/aws-load-balancer-type: {{ .Values.networkDhcp.ingress.nlb.type | default "external" }}
-    service.beta.kubernetes.io/aws-load-balancer-nlb-target-type: {{ .Values.networkDhcp.ingress.nlb.target_type | default "ip" }}
-    service.beta.kubernetes.io/aws-load-balancer-name: {{ .Values.networkDhcp.ingress.nlb.name }}
-    service.beta.kubernetes.io/aws-load-balancer-target-group-attributes: preserve_client_ip.enabled=true
-    service.beta.kubernetes.io/aws-load-balancer-security-groups: {{ .Values.networkDhcp.ingress.nlb.sg }}
-    service.beta.kubernetes.io/aws-load-balancer-subnets: {{ .Values.networkDhcp.ingress.nlb.subnets }}
-    {{- if .Values.networkDhcp.ingress.nlb.ips }}
-    service.beta.kubernetes.io/aws-load-balancer-private-ipv4-addresses: {{ .Values.networkDhcp.ingress.nlb.ips }}
-    {{- end }}
-    service.beta.kubernetes.io/aws-load-balancer-healthcheck-protocol: http
-    service.beta.kubernetes.io/aws-load-balancer-healthcheck-port: "9090"
-    service.beta.kubernetes.io/aws-load-balancer-healthcheck-path: /healthcheck
-    service.beta.kubernetes.io/aws-load-balancer-cross-zone-load-balancing-enabled: {{ dig "cross_zone_load_balancing_enabled" true .Values.networkDhcp.ingress.nlb | quote }}
-    {{- end }}
-    {{- /* Cilium annotations */ -}}
-    {{- if and .Values.networkDhcp.ingress.cilium .Values.networkDhcp.ingress.cilium.staticIP }}
-    lbipam.cilium.io/ips: {{ .Values.networkDhcp.ingress.cilium.staticIP }}
-    {{- end }}
-    {{- /* MetalLB annotations */ -}}
-    {{- if and .Values.networkDhcp.ingress.metallb .Values.networkDhcp.ingress.metallb.staticIP }}
-    metallb.io/loadBalancerIPs: {{ .Values.networkDhcp.ingress.metallb.staticIP }}
-    {{- end }}
-    {{- include "nv-config-manager.externalDnsHostname" .Values.networkDhcp.ingress }}
-spec:
-  type: LoadBalancer
-  {{- /* Cilium-specific settings */ -}}
-  {{- if .Values.networkDhcp.ingress.cilium }}
-  externalTrafficPolicy: Local
-  loadBalancerClass: io.cilium/bgp-control-plane
-  {{- if .Values.networkDhcp.ingress.cilium.allowedPrefixes }}
-  loadBalancerSourceRanges:
-  {{- range $prefix := .Values.networkDhcp.ingress.cilium.allowedPrefixes }}
-  - {{ $prefix }}
-  {{- end }}
-  {{- end }}
-  {{- end }}
-  {{- /* MetalLB-specific settings */ -}}
-  {{- if .Values.networkDhcp.ingress.metallb }}
-  externalTrafficPolicy: Local
-  {{- if .Values.networkDhcp.ingress.metallb.allowedPrefixes }}
-  loadBalancerSourceRanges:
-  {{- range $prefix := .Values.networkDhcp.ingress.metallb.allowedPrefixes }}
-  - {{ $prefix }}
-  {{- end }}
-  {{- end }}
-  {{- end }}
-  ports:
-  - port: 67
-    protocol: UDP
-    name: dhcp
-  - port: 80
-    name: healthcheck
-    targetPort: 9090
-  selector:
-    app: {{ $dhcpName }}
-{{- end }}
+{{ include "nv-config-manager.deviceServices" (dict "root" . "config" .Values.networkDhcp "name" $dhcpName "component" "dhcp") }}
 ---
 # Network DHCP Internal Service
 # ClusterIP for in-cluster service-to-service traffic (api reads, stork-agent,
@@ -439,7 +449,7 @@ spec:
 # freshly started Kea and seed Redis, so a pod can become Ready via the strict
 # /healthcheck gate WITHOUT ever weakening readiness.
 #
-# It deliberately exposes neither the DHCP data port (67) nor the API/stork
+# It deliberately exposes neither DHCP data port (UDP 67/547) nor the API/stork
 # ports, and it is never referenced by the external LoadBalancer Service, so it
 # cannot turn an unconfigured pod into an external DHCP target.
 apiVersion: v1

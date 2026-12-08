@@ -26,7 +26,7 @@ Key features include:
 - **Dynamic IP Pools**: Configurable ranges for transient device addressing
 - **ZTP Integration**: DHCP options for automated device bootstrapping (boot scripts, firmware URLs)
 - **Multi-Site Support**: Aggregate and site-local DHCP server deployments
-- **IPv4 and IPv6**: Full support for both DHCP4 and DHCP6
+- **IPv4 and IPv6**: DHCPv4 by default, with opt-in DHCPv6 serving
 - **Configuration Validation**: Validate configs against Kea Control Agent API before deployment
 
 ## Getting Started
@@ -56,6 +56,303 @@ Follow the procedures on this page to define and generate your DHCP configuratio
 ### Generate the DHCP Configuration
 
 1. Generate configuration. Run `nv-config-manager-dhcp-confgen` to create Kea configuration files.
+
+## Enable DHCPv6 and dual-stack services
+
+DHCPv6 serving and IPv6 ZTP access are independent opt-ins. The cluster and pod
+network must support both address families. Every provider uses separate
+single-stack external Services selecting the same application pods:
+
+| Service suffix | Family | Device ports |
+| --- | --- | --- |
+| `dhcp-service` | IPv4 | UDP 67 |
+| `dhcp-service-v6` | IPv6 | UDP 547 |
+| `ztp-service` | IPv4 | TCP 80, 443, 2222 |
+| `ztp-service-v6` | IPv6 | TCP 80, 443, 2222 |
+
+Names include the deployment's existing release prefix. IPv4 names and VIPs stay
+in place. DHCP Services also expose TCP 80 to the strict readiness endpoint on
+9090. Both families use `externalTrafficPolicy: Local` to preserve client IPs;
+only Ready pods receive external traffic. Source IPs identify ZTP devices and
+DHCP clients/relays, so avoid intermediate proxies or SNAT.
+
+For MetalLB, layer these values over your deployment values. Cilium uses the
+same structure with `cilium` instead of `metallb`:
+
+```yaml
+networkDhcp:
+  ingress:
+    metallb:
+      staticIP: "192.0.2.10"
+      allowedPrefixes: ["192.0.2.0/24"]
+  dhcp6:
+    enabled: true
+    ingress:
+      metallb:
+        staticIP: "2001:db8::10"
+        allowedPrefixes: ["2001:db8::/64"]
+networkZtp:
+  ingress:
+    metallb:
+      staticIP: "192.0.2.11"
+      allowedPrefixes: ["192.0.2.0/24"]
+  ipv6:
+    enabled: true
+    ingress:
+      metallb:
+        staticIP: "2001:db8::11"
+        allowedPrefixes: ["2001:db8::/64"]
+```
+
+Configure one provider per family. Each `staticIP` is one address, and
+`allowedPrefixes` must match that Service's family. Replace any earlier combined
+IPv4/IPv6 `staticIP` list with the two settings above; `ipFamilies` and
+`ipFamilyPolicy` are selected by the chart. When enabling IPv6 alongside IPv4,
+configure each family's provider explicitly. IPv6-only ZTP ingress can also be
+configured independently. Provider pools must advertise both families.
+The ZTP listener automatically uses `::` when `networkZtp.ipv6.enabled` is true;
+a custom `listenHost` must also be `::` in that case.
+
+Permit the traffic listed in [Firewall Ports](../firewall-ports/index.mdx).
+DHCPv6 requires UDP 547 at the server and UDP 546 at the client and uses
+Solicit / Advertise / Request / Reply, while IPv4 uses DORA. Configure IPv6
+routing separately; DHCPv6 does not supply a default router.
+
+Enabling DHCPv6 starts Kea6 and its configuration reconciliation alongside
+DHCPv4. Both configurations must sync successfully for the DHCP pod to become
+Ready. Populate IPv6 subnets and reservations through your DCIM provider; match
+reservations to the client's actual DUID. For a static Nautobot configuration,
+put the client's DUID in the DHCPv6 reservation's `duid` field.
+
+Device DHCPv6 options use `dhcp.options.ipv6`; legacy device options apply only
+to DHCPv4. See [address family scope](nautobot-modeling.mdx#address-family-scope).
+
+### AWS NLB IPv6 configuration
+
+AWS follows the same separate-Service model. Use an AWS Load Balancer Controller
+release supporting IPv6 UDP, IPv6-routable pods, and subnets with IPv6 CIDRs and
+routes. Both Services require matching pod endpoints: a dual-stack NLB frontend
+does not make the pod network dual-stack. EKS IPv4-only or IPv6-only pod networks
+cannot provide both families to these shared workloads; use a pod network that
+supports both families for this topology. The chart keeps the IPv4 NLB frontend `ipv4` and selects `dualstack` for
+the IPv6 NLB frontend, with IPv6 IP targets. AWS requires IPv6 target groups for
+UDP listeners on dual-stack NLBs; see the
+[AWS target-group address rules](https://docs.aws.amazon.com/elasticloadbalancing/latest/network/load-balancer-target-groups.html#target-group-ip-address-type).
+
+Configure separate names if setting NLB names explicitly:
+
+```yaml
+networkDhcp:
+  ingress:
+    nlb:
+      name: nvcm-dhcp4
+      subnets: "subnet-aaaaaaaa,subnet-bbbbbbbb"
+      sg: "sg-aaaaaaaa"
+  dhcp6:
+    enabled: true
+    ingress:
+      nlb:
+        name: nvcm-dhcp6
+        subnets: "subnet-aaaaaaaa,subnet-bbbbbbbb"
+        sg: "sg-aaaaaaaa"
+networkZtp:
+  ingress:
+    nlb:
+      name: nvcm-ztp4
+      subnets: "subnet-aaaaaaaa,subnet-bbbbbbbb"
+      sg: "sg-aaaaaaaa"
+      dns_name: "ztp.example.com"
+  ipv6:
+    enabled: true
+    ingress:
+      nlb:
+        name: nvcm-ztp6
+        subnets: "subnet-aaaaaaaa,subnet-bbbbbbbb"
+        sg: "sg-aaaaaaaa"
+```
+
+The chart emits these annotations on each IPv6 Service:
+
+```yaml
+service.beta.kubernetes.io/aws-load-balancer-type: "external"
+service.beta.kubernetes.io/aws-load-balancer-nlb-target-type: "ip"
+service.beta.kubernetes.io/aws-load-balancer-ip-address-type: "dualstack"
+service.beta.kubernetes.io/aws-load-balancer-scheme: "internal"
+service.beta.kubernetes.io/aws-load-balancer-target-group-attributes: "preserve_client_ip.enabled=true"
+```
+
+Both families default to IP targets and internal NLBs. With custom `sg`, maintain
+backend security-group rules yourself, or explicitly set
+`nlb.manage_backend_security_group_rules: true` on each ingress to have the
+controller manage them. Existing deployments retain their management behavior.
+Allow device/relay and health-check traffic in security groups and network ACLs,
+including required ICMPv6. The health check is HTTP `/healthcheck` on 9090 for
+DHCP or 8000 for ZTP. See the
+[controller annotation reference](https://kubernetes-sigs.github.io/aws-load-balancer-controller/latest/guide/service/annotations/)
+and [AWS EKS NLB guide](https://docs.aws.amazon.com/eks/latest/userguide/network-load-balancing.html).
+
+The IPv6 DHCP Service additionally emits
+`aws-load-balancer-enable-prefix-for-ipv6-source-nat: "on"`, required for UDP.
+Prefixes are automatically allocated. To select them explicitly, set
+`networkDhcp.dhcp6.ingress.nlb.source_nat_ipv6_prefixes` to a comma-separated
+list of one subnet-local `/80` or `auto_assigned` per subnet, in subnet order.
+Prefixes cannot be changed or disabled while UDP listeners remain attached.
+ZTP uses TCP and does not require this annotation. See the
+[controller's UDP-over-IPv6 annotations](https://kubernetes-sigs.github.io/aws-load-balancer-controller/latest/guide/service/annotations/#support-udp-based-services-over-ipv6).
+
+Optional NLB `ips` maps to `aws-load-balancer-private-ipv4-addresses`;
+IPv6 ingress `ipv6_addresses` maps to `aws-load-balancer-ipv6-addresses`.
+Supply one address per subnet in subnet order. `scheme` defaults to `internal`.
+`allowedPrefixes` configures family-matched Service source ranges.
+
+#### DNS and client IP preservation
+
+Publish A records pointing only at the IPv4 Service and AAAA records pointing
+only at the IPv6 Service, including when both use one hostname. AWS IPv6
+frontends remain dual-stack: do not publish their IPv4 addresses or a CNAME
+that exposes both families. AWS replaces the client IP when translating
+between families even with preservation enabled; see
+[AWS client IP preservation](https://docs.aws.amazon.com/elasticloadbalancing/latest/network/edit-target-group-attributes.html#client-ip-preservation).
+
+Ensure your DNS automation or manually managed records enforce this separation:
+the IPv4 Service must publish only A records, and the IPv6 Service must publish
+only AAAA records. Apply this requirement to both DHCP and ZTP, regardless of
+load-balancer provider. Verify the resulting records before allowing devices to
+connect; selecting a Service's address family alone does not restrict which
+record types your DNS automation publishes.
+
+### INI configuration and runtime metadata
+
+Helm renders service settings into `nv-config-manager.ini` through Kubernetes
+Secrets, External Secrets, or Vault Agent. The application and the Kea image
+read the same INI; no DHCPv6 enablement or endpoint environment overrides are
+needed. The chart supplies only these environment inputs for this DHCP configuration:
+`NV_CONFIG_MANAGER_INI` (the file location) and `NV_CONFIG_MANAGER_POD_IPS`
+(Kubernetes-supplied pod addresses). Older environment settings remain supported
+as compatibility fallbacks, as described below.
+
+```ini
+[dhcp]
+listen_host = ::
+api_port = 9000
+healthcheck_port = 9090
+
+[dhcp.kea]
+dhcp6_enabled = true
+server = dhcp-internal
+port = 8000
+bootstrap_server = dhcp-kea-bootstrap
+bootstrap_port = 8000
+
+[dhcp.sync]
+refresh_interval = 300
+sync_interval = 10
+redis_timeout = 10
+kea_timeout = 15
+startup_apply_attempts = 30
+heartbeat_max_age = 90
+heartbeat_file_v4 = /tmp/config-sync-v4.heartbeat
+heartbeat_file_v6 = /tmp/config-sync-v6.heartbeat
+expected_hash_file_v4 = /tmp/nv-config-manager-dhcp-state/expected-config-hash-v4
+expected_hash_file_v6 = /tmp/nv-config-manager-dhcp-state/expected-config-hash-v6
+```
+
+The chart supplies release-specific service names. Refresh uses the bootstrap
+endpoint to seed configuration before DHCP pods become Ready; ordinary API
+clients use the Ready-only endpoint. Sync and readiness processes share family-specific runtime paths from the INI.
+The service commands use `--watch` to select continuous operation and read their
+interval from the INI; omitting it keeps one-shot CLI behavior. The healthcheck
+listener is selected by `--healthcheck`. Explicit CLI host/port options remain
+available for diagnostic runs; the chart supplies listener settings via INI.
+
+Changing `dhcp6_enabled` requires redeploying with the matching Helm setting so
+Kea processes, sync containers, Service ports, and probes agree. Direct INI
+changes alone do not add Kubernetes resources. Existing 1.x deployments can upgrade the container without updating their chart:
+legacy environment variables remain fallbacks when the corresponding INI option
+is absent. These variables are deprecated, with removal planned for the next
+major release (2.0). New charts configure the INI instead.
+
+| Legacy environment variable | INI setting |
+| --- | --- |
+| `CONFIG_SYNC_REDIS_TIMEOUT` | `[dhcp.sync] redis_timeout` |
+| `CONFIG_SYNC_KEA_TIMEOUT` | `[dhcp.sync] kea_timeout` |
+| `CONFIG_SYNC_STARTUP_APPLY_ATTEMPTS` | `[dhcp.sync] startup_apply_attempts` |
+| `CONFIG_SYNC_HEARTBEAT_MAX_AGE` | `[dhcp.sync] heartbeat_max_age` |
+| `CONFIG_SYNC_HEARTBEAT_FILE` | `[dhcp.sync] heartbeat_file_v4` / `heartbeat_file_v6` |
+| `CONFIG_SYNC_EXPECTED_HASH_FILE` | `[dhcp.sync] expected_hash_file_v4` / `expected_hash_file_v6` |
+| `NV_CONFIG_MANAGER_KEA_SERVER` | `[dhcp.kea] bootstrap_server` (refresh), `server` (ordinary clients) |
+| `NV_CONFIG_MANAGER_KEA_PORT` | `[dhcp.kea] bootstrap_port` (refresh), `port` (ordinary clients) |
+
+Explicit CLI options take precedence. For refresh, each bootstrap INI option takes
+precedence over its legacy environment value, then falls back to the ordinary
+INI endpoint. This preserves old charts that provide a Ready-only INI endpoint
+and a separate bootstrap environment override. Ordinary clients prefer their
+INI endpoint; attached sync/readiness clients continue to use localhost and the
+ordinary INI port. Legacy state-file paths remain literal per-process paths;
+when running both families, use distinct INI paths or isolate the legacy process
+environments to avoid sharing heartbeat or verified-hash state.
+
+`heartbeat_max_age` must be positive and finite. Sync validates it before
+starting, and the heartbeat probe validates its effective threshold. Explicit
+`--heartbeat-file` and `--max-age` options override INI values; the legacy
+`CONFIG_SYNC_HEARTBEAT_FILE` and `CONFIG_SYNC_HEARTBEAT_MAX_AGE` variables are
+fallbacks only when their corresponding INI options are absent.
+
+### Chart upgrade notes
+
+- Chart-generated `[dhcp.sync]` values override the corresponding legacy
+  environment variables. Before upgrading, migrate custom numeric settings to
+  persistent Helm values under `networkDhcp.sync`; manual edits to the generated
+  INI are overwritten by Helm. The mappings and defaults are:
+
+  | INI setting | Default | Legacy environment variable | Helm value under `networkDhcp.sync` |
+  | --- | --- | --- | --- |
+  | `redis_timeout` | `10` | `CONFIG_SYNC_REDIS_TIMEOUT` | `redisTimeout` |
+  | `kea_timeout` | `15` | `CONFIG_SYNC_KEA_TIMEOUT` | `keaTimeout` |
+  | `startup_apply_attempts` | `30` | `CONFIG_SYNC_STARTUP_APPLY_ATTEMPTS` | `startupApplyAttempts` |
+  | `heartbeat_max_age` | `90` | `CONFIG_SYNC_HEARTBEAT_MAX_AGE` | `heartbeatMaxAge` |
+
+  The chart also sets `heartbeat_file_v4 = /tmp/config-sync-v4.heartbeat` and
+  `heartbeat_file_v6 = /tmp/config-sync-v6.heartbeat`, overriding
+  `CONFIG_SYNC_HEARTBEAT_FILE`. It sets `expected_hash_file_v4` and
+  `expected_hash_file_v6` to `/tmp/nv-config-manager-dhcp-state/expected-config-hash-v4`
+  and `/tmp/nv-config-manager-dhcp-state/expected-config-hash-v6`, overriding
+  `CONFIG_SYNC_EXPECTED_HASH_FILE`. Review custom state-path overrides before
+  upgrading; chart deployments use these shared, family-specific paths.
+  Legacy variables remain fallbacks for older INIs that omit these settings.
+
+- DHCP sync and refresh containers now pass `--watch`, which images built before
+  this release do not support. Before upgrading the chart, update pinned service
+  image tags and `global.images.nvConfigManager.digest` to an image from this
+  release or newer. A digest takes precedence over a tag. Alternatively, remove
+  both pins to use the chart's `appVersion` default, which upgrades with the chart.
+
+### Cumulus switch address allocation
+
+As of Cumulus Linux 5.19, ZTP over DHCP is not supported over IPv6. Use IPv4 for
+Cumulus bringup. DHCPv6 can still allocate IPv6 addresses to Cumulus switches
+outside of bringup. Server-side IPv6 HTTP/SFTP support does not enable factory
+ZTP over IPv6. See the
+[Cumulus 5.19 ZTP guide](https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Installation-Management/Zero-Touch-Provisioning-ZTP/)
+for the supported bootstrap flow.
+
+On an already provisioned switch, enable the client through NVUE on the intended
+interface (shown here as `swp1`):
+
+```bash
+nv set interface swp1 ipv6 state enabled
+nv set interface swp1 ipv6 dhcp-client state enabled
+nv config apply
+nv show interface swp1 ipv6 dhcp-client
+nv show interface swp1 ipv6 address
+```
+
+Ensure the interface has connectivity to a DHCPv6 server or relay and a matching
+reservation or dynamic pool. Remove conflicting static address configuration
+through NVUE first; check the candidate configuration with `nv config diff`.
+DHCPv6 does not supply a default router. Configure Router Advertisements or
+routing separately. Verify a dynamic address and a matching server lease;
+client enablement alone does not prove allocation succeeded.
 
 ## Architecture
 
@@ -275,66 +572,3 @@ Lease responses use the Config Manager schema and include subnet prefixes. A suc
 - [Network ZTP Service](../network-ztp/index.mdx) - Zero Touch Provisioning integration
 - [Nautobot Getting Started](../nautobot/index.mdx) - Understanding Nautobot data model
 - [API Reference](api:dhcp-api)
-
-### INI configuration and legacy environment compatibility
-
-DHCP reconciliation uses the shared INI for bootstrap endpoints, timeouts,
-watch intervals, and family-specific heartbeat and verified-hash paths.
-The chart uses `--watch`; one-shot CLI behavior and explicit CLI overrides remain
-available. The eight released environment inputs below remain fallbacks when
-the corresponding INI setting is absent, and are deprecated for removal in 2.0.
-
-| Legacy environment variable | INI setting |
-| --- | --- |
-| `CONFIG_SYNC_REDIS_TIMEOUT` | `[dhcp.sync] redis_timeout` |
-| `CONFIG_SYNC_KEA_TIMEOUT` | `[dhcp.sync] kea_timeout` |
-| `CONFIG_SYNC_STARTUP_APPLY_ATTEMPTS` | `[dhcp.sync] startup_apply_attempts` |
-| `CONFIG_SYNC_HEARTBEAT_MAX_AGE` | `[dhcp.sync] heartbeat_max_age` |
-| `CONFIG_SYNC_HEARTBEAT_FILE` | `[dhcp.sync] heartbeat_file_v4` / `heartbeat_file_v6` |
-| `CONFIG_SYNC_EXPECTED_HASH_FILE` | `[dhcp.sync] expected_hash_file_v4` / `expected_hash_file_v6` |
-| `NV_CONFIG_MANAGER_KEA_SERVER` | `[dhcp.kea] bootstrap_server` (refresh), `server` (ordinary clients) |
-| `NV_CONFIG_MANAGER_KEA_PORT` | `[dhcp.kea] bootstrap_port` (refresh), `port` (ordinary clients) |
-
-Explicit CLI options take precedence. For refresh, each bootstrap INI option takes
-precedence over its legacy environment value, then falls back to the ordinary
-INI endpoint. This preserves old charts that provide a Ready-only INI endpoint
-and a separate bootstrap environment override. Ordinary clients prefer their
-INI endpoint; attached sync/readiness clients continue to use localhost and the
-ordinary INI port. Legacy state-file paths remain literal per-process paths;
-when running both families, use distinct INI paths or isolate the legacy process
-environments to avoid sharing heartbeat or verified-hash state.
-
-`heartbeat_max_age` must be positive and finite. Sync validates it before
-starting, and the heartbeat probe validates its effective threshold. Explicit
-`--heartbeat-file` and `--max-age` options override INI values; the legacy
-`CONFIG_SYNC_HEARTBEAT_FILE` and `CONFIG_SYNC_HEARTBEAT_MAX_AGE` variables are
-fallbacks only when their corresponding INI options are absent.
-
-### Chart upgrade notes
-
-- Chart-generated `[dhcp.sync]` values override the corresponding legacy
-  environment variables. Before upgrading, migrate custom numeric settings to
-  persistent Helm values under `networkDhcp.sync`; manual edits to the generated
-  INI are overwritten by Helm. The mappings and defaults are:
-
-  | INI setting | Default | Legacy environment variable | Helm value under `networkDhcp.sync` |
-  | --- | --- | --- | --- |
-  | `redis_timeout` | `10` | `CONFIG_SYNC_REDIS_TIMEOUT` | `redisTimeout` |
-  | `kea_timeout` | `15` | `CONFIG_SYNC_KEA_TIMEOUT` | `keaTimeout` |
-  | `startup_apply_attempts` | `30` | `CONFIG_SYNC_STARTUP_APPLY_ATTEMPTS` | `startupApplyAttempts` |
-  | `heartbeat_max_age` | `90` | `CONFIG_SYNC_HEARTBEAT_MAX_AGE` | `heartbeatMaxAge` |
-
-  The chart also sets `heartbeat_file_v4 = /tmp/config-sync-v4.heartbeat` and
-  `heartbeat_file_v6 = /tmp/config-sync-v6.heartbeat`, overriding
-  `CONFIG_SYNC_HEARTBEAT_FILE`. It sets `expected_hash_file_v4` and
-  `expected_hash_file_v6` to `/tmp/nv-config-manager-dhcp-state/expected-config-hash-v4`
-  and `/tmp/nv-config-manager-dhcp-state/expected-config-hash-v6`, overriding
-  `CONFIG_SYNC_EXPECTED_HASH_FILE`. Review custom state-path overrides before
-  upgrading; chart deployments use these shared, family-specific paths.
-  Legacy variables remain fallbacks for older INIs that omit these settings.
-
-- DHCP sync and refresh containers now pass `--watch`, which images built before
-  this release do not support. Before upgrading the chart, update pinned service
-  image tags and `global.images.nvConfigManager.digest` to an image from this
-  release or newer. A digest takes precedence over a tag. Alternatively, remove
-  both pins to use the chart's `appVersion` default, which upgrades with the chart.
