@@ -2,7 +2,7 @@
 # =============================================================================
 # Protected promote pipeline for the SHARED NON-PRODUCTION ENVIRONMENTS ONLY
 # =============================================================================
-# Promotes a PR build to test / test01 / kiwi-qa by publishing immutable artifacts and
+# Promotes a PR build to test / test01 / kiwi-qa / demo01 by publishing immutable artifacts and
 # committing a deployment-state file to the env's branch in the downstream
 # ArgoCD values repository. This pipeline can NOT target production: every
 # rule requires NVCM_PROMOTE_ENV to be an explicitly allowlisted target (prod stays
@@ -12,7 +12,8 @@
 #   A push webhook for the vetted pull-request/<n> mirror sync creates a trusted
 #   default-branch request pipeline. Start promote-to-test or
 #   promote-to-test01 or promote-to-kiwi-qa there; its child pipeline waits for the PR build if
-#   necessary, and no variables are entered.
+#   necessary, and no variables are entered. promote-to-demo01 appears only when
+#   NVCM_DEMO_PROMOTION_READY is "true".
 #
 # How to rollback / free a test env (manual jobs):
 #   Run pipeline on the default branch with only NVCM_PROMOTE_ENV set, then
@@ -34,7 +35,9 @@
 # =============================================================================
 
 .test-promote-rules: &test-promote-rules
-  - if: $CI_PIPELINE_SOURCE == "parent_pipeline" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $NVCM_PROMOTE_PR && $NVCM_PROMOTE_PR_SHA && $NVCM_PROMOTE_BUILD_PIPELINE_ID && $NVCM_PROMOTE_ENV =~ /^(test|test01|kiwi-qa)$/ && $NVCM_PROMOTE_SOURCE_PIPELINE_ID && $NVCM_PROMOTE_SOURCE_REF && $NVCM_PROMOTE_SOURCE_SHA
+  - if: $NVCM_PROMOTE_ENV == "demo01" && $NVCM_DEMO_PROMOTION_READY != "true"
+    when: never
+  - if: $CI_PIPELINE_SOURCE == "parent_pipeline" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $NVCM_PROMOTE_PR && $NVCM_PROMOTE_PR_SHA && $NVCM_PROMOTE_BUILD_PIPELINE_ID && $NVCM_PROMOTE_ENV =~ /^(test|test01|kiwi-qa|demo01)$/ && $NVCM_PROMOTE_SOURCE_PIPELINE_ID && $NVCM_PROMOTE_SOURCE_REF && $NVCM_PROMOTE_SOURCE_SHA
     when: on_success
   - when: never
 
@@ -146,6 +149,19 @@ promote-to-kiwi-qa:
     NVCM_PROMOTE_ENV: kiwi-qa
   environment:
     name: kiwi-qa
+    action: prepare
+
+promote-to-demo01:
+  extends: .promote-request-button
+  # Enable only after the demo-scoped ArgoCD connection has been verified.
+  rules:
+    - if: $NVCM_DEMO_PROMOTION_READY != "true"
+      when: never
+    - *test-promote-button-rules
+  variables:
+    NVCM_PROMOTE_ENV: demo01
+  environment:
+    name: demo01
     action: prepare
 
 # -----------------------------------------------------------------------------

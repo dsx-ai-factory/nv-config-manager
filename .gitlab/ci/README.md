@@ -176,7 +176,7 @@ stored SSA CI variables. Configure the Vault variables as protected, and grant
 the JWT role only `read` on `<mount>/issue/creds`, bound to the mirror project
 and protected refs. Remove the old SSA variables after a Vault-backed scan succeeds.
 
-## Non-Production Promote Pipeline (test / test01 / kiwi-qa)
+## Non-Production Promote Pipeline (test / test01 / kiwi-qa / demo01)
 
 The GitOps promote flow (`pr-build.yml` + `promote-test-envs.yml`) builds a PR
 once into immutable artifacts (a versioned OCI Helm chart plus images referenced
@@ -249,8 +249,9 @@ Runbooks:
 
 - **Deploy a PR**: a vetted `pull-request/<n>` mirror sync automatically starts
   the no-secrets build and a protected `main` request pipeline named for the
-  PR. Select **promote-to-test**, **promote-to-test01**, or
-  **promote-to-kiwi-qa**; there is no separate
+  PR. Select **promote-to-test**, **promote-to-test01**,
+  **promote-to-kiwi-qa**, or **promote-to-demo01** (shown only when
+  `NVCM_DEMO_PROMOTION_READY=true`); there is no separate
   **Run pipeline** step and no variables to enter. The runnerless button creates
   a same-project child pipeline, which waits for the build if necessary. The
   request validator does not occupy a runner while the PR build runs, and the

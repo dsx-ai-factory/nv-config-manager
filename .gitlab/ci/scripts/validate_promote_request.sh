@@ -69,6 +69,10 @@ done
 
 case "$NVCM_PROMOTE_ENV" in
     test|test01|kiwi-qa) ;;
+    demo01)
+        [[ "${NVCM_DEMO_PROMOTION_READY:-}" == "true" ]] \
+            || fail "demo01 promotion is not enabled (NVCM_DEMO_PROMOTION_READY)"
+        ;;
     *) fail "unsupported target environment '${NVCM_PROMOTE_ENV}'" ;;
 esac
 [[ "$NVCM_PROMOTE_SOURCE_REF" == "$default_branch" ]] \
