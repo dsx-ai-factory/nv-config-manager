@@ -152,6 +152,10 @@ If you have an older IPv4-only local cluster, run `make kind-down` (which delete
 its local data), then rerun the target that created it: `make kind-up`,
 `make kind-up-sec`, or `make kind-up-sec-kgateway`. The deployment checks the
 cluster pod CIDRs before installing services.
+If you used a custom `KIND_CLUSTER_NAME`, pass that same value to both commands,
+for example `make kind-down KIND_CLUSTER_NAME=lab` followed by
+`make kind-up-sec KIND_CLUSTER_NAME=lab`. Preserve your original profile and
+other creation overrides; deleting a cluster removes its local data.
 
 The default `make kind-up` target creates the Kind cluster if needed, builds local images, loads them into Kind, installs required operators, and deploys using `deploy/configs/local-superpod.yaml`.
 

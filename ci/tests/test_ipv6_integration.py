@@ -14,11 +14,53 @@
 # limitations under the License.
 """Default IPv6 CI coverage uses the regular installer and demo data paths."""
 
+import os
+import subprocess
 from pathlib import Path
 
+import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+@pytest.mark.parametrize("target", ["kind-up", "kind-up-secure"])
+@pytest.mark.parametrize(
+    "cidrs,query_code,accepted",
+    [
+        ("10.244.0.0/24 fd00:10::/64", 0, True),
+        ("10.244.0.0/24 fd00:10::/64\n10.244.1.0/24 fd00:11::/64", 0, True),
+        ("fd00:10::/64", 0, False),
+        ("10.244.0.0/24", 0, False),
+        ("10.244.0.0/24 fd00:10::/64\n10.244.1.0/24", 0, False),
+        ("", 0, False),
+        ("10.244.0.0/24 fd00:10::/64", 1, False),
+    ],
+)
+def test_kind_guard_requires_both_families_on_every_node(
+    tmp_path: Path, target: str, cidrs: str, query_code: int, accepted: bool
+) -> None:
+    recipe = (ROOT / "Makefile").read_text().split(f"\n{target}:\n", 1)[1]
+    guard = recipe[recipe.index("\t@cidrs=") :].split("\n\tfi", 1)[0] + "\n\tfi"
+    guard = guard.replace("\t@", "").replace("\t", "").replace("$$", "$")
+    guard = guard.replace("$(KIND_CLUSTER_NAME)", "lab")
+    kubectl = tmp_path / "kubectl"
+    kubectl.write_text('#!/bin/sh\nprintf "%s\\n" "$TEST_CIDRS"\nexit "$TEST_QUERY_CODE"\n')
+    kubectl.chmod(0o755)
+    result = subprocess.run(
+        ["sh", "-c", guard],
+        text=True,
+        capture_output=True,
+        env={
+            **os.environ,
+            "PATH": f"{tmp_path}:{os.environ['PATH']}",
+            "TEST_CIDRS": cidrs,
+            "TEST_QUERY_CODE": str(query_code),
+        },
+    )
+    assert (result.returncode == 0) == accepted, result.stdout + result.stderr
+    if not accepted and query_code == 0:
+        assert "kind-down KIND_CLUSTER_NAME=lab" in result.stdout
 
 
 def test_ci_profiles_enable_both_families_before_topology_creation() -> None:
