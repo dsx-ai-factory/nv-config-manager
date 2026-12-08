@@ -195,8 +195,15 @@ metadata:
     {{- include "nv-config-manager.labels" $ | nindent 4 }}
 spec:
   podSelector:
+    {{- if eq $component "dhcp" }}
+    matchExpressions:
+      - key: app
+        operator: In
+        values: [{{ $name }}, {{ $name }}-v6]
+    {{- else }}
     matchLabels:
       app: {{ $name }}
+    {{- end }}
   policyTypes:
     - Ingress
   ingress:

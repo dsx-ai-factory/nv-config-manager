@@ -17,16 +17,32 @@
 import ipaddress
 import json
 import os
+from configparser import ConfigParser
 from pathlib import Path
 
-pod_ips = os.environ.get("NV_CONFIG_MANAGER_POD_IPS", "")
-if pod_ips:
-    addresses = [ipaddress.ip_address(value.strip()) for value in pod_ips.split(",")]
-    ipv6 = next((address for address in addresses if address.version == 6), None)
-    if ipv6 is None:
-        raise RuntimeError("Kea DHCPv6 requires an IPv6 pod address")
-    path = Path("/etc/kea/kea-dhcp6.conf")
+
+def prepare_listener(path: Path, ini: ConfigParser, pod_ips: str) -> None:
+    """Use the configured interface for bootstrap and optional pod unicast."""
     config = json.loads(path.read_text())
-    config["Dhcp6"]["interfaces-config"]["interfaces"] = [f"eth0/{ipv6}"]
+    interface = ini.get("dhcp.kea", "interface", fallback="eth0")
+    if pod_ips:
+        addresses = [ipaddress.ip_address(value.strip()) for value in pod_ips.split(",")]
+        ipv6 = next((address for address in addresses if address.version == 6), None)
+        if ipv6 is None:
+            raise RuntimeError("Kea DHCPv6 requires an IPv6 pod address")
+        interface = f"{interface}/{ipv6}"
+    config["Dhcp6"]["interfaces-config"]["interfaces"] = [interface]
     path.write_text(json.dumps(config))
-os.execv("/usr/sbin/kea-dhcp6", ["kea-dhcp6", "-c", "/etc/kea/kea-dhcp6.conf"])
+
+
+def main() -> None:
+    ini = ConfigParser(interpolation=None, delimiters=("=",))
+    ini.read(os.environ.get("NV_CONFIG_MANAGER_INI", "/etc/vault/nv-config-manager.ini"))
+    prepare_listener(
+        Path("/etc/kea/kea-dhcp6.conf"), ini, os.environ.get("NV_CONFIG_MANAGER_POD_IPS", "")
+    )
+    os.execv("/usr/sbin/kea-dhcp6", ["kea-dhcp6", "-c", "/etc/kea/kea-dhcp6.conf"])
+
+
+if __name__ == "__main__":
+    main()

@@ -109,6 +109,7 @@ def test_device_metrics_normalize_and_filter_loopback_peers(peer, expected):
         counter.labels.assert_not_called()
     else:
         counter.labels.assert_called_once_with(expected, "http://ztp/", "switch")
+        counter.labels.return_value.inc.assert_called_once_with()
 
 
 @pytest.mark.parametrize("device,expected", [(False, 9010), (True, 8010)])

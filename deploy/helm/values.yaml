@@ -1884,6 +1884,8 @@ networkDhcp:
           topologyKey: kubernetes.io/hostname
   # Kea configuration
   kea:
+    # Pod interface receiving DHCP traffic; rendered into [dhcp.kea] interface.
+    interface: eth0
     storkAgentPort: 9457
     # Empty values keep Kea's current settings: thread-pool-size 0 and
     # packet-queue-size 64. Set sizeFromCpuRequest to size the pool from

@@ -27,6 +27,7 @@ from nv_config_manager.dhcp.api import app
 from nv_config_manager.dhcp.api import main as dhcp_main
 from nv_config_manager.dhcp.kea import KeaClient, KeaException
 from nv_config_manager.dhcp.kea_dhcp_confgen import (
+    DhcpConfigGenerationError,
     _add_reservation_identifier,
     _generate_reservations,
     _get_subnet_options,
@@ -118,6 +119,26 @@ def test_dead_ipv6_fails_liveness_without_reading_hashes(monkeypatch):
     hashes.assert_not_called()
 
 
+@pytest.mark.parametrize("family", [4, 6])
+@pytest.mark.parametrize("healthy", [False, True])
+def test_serving_role_probes_only_its_own_family(monkeypatch, family, healthy):
+    monkeypatch.setattr("nv_config_manager.dhcp.api.load_config", lambda: _dual_stack_ini())
+    monkeypatch.setattr(app.state, "probe_ip_version", family, raising=False)
+
+    async def status_for_role(version):
+        assert version == family, "A failing peer family must not be probed"
+        return [{"result": 0 if healthy else 1}]
+
+    with (
+        patch.object(KeaClient, "status", new_callable=AsyncMock, side_effect=status_for_role),
+        patch.object(KeaClient, "get_config_hash", new_callable=AsyncMock, return_value="verified"),
+        patch("nv_config_manager.dhcp.api.read_expected_config_hash", return_value="verified"),
+    ):
+        client = TestClient(app)
+        assert client.get("/livez").status_code == (200 if healthy else 500)
+        assert client.get("/healthcheck").status_code == (200 if healthy else 500)
+
+
 @pytest.mark.parametrize("host_template", ["{{ ztp_server }}", "[{{ ztp_server }}]"])
 def test_ipv6_bootfile_url_brackets_literal_host(host_template):
     result = _substitute_options(
@@ -132,14 +153,39 @@ def test_kea_ipv6_control_endpoint_brackets_host():
     assert KeaClient(host="2001:db8::10").url == "http://[2001:db8::10]:8000/"
 
 
-def test_unicast_binding_uses_local_pod_ip_without_mutating_shared_payload(monkeypatch):
+@pytest.mark.parametrize(
+    "template,expected",
+    [
+        ("http://2001:db8::10/", "http://2001:db8::10/"),
+        ("http://{{ ztp_server }}:8080/", "http://[2001:db8::1]:8080/"),
+        ("http://[{{ ztp_server }}]:8080/", "http://[2001:db8::1]:8080/"),
+        (
+            "http://{{ ztp_server }}/x?next=http://2001:db8::10/",
+            "http://[2001:db8::1]/x?next=http://2001:db8::10/",
+        ),
+    ],
+)
+def test_ipv6_url_host_substitution_preserves_other_addresses_and_ports(template, expected):
+    result = _substitute_options(
+        {"bootfile-url": template},
+        {"ztp": {"ipv6": ["2001:db8::1"]}},
+        {"address": ipaddress.ip_address("2001:db8::20"), "device_id": "switch"},
+    )
+    assert result["bootfile-url"] == expected
+
+
+@pytest.mark.parametrize("interface", ["eth0", "net1"])
+def test_unicast_binding_uses_local_pod_ip_without_mutating_shared_payload(monkeypatch, interface):
     shared = {"Dhcp6": {"interfaces-config": {"interfaces": ["eth0"]}}}
+    config = _dual_stack_ini()
+    config.set("dhcp.kea", "interface", interface)
+    monkeypatch.setattr(cli, "load_config", lambda: config)
     monkeypatch.setenv("NV_CONFIG_MANAGER_POD_IPS", "10.244.0.2,fd00:10::2")
     first = cli._with_pod_unicast_listener(shared, 6)
     monkeypatch.setenv("NV_CONFIG_MANAGER_POD_IPS", "10.244.0.3,fd00:10::3")
     second = cli._with_pod_unicast_listener(shared, 6)
-    assert first["Dhcp6"]["interfaces-config"]["interfaces"] == ["eth0/fd00:10::2"]
-    assert second["Dhcp6"]["interfaces-config"]["interfaces"] == ["eth0/fd00:10::3"]
+    assert first["Dhcp6"]["interfaces-config"]["interfaces"] == [f"{interface}/fd00:10::2"]
+    assert second["Dhcp6"]["interfaces-config"]["interfaces"] == [f"{interface}/fd00:10::3"]
     assert shared["Dhcp6"]["interfaces-config"]["interfaces"] == ["eth0"]
     assert cli._with_pod_unicast_listener(shared, 4) is shared
 
@@ -335,3 +381,17 @@ def test_ipv6_template_without_serial_keeps_mac_fallback(template):
     entry = {}
     _add_reservation_identifier(entry, candidate, contexts)
     assert entry == {"hw-address": "02:00:00:00:00:01"}
+
+
+def test_raw_serial_fallback_is_ipv4_only():
+    candidate = {
+        "address": ipaddress.ip_address("fd00::10"),
+        "serial": "DEMO-1",
+        "device_id": "demo",
+    }
+    with pytest.raises(DhcpConfigGenerationError, match="DUID client_id_template"):
+        _add_reservation_identifier({}, candidate, {})
+    candidate["address"] = ipaddress.ip_address("192.0.2.10")
+    entry = {}
+    _add_reservation_identifier(entry, candidate, {})
+    assert entry == {"client-id": "'DEMO-1'"}

@@ -333,8 +333,10 @@ spec:
     matchNames:
       - {{ $namespace }}
   selector:
-    matchLabels:
-      app: {{ $dhcpName }}
+    matchExpressions:
+      - key: app
+        operator: In
+        values: [{{ $dhcpName }}, {{ $dhcpName }}-v6]
   podMetricsEndpoints:
     - port: stork-agent
       path: /metrics
@@ -399,8 +401,10 @@ spec:
     matchNames:
       - {{ $namespace }}
   selector:
-    matchLabels:
-      app: {{ $dhcpName }}-refresh
+    matchExpressions:
+      - key: app
+        operator: In
+        values: [{{ $dhcpName }}-refresh, {{ $dhcpName }}-v6-refresh]
   podMetricsEndpoints:
     - port: refresh-metrics
       path: /metrics

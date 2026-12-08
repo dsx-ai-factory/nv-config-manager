@@ -51,6 +51,6 @@ def device_http_requests(
         if not device_uuid:
             # Not a ZTP start/end related request, ignore
             return
-        METRIC.labels(client_ip, info.request.base_url, device_uuid)
+        METRIC.labels(client_ip, info.request.base_url, device_uuid).inc()
 
     return instrumentation

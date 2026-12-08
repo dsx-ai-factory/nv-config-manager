@@ -53,6 +53,7 @@ def test_explicit_missing_ini_cannot_silently_disable_dhcp6(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("NV_CONFIG_MANAGER_INI", str(tmp_path / "missing.ini"))
+    monkeypatch.setattr("sys.argv", ["start-supervisor.py"])
     execv = Mock()
     monkeypatch.setattr("os.execv", execv)
     with pytest.raises(FileNotFoundError):
@@ -66,3 +67,56 @@ def test_ini_enablement_rejects_invalid_boolean(tmp_path: Path) -> None:
     ini.read_dict({"dhcp.kea": {"dhcp6_enabled": "not-a-boolean"}})
     with pytest.raises(ValueError, match="Not a boolean"):
         module["prepare_runtime"](ini, tmp_path / "supervisor.conf", tmp_path / "control.json")
+
+
+@pytest.mark.parametrize("family", [4, 6])
+def test_family_role_starts_only_its_kea_server_and_control_socket(
+    tmp_path: Path, family: int
+) -> None:
+    module = runpy.run_path(str(ROOT / "build/kea/start-supervisor.py"))
+    ini = ConfigParser()
+    ini.read_dict({"dhcp.kea": {"dhcp6_enabled": "true"}})
+    paths = {v: tmp_path / f"dhcp{v}.conf" for v in (4, 6)}
+    for v, path in paths.items():
+        path.write_text(f"[program:kea-dhcp{v}]\nautostart=true\ncommand=kea-dhcp{v}\n")
+    control = tmp_path / "control.json"
+    control.write_text(
+        json.dumps({"Control-agent": {"control-sockets": {"dhcp4": {}, "dhcp6": {}}}})
+    )
+    module["prepare_runtime"](ini, paths[6], control, family, paths[4])
+    for v, path in paths.items():
+        parsed = ConfigParser()
+        parsed.read(path)
+        assert parsed.getboolean(f"program:kea-dhcp{v}", "autostart") is (v == family)
+    assert set(json.loads(control.read_text())["Control-agent"]["control-sockets"]) == {
+        f"dhcp{family}"
+    }
+
+
+@pytest.mark.parametrize("interface", ["eth0", "net1"])
+@pytest.mark.parametrize("pod_ips", ["", "10.244.0.2,fd00::2"])
+def test_dhcp6_bootstrap_listener_uses_ini_interface(
+    tmp_path: Path, interface: str, pod_ips: str
+) -> None:
+    module = runpy.run_path(str(ROOT / "build/kea/start-dhcp6.py"))
+    ini = ConfigParser()
+    ini.read_dict({"dhcp.kea": {"interface": interface}})
+    config_path = tmp_path / "kea6.json"
+    config_path.write_text(json.dumps({"Dhcp6": {"interfaces-config": {"interfaces": ["eth0"]}}}))
+    module["prepare_listener"](config_path, ini, pod_ips)
+    expected = f"{interface}/fd00::2" if pod_ips else interface
+    assert json.loads(config_path.read_text())["Dhcp6"]["interfaces-config"]["interfaces"] == [
+        expected
+    ]
+
+
+def test_dhcp4_bootstrap_listener_uses_ini_interface(tmp_path: Path) -> None:
+    module = runpy.run_path(str(ROOT / "build/kea/start-supervisor.py"))
+    ini = ConfigParser()
+    ini.read_dict({"dhcp.kea": {"interface": "net1"}})
+    config_path = tmp_path / "kea4.json"
+    config_path.write_text(json.dumps({"Dhcp4": {"interfaces-config": {"interfaces": ["eth0"]}}}))
+    module["prepare_interface"](ini, config_path)
+    assert json.loads(config_path.read_text())["Dhcp4"]["interfaces-config"]["interfaces"] == [
+        "net1"
+    ]

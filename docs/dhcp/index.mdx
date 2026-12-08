@@ -118,11 +118,28 @@ DHCPv6 requires UDP 547 at the server and UDP 546 at the client and uses
 Solicit / Advertise / Request / Reply, while IPv4 uses DORA. Configure IPv6
 routing separately; DHCPv6 does not supply a default router.
 
-Enabling DHCPv6 starts Kea6 and its configuration reconciliation alongside
-DHCPv4. Both configurations must sync successfully for the DHCP pod to become
-Ready. Populate IPv6 subnets and reservations through your DCIM provider; match
+Enabling DHCPv6 creates separate serving and refresh Deployments with `-v6`
+in their names. Each serving Deployment runs only its own Kea process, sync
+loop, and health checks. Its external Service selects only that family's pods,
+so an IPv6 failure does not remove healthy IPv4 DHCP endpoints, or vice versa.
+Each family uses `networkDhcp.replicas` and the configured DHCP resources;
+enabling IPv6 therefore adds a second set of serving and refresh pods.
+
+Populate IPv6 subnets and reservations through your DCIM provider; match
 reservations to the client's actual DUID. For a static Nautobot configuration,
 put the client's DUID in the DHCPv6 reservation's `duid` field.
+
+A serial-only IPv6 reservation requires an explicit `client_id_template` that
+produces the client's encoded DUID. The raw quoted serial used as an IPv4
+`client-id` is not a valid general DHCPv6 DUID fallback. Reservations with a MAC
+can still use `hw-address` when no DUID template applies.
+
+The chart renders separate `[dhcp.kea] server_v6` and `bootstrap_server_v6`
+control endpoints. Older INIs without these settings retain their shared
+control-agent behavior. Set `networkDhcp.kea.interface` (INI
+`[dhcp.kea] interface`) to change the receiving interface from its default
+`eth0`; bootstrap, configuration generation, and local unicast binding use
+the same setting.
 
 Device DHCPv6 options use `dhcp.options.ipv6`; legacy device options apply only
 to DHCPv4. See [address family scope](nautobot-modeling.mdx#address-family-scope).
@@ -240,9 +257,12 @@ healthcheck_port = 9090
 [dhcp.kea]
 dhcp6_enabled = true
 server = dhcp-internal
+server_v6 = dhcp-v6-internal
 port = 8000
 bootstrap_server = dhcp-kea-bootstrap
+bootstrap_server_v6 = dhcp-v6-kea-bootstrap
 bootstrap_port = 8000
+interface = eth0
 
 [dhcp.sync]
 refresh_interval = 300

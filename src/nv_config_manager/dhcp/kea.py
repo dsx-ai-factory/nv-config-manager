@@ -83,13 +83,25 @@ class KeaClient:
 
             host = endpoint_value("server", KEA_SERVER_ENV)
             port = int(endpoint_value("port", KEA_PORT_ENV))
-        return KeaClient(host=host, port=port)
+        client = KeaClient(host=host, port=port)
+        if not attached:
+            prefix = "bootstrap_" if bootstrap else ""
+            # Older INIs retain a single control agent for both families.
+            host6 = config.get("dhcp.kea", f"{prefix}server_v6", fallback=host)
+            port6 = config.getint("dhcp.kea", f"{prefix}port_v6", fallback=port)
+            client.family_urls[6] = KeaClient(host6, port6).url
+        return client
 
     def __init__(self, host: str | None = None, port: int = 8000) -> None:
         """Initialize a KEA REST Client."""
         authority = f"[{host}]" if host and ":" in host and not host.startswith("[") else host
         self.url = f"http://{authority}:{port}/"
+        self.family_urls: dict[int, str] = {}
         self._session: aiohttp.ClientSession | None = None
+
+    def _url_for(self, version: int | None) -> str:
+        """Route family commands to their independently Ready control agents."""
+        return self.family_urls.get(version, self.url) if version is not None else self.url
 
     async def _get_session(self) -> aiohttp.ClientSession:
         """Get or create the aiohttp session."""
@@ -130,7 +142,7 @@ class KeaClient:
             data["service"] = [f"dhcp{version}"]
         session = await self._get_session()
         try:
-            async with session.post(self.url, json=data) as rsp:
+            async with session.post(self._url_for(version), json=data) as rsp:
                 rsp.raise_for_status()
                 return await rsp.json()
         except TimeoutError as exc:
@@ -149,7 +161,7 @@ class KeaClient:
         }
         session = await self._get_session()
         try:
-            async with session.post(self.url, json=data) as rsp:
+            async with session.post(self._url_for(version), json=data) as rsp:
                 result = await rsp.json()
                 if result[0]["result"] != 0:
                     return False, result[0]["text"]
@@ -174,7 +186,7 @@ class KeaClient:
                 "service": [f"dhcp{version}"],
                 "arguments": configuration,
             }
-            async with session.post(self.url, json=data) as rsp:
+            async with session.post(self._url_for(version), json=data) as rsp:
                 result = await rsp.json()
                 if result[0]["result"] != 0:
                     raise KeaException(f"Failed to set configuration: {result[0]['text']}")
@@ -186,7 +198,7 @@ class KeaClient:
                 "service": [f"dhcp{version}"],
                 "arguments": {"filename": f"/etc/kea/kea-dhcp{version}.conf"},
             }
-            async with session.post(self.url, json=data) as rsp:
+            async with session.post(self._url_for(version), json=data) as rsp:
                 result = await rsp.json()
                 if result[0]["result"] != 0:
                     raise KeaException(
@@ -214,7 +226,7 @@ class KeaClient:
         }
         session = await self._get_session()
         try:
-            async with session.post(self.url, json=data) as rsp:
+            async with session.post(self._url_for(version), json=data) as rsp:
                 result = await rsp.json()
                 if result[0]["result"] != 0:
                     raise KeaException(f"Failed to get configuration hash: {result[0]['text']}")
@@ -234,7 +246,7 @@ class KeaClient:
                 "command": "config-get",
                 "service": [f"dhcp{version}"],
             }
-            async with session.post(self.url, json=data) as rsp:
+            async with session.post(self._url_for(version), json=data) as rsp:
                 result: list[dict[str, Any]] = await rsp.json()
                 return result
 
@@ -260,7 +272,7 @@ class KeaClient:
         }
         session = await self._get_session()
         try:
-            async with session.post(self.url, json=data) as rsp:
+            async with session.post(self._url_for(version), json=data) as rsp:
                 rsp.raise_for_status()
                 result: list[dict[str, Any]] = await rsp.json()
                 return result
@@ -299,7 +311,7 @@ class KeaClient:
         }
         session = await self._get_session()
         try:
-            async with session.post(self.url, json=data) as rsp:
+            async with session.post(self._url_for(version), json=data) as rsp:
                 rsp.raise_for_status()
                 result: list[dict[str, Any]] = await rsp.json()
                 return result
@@ -317,7 +329,7 @@ class KeaClient:
         }
         session = await self._get_session()
         try:
-            async with session.post(self.url, json=data) as rsp:
+            async with session.post(self._url_for(version), json=data) as rsp:
                 rsp.raise_for_status()
                 result: list[dict[str, Any]] = await rsp.json()
                 return result

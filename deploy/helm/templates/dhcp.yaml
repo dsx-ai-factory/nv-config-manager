@@ -2,6 +2,12 @@
 # Copyright (c) 2025, NVIDIA CORPORATION.  All rights reserved.
 {{- if .Values.networkDhcp.enabled }}
 {{- $dhcpName := include "nv-config-manager.componentName" (dict "root" . "component" "dhcp") }}
+{{- $baseDhcpName := $dhcpName }}
+{{- $root := . }}
+{{- range $family := list 4 6 }}
+{{- if or (eq $family 4) $dhcp6Enabled }}
+{{- with $root }}
+{{- $dhcpName := ternary (printf "%s-v6" $baseDhcpName) $baseDhcpName (eq $family 6) }}
 ---
 # Network DHCP Deployment
 apiVersion: apps/v1
@@ -74,6 +80,8 @@ spec:
       containers:
       # Kea DHCP server container
       - name: kea
+        command: ["/usr/bin/python3", "/usr/local/lib/kea/start-supervisor.py"]
+        args: ["--ip-version", "{{ $family }}"]
         image: "{{ include "nv-config-manager.image" (dict "root" . "image" .Values.global.images.kea) }}"
         imagePullPolicy: {{ .Values.global.images.kea.pullPolicy }}
         env:
@@ -84,14 +92,16 @@ spec:
         - name: NV_CONFIG_MANAGER_INI
           value: {{ include "nv-config-manager.vaultAgent.configManagerIniPathDhcp" . | quote }}
         ports:
-        {{- if $dhcp6Enabled }}
+        {{- if eq $family 6 }}
         - containerPort: 547
           protocol: UDP
           name: dhcp6
         {{- end }}
+        {{- if eq $family 4 }}
         - containerPort: 67
           protocol: UDP
           name: dhcp
+        {{- end }}
         - containerPort: 8000
           name: kea-api
         - containerPort: {{ .Values.networkDhcp.kea.storkAgentPort }}
@@ -122,7 +132,7 @@ spec:
         imagePullPolicy: {{ .Values.global.images.nvConfigManager.pullPolicy }}
         {{- include "nv-config-manager.containerSecurityContext" . | nindent 8 }}
         command: ["nv-config-manager-dhcp-api"]
-        args: ["--healthcheck"]
+        args: ["--healthcheck", "--ip-version", "{{ $family }}"]
         env:
         - name: NV_CONFIG_MANAGER_INI
           value: {{ include "nv-config-manager.vaultAgent.configManagerIniPathDhcp" . | quote }}
@@ -155,7 +165,7 @@ spec:
         imagePullPolicy: {{ .Values.global.images.nvConfigManager.pullPolicy }}
         {{- include "nv-config-manager.containerSecurityContext" . | nindent 8 }}
         command: ["nv-config-manager-dhcp-api"]
-        args: []
+        args: ["--ip-version", "{{ $family }}"]
         env:
         - name: NV_CONFIG_MANAGER_INI
           value: {{ include "nv-config-manager.vaultAgent.configManagerIniPathDhcp" . | quote }}
@@ -183,6 +193,7 @@ spec:
         - name: dhcp-sync-state
           mountPath: /tmp/nv-config-manager-dhcp-state
           readOnly: true
+      {{- if eq $family 4 }}
       # Config sync container
       - name: config-sync-v4
         image: "{{ include "nv-config-manager.image" (dict "root" . "image" .Values.global.images.nvConfigManager) }}"
@@ -231,7 +242,8 @@ spec:
         {{- include "nv-config-manager.dcimProviderPackageVolumeMount" . | nindent 8 }}
         - name: dhcp-sync-state
           mountPath: /tmp/nv-config-manager-dhcp-state
-      {{- if $dhcp6Enabled }}
+      {{- end }}
+      {{- if eq $family 6 }}
       - name: config-sync-v6
         image: "{{ include "nv-config-manager.image" (dict "root" . "image" .Values.global.images.nvConfigManager) }}"
         imagePullPolicy: {{ .Values.global.images.nvConfigManager.pullPolicy }}
@@ -345,6 +357,7 @@ spec:
       {{- include "nv-config-manager.waitForNautobot" . | nindent 6 }}
       {{- end }}
       containers:
+      {{- if eq $family 4 }}
       - name: config-refresh-v4
         image: "{{ include "nv-config-manager.image" (dict "root" . "image" .Values.global.images.nvConfigManager) }}"
         imagePullPolicy: {{ .Values.global.images.nvConfigManager.pullPolicy }}
@@ -374,7 +387,8 @@ spec:
           mountPath: /var/run/secrets/spiffe
           readOnly: true
         {{- end }}
-      {{- if $dhcp6Enabled }}
+      {{- end }}
+      {{- if eq $family 6 }}
       - name: config-refresh-v6
         image: "{{ include "nv-config-manager.image" (dict "root" . "image" .Values.global.images.nvConfigManager) }}"
         imagePullPolicy: {{ .Values.global.images.nvConfigManager.pullPolicy }}
@@ -412,7 +426,7 @@ spec:
       {{- include "nv-config-manager.dcimProviderPackageVolumes" . | nindent 6 }}
       {{- /* SPIFFE volumes for outbound mTLS */ -}}
       {{- include "nv-config-manager.spiffeClientVolumes" (dict "root" .) | nindent 6 }}
-{{ include "nv-config-manager.deviceServices" (dict "root" . "config" .Values.networkDhcp "name" $dhcpName "component" "dhcp") }}
+
 ---
 # Network DHCP Internal Service
 # ClusterIP for in-cluster service-to-service traffic (api reads, stork-agent,
@@ -469,4 +483,8 @@ spec:
     name: kea
   selector:
     app: {{ $dhcpName }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{ include "nv-config-manager.deviceServices" (dict "root" . "config" .Values.networkDhcp "name" $dhcpName "component" "dhcp") }}
 {{- end }}

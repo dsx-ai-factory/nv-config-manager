@@ -339,7 +339,15 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=None, help="Override the INI listen port")
     parser.add_argument("--host", type=str, default=None, help="Override the INI listen host")
     parser.add_argument("--healthcheck", action="store_true", help="Run the healthcheck listener")
+    parser.add_argument(
+        "--ip-version",
+        type=int,
+        choices=(4, 6),
+        default=None,
+        help="Probe only this serving role; omitted preserves legacy probes",
+    )
     args = parser.parse_args()
+    app.state.probe_ip_version = args.ip_version
     ini = load_config()
     host = (
         args.host if args.host is not None else ini.get("dhcp", "listen_host", fallback="0.0.0.0")
@@ -634,6 +642,9 @@ async def metrics() -> Response:
 
 def _enabled_ip_versions() -> tuple[int, ...]:
     """Return the families enabled by the chart for process and config probes."""
+    role = getattr(app.state, "probe_ip_version", None)
+    if role is not None:
+        return (role,)
     return (4, 6) if load_config().getboolean("dhcp.kea", "dhcp6_enabled", fallback=False) else (4,)
 
 

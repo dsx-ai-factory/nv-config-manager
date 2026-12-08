@@ -36,6 +36,15 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ### Changed
 
+- DHCPv4 and DHCPv6 now use separate serving and refresh Deployments,
+  family-specific control endpoints, and independent readiness/liveness checks.
+  Enabling IPv6 adds a second set of pods using the configured replica/resource
+  settings. Kea interfaces use `[dhcp.kea] interface` (Helm
+  `networkDhcp.kea.interface`, default `eth0`) consistently at bootstrap and sync.
+- IPv6 boot URL substitution preserves other addresses with the same prefix
+  and keeps explicitly templated ports outside address brackets. ZTP device
+  request metrics now increment their counter for each eligible request.
+
 - DHCP and ZTP use separate IPv4 and optional IPv6 external Services across
   AWS NLB, Cilium, and MetalLB. Existing IPv4 Service names are retained; IPv6
   adds `-v6`. Configure `networkDhcp.dhcp6.ingress` and

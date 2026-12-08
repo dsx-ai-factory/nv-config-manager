@@ -642,7 +642,8 @@ def _with_pod_unicast_listener(config: dict[str, Any], ip_version: int) -> dict[
     if ipv6 is None:
         raise KeaException("DHCPv6 requires an IPv6 pod address; use a dual-stack cluster")
     local_config = copy.deepcopy(config)
-    local_config["Dhcp6"]["interfaces-config"]["interfaces"] = [f"eth0/{ipv6}"]
+    interface = load_config().get("dhcp.kea", "interface", fallback="eth0")
+    local_config["Dhcp6"]["interfaces-config"]["interfaces"] = [f"{interface}/{ipv6}"]
     return local_config
 
 

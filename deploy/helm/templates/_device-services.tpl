@@ -153,7 +153,7 @@ spec:
     protocol: TCP
   {{- end }}
   selector:
-    app: {{ $name }}
+    app: {{ $name }}{{ if and $dhcp $six }}-v6{{ end }}
 {{ "\n" }}
 {{- end }}
 {{- end }}

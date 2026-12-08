@@ -19,6 +19,7 @@ from __future__ import annotations
 import ipaddress
 import os
 import random
+import re
 import time as _time
 from configparser import ConfigParser
 from typing import Any, cast
@@ -510,7 +511,7 @@ def _add_reservation_identifier(
     candidate: dict[str, Any],
     dhcp_contexts: dict[str, dict[str, Any]],
 ) -> None:
-    """Prefer an explicit IPv6 DUID template; otherwise use MAC or serial."""
+    """Use DUID templates or MACs for IPv6; raw serial client IDs are IPv4-only."""
     device_context = dhcp_contexts.get(candidate.get("device_id") or "", {})
     if (
         candidate["address"].version == 6
@@ -525,6 +526,8 @@ def _add_reservation_identifier(
         device_context = dhcp_contexts.get(device_id or "", {})
         key = "client-id" if candidate["address"].version == 4 else "duid"
         if key == "duid" and not _device_dhcp_options(device_context, 6).get("client_id_template"):
+            # A raw serial is an IPv4 client-id, not an encoded DHCPv6 DUID.
+            # Failing here prevents publishing a reservation that Kea6 rejects.
             raise DhcpConfigGenerationError(
                 "DHCPv6 serial reservations require a DUID client_id_template"
             )
@@ -661,6 +664,10 @@ def _substitute_options(
     result = {}
     for opt, value in options.items():
         try:
+            if ztp_server and ":" in ztp_server and not ztp_server.startswith("["):
+                # Bracket a templated URL host before rendering so an explicit
+                # port stays outside the IPv6 address. Leave other literals alone.
+                value = re.sub(r"(://)(\{\{\s*ztp_server\s*\}\})", r"\1[\2]", value)
             template = env.from_string(value)
             rendered = template.render(context)
             if (
@@ -669,7 +676,11 @@ def _substitute_options(
                 and ":" in ztp_server
                 and not ztp_server.startswith("[")
             ):
-                rendered = rendered.replace(f"://{ztp_server}", f"://[{ztp_server}]")
+                rendered = re.sub(
+                    re.escape(f"://{ztp_server}") + r"(?=[/?#\s]|$)",
+                    f"://[{ztp_server}]",
+                    rendered,
+                )
             result[opt] = rendered
         except SecurityError as e:
             DHCP_CONFIG_GENERATION_ERRORS.labels(
@@ -857,7 +868,7 @@ async def generate_config(
     dhcp_config = {
         dhcp_key: {
             "interfaces-config": {
-                "interfaces": ["eth0"],
+                "interfaces": [config.get("dhcp.kea", "interface", fallback="eth0")],
                 "service-sockets-max-retries": 5,
                 "service-sockets-require-all": True,
             },

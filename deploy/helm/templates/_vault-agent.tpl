@@ -547,6 +547,9 @@ nv-config-manager.ini body (consul-template): must stay in sync with vault-secre
           [dhcp.kea]
           dhcp6_enabled = {{ $dhcp6Enabled }}
           bootstrap_server = {{ $dhcpName }}-kea-bootstrap
+          bootstrap_server_v6 = {{ $dhcpName }}-v6-kea-bootstrap
+          server_v6 = {{ $dhcpName }}-v6-internal
+          interface = {{ dig "interface" "eth0" ($root.Values.networkDhcp.kea | default dict) }}
           bootstrap_port = 8000
           server = {{ $dhcpName }}-internal
           port = 8000

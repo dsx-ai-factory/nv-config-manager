@@ -3250,6 +3250,8 @@ class Deployer:
             restarts.append(f"{release}-config-store-cache-refresh")
         if self.config.services.dhcp:
             restarts.append(f"{release}-dhcp-refresh")
+            if self.config.services.dhcp6:
+                restarts.append(f"{release}-dhcp-v6-refresh")
 
         if not restarts:
             step.output.append("No cache services to refresh")

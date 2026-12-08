@@ -36,6 +36,7 @@ not been vendored (``helm dependency build``), so they never block a plain
 from __future__ import annotations
 
 import io
+import json
 import re
 import shutil
 import subprocess
@@ -593,7 +594,7 @@ def test_opt_in_dhcp6_has_independent_sync_and_services(provider, annotation):
     assert service6["spec"]["ipFamilies"] == ["IPv6"]
     assert service6["metadata"]["annotations"][annotation] == "2001:db8::10"
     assert {p["port"] for p in service6["spec"]["ports"]} == {547, 80}
-    containers = _containers(docs, _DHCP_NAME)
+    containers = _containers(docs, f"{_DHCP_NAME}-v6")
     sync = containers["config-sync-v6"]
     assert "6" in sync["command"]
     assert sync["ports"][0]["containerPort"] == 9092
@@ -604,7 +605,7 @@ def test_opt_in_dhcp6_has_independent_sync_and_services(provider, annotation):
         "--ip-version",
         "6",
     ]
-    refresh = _containers(docs, f"{_DHCP_NAME}-refresh")["config-refresh-v6"]
+    refresh = _containers(docs, f"{_DHCP_NAME}-v6-refresh")["config-refresh-v6"]
     assert "6" in refresh["command"]
     assert all(
         len(port["name"]) <= 15
@@ -613,6 +614,30 @@ def test_opt_in_dhcp6_has_independent_sync_and_services(provider, annotation):
     )
     assert all(len(port["name"]) <= 15 for port in refresh.get("ports", []))
     assert "NV_CONFIG_MANAGER_KEA_SERVER" not in {e["name"] for e in refresh["env"]}
+    for family, deployment in ((4, _DHCP_NAME), (6, f"{_DHCP_NAME}-v6")):
+        serving = _containers(docs, deployment)
+        other = 6 if family == 4 else 4
+        assert f"config-sync-v{family}" in serving
+        assert f"config-sync-v{other}" not in serving
+        assert serving["kea"]["args"] == ["--ip-version", str(family)]
+        dockerfile = (_CHART_DIR.parents[1] / "build/kea.Dockerfile").read_text()
+        image_command = json.loads(
+            next(line[4:] for line in dockerfile.splitlines() if line.startswith("CMD "))
+        )
+        assert serving["kea"]["command"] == image_command
+        assert serving["api"]["args"] == ["--ip-version", str(family)]
+        assert serving["healthcheck"]["args"] == ["--healthcheck", "--ip-version", str(family)]
+        udp_ports = {
+            p["containerPort"] for p in serving["kea"]["ports"] if p.get("protocol") == "UDP"
+        }
+        assert udp_ports == {67 if family == 4 else 547}
+        bootstrap = _services(docs)[f"{deployment}-kea-bootstrap"]
+        assert bootstrap["spec"]["publishNotReadyAddresses"] is True
+        assert bootstrap["spec"]["selector"] == {"app": deployment}
+        assert [port["port"] for port in bootstrap["spec"]["ports"]] == [8000]
+        refresh_containers = _containers(docs, f"{deployment}-refresh")
+        assert f"config-refresh-v{family}" in refresh_containers
+        assert f"config-refresh-v{other}" not in refresh_containers
 
 
 def test_ipv4_default_does_not_enable_dhcp6():
@@ -635,10 +660,14 @@ def test_runtime_configuration_is_rendered_into_every_ini_provider(method, templ
         f"secrets.method={method}",
         f"networkDhcp.dhcp6.enabled={str(enabled).lower()}",
         "networkZtp.listenHost=::",
+        "networkDhcp.kea.interface=net1",
         template=template,
     )
     assert f"dhcp6_enabled = {str(enabled).lower()}" in rendered
     assert f"bootstrap_server = {_DHCP_NAME}-kea-bootstrap" in rendered
+    assert f"bootstrap_server_v6 = {_DHCP_NAME}-v6-kea-bootstrap" in rendered
+    assert f"server_v6 = {_DHCP_NAME}-v6-internal" in rendered
+    assert "interface = net1" in rendered
     assert "bootstrap_port = 8000" in rendered
     assert "listen_host = ::" in rendered
     assert "sftp_port = 2222" in rendered
@@ -711,7 +740,11 @@ def test_device_services_preserve_family_ports_and_client_ip(provider, component
             assert (prefix + "enable-prefix-for-ipv6-source-nat" in annotations) == (
                 six and component == "Dhcp"
             )
-    assert external[name]["spec"]["selector"] == external[name + "-v6"]["spec"]["selector"]
+    if component == "Dhcp":
+        assert external[name]["spec"]["selector"] == {"app": _DHCP_NAME}
+        assert external[name + "-v6"]["spec"]["selector"] == {"app": f"{_DHCP_NAME}-v6"}
+    else:
+        assert external[name]["spec"]["selector"] == external[name + "-v6"]["spec"]["selector"]
 
 
 @pytest.mark.parametrize("component,v6key", [("Dhcp", "dhcp6"), ("Ztp", "ipv6")])
