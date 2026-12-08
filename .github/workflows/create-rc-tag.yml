@@ -21,10 +21,19 @@ on:
         required: true
         default: true
         type: boolean
+      allow_breaking_changes:
+        description: "Allow breaking API or deployment changes in a non-major release. Confirm they are intended first."
+        required: true
+        default: false
+        type: boolean
 
 concurrency:
   group: release-tagging-${{ github.repository }}
   cancel-in-progress: false
+
+env:
+  PYTHON_VERSION: "3.13"
+  GO_VERSION: "1.26.11"
 
 jobs:
   validate:
@@ -173,6 +182,35 @@ jobs:
           echo "rc_tag=${rc_tag}" >> "$GITHUB_OUTPUT"
           echo "RC tag: ${rc_tag}"
 
+      - name: Setup proxy cache
+        uses: nv-gha-runners/setup-proxy-cache@14229018fe157c83e03c008f27d183d8e99bc67c
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        with:
+          resolution-strategy: lowest
+          enable-cache: true
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+
+      - name: Check for breaking changes
+        env:
+          ALLOW_BREAKING_CHANGES: ${{ inputs.allow_breaking_changes }}
+          COMMIT: ${{ steps.resolve.outputs.commit }}
+          RC_TAG: ${{ steps.version.outputs.rc_tag }}
+        run: |
+          set -euo pipefail
+          # Compares the candidate with the previous stable tag. Breaking changes
+          # fail a non-major RC unless allow_breaking_changes is set.
+          args=(--release "$RC_TAG" --head "$COMMIT")
+          if [ "$ALLOW_BREAKING_CHANGES" != "true" ]; then
+            args+=(--fail-on-breaking)
+          fi
+          uv run --no-project --with pyyaml==6.0.3 python .github/scripts/check-breaking-changes.py "${args[@]}"
+
       - name: Require Public CI success
         if: inputs.require_public_ci_success
         env:
@@ -195,6 +233,7 @@ jobs:
 
       - name: Summary
         env:
+          ALLOW_BREAKING_CHANGES: ${{ inputs.allow_breaking_changes }}
           COMMIT: ${{ steps.resolve.outputs.commit }}
           GO_TAG: ${{ steps.version.outputs.go_tag }}
           RC_TAG: ${{ steps.version.outputs.rc_tag }}
@@ -207,6 +246,7 @@ jobs:
             echo "- Go module tag: \`${GO_TAG}\`"
             echo "- Commit: \`${COMMIT}\`"
             echo "- Source ref: \`${SOURCE_REF}\`"
+            echo "- Breaking changes allowed: \`${ALLOW_BREAKING_CHANGES}\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
   create-tag:

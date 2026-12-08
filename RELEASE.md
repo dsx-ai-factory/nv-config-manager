@@ -33,6 +33,10 @@ Run both tagging workflows from `main`; their inputs select the source.
    `require_public_ci_success=true`. The workflow checks main ancestry and creates
    the platform and Go binding tags atomically. For a maintenance RC, use
    `source_ref=release/X.Y.Z` to tag that protected branch's tip.
+   The workflow also compares the candidate with the previous stable tag. It
+   fails when a non-major RC contains breaking OpenAPI changes, removed Nautobot
+   apps, or removed Helm values keys. If the changes are intended and the release
+   notes document the migration, rerun with `allow_breaking_changes=true`.
 1. Validate the candidate using the project's release qualification process.
 1. Run **Promote Release** for the validated candidate. The workflow promotes the
    same commit and publishes a GitHub Release using its changelog section. The
