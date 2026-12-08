@@ -20,7 +20,8 @@ tree) and reports:
 
 - breaking OpenAPI changes in ``docs/api-specs`` (using oasdiff),
 - Nautobot apps removed from the bundled image or the chart's enabled apps,
-- Helm chart values keys removed from ``deploy/helm/values.yaml``.
+- Helm chart values keys removed from ``deploy/helm/values.yaml`` (possibly
+  breaking, because Helm still passes overrides for keys without a default).
 
 It only reports by default. ``--fail-on-breaking`` fails on breaking findings
 and on comparisons that could not run. ``--release`` compares a release version
@@ -166,6 +167,11 @@ def oasdiff_command() -> list[str] | None:
     return None
 
 
+def oasdiff_env() -> dict[str, str]:
+    """Return the environment for oasdiff, without a config file override."""
+    return {key: value for key, value in os.environ.items() if key != "OASDIFF_CONFIG"}
+
+
 def check_openapi(base: Tree, head: Tree, report: Report) -> None:
     base_specs = base.list_specs()
     head_specs = set(head.list_specs())
@@ -195,8 +201,20 @@ def check_openapi(base: Tree, head: Tree, report: Report) -> None:
             head_file = Path(scratch, "head.json")
             base_file.write_text(base_text, encoding="utf-8")
             head_file.write_text(head_text, encoding="utf-8")
+            # Run from the scratch directory so oasdiff cannot pick up a .oasdiff.*
+            # config from the checkout, and do not follow external $refs.
             result = subprocess.run(
-                [*command, "breaking", str(base_file), str(head_file), "--format", "json"],
+                [
+                    *command,
+                    "breaking",
+                    str(base_file),
+                    str(head_file),
+                    "--format",
+                    "json",
+                    "--allow-external-refs=false",
+                ],
+                cwd=scratch,
+                env=oasdiff_env(),
                 capture_output=True,
                 text=True,
                 check=False,
@@ -268,8 +286,12 @@ def check_nautobot_apps(base: Tree, head: Tree, report: Report) -> None:
         (NAUTOBOT_CONFIGMAP, configmap_plugins, "the chart's enabled Nautobot apps"),
     )
     for path, parse, where in sources:
-        before = parse(base.read(path))
+        base_text = base.read(path)
+        if base_text is None:
+            continue
+        before = parse(base_text)
         if before is None:
+            report.notes.append(f"The baseline Nautobot app list in `{path}` could not be parsed.")
             continue
         head_text = head.read(path)
         after = parse(head_text)
@@ -317,7 +339,11 @@ def check_helm_values(base: Tree, head: Tree, report: Report) -> None:
             Finding(
                 "Helm values",
                 HELM_VALUES,
-                f"`{'.'.join(path)}` was removed. Overrides that set it are ignored.",
+                f"`{'.'.join(path)}` was removed from the defaults. Check that the "
+                "chart still honors overrides that set it.",
+                # Helm still passes overrides for keys without a default, so a
+                # removal only breaks deployments if the templates stop reading it.
+                breaking=False,
             )
         )
 
@@ -402,6 +428,13 @@ def render_markdown(report: Report, policy: str | None, enforcing: bool = False)
             "migration in `CHANGELOG.md`; otherwise keep the old behavior available."
             + ("" if enforcing else " This check only warns."),
         ]
+    elif report.notes:
+        lines += [
+            "### ⚠️ Breaking-change check incomplete",
+            "",
+            f"Compared `{report.base_label}` with `{report.head_label}`. Some "
+            "comparisons did not run, so breaking changes may be missing; see the notes.",
+        ]
     else:
         lines += [
             "### ✅ No breaking changes detected",
@@ -421,7 +454,11 @@ def render_text(report: Report) -> str:
         kind = "BREAKING" if finding.breaking else "POSSIBLY BREAKING"
         lines.append(f"{kind}: {finding.area}: {finding.path}: {finding.message}")
     if not report.findings:
-        lines.append("No breaking changes detected.")
+        lines.append(
+            "Comparison incomplete; see the notes."
+            if report.notes
+            else "No breaking changes detected."
+        )
     lines += [f"Note: {note}" for note in report.notes]
     return "\n".join(lines)
 
@@ -441,6 +478,7 @@ def publish_github(report: Report, markdown: str) -> None:
         with open(output, "a", encoding="utf-8") as handle:
             handle.write(f"findings={len(report.findings)}\n")
             handle.write(f"breaking={'true' if report.breaking else 'false'}\n")
+            handle.write(f"incomplete={'true' if report.notes else 'false'}\n")
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:

@@ -763,6 +763,7 @@ jobs:
         if: steps.check.outcome == 'success'
         env:
           FINDINGS: ${{ steps.check.outputs.findings }}
+          INCOMPLETE: ${{ steps.check.outputs.incomplete }}
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ fromJSON(steps.get-pr-info.outputs.pr-info).number }}
         run: |
@@ -772,8 +773,9 @@ jobs:
             --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | contains(\"${marker}\"))) | .id" \
             | head -n 1)"
 
-          # Comment only when there is something to report, or to clear an earlier report.
-          if [ "${FINDINGS:-0}" = "0" ] && [ -z "$comment_id" ]; then
+          # Comment only when there is something to report (findings or an
+          # incomplete comparison), or to clear an earlier report.
+          if [ "${FINDINGS:-0}" = "0" ] && [ "${INCOMPLETE:-false}" != "true" ] && [ -z "$comment_id" ]; then
             exit 0
           fi
 

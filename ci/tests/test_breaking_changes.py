@@ -40,9 +40,15 @@ BASE_FILES = {
 }
 
 FAKE_OASDIFF = """
+import json
 import os
 import sys
 
+with open(os.environ["FAKE_OASDIFF_CALL"], "w", encoding="utf-8") as handle:
+    json.dump(
+        {"argv": sys.argv[1:], "cwd": os.getcwd(), "config": os.environ.get("OASDIFF_CONFIG")},
+        handle,
+    )
 with open(os.environ["FAKE_OASDIFF_OUTPUT"], encoding="utf-8") as handle:
     sys.stdout.write(handle.read())
 sys.exit(int(os.environ.get("FAKE_OASDIFF_EXIT", "0")))
@@ -77,6 +83,7 @@ def fake_oasdiff(tmp_path: Path) -> Callable[[object, int], dict[str, str]]:
             "OASDIFF": f"{sys.executable} {stub}",
             "FAKE_OASDIFF_OUTPUT": str(output),
             "FAKE_OASDIFF_EXIT": str(exit_code),
+            "FAKE_OASDIFF_CALL": str(tmp_path / "oasdiff-call.json"),
         }
 
     return configure
@@ -134,21 +141,32 @@ def test_unchanged_tree_reports_nothing(repo: Path) -> None:
     assert "No breaking changes detected." in result.stdout
 
 
-def test_unchanged_specs_do_not_need_oasdiff(repo: Path) -> None:
-    git_dir = Path(shutil.which("git") or "/usr/bin/git").parent
+@pytest.fixture
+def git_only_path(tmp_path: Path) -> dict[str, str]:
+    """Return a PATH that contains Git and nothing else, so no oasdiff or Go."""
+    bin_dir = tmp_path / "git-only-bin"
+    bin_dir.mkdir()
+    git = shutil.which("git")
+    assert git is not None
+    (bin_dir / "git").symlink_to(git)
+    return {"PATH": str(bin_dir)}
+
+
+def test_unchanged_specs_do_not_need_oasdiff(repo: Path, git_only_path: dict[str, str]) -> None:
     write(repo, {VALUES: BASE_FILES[VALUES] + "added: true\n"})
 
-    result = run(repo, "--base", "base", "--fail-on-breaking", env={"PATH": str(git_dir)})
+    result = run(repo, "--base", "base", "--fail-on-breaking", env=git_only_path)
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert "Note:" not in result.stdout
 
 
-def test_changed_specs_without_oasdiff_are_incomplete(repo: Path) -> None:
-    git_dir = Path(shutil.which("git") or "/usr/bin/git").parent
+def test_changed_specs_without_oasdiff_are_incomplete(
+    repo: Path, git_only_path: dict[str, str]
+) -> None:
     write(repo, {SPEC: '{"openapi": "3.1.0", "paths": {"/v1/x": {}}}\n'})
 
-    result = run(repo, "--base", "base", "--fail-on-breaking", env={"PATH": str(git_dir)})
+    result = run(repo, "--base", "base", "--fail-on-breaking", env=git_only_path)
 
     assert result.returncode == 2, result.stdout + result.stderr
     assert "Note: OpenAPI specifications were not compared" in result.stdout
@@ -168,18 +186,23 @@ def test_removed_app_and_values_keys_are_reported(repo: Path) -> None:
 
     assert result.returncode == 0, result.stderr
     lines = [line for line in result.stdout.splitlines() if line.startswith("BREAKING")]
-    assert len(lines) == 3, result.stdout
+    assert len(lines) == 2, result.stdout
     assert any(NAUTOBOT_CONFIG in line and "`nautobot_firewall_models`" in line for line in lines)
     assert any(CONFIGMAP in line and "`nautobot_firewall_models`" in line for line in lines)
-    # Only the top-most removed key is reported, and additions are ignored.
-    assert any("`global.images.ui` was removed" in line for line in lines)
+    # Helm removals are possibly breaking, only the top-most removed key is
+    # reported, and additions are ignored.
+    possible = [line for line in result.stdout.splitlines() if line.startswith("POSSIBLY")]
+    assert len(possible) == 1, result.stdout
+    assert "`global.images.ui` was removed from the defaults" in possible[0]
     assert "nautobot_new_app" not in result.stdout
     assert "ui.added" not in result.stdout
 
 
 def test_fail_on_breaking_sets_the_exit_status(repo: Path) -> None:
     write(repo, {VALUES: "ui:\n  replicas: 1\n"})
+    assert run(repo, "--base", "base", "--fail-on-breaking").returncode == 0
 
+    write(repo, {CONFIGMAP: 'NAUTOBOT_PLUGINS: "nv_config_manager"\n'})
     assert run(repo, "--base", "base").returncode == 0
     result = run(repo, "--base", "base", "--fail-on-breaking")
     assert result.returncode == 1
@@ -214,7 +237,8 @@ def test_openapi_levels_and_removed_specs(
         0,
     )
 
-    result = run(repo, "--base", "base", env=env)
+    (repo / ".oasdiff.yaml").write_text("err-ignore: ignore.txt\n", encoding="utf-8")
+    result = run(repo, "--base", "base", env={**env, "OASDIFF_CONFIG": str(repo / "x.yaml")})
 
     assert result.returncode == 0, result.stderr
     assert (
@@ -224,6 +248,10 @@ def test_openapi_levels_and_removed_specs(
     assert f"BREAKING: OpenAPI: {SPEC}: `GET /v1/x`: API path removed" in result.stdout
     assert f"POSSIBLY BREAKING: OpenAPI: {SPEC}: `GET /v1/y`: response may change" in result.stdout
     assert "informational" not in result.stdout
+    call = json.loads(Path(env["FAKE_OASDIFF_CALL"]).read_text(encoding="utf-8"))
+    assert "--allow-external-refs=false" in call["argv"]
+    assert Path(call["cwd"]).resolve() != repo.resolve()
+    assert call["config"] is None
 
 
 def test_oasdiff_failure_fails_only_enforced_runs(
@@ -281,6 +309,33 @@ def test_unparsable_app_list_is_incomplete_not_removed(repo: Path) -> None:
     assert result.returncode == 2
     assert "was removed" not in result.stdout
     assert f"Note: The Nautobot app list in `{CONFIGMAP}` could not be parsed." in result.stdout
+
+
+def test_unparsable_baseline_app_list_is_incomplete(repo: Path, tmp_path: Path) -> None:
+    write(repo, {CONFIGMAP: "NAUTOBOT_PLUGINS: {{ .Values.plugins }}\n"})
+    commit(repo, "Template the app list")
+    make_git(repo)("tag", "--force", "base")
+    write(repo, {CONFIGMAP: 'NAUTOBOT_PLUGINS: "nv_config_manager"\n'})
+    output, markdown = tmp_path / "output", tmp_path / "report.md"
+
+    result = run(
+        repo,
+        "--base",
+        "base",
+        "--markdown",
+        str(markdown),
+        env={"GITHUB_OUTPUT": str(output)},
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert (
+        f"Note: The baseline Nautobot app list in `{CONFIGMAP}` could not be parsed."
+        in result.stdout
+    )
+    assert "Comparison incomplete" in result.stdout
+    assert output.read_text(encoding="utf-8") == "findings=0\nbreaking=false\nincomplete=true\n"
+    assert "### ⚠️ Breaking-change check incomplete" in markdown.read_text(encoding="utf-8")
+    assert run(repo, "--base", "base", "--fail-on-breaking").returncode == 2
 
 
 def test_git_location_variables_are_ignored(repo: Path, tmp_path: Path) -> None:
@@ -362,14 +417,14 @@ def test_github_outputs(repo: Path, tmp_path: Path) -> None:
 
     assert result.returncode == 0, result.stderr
     assert (
-        f"::warning file={VALUES},title=Breaking change::Helm values: `key0` was removed"
+        f"::warning file={VALUES},title=Possibly breaking change::Helm values: `key0` was removed"
         in result.stdout
     )
-    assert "findings=12\nbreaking=true\n" == output.read_text(encoding="utf-8")
+    assert output.read_text(encoding="utf-8") == "findings=12\nbreaking=false\nincomplete=false\n"
     report = markdown.read_text(encoding="utf-8")
     assert report == summary.read_text(encoding="utf-8")
     assert report.startswith("<!-- nv-config-manager-breaking-changes -->\n")
-    assert "<summary><b>Breaking</b> (12)</summary>" in report
+    assert "<summary><b>Possibly breaking</b> (12)</summary>" in report
 
 
 def test_invalid_base_is_an_error(repo: Path) -> None:
