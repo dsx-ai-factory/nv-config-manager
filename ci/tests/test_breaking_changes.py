@@ -338,6 +338,29 @@ def test_unparsable_baseline_app_list_is_incomplete(repo: Path, tmp_path: Path) 
     assert run(repo, "--base", "base", "--fail-on-breaking").returncode == 2
 
 
+def test_fail_on_incomplete_allows_breaking_but_not_incomplete(repo: Path) -> None:
+    write(repo, {CONFIGMAP: 'NAUTOBOT_PLUGINS: "nv_config_manager"\n'})
+    breaking = run(repo, "--base", "base", "--fail-on-incomplete")
+    assert breaking.returncode == 0, breaking.stdout + breaking.stderr
+    assert "BREAKING: Nautobot apps" in breaking.stdout
+
+    write(repo, {CONFIGMAP: "NAUTOBOT_PLUGINS: {{ .Values.plugins }}\n"})
+    incomplete = run(repo, "--base", "base", "--fail-on-incomplete")
+    assert incomplete.returncode == 2
+    assert "Some comparisons did not complete" in incomplete.stderr
+
+
+def test_major_release_does_not_enforce_completeness(repo: Path) -> None:
+    make_git(repo)("tag", "1.4.3", "base")
+    write(repo, {CONFIGMAP: "NAUTOBOT_PLUGINS: {{ .Values.plugins }}\n"})
+    commit(repo, "Template the app list")
+
+    result = run(repo, "--release", "2.0.0-rc.1", "--head", "HEAD", "--fail-on-incomplete")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert f"Note: The Nautobot app list in `{CONFIGMAP}` could not be parsed." in result.stdout
+
+
 def test_git_location_variables_are_ignored(repo: Path, tmp_path: Path) -> None:
     other = tmp_path / "other"
     other.mkdir()

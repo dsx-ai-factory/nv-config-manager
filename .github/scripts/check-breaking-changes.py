@@ -24,9 +24,9 @@ tree) and reports:
   breaking, because Helm still passes overrides for keys without a default).
 
 It only reports by default. ``--fail-on-breaking`` fails on breaking findings
-and on comparisons that could not run. ``--release`` compares a release version
-with the previous stable tag and only fails when that version is not a major
-release.
+and on comparisons that could not run; ``--fail-on-incomplete`` fails only on
+comparisons that could not run. ``--release`` compares a release version with the
+previous stable tag and only fails when that version is not a major release.
 """
 
 from __future__ import annotations
@@ -504,6 +504,14 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
             "With --release, only for non-major releases."
         ),
     )
+    parser.add_argument(
+        "--fail-on-incomplete",
+        action="store_true",
+        help=(
+            "Exit 2 on incomplete comparisons, even when breaking changes are allowed. "
+            "With --release, only for non-major releases."
+        ),
+    )
     parser.add_argument("--markdown", type=Path, help="Also write the Markdown report here.")
     parser.add_argument("--repo", type=Path, default=Path.cwd(), help="Repository root.")
     return parser.parse_args(argv)
@@ -516,6 +524,7 @@ def main(argv: list[str] | None = None) -> int:
     head_label = head_rev or "working tree"
     policy: str | None = None
     enforce = args.fail_on_breaking
+    enforce_complete = args.fail_on_breaking or args.fail_on_incomplete
 
     try:
         if head_rev is not None:
@@ -531,7 +540,7 @@ def main(argv: list[str] | None = None) -> int:
             base_label = base_rev
             base_major = parse_version(base_rev, STABLE_TAG)
             if base_major is not None and version[0] > base_major[0]:
-                enforce = False
+                enforce = enforce_complete = False
                 policy = f"{args.release} is a major release, so breaking changes are allowed."
             else:
                 policy = (
@@ -564,7 +573,7 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 1
-    if enforce and report.notes:
+    if enforce_complete and report.notes:
         # A comparison that did not run cannot show that the release is compatible.
         print("Some comparisons did not complete; see the notes above.", file=sys.stderr)
         return 2
