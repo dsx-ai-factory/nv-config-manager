@@ -14,20 +14,28 @@
 # limitations under the License.
 """Regression tests for the DSX Air template plugin."""
 
+import ipaddress
 from pathlib import Path
 
+import pytest
 import yaml
 from jinja2 import ChoiceLoader, FileSystemLoader
 from nv_config_manager_dcim import (
     DeviceRenderData,
     LocationRenderData,
+    RenderConnectedDevice,
+    RenderConnectedInterface,
     RenderData,
     RenderDeviceIdentity,
     RenderFirmwareData,
     RenderInterface,
+    RenderIPAddress,
     RenderL2Vni,
     RenderLocation,
+    RenderLocationAddressSpace,
     RenderOverlayData,
+    RenderPrefix,
+    RenderRoutingData,
     RenderVlan,
 )
 from nv_config_manager_templates.render import Renderer
@@ -117,3 +125,228 @@ def test_bridge_uses_provider_neutral_overlay_data() -> None:
     rendered = yaml.safe_load(renderer.render(BRIDGE_TEMPLATE, render_data))
 
     assert rendered["bridge"]["domain"]["br_default"]["vlan"]["100"]["vni"] == {"10100": {}}
+
+
+def test_demo_management_interface_renders_its_ipv6_address() -> None:
+    location = RenderLocation(name="SPO01", kind="Site")
+    render_data = RenderData(
+        device=DeviceRenderData(
+            identity=RenderDeviceIdentity(
+                id="demo",
+                name="demo",
+                platform="Cumulus Linux",
+                role="TAN-HLEAF",
+                model="SN5600",
+                location=location,
+            ),
+            interfaces=(
+                RenderInterface(
+                    name="eth0",
+                    type="1000BASE_T",
+                    enabled=True,
+                    addresses=(
+                        RenderIPAddress(
+                            address=ipaddress.ip_interface("fd00::10/64"),
+                            host=ipaddress.ip_address("fd00::10"),
+                            version=6,
+                        ),
+                    ),
+                ),
+            ),
+            firmware=RenderFirmwareData(desired_version="5.16.1"),
+        ),
+        location=LocationRenderData(location=location),
+    )
+    renderer = Renderer(enable_plugins=False)
+    renderer.environment.loader = ChoiceLoader(
+        [FileSystemLoader(PLUGIN_TEMPLATE_ROOT), renderer.environment.loader]
+    )
+    rendered = yaml.safe_load(renderer.render(INTERFACE_TEMPLATE, render_data))
+    assert rendered["interface"]["eth0"]["ipv6"]["address"] == {"fd00::10/64": {}}
+
+
+def test_air_ipv6_management_renders_gateway_and_bgp_paths() -> None:
+    location = RenderLocation(name="TRIAL01", kind="Site")
+
+    def address(value: str) -> RenderIPAddress:
+        parsed = ipaddress.ip_interface(value)
+        return RenderIPAddress(address=parsed, host=parsed.ip, version=parsed.version)
+
+    render_data = RenderData(
+        device=DeviceRenderData(
+            identity=RenderDeviceIdentity(
+                id="oob",
+                name="oob",
+                platform="Cumulus Linux",
+                role="OOB-MLEAF",
+                model="Cumulus VX",
+                location=location,
+            ),
+            interfaces=(
+                RenderInterface(
+                    name="swp1",
+                    type="1000BASE_T",
+                    enabled=True,
+                    addresses=(address("10.120.0.1/31"), address("fd00:6e76:636d:1::1/64")),
+                    connected_interface=RenderConnectedInterface(
+                        name="eth1",
+                        addresses=(address("10.120.0.0/31"), address("fd00:6e76:636d:1::2/64")),
+                        device=RenderConnectedDevice(
+                            name="server", role="OOB-Server", routing_asn="65000"
+                        ),
+                    ),
+                ),
+                RenderInterface(
+                    name="Vlan100",
+                    type="VIRTUAL",
+                    enabled=True,
+                    untagged_vlan=RenderVlan(vid=100),
+                    addresses=(address("10.120.1.1/24"), address("fd00:6e76:636d:2::1/64")),
+                ),
+                RenderInterface(
+                    name="eth0",
+                    type="1000BASE_T",
+                    enabled=True,
+                    addresses=(address("192.0.2.10/24"), address("fd00:10::10/64")),
+                ),
+            ),
+            firmware=RenderFirmwareData(desired_version="5.16.1"),
+        ),
+        location=LocationRenderData(location=location),
+    )
+    renderer = Renderer(enable_plugins=False)
+    renderer.environment.loader = ChoiceLoader(
+        [FileSystemLoader(PLUGIN_TEMPLATE_ROOT), renderer.environment.loader]
+    )
+    config = yaml.safe_load(
+        renderer.render("cumulus-linux/superpod-demo-common/include/vrf.j2", render_data)
+    )["vrf"]
+    bgp = config["default"]["router"]["bgp"]
+    assert bgp["address-family"]["ipv6-unicast"]["redistribute"]["connected"]["state"] == "enabled"
+    assert bgp["neighbor"]["fd00:6e76:636d:1::2"]["peer-group"] == "IPV6-MANAGEMENT"
+    assert (
+        bgp["peer-group"]["IPV6-MANAGEMENT"]["address-family"]["ipv6-unicast"]["state"] == "enabled"
+    )
+    assert config["mgmt"]["router"]["static"]["::/0"]["via"] == {
+        "fd00:10::1": {"type": "ipv6-address"}
+    }
+    interfaces = yaml.safe_load(renderer.render(INTERFACE_TEMPLATE, render_data))["interface"]
+    assert interfaces["Vlan100"]["ipv6"]["address"] == {"fd00:6e76:636d:2::1/64": {}}
+
+
+@pytest.mark.parametrize("local_families", [(4,), (6,), (4, 6)])
+@pytest.mark.parametrize("peer_families", [(4,), (6,), (4, 6)])
+def test_air_link_families_render_independently(
+    local_families: tuple[int, ...], peer_families: tuple[int, ...]
+) -> None:
+    def addresses(values: dict[int, str], families: tuple[int, ...]) -> tuple[RenderIPAddress, ...]:
+        result = []
+        for family in families:
+            parsed = ipaddress.ip_interface(values[family])
+            result.append(RenderIPAddress(address=parsed, host=parsed.ip, version=parsed.version))
+        return tuple(result)
+
+    local_addresses = addresses({4: "10.120.0.1/31", 6: "fd00:6e76:636d:1::1/64"}, local_families)
+    management_addresses = addresses({4: "192.0.2.10/24", 6: "fd00:10::10/64"}, local_families)
+    location = RenderLocation(name="TRIAL01", kind="Site")
+    render_data = RenderData(
+        device=DeviceRenderData(
+            identity=RenderDeviceIdentity(
+                id="oob",
+                name="oob",
+                platform="Cumulus Linux",
+                role="OOB-MLEAF",
+                model="Cumulus VX",
+                location=location,
+            ),
+            interfaces=(
+                RenderInterface(
+                    name="swp1",
+                    type="1000BASE_T",
+                    enabled=True,
+                    addresses=local_addresses,
+                    connected_interface=RenderConnectedInterface(
+                        name="eth1",
+                        addresses=addresses(
+                            {4: "10.120.0.0/31", 6: "fd00:6e76:636d:1::2/64"}, peer_families
+                        ),
+                        device=RenderConnectedDevice(
+                            name="server", role="OOB-Server", routing_asn="65000"
+                        ),
+                    ),
+                ),
+                # A discovered child must not make an addressed parent a breakout.
+                RenderInterface(name="swp1s0", type="1000BASE_T", enabled=True),
+                RenderInterface(
+                    name="eth0", type="1000BASE_T", enabled=True, addresses=management_addresses
+                ),
+                # BGP still needs a 32-bit router ID; transport links can be IPv6-only.
+                RenderInterface(
+                    name="lo",
+                    type="LOOPBACK",
+                    enabled=True,
+                    addresses=addresses({4: "192.0.2.1/32"}, (4,)),
+                ),
+            ),
+            routing=RenderRoutingData(default_asn="65001"),
+        ),
+        location=LocationRenderData(
+            location=location,
+            address_space=RenderLocationAddressSpace(
+                prefixes=(
+                    RenderPrefix(prefix=ipaddress.ip_network("192.0.2.0/24"), role="Loopback"),
+                )
+            ),
+        ),
+    )
+    renderer = Renderer(enable_plugins=False)
+    renderer.environment.loader = ChoiceLoader(
+        [FileSystemLoader(PLUGIN_TEMPLATE_ROOT), renderer.environment.loader]
+    )
+    common = "cumulus-linux/superpod-demo-common/include/"
+    vrfs = yaml.safe_load(renderer.render(common + "vrf.j2", render_data))["vrf"]
+    bgp = vrfs["default"]["router"]["bgp"]
+    expected_neighbors = {
+        {4: "10.120.0.0", 6: "fd00:6e76:636d:1::2"}[family]
+        for family in set(local_families) & set(peer_families)
+    }
+    neighbors = bgp.get("neighbor", {})
+    assert set(neighbors) == expected_neighbors
+    for neighbor in neighbors.values():
+        assert neighbor["remote-as"] == 65000
+        assert neighbor["type"] == "numbered"
+    assert set(bgp.get("peer-group", {})) == {
+        neighbor["peer-group"] for neighbor in neighbors.values()
+    }
+    for family in (4, 6):
+        af = f"ipv{family}-unicast"
+        assert (af in bgp["address-family"]) == (family in local_families)
+        if family in local_families:
+            assert bgp["address-family"][af]["state"] == "enabled"
+    if "fd00:6e76:636d:1::2" in neighbors:
+        group = bgp["peer-group"]["IPV6-MANAGEMENT"]["address-family"]
+        assert group["ipv4-unicast"]["state"] == "disabled"
+        assert group["ipv6-unicast"]["state"] == "enabled"
+
+    routes = vrfs["mgmt"]["router"]["static"]
+    assert set(routes) == {{4: "0.0.0.0/0", 6: "::/0"}[family] for family in local_families}
+    for family in local_families:
+        route = routes[{4: "0.0.0.0/0", 6: "::/0"}[family]]
+        assert route["address-family"] == f"ipv{family}-unicast"
+        assert route["via"] == {
+            {4: "192.0.2.1", 6: "fd00:10::1"}[family]: {"type": f"ipv{family}-address"}
+        }
+    interfaces = yaml.safe_load(renderer.render(INTERFACE_TEMPLATE, render_data))["interface"]
+    assert "breakout" not in interfaces["swp1"]["link"]
+    for name, expected in (("swp1", local_addresses), ("eth0", management_addresses)):
+        for family in (4, 6):
+            key = f"ipv{family}"
+            assert (key in interfaces[name]) == (family in local_families)
+            if family in local_families:
+                assert set(interfaces[name][key]["address"]) == {
+                    str(address.address) for address in expected if address.version == family
+                }
+
+    router = yaml.safe_load(renderer.render(common + "router.j2", render_data))["router"]
+    assert router["bgp"]["state"] == "enabled"
+    assert router["bgp"]["autonomous-system"] == 65001

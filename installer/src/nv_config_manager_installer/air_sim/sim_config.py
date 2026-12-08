@@ -89,6 +89,8 @@ class SimConfig:
     wait_timeout: int = 1800
     deploy_timeout: int = 3600
 
+    ipv6_enabled: bool = False
+
     no_aggressive_dhcp: bool = False
     no_reset_before_dhcp: bool = False
 

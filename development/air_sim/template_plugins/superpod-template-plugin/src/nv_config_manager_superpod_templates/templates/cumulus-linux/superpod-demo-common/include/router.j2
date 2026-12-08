@@ -14,7 +14,7 @@
 {% set routed_swp = [] %}
 {% set host_links = [] %}
 {% for intf in device_data|interfaces(prefix="swp") %}
-{% if intf.primary_ipv4 %}
+{% if intf.primary_ipv4 or intf.primary_ipv6 %}
 {% set _ = routed_swp.append(intf.name) %}
 {% endif %}
 {% if intf.primary_ipv4 and intf.connected_interface and not intf.connected_interface.device.asn and intf.connected_interface.device.role != "OOB-Server" %}

@@ -12,6 +12,21 @@ This is different from the [Local Development Quick Start](../../getting-started
 Most Config Manager workflows that operate on the demo Ethernet Cumulus switches can be exercised in DSX Air. InfiniBand and NVLink workflows are not included because DSX Air does not currently simulate those fabrics for this demo. Switch OS Upgrade is also excluded because the ONIE install path does not work in DSX Air.
 </Note>
 
+## IPv6 demo data
+
+The free trial (`air_trial`) and SuperPOD (`air_superpod`) presets enable IPv6 by
+default. Their normal topology job creates IPv6 management addresses, primary
+IPv6 assignments, and deterministic DUID templates alongside the existing IPv4
+data. CI's full SuperPOD blueprint uses the same design path; there is no
+separate IPv6 fixture directory or post-deployment seed command.
+
+The installer renders DHCPv6 and IPv6 ZTP settings into the shared INI and creates
+separate IPv6 device Services. The normal demo data also models IPv6 OOB links
+and management gateways; BGP exchanges the IPv6 service VIP routes, and cloud-init
+installs the Kind return routes. IPv4 remains the factory Cumulus ZTP path. Demo
+DUIDs describe the synthetic data; use a client's actual DUID when validating
+native DHCPv6 allocation with that client.
+
 ## Prerequisites
 
 Before running the Config Manager DSX Air simulation, review the public NVIDIA DSX Air documentation:

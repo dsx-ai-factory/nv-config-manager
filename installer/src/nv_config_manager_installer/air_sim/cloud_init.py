@@ -202,7 +202,7 @@ _SETUP_SCRIPT_TEMPLATE = textwrap.dedent("""\
         | awk -F': ' '{print $2}' | head -1)
     if [[ -n "$INT_IFACE" ]]; then
         echo "  Resolved internal interface: $INT_IFACE"
-        ip addr flush dev "$INT_IFACE" 2>/dev/null || true
+        ip -4 addr flush dev "$INT_IFACE" 2>/dev/null || true
         ip addr add "$INTERNAL_IP" dev "$INT_IFACE" 2>/dev/null || true
         ip link set "$INT_IFACE" up
         INTERNAL_NETWORK=$(echo "$INTERNAL_IP" | sed 's|\\.[0-9]*/|.0/|')
@@ -285,9 +285,13 @@ _SETUP_SCRIPT_TEMPLATE = textwrap.dedent("""\
     grep -q "net.ipv4.ip_forward=1" /etc/sysctl.conf || \\
         echo "net.ipv4.ip_forward=1" >> /etc/sysctl.conf
     sysctl -w net.ipv4.ip_forward=1
-    iptables -t nat -C POSTROUTING -d 172.18.0.0/16 -j MASQUERADE \\
-        2>/dev/null || \\
-        iptables -t nat -A POSTROUTING -d 172.18.0.0/16 -j MASQUERADE
+    # Preserve device/relay source IPs through the Kind load balancers.
+    # Remove the broad destination SNAT rule installed by older lab bootstraps;
+    # Docker's source-scoped outbound masquerade rules remain in place.
+    while iptables -t nat -C POSTROUTING -d 172.18.0.0/16 -j MASQUERADE \\
+        2>/dev/null; do
+        iptables -t nat -D POSTROUTING -d 172.18.0.0/16 -j MASQUERADE
+    done
 
     # ==========================================================================
     # FRR (BGP peering with OOB switch)
@@ -311,9 +315,24 @@ _SETUP_SCRIPT_TEMPLATE = textwrap.dedent("""\
 
     BRIDGE_ID=$(docker network inspect kind \\
         -f '{{.Id}}' 2>/dev/null | cut -c1-12)
+    # Admit only device service traffic from OOB to the lab VIP pool. Docker's
+    # bridge isolation otherwise drops routed clients before they reach Kind.
+    allow_lb_forwarding() {
+        local table="$1"
+        shift
+        "$table" -C DOCKER-USER -i "$INT_IFACE" -o "br-${BRIDGE_ID}" "$@" -j ACCEPT \\
+            2>/dev/null || \\
+            "$table" -I DOCKER-USER -i "$INT_IFACE" -o "br-${BRIDGE_ID}" "$@" -j ACCEPT
+    }
+    allow_lb_forwarding iptables -m iprange --dst-range "$METALLB_RANGE" \\
+        -p tcp -m multiport --dports 80,443,2222
+    allow_lb_forwarding iptables -m iprange --dst-range "$METALLB_RANGE" -p udp --dport 67
+    # IPv6 LB forwarding rules are inserted only for dual-stack labs.
+
     ip route add "$FRR_METALLB_PREFIX" dev "br-${BRIDGE_ID}" \\
         2>/dev/null || true
 
+    __IPV6_ROUTES__
     cat > /etc/frr/frr.conf << FRREOF
     frr version 10
     frr defaults traditional
@@ -328,6 +347,7 @@ _SETUP_SCRIPT_TEMPLATE = textwrap.dedent("""\
      match ip address prefix-list PL-METALLB
     route-map RM-EXPORT deny 9999
     !
+    __IPV6_FRR_POLICY__
     router bgp ${BGP_ASN}
      bgp router-id __ZTP_URL_HOST__
      no bgp ebgp-requires-policy
@@ -337,6 +357,7 @@ _SETUP_SCRIPT_TEMPLATE = textwrap.dedent("""\
       redistribute kernel route-map RM-EXPORT
       neighbor ${OOB_SWITCH_GW} route-map RM-EXPORT out
      exit-address-family
+    __IPV6_FRR_PEER__
     !
     FRREOF
 
@@ -385,7 +406,7 @@ _SETUP_SCRIPT_TEMPLATE = textwrap.dedent("""\
 """)
 
 
-def generate_kind_config(deploy_size: str) -> str:
+def generate_kind_config(deploy_size: str, *, ipv6_enabled: bool = False) -> str:
     """Generate a single-node Kind cluster config.
 
     A single control-plane node avoids MetalLB L2 / pod affinity
@@ -421,11 +442,17 @@ def generate_kind_config(deploy_size: str) -> str:
         },
     ]
 
-    config = {
+    config: dict[str, Any] = {
         "kind": "Cluster",
         "apiVersion": "kind.x-k8s.io/v1alpha4",
         "nodes": nodes,
     }
+    if ipv6_enabled:
+        config["networking"] = {
+            "ipFamily": "dual",
+            "podSubnet": "10.244.0.0/16,fd00:6e76:636d:10::/56",
+            "serviceSubnet": "10.96.0.0/16,fd00:6e76:636d:20::/112",
+        }
     return yaml.dump(
         config,
         Dumper=_BlockStyleDumper,
@@ -448,6 +475,7 @@ def generate_setup_script(
     relay_return_networks: str,
     bgp_asn: str,
     clone_repository: bool = True,
+    ipv6_enabled: bool = False,
 ) -> str:
     """Build the full OOB-server setup bash script from the template.
 
@@ -495,6 +523,42 @@ def generate_setup_script(
         clone_lines = tokenless_clone
 
     script = _SETUP_SCRIPT_TEMPLATE
+    ipv6_parts = {
+        "__IPV6_ROUTES__": "\n".join(
+            [
+                'ip -6 route replace fd00:6e76:636d:18::ff00/120 dev "br-${BRIDGE_ID}"',
+                "kind_ipv6_gateway=$(docker network inspect kind | jq -er "
+                '\'.[0].IPAM.Config[] | select(.Subnet == "fd00:6e76:636d:18::/64") '
+                '| .Gateway | select(type == "string" and length > 0)\') || { '
+                "echo 'Cannot determine the kind network IPv6 gateway' >&2; exit 1; }",
+                "for kind_node in $(kind get nodes --name nvcm); do",
+                '    docker exec "$kind_node" ip -6 route replace fd00:6e76:636d::/48 via "$kind_ipv6_gateway"',
+                "done",
+            ]
+        ),
+        "__IPV6_FRR_POLICY__": "\n".join(
+            [
+                "ipv6 prefix-list PL-METALLB-V6 seq 10 permit fd00:6e76:636d:18::ff00/120",
+                "ipv6 prefix-list PL-METALLB-V6 seq 9999 deny any",
+                "route-map RM-EXPORT-V6 permit 10",
+                " match ipv6 address prefix-list PL-METALLB-V6",
+                "route-map RM-EXPORT-V6 deny 9999",
+                "!",
+            ]
+        ),
+        "__IPV6_FRR_PEER__": "\n".join(
+            [
+                " neighbor fd00:6e76:636d:1::1 remote-as external",
+                " address-family ipv6 unicast",
+                "  redistribute kernel route-map RM-EXPORT-V6",
+                "  neighbor fd00:6e76:636d:1::1 activate",
+                "  neighbor fd00:6e76:636d:1::1 route-map RM-EXPORT-V6 out",
+                " exit-address-family",
+            ]
+        ),
+    }
+    for marker, content in ipv6_parts.items():
+        script = script.replace(marker + "\n", content + "\n" if ipv6_enabled else "")
     script = script.replace("__GIT_TOKEN_FILE__", shlex.quote(GIT_TOKEN_FILE))
     script = script.replace("__DEPLOY_SIZE__", shlex.quote(deploy_size))
     script = script.replace("__INTERNAL_IP__", shlex.quote(internal_ip))
@@ -526,6 +590,7 @@ def generate_server_cloud_init(
     relay_return_networks: str = "",
     bgp_asn: str = "4266000000",
     local_config_manager_repo: bool = False,
+    ipv6_enabled: bool = False,
 ) -> str:
     """Generate cloud-init user-data for the oob-mgmt-server.
 
@@ -550,7 +615,8 @@ def generate_server_cloud_init(
                     "eth1-internal": {
                         "match": {"macaddress": internal_mac},
                         "dhcp4": False,
-                        "addresses": [internal_ip],
+                        "addresses": [internal_ip]
+                        + (["fd00:6e76:636d:1::2/64"] if ipv6_enabled else []),
                         "optional": True,
                     },
                 },
@@ -592,8 +658,42 @@ def generate_server_cloud_init(
             relay_return_networks=relay_return_networks,
             bgp_asn=bgp_asn,
             clone_repository=not local_config_manager_repo,
+            ipv6_enabled=ipv6_enabled,
         )
-        kind_config = generate_kind_config(deploy_size)
+        kind_config = generate_kind_config(deploy_size, ipv6_enabled=ipv6_enabled)
+        if ipv6_enabled:
+            setup_script = (
+                setup_script.replace(
+                    "kind create cluster --name nvcm",
+                    "sysctl -w net.ipv6.conf.all.forwarding=1\n"
+                    "if docker network inspect kind >/dev/null 2>&1; then\n"
+                    "  if [ \"$(docker network inspect --format '{{.EnableIPv6}}' kind)\" != true ]; then\n"
+                    "    echo 'Existing kind network lacks IPv6; recreate it before retrying' >&2\n"
+                    "    exit 1\n"
+                    "  fi\n"
+                    "  subnets=$(docker network inspect --format '{{range .IPAM.Config}}{{.Subnet}} {{end}}' kind)\n"
+                    '  case " $subnets " in\n'
+                    "    *' fd00:6e76:636d:18::/64 '*) ;;\n"
+                    "    *) echo 'Existing kind network has incompatible IPv6 subnet; recreate it before retrying' >&2; exit 1 ;;\n"
+                    "  esac\n"
+                    "else\n"
+                    "  docker network create --driver bridge --ipv6 "
+                    "--subnet 172.18.0.0/16 --subnet fd00:6e76:636d:18::/64 kind\n"
+                    "fi\n"
+                    "kind create cluster --name nvcm",
+                )
+                .replace(
+                    "# IPv6 LB forwarding rules are inserted only for dual-stack labs.",
+                    "allow_lb_forwarding ip6tables -d fd00:6e76:636d:18::ff00/120 "
+                    "-p tcp -m multiport --dports 80,443,2222\n"
+                    "allow_lb_forwarding ip6tables -d fd00:6e76:636d:18::ff00/120 "
+                    "-p udp --dport 547",
+                )
+                .replace(
+                    "  - ${METALLB_RANGE}",
+                    "  - ${METALLB_RANGE}\n  - fd00:6e76:636d:18::ff00/120",
+                )
+            )
 
         if git_token_username:
             write_files.append(

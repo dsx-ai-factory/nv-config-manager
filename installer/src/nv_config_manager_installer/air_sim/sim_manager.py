@@ -1057,17 +1057,15 @@ class AirSimulationManager:
         relay_return_networks: list[str] | None = None,
         internal_iface: str = "eth1",
     ) -> bool:
-        """Set up forwarding, routing, MASQUERADE, and isc-dhcp-relay.
+        """Set up source-preserving device forwarding, routing, and isc-dhcp-relay.
 
         Mirrors ``nvcm-box-setup.sh configure_forwarding()`` (standard
         mode) with DSX Air-specific additions for relay-return networks.
 
-        1. DOCKER-USER  -- allow forwarding internal <-> Kind bridge
+        1. DOCKER-USER  -- allow device ports to VIPs and established replies
         2. ZTP DNAT     -- TCP 80/443 from internal -> ZTP MetalLB IP
                            (needed before switches have BGP routes)
-        3. MASQUERADE   -- general to 172.18.0.0/16, with exemptions
-                           for relay source IP (UDP 67) and per-rr_net
-                           ZTP client IP preservation
+        3. Legacy SNAT  -- remove broad destination masquerade
         4. DHCP reply SNAT -- per relay-return network, to Kea MetalLB IP
         5. Kind node routes -- relay-return prefixes via host
         6. Host route   -- relay-return prefixes via OOB switch
@@ -1116,20 +1114,32 @@ class AirSimulationManager:
         LOG.info("DHCP service IP: %s", dhcp_ip)
 
         try:
-            # -- 1. DOCKER-USER forwarding (internal <-> Kind bridge) ----------
+            # -- 1. Source-preserving forwarding to device Service VIPs -------
             bridge_name = _ssh(
                 "sudo docker network inspect kind -f '{{.Id}}' 2>/dev/null | cut -c1-12"
             ).stdout.strip()
             br_iface = f"br-{bridge_name}" if bridge_name else ""
             if br_iface:
+                # Older post-deploy runs admitted everything in both directions.
                 for direction in [
                     f"-i {internal_iface} -o {br_iface}",
                     f"-i {br_iface} -o {internal_iface}",
                 ]:
                     _ssh(
-                        f"sudo iptables -C DOCKER-USER {direction} -j ACCEPT"
-                        f" 2>/dev/null ||"
-                        f" sudo iptables -I DOCKER-USER 1 {direction} -j ACCEPT"
+                        f"while sudo iptables -D DOCKER-USER {direction} -j ACCEPT"
+                        " 2>/dev/null; do true; done"
+                    )
+                forwards = [
+                    f"-i {internal_iface} -o {br_iface} -d {ztp_ip}"
+                    " -p tcp -m multiport --dports 80,443,2222",
+                    f"-i {internal_iface} -o {br_iface} -d {dhcp_ip} -p udp --dport 67",
+                    f"-i {internal_iface} -o {br_iface} -d {dhcp_ip} -p tcp --dport 80",
+                    f"-i {br_iface} -o {internal_iface} -m conntrack --ctstate ESTABLISHED,RELATED",
+                ]
+                for rule in forwards:
+                    _ssh(
+                        f"sudo iptables -C DOCKER-USER {rule} -j ACCEPT 2>/dev/null ||"
+                        f" sudo iptables -I DOCKER-USER 1 {rule} -j ACCEPT"
                     )
 
             # -- 2. ZTP DNAT (TCP 80/443 from internal iface) -----------------
@@ -1153,27 +1163,10 @@ class AirSimulationManager:
             )
             _ssh(f"sudo iptables -t nat -I PREROUTING 1 -i {internal_iface} -j ZTP-FWD")
 
-            # -- 3. MASQUERADE exemptions (preserve client IP) ----------------
-            for rr_net in rr_nets:
-                _ssh(
-                    f"sudo iptables -t nat -C POSTROUTING -s {rr_net}"
-                    f" -d {ztp_ip} -j RETURN 2>/dev/null ||"
-                    f" sudo iptables -t nat -I POSTROUTING 1 -s {rr_net}"
-                    f" -d {ztp_ip} -j RETURN"
-                )
-            # DHCP: preserve relay source IP so Kea sees giaddr source
+            # -- 3. Remove legacy destination SNAT (keep real device peers) ---
             _ssh(
-                "sudo iptables -t nat -C POSTROUTING -d 172.18.0.0/16"
-                " -p udp --dport 67 -j RETURN 2>/dev/null ||"
-                " sudo iptables -t nat -I POSTROUTING -d 172.18.0.0/16"
-                " -p udp --dport 67 -j RETURN"
-            )
-            # General MASQUERADE for all traffic to the Kind network
-            _ssh(
-                "sudo iptables -t nat -C POSTROUTING -d 172.18.0.0/16"
-                " -j MASQUERADE 2>/dev/null ||"
-                " sudo iptables -t nat -A POSTROUTING -d 172.18.0.0/16"
-                " -j MASQUERADE"
+                "while sudo iptables -t nat -D POSTROUTING -d 172.18.0.0/16"
+                " -j MASQUERADE 2>/dev/null; do true; done"
             )
 
             # -- 4. SNAT for DHCP replies (pod -> relay-return nets) ----------
@@ -1229,19 +1222,15 @@ class AirSimulationManager:
             ifc = internal_iface
             LOG.info(
                 "Forwarding + routing configured:"
-                "\n  DOCKER-USER:     %s <-> Kind bridge (ACCEPT)"
+                "\n  DOCKER-USER:     %s -> device VIP ports; established replies"
                 "\n  ZTP DNAT:        %s TCP 80/443 -> %s"
-                "\n  MASQUERADE skip: -s %s -d %s (ZTP client IP preserved)"
-                "\n  MASQUERADE skip: -d 172.18.0.0/16 UDP 67 (relay source)"
-                "\n  MASQUERADE:      -d 172.18.0.0/16 (general Kind traffic)"
+                "\n  Source IPs:      broad destination masquerade removed"
                 "\n  SNAT:            -d %s UDP 67 -> %s (DHCP reply)"
                 "\n  Kind routes:     %s via 172.18.0.1"
                 "\n  Host route:      %s via %s dev %s"
                 "\n  isc-dhcp-relay:  %s + %s -> %s",
                 ifc,
                 ifc,
-                ztp_ip,
-                rr_str,
                 ztp_ip,
                 rr_str,
                 dhcp_ip,
