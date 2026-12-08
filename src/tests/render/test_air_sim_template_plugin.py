@@ -236,8 +236,9 @@ def test_air_ipv6_management_renders_gateway_and_bgp_paths() -> None:
 
 @pytest.mark.parametrize("local_families", [(4,), (6,), (4, 6)])
 @pytest.mark.parametrize("peer_families", [(4,), (6,), (4, 6)])
+@pytest.mark.parametrize("peer_ipv6_mode", ["global", "link-local-first", "link-local-only"])
 def test_air_link_families_render_independently(
-    local_families: tuple[int, ...], peer_families: tuple[int, ...]
+    local_families: tuple[int, ...], peer_families: tuple[int, ...], peer_ipv6_mode: str
 ) -> None:
     def addresses(values: dict[int, str], families: tuple[int, ...]) -> tuple[RenderIPAddress, ...]:
         result = []
@@ -248,6 +249,11 @@ def test_air_link_families_render_independently(
 
     local_addresses = addresses({4: "10.120.0.1/31", 6: "fd00:6e76:636d:1::1/64"}, local_families)
     management_addresses = addresses({4: "192.0.2.10/24", 6: "fd00:10::10/64"}, local_families)
+    peer_addresses = addresses({4: "10.120.0.0/31", 6: "fd00:6e76:636d:1::2/64"}, peer_families)
+    if 6 in peer_families and peer_ipv6_mode != "global":
+        if peer_ipv6_mode == "link-local-only":
+            peer_addresses = tuple(address for address in peer_addresses if address.version != 6)
+        peer_addresses = addresses({6: "fe80::2/64"}, (6,)) + peer_addresses
     location = RenderLocation(name="TRIAL01", kind="Site")
     render_data = RenderData(
         device=DeviceRenderData(
@@ -267,9 +273,7 @@ def test_air_link_families_render_independently(
                     addresses=local_addresses,
                     connected_interface=RenderConnectedInterface(
                         name="eth1",
-                        addresses=addresses(
-                            {4: "10.120.0.0/31", 6: "fd00:6e76:636d:1::2/64"}, peer_families
-                        ),
+                        addresses=peer_addresses,
                         device=RenderConnectedDevice(
                             name="server", role="OOB-Server", routing_asn="65000"
                         ),
@@ -309,6 +313,7 @@ def test_air_link_families_render_independently(
     expected_neighbors = {
         {4: "10.120.0.0", 6: "fd00:6e76:636d:1::2"}[family]
         for family in set(local_families) & set(peer_families)
+        if family != 6 or peer_ipv6_mode != "link-local-only"
     }
     neighbors = bgp.get("neighbor", {})
     assert set(neighbors) == expected_neighbors

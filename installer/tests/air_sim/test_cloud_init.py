@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -117,6 +118,7 @@ def test_dual_stack_bootstrap_configures_kind_pool_and_host_ipv6():
 
 
 @pytest.mark.parametrize("gateway", ["fd00:6e76:636d:18::1", "fd00:6e76:636d:18::fe", None])
+@pytest.mark.skipif(shutil.which("jq") is None, reason="routing parser coverage requires jq")
 def test_ipv6_return_routes_use_docker_ipam_gateway(tmp_path: Path, gateway: str | None) -> None:
     user_data = generate_server_cloud_init(
         internal_mac="44:38:39:01:00:01",
