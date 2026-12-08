@@ -27,6 +27,7 @@ def isolate_expected_config_hash_file(
     tmp_path: Path,
 ) -> None:
     """Keep each DHCP test's readiness state in its own temporary directory."""
+    monkeypatch.delenv("CONFIG_SYNC_EXPECTED_HASH_FILE", raising=False)
     monkeypatch.setattr(
         config_hash, "EXPECTED_CONFIG_HASH_FILE", str(tmp_path / "expected-config-hash-v4")
     )

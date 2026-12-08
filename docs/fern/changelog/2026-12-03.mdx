@@ -28,6 +28,16 @@ tags: ["deployment"]
   removal planned for 2.0. New charts configure the INI; explicit CLI options
   retain precedence. AGENTS.md discourages new application environment inputs.
 
+- Chart-generated `[dhcp.sync] redis_timeout = 10` and `kea_timeout = 15`
+  take precedence over `CONFIG_SYNC_REDIS_TIMEOUT` and `CONFIG_SYNC_KEA_TIMEOUT`.
+  Before a chart upgrade, migrate custom timeout values into the generated INI;
+  the chart has no dedicated values keys for these timeouts.
+
+- DHCP sync and refresh containers now pass `--watch`, which images built before
+  this release do not support. Before upgrading the chart, update an explicitly
+  pinned service image tag to this release or newer, or remove the pin to use
+  the chart's `appVersion` default. Default image tags upgrade with the chart.
+
 ### Fixed
 
 - Config Store API pods now apply schema migrations in a `migrate` init
