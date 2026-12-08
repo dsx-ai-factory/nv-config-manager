@@ -292,19 +292,26 @@ class MockTopologyDesign(DesignJob):
         routing_instance: BGPRoutingInstance,
         source_interface: Interface,
     ) -> PeerEndpoint:
-        """Create or update a BGP peer endpoint for one side of a peering."""
+        """Create or update an endpoint for a seeded IPv4 BGP peering."""
+        # BGP Models infers an address only when the interface has exactly one.
+        # Keep the existing IPv4 transport when the interface also gains IPv6.
+        source_ip = source_interface.ip_addresses.get(ip_version=4)
         endpoint = PeerEndpoint.objects.filter(
             peering=peering,
             routing_instance=routing_instance,
             source_interface=source_interface,
         ).first()
         if endpoint:
+            if endpoint.source_ip_id != source_ip.id:
+                endpoint.source_ip = source_ip
+                endpoint.validated_save()
             return endpoint
 
         endpoint = PeerEndpoint(
             peering=peering,
             routing_instance=routing_instance,
             source_interface=source_interface,
+            source_ip=source_ip,
         )
         endpoint.validated_save()
         return endpoint

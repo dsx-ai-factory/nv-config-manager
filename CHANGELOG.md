@@ -55,6 +55,8 @@ The promotion workflow extracts GitHub release notes from that commit.
   IPv6 BGP service routes, and Kind return routes through the Docker network's
   configured IPv6 gateway. CI uses the same data path;
   the separate IPv6 lab directory and post-deployment seed scripts are removed.
+  Seeded external BGP peerings retain IPv4 transport on dual-stack interfaces.
+  Failed post-deploy jobs report their stored traceback in installer logs.
 
 - DHCPv6 startup, DHCP/ZTP listeners, bootstrap Kea endpoints, reconciliation
   timing, and family-specific state paths use the shared INI. Released Kea

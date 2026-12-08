@@ -254,6 +254,8 @@ class NautobotJobRunner:
                 return True
             if status in self._FAILED_STATUSES:
                 self._on_log(f"Job failed (status: {status})")
+                if traceback := result_data.get("traceback"):
+                    self._on_log(traceback)
                 return False
             if status not in self._PENDING_STATUSES:
                 self._on_log(f"Unknown job status: {status}")
