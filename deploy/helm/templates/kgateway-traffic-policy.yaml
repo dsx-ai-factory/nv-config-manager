@@ -1,4 +1,7 @@
-{{- /* -----------------------------------------------------------------------
+{{/*
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: Apache-2.0
+*/}}{{- /* -----------------------------------------------------------------------
   kgateway's form of the Envoy Gateway retry: attempts rather than numRetries,
   retryOn as a flat list, statusCodes as a sibling rather than nested under
   retryOn, and a backoff base with no cap field, which leaves Envoy's own 10x

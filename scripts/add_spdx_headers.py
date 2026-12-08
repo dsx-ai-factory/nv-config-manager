@@ -158,7 +158,10 @@ def replace_short_header_python(content: str) -> str:
 
 def replace_short_header_js(content: str) -> str:
     """Replace a JavaScript short SPDX header at the source-file preamble."""
-    return _replace_short_header(content, _JS_TS_SHORT_HEADER, JS_TS_HEADER)
+    match = _JS_TS_SHORT_HEADER.match(content)
+    if match is None:
+        return content
+    return JS_TS_HEADER + (match.group("preamble") or "") + content[match.end("header") :]
 
 
 def replace_short_header_go(content: str) -> str:
@@ -295,16 +298,8 @@ def add_header_to_js_ts(file_path: Path, allowed_root: Path) -> HeaderResult:
                     file_path, source_file, content, replace_short_header_js
                 )
 
-            stripped = content.strip()
-            if stripped.startswith(
-                ('"use client"', "'use client'", '"use server"', "'use server'")
-            ):
-                lines = content.split("\n", 1)
-                new_content = lines[0] + "\n" + JS_TS_HEADER + (lines[1] if len(lines) > 1 else "")
-            else:
-                new_content = JS_TS_HEADER + content
-
-            _write_open_file(source_file, new_content)
+            # Comments keep "use client" and "use server" as the first statement.
+            _write_open_file(source_file, JS_TS_HEADER + content)
             return HeaderResult.ADDED
     except (OSError, UnicodeError) as error:
         print(f"Error processing {file_path}: {error}")

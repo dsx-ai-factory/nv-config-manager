@@ -1,4 +1,7 @@
-{% extends "cumulus-linux/leaf-common/include/service.j2" %}
+{#
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: Apache-2.0
+#}{% extends "cumulus-linux/leaf-common/include/service.j2" %}
 
 {% block dhcp_relay %}
 {% set vrf_relay_configs = device_data|helper_addresses_by_vrf(location_data) %}

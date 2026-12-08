@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
 # Accepts a desired Nautobot version as build argument, default to 2.4.5
 ARG NAUTOBOT_VER="2.4.5"
 

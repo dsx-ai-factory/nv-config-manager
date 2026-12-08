@@ -1,4 +1,7 @@
-{{- if and .Values.gateway.enabled .Values.oidc.enabled }}
+{{/*
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: Apache-2.0
+*/}}{{- if and .Values.gateway.enabled .Values.oidc.enabled }}
 {{- $globalProxyImage := .Values.global.images.oidcProxy | default dict }}
 {{- $proxyName := include "nv-config-manager.componentName" (dict "root" . "component" "oidc-proxy") }}
 {{- $uiName := include "nv-config-manager.componentName" (dict "root" . "component" "ui") }}

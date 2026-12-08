@@ -4,6 +4,11 @@ sidebar-title: Site Password Rotation
 position: 10
 ---
 
+{/*
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: Apache-2.0
+*/}
+
 The Site Password Rotation workflow rotates a user account's password across every in-scope device at a site. It fans out one [Device Password Rotation](../device-password-rotation/index.mdx) child workflow per device, aggregates the per-device results, and produces a consolidated report distinguishing successes, skips, and failures. It is the bulk equivalent of running Device Password Rotation by hand for each switch — typically used on a recurring credential-rotation schedule or after a security event that requires re-rotation.
 
 For a single-device rotation, use [Device Password Rotation](../device-password-rotation/index.mdx) directly.

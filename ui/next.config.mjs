@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
 import { PHASE_PRODUCTION_BUILD } from "next/constants.js";
 
 import { buildWorkflowRedirects } from "./src/config/workflow-redirects.mjs";

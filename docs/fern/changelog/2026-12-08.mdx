@@ -1,0 +1,24 @@
+---
+---
+
+{/*
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: Apache-2.0
+*/}
+
+## Config Manager 1.4.4 (planned)
+
+### Fixed
+
+- Restored the bundled Nautobot Firewall Models 2.4.0 app. Deployments on 1.4.2
+  or earlier can skip the 1.4.3 removal cleanup. On deployments where operators
+  reversed the app migrations, the upgrade recreates empty tables. Restore
+  records from the backup taken before cleanup if needed.
+  See [Firewall Models in 1.4.3 and 1.4.4](../../nautobot/nautobot-integration.mdx#firewall-models-in-143-and-144).
+- Aligned the repository license, source SPDX headers, and external-materials
+  notice with the Apache 2.0 release review.
+
+### Security
+
+- Updated the bundled Temporal server, bootstrap, and admin tools to 1.31.6.
+  This upgrade requires no Temporal database migration.

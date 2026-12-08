@@ -1,4 +1,7 @@
-{% extends "cumulus-linux/role_common/5.16.1/include/service.j2" %}
+{#
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: Apache-2.0
+#}{% extends "cumulus-linux/role_common/5.16.1/include/service.j2" %}
 
 {% block dhcp_relay %}
 {% set dhcp_helpers = device_data|dhcp_servers("nvcm", true) %}

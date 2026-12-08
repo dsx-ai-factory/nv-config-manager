@@ -1,4 +1,7 @@
-{% if device_data|role in ["Border-Leaf", "OOB-Spine"] %}
+{#
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: Apache-2.0
+#}{% if device_data|role in ["Border-Leaf", "OOB-Spine"] %}
     acl:
       acl-edge-urpf:
         rule:

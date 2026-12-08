@@ -1,4 +1,7 @@
-{{- $s3 := .Values.networkZtp.storage.s3 | default dict -}}
+{{/*
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: Apache-2.0
+*/}}{{- $s3 := .Values.networkZtp.storage.s3 | default dict -}}
 {{- $ceph := $s3.ceph | default dict -}}
 {{- if and .Values.networkZtp.enabled (eq .Values.networkZtp.storage.type "s3") ($ceph.enabled | default false) }}
 {{- $user := $ceph.objectStoreUser | default dict -}}

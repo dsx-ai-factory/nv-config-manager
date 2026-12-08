@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
 # Record the build's multi-architecture digests before exposing promotion.
 set -euo pipefail
 : "${NVCM_IMAGE_REPOSITORY:?image_target_env.sh exports required}"

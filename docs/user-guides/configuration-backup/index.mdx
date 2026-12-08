@@ -4,6 +4,11 @@ sidebar-title: Configuration Backup
 position: 10
 ---
 
+{/*
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: Apache-2.0
+*/}
+
 The Configuration Backup workflow pulls the running configuration from a network device, compares it against the intended configuration that Config Manager would deploy, and persists the snapshot to the [Config Store](../../config-store/index.mdx). It captures what a device is running and detects drift from the rendered intent supplied by the configured DCIM provider. Nautobot is the bundled provider.
 
 For a site-wide snapshot, use [Site Configuration Backup](../site-configuration-backup/index.mdx) to back up every in-scope device in parallel.

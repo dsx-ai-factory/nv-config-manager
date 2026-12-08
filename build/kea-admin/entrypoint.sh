@@ -1,4 +1,7 @@
 #!/bin/bash
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
 # Kea Database Admin Entrypoint
 # Uses the official kea-admin tool for database initialization and upgrades.
 # Reference: https://kea.readthedocs.io/en/kea-2.6.2/arm/admin.html

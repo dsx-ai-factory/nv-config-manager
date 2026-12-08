@@ -1,4 +1,7 @@
-{% if superpod_vtep|default(false) %}
+{#
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: Apache-2.0
+#}{% if superpod_vtep|default(false) %}
     nve:
       vxlan:
         arp-nd-suppress: enabled

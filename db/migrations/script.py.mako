@@ -1,4 +1,7 @@
-"""${message}
+<%doc>
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: Apache-2.0
+</%doc>"""${message}
 
 Revision ID: ${up_revision}
 Revises: ${down_revision | comma,n}

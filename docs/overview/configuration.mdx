@@ -4,6 +4,11 @@ sidebar-title: Configuration Management
 position: 30
 ---
 
+{/*
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: Apache-2.0
+*/}
+
 NVIDIA Config Manager stores device configurations in the [Config Store service](../config-store/index.mdx). Config Manager [renders](../render/index.mdx) per-device configurations using version-controlled templates and normalized data from the selected DCIM provider (Nautobot is built in and remains the default). It then writes the intended configuration to the Config Store service. When a device boots, Config Manager retrieves the intended configuration from the Config Store service and a [Temporal workflow](../temporal/index.mdx) (or [ZTP](../network-ztp/index.mdx) on day zero) applies it to the device.
 
 The core Temporal workflow surface is available for every selected DCIM
