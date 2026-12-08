@@ -40,7 +40,8 @@ The promotion workflow extracts GitHub release notes from that commit.
   AWS NLB, Cilium, and MetalLB. Existing IPv4 Service names are retained; IPv6
   adds `-v6`. Configure `networkDhcp.dhcp6.ingress` and
   `networkZtp.ipv6.ingress` separately, with family-matched VIPs and source
-  ranges; IPv6 source prefixes reject interface scope identifiers. Local traffic
+  ranges; installer IPv6 VIPs reject interface scope identifiers, and source
+  prefixes are normalized to network addresses. Local traffic
   routing and same-family targets preserve client IPs;
   publish A records from IPv4 and AAAA records from IPv6. IPv6 NLB hostname
   automation requires explicit confirmation of DNS alias-family support in

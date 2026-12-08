@@ -987,6 +987,8 @@ def test_inactive_static_ipv6_values_are_pruned(provider):
         ("dhcp_lb_ipv6", "192.0.2.2"),
         ("ztp_lb_ipv6", "bad-address"),
         ("dhcp_lb_ipv6", "fd00::1/64"),
+        ("ztp_lb_ipv6", "fd00::10%eth0"),
+        ("dhcp_lb_ipv6", "fe80::10%2"),
         ("allowed_ipv6_prefixes", ["192.0.2.0/24"]),
         ("allowed_ipv6_prefixes", ["invalid"]),
         ("allowed_ipv6_prefixes", ["fd00::1"]),
@@ -997,3 +999,14 @@ def test_inactive_static_ipv6_values_are_pruned(provider):
 def test_ipv6_load_balancer_fields_reject_invalid_families(field, value):
     with pytest.raises(ValidationError):
         LoadBalancerConfig.model_validate({field: value})
+
+
+@pytest.mark.parametrize("value", ["", "fd00::10"])
+def test_ipv6_load_balancer_vips_accept_optional_and_unscoped_addresses(value):
+    config = LoadBalancerConfig(ztp_lb_ipv6=value, dhcp_lb_ipv6=value)
+    assert config.ztp_lb_ipv6 == config.dhcp_lb_ipv6 == value
+
+
+def test_ipv6_load_balancer_prefixes_are_canonical_networks():
+    config = LoadBalancerConfig(allowed_ipv6_prefixes=["fd00::123/64", "2001:db8::/48"])
+    assert config.allowed_ipv6_prefixes == ["fd00::/64", "2001:db8::/48"]

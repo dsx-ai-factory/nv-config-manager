@@ -747,14 +747,17 @@ class LoadBalancerConfig(BaseModel):
     @classmethod
     def validate_device_ipv6_address(cls, value: str) -> str:
         """Require a single native IPv6 address when a VIP is configured."""
-        if value and ipaddress.ip_address(value).version != 6:
-            raise ValueError("IPv6 load-balancer fields require IPv6 addresses")
+        if value:
+            address = ipaddress.ip_address(value)
+            if address.version != 6 or getattr(address, "scope_id", None):
+                raise ValueError("IPv6 load-balancer fields require unscoped IPv6 addresses")
         return value
 
     @field_validator("allowed_ipv6_prefixes")
     @classmethod
     def validate_device_ipv6_prefixes(cls, values: list[str]) -> list[str]:
         """Keep device source ranges in the IPv6 address family."""
+        prefixes = []
         for value in values:
             if (
                 "%" in value
@@ -762,7 +765,8 @@ class LoadBalancerConfig(BaseModel):
                 or ipaddress.ip_network(value, strict=False).version != 6
             ):
                 raise ValueError("allowed_ipv6_prefixes requires unscoped IPv6 CIDR prefixes")
-        return values
+            prefixes.append(str(ipaddress.ip_network(value, strict=False)))
+        return prefixes
 
 
 class ZTPOSImage(BaseModel):
