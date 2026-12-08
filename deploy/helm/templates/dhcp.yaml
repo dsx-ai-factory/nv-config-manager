@@ -178,7 +178,7 @@ spec:
         image: "{{ include "nv-config-manager.image" (dict "root" . "image" .Values.global.images.nvConfigManager) }}"
         imagePullPolicy: {{ .Values.global.images.nvConfigManager.pullPolicy }}
         {{- include "nv-config-manager.containerSecurityContext" . | nindent 8 }}
-        command: ["nv-config-manager-dhcp-confgen", "sync-kea-configuration", "--ip-version", "4", "--refresh-interval", "10"]
+        command: ["nv-config-manager-dhcp-confgen", "sync-kea-configuration", "--ip-version", "4", "--watch"]
         env:
         - name: NV_CONFIG_MANAGER_INI
           value: {{ include "nv-config-manager.vaultAgent.configManagerIniPathDhcp" . | quote }}
@@ -286,22 +286,11 @@ spec:
         image: "{{ include "nv-config-manager.image" (dict "root" . "image" .Values.global.images.nvConfigManager) }}"
         imagePullPolicy: {{ .Values.global.images.nvConfigManager.pullPolicy }}
         {{- include "nv-config-manager.containerSecurityContext" . | nindent 8 }}
-        command: ["nv-config-manager-dhcp-confgen", "refresh-kea-configuration", "--ip-version", "4", "--refresh-interval", "300"]
+        command: ["nv-config-manager-dhcp-confgen", "refresh-kea-configuration", "--ip-version", "4", "--watch"]
         env:
         - name: NV_CONFIG_MANAGER_INI
           value: {{ include "nv-config-manager.vaultAgent.configManagerIniPathDhcp" . | quote }}
         {{- include "nv-config-manager.dcimProviderPythonPath" . | nindent 8 }}
-        # This container runs in a SEPARATE pod from Kea and must reach Kea to
-        # run config-test / seed Redis BEFORE the DHCP pods become Ready. Point
-        # it at the internal Kea bootstrap/validation Service
-        # (publishNotReadyAddresses) instead of the Ready-only internal Service,
-        # so bootstrap works without relaxing the strict readiness gate. The
-        # bootstrap endpoint is internal-only and never exposed via the external
-        # DHCP Service.
-        - name: NV_CONFIG_MANAGER_KEA_SERVER
-          value: {{ $dhcpName }}-kea-bootstrap
-        - name: NV_CONFIG_MANAGER_KEA_PORT
-          value: "8000"
         {{- include "nv-config-manager.customLabelsEnv" . | nindent 8 }}
         ports:
         # config_generation / config_test failures are counted in this process's

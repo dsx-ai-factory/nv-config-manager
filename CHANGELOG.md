@@ -29,6 +29,12 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ### Changed
 
+- DHCP bootstrap endpoints, reconciliation timing, and runtime state paths
+  use the shared INI. Released Kea endpoint and `CONFIG_SYNC_*` environment
+  inputs remain compatibility fallbacks when the INI option is absent, with
+  removal planned for 2.0. New charts configure the INI; explicit CLI options
+  retain precedence. AGENTS.md discourages new application environment inputs.
+
 - The template `asn` filter now returns an ASPLAIN decimal string, including
   when the device ASN is supplied in ASDOT notation. Templates using
   `device_data|asn` no longer need to chain `|asplain`. The `asplain` filter

@@ -52,6 +52,7 @@ from nv_config_manager.dhcp.heartbeat import (
     DEFAULT_MAX_AGE_SECONDS,
     age_is_fresh,
     heartbeat_age_seconds,
+    heartbeat_path,
     record_successful_reconciliation,
     touch_heartbeat,
 )
@@ -70,6 +71,7 @@ from nv_config_manager.dhcp.metrics import (
     initialize_sync_metrics,
 )
 from nv_config_manager.dhcp.redis import RedisClient
+from nv_config_manager.dhcp.settings import sync_setting
 
 configure_logging(service="dhcp")
 logger = get_logger(__name__, category=LogCategory.DHCP)
@@ -92,9 +94,9 @@ CONFGEN_METRICS_PORT = 9091
 # Kea request can never suspend the event loop indefinitely (which would freeze
 # the heartbeat). On timeout the call raises TimeoutError, which the loop treats
 # as a recoverable error: it is logged/counted but the heartbeat still advances.
-# Overridable via env for operational tuning; read once at import.
-REDIS_OP_TIMEOUT_SECONDS = float(os.environ.get("CONFIG_SYNC_REDIS_TIMEOUT", "10"))
-KEA_OP_TIMEOUT_SECONDS = float(os.environ.get("CONFIG_SYNC_KEA_TIMEOUT", "15"))
+# Prefer INI settings; deprecated 1.x environment fallbacks are resolved at use.
+REDIS_OP_TIMEOUT_SECONDS = 10.0
+KEA_OP_TIMEOUT_SECONDS = 15.0
 
 # The client already retries each cancelled request. A cycle-level attempt
 # re-reads the whole inventory, so one extra is the useful maximum: it usually
@@ -111,13 +113,13 @@ CANCELLED_READ_RETRY_DELAY_SECONDS = 5.0
 # a corrected config could not recover it. On exhaustion the loop hands off to
 # the monitoring loop, which re-reads Redis every interval and therefore does
 # pick up a correction. Sized to cover a Kea container that is slow to start.
-STARTUP_APPLY_ATTEMPTS = int(os.environ.get("CONFIG_SYNC_STARTUP_APPLY_ATTEMPTS", "30"))
+STARTUP_APPLY_ATTEMPTS = 30
 
 # Bound + redact dependency-error text so a Redis/PostgreSQL exception that
 # embeds a DSN or password= assignment cannot leak credentials into logs.
 _MAX_ERROR_CHARS = 300
-# `*` so redis://:password@host (empty username) is redacted as well as
-# postgresql://user:password@host.
+# `*` also redacts DSNs with an empty username, including Redis, alongside
+# PostgreSQL user/password connections.
 #
 # The password run deliberately allows `@`: a password containing one is legal
 # in a DSN, and excluding `@` here would stop the match at the first one and
@@ -272,7 +274,7 @@ def _mark_verified_sync(
     marks a post-drift recovery, which must be logged. Return whether the
     readiness hash was published.
     """
-    if not write_expected_config_hash(running_hash):
+    if not write_expected_config_hash(running_hash, ip_version):
         return False
     DHCP_LAST_SUCCESSFUL_SYNC_TIMESTAMP.labels(ip_version=str(ip_version)).set(time.time())
     if log:
@@ -506,7 +508,7 @@ async def _refresh_loop_async(
     if refresh_interval:
         _cancel_on_sigterm()
     config = load_config()
-    kea_client = KeaClient.from_config(config)
+    kea_client = KeaClient.from_config(config, bootstrap=True)
     redis_client = RedisClient.from_config(config)
 
     try:
@@ -572,6 +574,7 @@ async def _refresh_loop_async(
     default=0,
     help="interval in seconds at which to run the refresh, if unset, refresh will only be run once",
 )
+@click.option("--watch", is_flag=True, help="Run continuously using the INI interval.")
 @click.option("--debug", is_flag=True, default=False, help="display tracebacks in error output.")
 def refresh_kea_configuration(
     ini_file: str,
@@ -579,9 +582,12 @@ def refresh_kea_configuration(
     check: bool,
     refresh_interval: int,
     debug: bool,
+    watch: bool = False,
 ) -> None:
     """Refresh the KEA DHCP Server Configuration in Redis."""
     _set_config_path(ini_file)
+    if watch:
+        refresh_interval = _watch_interval(refresh_interval, "refresh_interval", 300)
     if refresh_interval and check:
         raise click.ClickException("Cannot run --check on a refresh interval.")
 
@@ -609,7 +615,8 @@ async def _load_kea_config_with_timeout(
 ) -> dict[str, Any] | None:
     """Load the cached Kea config from Redis, bounded so a hung call cannot wedge the loop."""
     return await asyncio.wait_for(
-        redis_client.load_kea_config(ip_version), timeout=REDIS_OP_TIMEOUT_SECONDS
+        redis_client.load_kea_config(ip_version),
+        timeout=float(sync_setting(load_config(), "redis_timeout", str(REDIS_OP_TIMEOUT_SECONDS))),
     )
 
 
@@ -638,12 +645,14 @@ async def _apply_and_verify_kea_config(
         SyncOperation.CONFIG_SET,
         ip_version,
         asyncio.wait_for(
-            kea_client.set_config(config, version=ip_version), timeout=KEA_OP_TIMEOUT_SECONDS
+            kea_client.set_config(config, version=ip_version),
+            timeout=float(sync_setting(load_config(), "kea_timeout", str(KEA_OP_TIMEOUT_SECONDS))),
         ),
     )
     try:
         effective_hash = await asyncio.wait_for(
-            kea_client.get_config_hash(version=ip_version), timeout=KEA_OP_TIMEOUT_SECONDS
+            kea_client.get_config_hash(version=ip_version),
+            timeout=float(sync_setting(load_config(), "kea_timeout", str(KEA_OP_TIMEOUT_SECONDS))),
         )
     except (KeaException, TimeoutError, ClientError) as exc:
         # config-set already succeeded, so the desired config is applied and
@@ -680,6 +689,37 @@ async def _apply_and_verify_kea_config(
     return effective_hash, True
 
 
+def _validate_sync_settings() -> None:
+    """Fail configuration errors before entering recoverable dependency loops."""
+    config = load_config()
+    for option, convert, default in (
+        ("redis_timeout", float, REDIS_OP_TIMEOUT_SECONDS),
+        ("kea_timeout", float, KEA_OP_TIMEOUT_SECONDS),
+        ("startup_apply_attempts", int, STARTUP_APPLY_ATTEMPTS),
+    ):
+        try:
+            convert(sync_setting(config, option, str(default)))
+        except ValueError as exc:
+            raise click.ClickException(
+                f"Invalid DHCP sync setting {option}: expected a number"
+            ) from exc
+
+
+def _watch_interval(interval: int, option: str, default: int) -> int:
+    """Honor an explicit CLI interval while using the INI for --watch alone."""
+    context = click.get_current_context(silent=True)
+    explicit = (
+        context.get_parameter_source("refresh_interval") == click.core.ParameterSource.COMMANDLINE
+        if context is not None
+        else interval != 0
+    )
+    if not explicit:
+        interval = load_config().getint("dhcp.sync", option, fallback=default)
+    if interval <= 0:
+        raise click.ClickException(f"{option} must be positive in --watch mode")
+    return interval
+
+
 async def _sync_kea_configuration_async(
     ip_version: int,
     refresh_interval: int,
@@ -689,6 +729,7 @@ async def _sync_kea_configuration_async(
     """Async implementation of sync configuration."""
     if refresh_interval:
         _cancel_on_sigterm()
+    _validate_sync_settings()
     # Connect to the KEA server running in the same pod
     ini_config = load_config()
     kea_client = KeaClient.from_config(ini_config, attached=True)
@@ -746,7 +787,10 @@ async def _sync_kea_configuration_async(
         expected_hash: str | None = None
         verified = False
         applied_config: dict[str, Any] | None = None
-        for attempt in range(1, STARTUP_APPLY_ATTEMPTS + 1):
+        startup_apply_attempts = int(
+            sync_setting(ini_config, "startup_apply_attempts", str(STARTUP_APPLY_ATTEMPTS))
+        )
+        for attempt in range(1, startup_apply_attempts + 1):
             try:
                 expected_hash, verified = await _apply_and_verify_kea_config(
                     kea_client, config, ip_version
@@ -758,7 +802,7 @@ async def _sync_kea_configuration_async(
                 logger.error(
                     "Error applying the initial KEA config (attempt %s/%s): %s",
                     attempt,
-                    STARTUP_APPLY_ATTEMPTS,
+                    startup_apply_attempts,
                     _safe_error_text(exc),
                 )
                 touch_heartbeat(heartbeat_file)
@@ -775,7 +819,7 @@ async def _sync_kea_configuration_async(
                 "Handing off to the monitoring loop; this pod stays unready "
                 "until an applicable configuration is published.",
                 ip_version,
-                STARTUP_APPLY_ATTEMPTS,
+                startup_apply_attempts,
             )
             if not refresh_interval:
                 # Run-once mode has no monitoring loop to hand off to, so
@@ -783,7 +827,7 @@ async def _sync_kea_configuration_async(
                 # configuration that was never applied.
                 raise KeaException(
                     f"Failed to apply the initial KEA DHCPv{ip_version} configuration "
-                    f"after {STARTUP_APPLY_ATTEMPTS} attempts."
+                    f"after {startup_apply_attempts} attempts."
                 )
         if verified:
             # An apply whose verification read failed is not a successful
@@ -899,7 +943,11 @@ async def _sync_kea_configuration_async(
                             ip_version,
                             asyncio.wait_for(
                                 kea_client.get_config_hash(version=ip_version),
-                                timeout=KEA_OP_TIMEOUT_SECONDS,
+                                timeout=float(
+                                    sync_setting(
+                                        load_config(), "kea_timeout", str(KEA_OP_TIMEOUT_SECONDS)
+                                    )
+                                ),
                             ),
                         )
                         if kea_running_hash != expected_hash:
@@ -1008,22 +1056,27 @@ async def _sync_kea_configuration_async(
 )
 @click.option(
     "--heartbeat-file",
-    default=DEFAULT_HEARTBEAT_FILE,
-    envvar="CONFIG_SYNC_HEARTBEAT_FILE",
+    default=None,
     show_envvar=True,
     show_default=True,
     help="path to the liveness heartbeat file touched after each reconcile attempt.",
 )
+@click.option("--watch", is_flag=True, help="Run continuously using the INI interval.")
 @click.option("--debug", is_flag=True, default=False, help="display tracebacks in error output.")
 def sync_kea_configuration(
     ini_file: str,
     ip_version: int,
     refresh_interval: int,
-    heartbeat_file: str,
+    heartbeat_file: str | None,
     debug: bool,
+    watch: bool = False,
 ) -> None:
     """Sync the Redis configuration to the KEA DHCP Server."""
     _set_config_path(ini_file)
+    _validate_sync_settings()
+    if watch:
+        refresh_interval = _watch_interval(refresh_interval, "sync_interval", 10)
+    heartbeat_file = heartbeat_file or heartbeat_path(ip_version)
     if not debug:
         sys.excepthook = _exception_handler
 
@@ -1040,10 +1093,10 @@ def sync_kea_configuration(
 
 
 @cli.command("check-sync-heartbeat")
+@click.option("--ip-version", type=click.Choice(["4", "6"]), default="4")
 @click.option(
     "--heartbeat-file",
-    default=DEFAULT_HEARTBEAT_FILE,
-    envvar="CONFIG_SYNC_HEARTBEAT_FILE",
+    default=None,
     show_envvar=True,
     show_default=True,
     help="path to the liveness heartbeat file written by sync-kea-configuration.",
@@ -1052,13 +1105,14 @@ def sync_kea_configuration(
     "--max-age",
     "max_age_seconds",
     type=float,
-    default=DEFAULT_MAX_AGE_SECONDS,
-    envvar="CONFIG_SYNC_HEARTBEAT_MAX_AGE",
+    default=None,
     show_envvar=True,
     show_default=True,
     help="maximum allowed heartbeat age in seconds before it is considered stale.",
 )
-def check_sync_heartbeat(heartbeat_file: str, max_age_seconds: float) -> None:
+def check_sync_heartbeat(
+    heartbeat_file: str | None, max_age_seconds: float | None, ip_version: str
+) -> None:
     """Liveness check for the config-sync loop.
 
     Exits 0 only when the heartbeat file exists and its age is below the
@@ -1066,6 +1120,11 @@ def check_sync_heartbeat(heartbeat_file: str, max_age_seconds: float) -> None:
     to back an exec livenessProbe so a wedged reconcile loop is recycled while a
     mere dependency outage (which still advances the heartbeat) is not.
     """
+    heartbeat_file = heartbeat_file or heartbeat_path(int(ip_version))
+    if max_age_seconds is None:
+        max_age_seconds = float(
+            sync_setting(load_config(), "heartbeat_max_age", str(DEFAULT_MAX_AGE_SECONDS))
+        )
     age = heartbeat_age_seconds(heartbeat_file)
     if age is None:
         click.echo(f"heartbeat missing or unreadable: {heartbeat_file}", err=True)

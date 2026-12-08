@@ -275,3 +275,31 @@ Lease responses use the Config Manager schema and include subnet prefixes. A suc
 - [Network ZTP Service](../network-ztp/index.mdx) - Zero Touch Provisioning integration
 - [Nautobot Getting Started](../nautobot/index.mdx) - Understanding Nautobot data model
 - [API Reference](api:dhcp-api)
+
+### INI configuration and legacy environment compatibility
+
+DHCP reconciliation uses the shared INI for bootstrap endpoints, timeouts,
+watch intervals, and family-specific heartbeat and verified-hash paths.
+The chart uses `--watch`; one-shot CLI behavior and explicit CLI overrides remain
+available. The eight released environment inputs below remain fallbacks when
+the corresponding INI setting is absent, and are deprecated for removal in 2.0.
+
+| Legacy environment variable | INI setting |
+| --- | --- |
+| `CONFIG_SYNC_REDIS_TIMEOUT` | `[dhcp.sync] redis_timeout` |
+| `CONFIG_SYNC_KEA_TIMEOUT` | `[dhcp.sync] kea_timeout` |
+| `CONFIG_SYNC_STARTUP_APPLY_ATTEMPTS` | `[dhcp.sync] startup_apply_attempts` |
+| `CONFIG_SYNC_HEARTBEAT_MAX_AGE` | `[dhcp.sync] heartbeat_max_age` |
+| `CONFIG_SYNC_HEARTBEAT_FILE` | `[dhcp.sync] heartbeat_file_v4` / `heartbeat_file_v6` |
+| `CONFIG_SYNC_EXPECTED_HASH_FILE` | `[dhcp.sync] expected_hash_file_v4` / `expected_hash_file_v6` |
+| `NV_CONFIG_MANAGER_KEA_SERVER` | `[dhcp.kea] bootstrap_server` (refresh), `server` (ordinary clients) |
+| `NV_CONFIG_MANAGER_KEA_PORT` | `[dhcp.kea] bootstrap_port` (refresh), `port` (ordinary clients) |
+
+Explicit CLI options take precedence. For refresh, each bootstrap INI option takes
+precedence over its legacy environment value, then falls back to the ordinary
+INI endpoint. This preserves old charts that provide a Ready-only INI endpoint
+and a separate bootstrap environment override. Ordinary clients prefer their
+INI endpoint; attached sync/readiness clients continue to use localhost and the
+ordinary INI port. Legacy state-file paths remain literal per-process paths;
+when running both families, use distinct INI paths or isolate the legacy process
+environments to avoid sharing heartbeat or verified-hash state.

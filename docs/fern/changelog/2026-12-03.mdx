@@ -20,6 +20,14 @@ tags: ["deployment"]
   The guide also links the proxy setup required to expose SPIRE's host
   Workload API socket inside Kata guests.
 
+### Changed
+
+- DHCP bootstrap endpoints, reconciliation timing, and runtime state paths
+  use the shared INI. Released Kea endpoint and `CONFIG_SYNC_*` environment
+  inputs remain compatibility fallbacks when the INI option is absent, with
+  removal planned for 2.0. New charts configure the INI; explicit CLI options
+  retain precedence. AGENTS.md discourages new application environment inputs.
+
 ### Fixed
 
 - Config Store API pods now apply schema migrations in a `migrate` init

@@ -18,24 +18,27 @@ from __future__ import annotations
 
 import os
 
+from nv_config_manager.common.config.loader import load_config
 from nv_config_manager.common.log import LogCategory, get_logger
+from nv_config_manager.dhcp.settings import sync_setting
 
 logger = get_logger(__name__, category=LogCategory.DHCP)
 
-EXPECTED_CONFIG_HASH_FILE_ENV = "CONFIG_SYNC_EXPECTED_HASH_FILE"
 EXPECTED_CONFIG_HASH_FILE = "/tmp/nv-config-manager-dhcp-state/expected-config-hash-v4"  # nosec B108
 _MAX_CONFIG_HASH_LENGTH = 128
 
 
-def expected_config_hash_file() -> str:
+def expected_config_hash_file(ip_version: int = 4) -> str:
     """Return the configured path for the last verified Kea config hash."""
-    return os.environ.get(EXPECTED_CONFIG_HASH_FILE_ENV, EXPECTED_CONFIG_HASH_FILE)
+    path = EXPECTED_CONFIG_HASH_FILE
+    default = path if ip_version == 4 else f"{path.removesuffix('-v4')}-v{ip_version}"
+    return sync_setting(load_config(), "expected_hash_file", default, ip_version=ip_version)
 
 
-def read_expected_config_hash() -> str | None:
+def read_expected_config_hash(ip_version: int = 4) -> str | None:
     """Read the last verified Kea config hash, or return ``None`` when unavailable."""
     try:
-        with open(expected_config_hash_file(), encoding="ascii") as hash_file:
+        with open(expected_config_hash_file(ip_version), encoding="ascii") as hash_file:
             config_hash = hash_file.read(_MAX_CONFIG_HASH_LENGTH + 1).strip()
     except (OSError, UnicodeError):
         return None
@@ -44,7 +47,7 @@ def read_expected_config_hash() -> str | None:
     return config_hash
 
 
-def write_expected_config_hash(config_hash: str) -> bool:
+def write_expected_config_hash(config_hash: str, ip_version: int = 4) -> bool:
     """Atomically publish the last verified Kea config hash.
 
     Returns ``True`` if the hash was written successfully, ``False`` otherwise.
@@ -53,7 +56,7 @@ def write_expected_config_hash(config_hash: str) -> bool:
         logger.error("Kea configuration hash must contain 1-128 characters")
         return False
 
-    path = expected_config_hash_file()
+    path = expected_config_hash_file(ip_version)
     directory = os.path.dirname(path)
     temporary_path = f"{path}.{os.getpid()}.tmp"  # nosec B108
     try:

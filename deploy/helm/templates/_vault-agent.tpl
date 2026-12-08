@@ -540,10 +540,25 @@ nv-config-manager.ini body (consul-template): must stay in sync with vault-secre
           {{- end }}
 
           [dhcp.kea]
+          bootstrap_server = {{ $dhcpName }}-kea-bootstrap
+          bootstrap_port = 8000
           server = {{ $dhcpName }}-internal
           port = 8000
           thread_pool_size = {{ include "nv-config-manager.dhcp.threadPoolSize" $root }}
           packet_queue_size = {{ include "nv-config-manager.dhcp.packetQueueSize" $root }}
+
+          [dhcp.sync]
+          refresh_interval = 300
+          sync_interval = 10
+          redis_timeout = 10
+          kea_timeout = 15
+          startup_apply_attempts = 30
+          heartbeat_max_age = 90
+          heartbeat_file_v4 = /tmp/config-sync-v4.heartbeat
+          heartbeat_file_v6 = /tmp/config-sync-v6.heartbeat
+          expected_hash_file_v4 = /tmp/nv-config-manager-dhcp-state/expected-config-hash-v4
+          expected_hash_file_v6 = /tmp/nv-config-manager-dhcp-state/expected-config-hash-v6
+
 
           [dhcp.lease_db]
           local = false

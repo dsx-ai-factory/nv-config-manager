@@ -207,10 +207,31 @@ def test_config_refresh_targets_bootstrap_service() -> None:
     containers = _containers(docs, f"{_DHCP_NAME}-refresh")
     env = {e["name"]: e.get("value") for e in containers["config-refresh-v4"].get("env", [])}
 
-    assert env.get("NV_CONFIG_MANAGER_KEA_SERVER") == f"{_DHCP_NAME}-kea-bootstrap"
-    assert env.get("NV_CONFIG_MANAGER_KEA_PORT") == "8000"
+    assert "NV_CONFIG_MANAGER_KEA_SERVER" not in env
+    assert "NV_CONFIG_MANAGER_KEA_PORT" not in env
+    ini = _render(template=_INI_TEMPLATE)
+    assert f"bootstrap_server = {_DHCP_NAME}-kea-bootstrap" in ini
+    assert "bootstrap_port = 8000" in ini
     assert "NV_CONFIG_MANAGER_KEA_THREAD_POOL_SIZE" not in env
     assert "NV_CONFIG_MANAGER_KEA_PACKET_QUEUE_SIZE" not in env
+
+
+@pytest.mark.parametrize(
+    "method,template",
+    [
+        ("eso", "templates/vault-secrets.yaml"),
+        ("kubernetes", "templates/kubernetes-secrets.yaml"),
+        ("vault-agent", "templates/vault-agent-configmap.yaml"),
+    ],
+)
+def test_runtime_configuration_is_rendered_into_every_ini_provider(method, template):
+    rendered = _render(f"secrets.method={method}", template=template)
+    assert f"bootstrap_server = {_DHCP_NAME}-kea-bootstrap" in rendered
+    assert "bootstrap_port = 8000" in rendered
+    assert "refresh_interval = 300" in rendered
+    assert "sync_interval = 10" in rendered
+    assert "heartbeat_max_age = 90" in rendered
+    assert "heartbeat_file_v4 = /tmp/config-sync-v4.heartbeat" in rendered
 
 
 def test_kea_threading_defaults_match_historical_kea_config() -> None:

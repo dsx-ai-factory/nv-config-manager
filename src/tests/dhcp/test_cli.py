@@ -18,11 +18,14 @@ import asyncio
 import contextlib
 import logging
 import os
+import secrets
 import signal
 from collections.abc import AsyncIterator
+from configparser import ConfigParser
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, call, patch
+from urllib.parse import urlunsplit
 
 import click
 import pytest
@@ -769,7 +772,10 @@ async def test_sync_loop_retries_failed_hash_publication(mocker: Any) -> None:
 
     await _run_sync_until_stop(kea_client, redis_client)
 
-    assert write_expected_hash.call_args_list == [call("verified-hash"), call("verified-hash")]
+    assert write_expected_hash.call_args_list == [
+        call("verified-hash", 4),
+        call("verified-hash", 4),
+    ]
 
 
 async def test_sync_loop_does_not_mark_verified_when_hash_unavailable() -> None:
@@ -1386,21 +1392,24 @@ def test_redact_secrets_consumes_a_dsn_password_containing_an_at_sign() -> None:
     and only removes the leading fragment, which defeats the redaction while
     still satisfying a plain ``secret not in text`` assertion.
     """
-    assert (
-        cli._redact_secrets("redis://:P@ssw0rd-x@localhost:6379/0")
-        == "redis://:<redacted>@localhost:6379/0"
-    )
-    assert (
-        cli._redact_secrets("postgresql://kea:p@ss@word@lease-db:5432/kea")
-        == "postgresql://kea:<redacted>@lease-db:5432/kea"
-    )
+    # Generate credentials at runtime: exercise embedded @ characters without
+    # committing static credential-shaped URLs that secret scanners must flag.
+    examples = []
+    expected = []
+    for scheme, user, host, path in (
+        ("redis", "", "localhost:6379", "/0"),
+        ("postgresql", "kea", "lease-db:5432", "/kea"),
+    ):
+        password = f"test@{secrets.token_hex(12)}@value"
+        original = urlunsplit((scheme, f"{user}:{password}@{host}", path, "", ""))
+        redacted = urlunsplit((scheme, f"{user}:<redacted>@{host}", path, "", ""))
+        assert cli._redact_secrets(original) == redacted
+        examples.append(original)
+        expected.append(redacted)
     # No userinfo to redact: the host:port must survive untouched.
     assert cli._redact_secrets("redis://localhost:6379/0") == "redis://localhost:6379/0"
     # Two DSNs in one message are redacted independently.
-    assert (
-        cli._redact_secrets("redis://:a@b@h1/0 postgresql://u:c@d@h2/db")
-        == "redis://:<redacted>@h1/0 postgresql://u:<redacted>@h2/db"
-    )
+    assert cli._redact_secrets(" ".join(examples)) == " ".join(expected)
 
 
 async def test_apply_verification_mismatch_counts_drift() -> None:
@@ -1565,3 +1574,38 @@ async def test_empty_redis_still_recovers_kea_drift(mocker: Any) -> None:
     ]
     metric.labels.return_value.inc.assert_not_called()
     reconciled.assert_called_once()
+
+
+@pytest.mark.parametrize("sync,interval", [(False, 41), (True, 7)])
+def test_watch_uses_ini_interval_and_family_specific_heartbeat(sync, interval):
+    ini = ConfigParser()
+    ini.read_dict({"dhcp.sync": {"refresh_interval": "41", "sync_interval": "7"}})
+    loop_name = "_sync_kea_configuration_async" if sync else "_refresh_loop_async"
+    with (
+        patch.object(cli, "load_config", return_value=ini),
+        patch.object(cli, "_set_config_path"),
+        patch.object(cli, "_start_metrics_server"),
+        patch.object(cli, "restart_on_config_change"),
+        patch.object(cli, loop_name) as loop,
+        patch.object(cli, "_run_until_sigterm", side_effect=lambda coro, **kwargs: coro.close()),
+    ):
+        if sync:
+            cli.sync_kea_configuration.callback(
+                ini_file="/tmp/config.ini",
+                ip_version=6,
+                refresh_interval=0,
+                heartbeat_file=None,
+                debug=True,
+                watch=True,
+            )
+            loop.assert_called_once_with(6, interval, True, "/tmp/config-sync-v6.heartbeat")
+        else:
+            cli.refresh_kea_configuration.callback(
+                ini_file="/tmp/config.ini",
+                ip_version=6,
+                refresh_interval=0,
+                check=False,
+                debug=True,
+                watch=True,
+            )
+            loop.assert_called_once_with(6, False, interval)
