@@ -2084,7 +2084,7 @@ class AirSimulationManager:
         dhcp_cmd = (
             "sudo KUBECONFIG=/home/nvcm/.kube/config"
             f" kubectl logs -f -l 'app in ({CONFIG_MANAGER_DHCP_DEPLOYMENT},{CONFIG_MANAGER_DHCP6_DEPLOYMENT})'"
-            " --prefix=true --max-log-requests=100"
+            " --prefix=true --max-log-requests=100 --tail=-1"
             f" -c kea -n {CONFIG_MANAGER_NAMESPACE} 2>&1"
             " | grep --line-buffered -E 'DHCP[46]'"
         )
