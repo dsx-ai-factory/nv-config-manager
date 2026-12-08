@@ -40,6 +40,15 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ### Fixed
 
+- Restored the `nautobot_firewall_models` app in the bundled Nautobot image
+  and its enabled apps. 1.4.3 removed the app, which was an incompatible
+  change for a patch release. The image again bundles Firewall Models 2.4.0,
+  the same version as 1.4.2. The 1.4.3 upgrade did not drop firewall tables
+  or content types, so firewall data that was not explicitly deleted becomes
+  available again. If an operator ran
+  `nautobot-server migrate nautobot_firewall_models zero`, the upgrade
+  recreates empty tables; restore those records from the backup taken before
+  cleanup.
 - Config Store schema migrations now run in a `migrate` init container on each
   Config Store API pod, so a new API image never serves against the previous
   schema. The `config-store-db-init` Job, a `post-install,post-upgrade` hook,
