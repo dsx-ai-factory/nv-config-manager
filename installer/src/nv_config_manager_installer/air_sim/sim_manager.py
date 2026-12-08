@@ -39,6 +39,8 @@ from air_sdk.endpoints.user_configs import UserConfig as UserConfigModel
 
 from nv_config_manager_installer.air_sim.constants import (
     AGGRESSIVE_DHCLIENT_CONF,
+    CONFIG_MANAGER_DHCP6_DEPLOYMENT,
+    CONFIG_MANAGER_DHCP6_REFRESH_DEPLOYMENT,
     CONFIG_MANAGER_DHCP_DEPLOYMENT,
     CONFIG_MANAGER_DHCP_REFRESH_DEPLOYMENT,
     CONFIG_MANAGER_HOSTNAME,
@@ -2008,12 +2010,12 @@ class AirSimulationManager:
             "dhcp": (
                 (
                     f"sudo {kube} kubectl logs -n {namespace}"
-                    f" deployment/{CONFIG_MANAGER_DHCP_DEPLOYMENT}"
+                    f" -l 'app in ({CONFIG_MANAGER_DHCP_DEPLOYMENT},{CONFIG_MANAGER_DHCP6_DEPLOYMENT})' --prefix=true"
                     f" -c kea --tail={tail} --since={since} 2>/dev/null"
                 ),
                 (
                     f"sudo {kube} kubectl logs -n {namespace}"
-                    f" deployment/{CONFIG_MANAGER_DHCP_REFRESH_DEPLOYMENT}"
+                    f" -l 'app in ({CONFIG_MANAGER_DHCP_REFRESH_DEPLOYMENT},{CONFIG_MANAGER_DHCP6_REFRESH_DEPLOYMENT})' --prefix=true"
                     f" --tail={tail} --since={since} 2>/dev/null"
                 ),
             ),
@@ -2081,9 +2083,10 @@ class AirSimulationManager:
 
         dhcp_cmd = (
             "sudo KUBECONFIG=/home/nvcm/.kube/config"
-            f" kubectl logs -f deployment/{CONFIG_MANAGER_DHCP_DEPLOYMENT}"
+            f" kubectl logs -f -l 'app in ({CONFIG_MANAGER_DHCP_DEPLOYMENT},{CONFIG_MANAGER_DHCP6_DEPLOYMENT})'"
+            " --prefix=true --max-log-requests=100"
             f" -c kea -n {CONFIG_MANAGER_NAMESPACE} 2>&1"
-            " | grep --line-buffered DHCP4"
+            " | grep --line-buffered -E 'DHCP[46]'"
         )
         ztp_cmd = (
             "sudo KUBECONFIG=/home/nvcm/.kube/config"

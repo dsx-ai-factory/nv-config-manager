@@ -32,6 +32,7 @@ from urllib.parse import unquote, urlsplit
 from nv_config_manager_installer.air_sim.cloud_init import generate_server_cloud_init
 from nv_config_manager_installer.air_sim.constants import (
     AIR_CONTENT_REMOTE_DIR,
+    CONFIG_MANAGER_DHCP6_REFRESH_DEPLOYMENT,
     CONFIG_MANAGER_INSTALL_CONFIG,
     CONFIG_MANAGER_REMOTE_DIR,
     DEFAULT_MOCK_TOPOLOGY_PATH,
@@ -434,6 +435,10 @@ class SimOrchestrator:
         manager.queue_render_all(host, port)
         self._wait_for_provider_configs(manager, host, port, len(cumulus_reset))
         manager.restart_dhcp_refresh(host, port)
+        if cfg.ipv6_enabled:
+            manager.restart_dhcp_refresh(
+                host, port, deployment=CONFIG_MANAGER_DHCP6_REFRESH_DEPLOYMENT
+            )
 
         if not cfg.no_reset_before_dhcp and cumulus_reset:
             manager.reset_cumulus_nodes(simulation_id, cumulus_reset)

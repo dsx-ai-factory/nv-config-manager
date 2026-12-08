@@ -85,6 +85,7 @@ The promotion workflow extracts GitHub release notes from that commit.
   Air templates configure IPv4 and IPv6 BGP neighbors and management routes
   independently, including IPv6-only links. Numbered IPv6 peers skip link-local
   addresses when selecting their transport address.
+  Air refresh restarts and log monitoring cover both DHCP family Deployments.
   Failed post-deploy jobs report their stored traceback in installer logs.
 
 - DHCPv6 startup, DHCP/ZTP listeners, bootstrap Kea endpoints, reconciliation

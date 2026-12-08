@@ -85,6 +85,8 @@ _DHCP_ACTIVITY_KEYWORDS = (
     "DHCP4_PACKET",
     "DHCPSRV_CFGMGR_NEW_SUBNET4",
     "DHCP4_CONFIG_COMPLETE",
+    "DHCP6_",
+    "DHCPSRV_CFGMGR_NEW_SUBNET6",
     "Generating configuration from nautobot data",
     "Validating configuration against KEA API",
     "Persisting configuration to Redis",
@@ -181,7 +183,7 @@ def _clean_dhcp_line(line: str) -> str:
     message = _json_log_message(line)
     if message:
         return message
-    for marker in ("DHCP4", "DHCPSRV"):
+    for marker in ("DHCP4", "DHCP6", "DHCPSRV"):
         idx = line.find(marker)
         if idx >= 0:
             return line[idx:]

@@ -411,6 +411,13 @@ def test_service_log_snapshots_include_dhcp_and_both_ztp_transports(
     assert any(
         sim_manager_module.CONFIG_MANAGER_DHCP_REFRESH_DEPLOYMENT in command for command in commands
     )
+    assert any(
+        sim_manager_module.CONFIG_MANAGER_DHCP6_DEPLOYMENT in command for command in commands
+    )
+    assert any(
+        sim_manager_module.CONFIG_MANAGER_DHCP6_REFRESH_DEPLOYMENT in command
+        for command in commands
+    )
     assert any(" -c http-lb " in command for command in commands)
     assert any(" -c sftp " in command for command in commands)
     assert snapshots["dhcp"] == [

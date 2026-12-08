@@ -585,8 +585,9 @@ def test_derived_orchestrator_replaces_provider_post_deploy_behavior() -> None:
     manager.ensure_temporal_search_attributes.assert_called_once_with("worker.example", 17117)
 
 
-def test_post_deploy_does_not_reset_inventory_only_switches() -> None:
-    cfg = SimConfig()
+@pytest.mark.parametrize("ipv6", [False, True])
+def test_post_deploy_does_not_reset_inventory_only_switches(ipv6: bool) -> None:
+    cfg = SimConfig(ipv6_enabled=ipv6)
     orchestrator = SimOrchestrator(cfg, _Callback())
     manager = Mock(spec=AirSimulationManager)
     builder = SimpleNamespace(
@@ -612,3 +613,9 @@ def test_post_deploy_does_not_reset_inventory_only_switches() -> None:
     manager.wait_for_intended_configs.assert_called_once_with(
         "worker.example", 17117, expected_total=1
     )
+    calls = manager.restart_dhcp_refresh.call_args_list
+    assert len(calls) == (2 if ipv6 else 1)
+    assert calls[0].args == ("worker.example", 17117)
+    assert calls[0].kwargs == {}
+    if ipv6:
+        assert calls[1].kwargs == {"deployment": "nv-config-manager-dhcp-v6-refresh"}
