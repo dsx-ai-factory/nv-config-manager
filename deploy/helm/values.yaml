@@ -2027,6 +2027,28 @@ temporal:
         memory: 512Mi
     nodeSelector: null
     affinity: null
+    # Container probes on GET /healthcheck:9000. Each entry takes the same keys
+    # as networkDhcp.probes: enabled, any Kubernetes probe field (null drops a
+    # default), or a httpGet / tcpSocket / exec / grpc handler override.
+    # Startup allows 150s (30 x 5s) before kubelet restarts a container that
+    # never answers; liveness only starts once startup has succeeded.
+    probes:
+      liveness:
+        enabled: true
+        initialDelaySeconds: 30
+        periodSeconds: 30
+        timeoutSeconds: 5
+        failureThreshold: 3
+      readiness:
+        enabled: true
+        periodSeconds: 10
+        timeoutSeconds: 5
+        failureThreshold: 3
+      startup:
+        enabled: true
+        periodSeconds: 5
+        timeoutSeconds: 5
+        failureThreshold: 30
   # NVIDIA Config Manager Temporal Worker
   configManagerWorker:
     # Optional resource name controls for migrations. By default the worker

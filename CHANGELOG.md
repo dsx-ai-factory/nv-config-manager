@@ -20,6 +20,11 @@ The promotion workflow extracts GitHub release notes from that commit.
   The installation guide includes suggested budgets and links the proxy
   requirements for SPIRE-backed Kata workloads. Runtime installation and
   operator-managed dependencies are configured separately.
+- The Temporal API container now has readiness and startup probes on
+  `GET /healthcheck:9000`, so new pods receive traffic only once they answer
+  and a slow start no longer races the liveness probe. All three probes are
+  configurable through `temporal.api.probes`; the liveness defaults are
+  unchanged.
 
 ### Changed
 

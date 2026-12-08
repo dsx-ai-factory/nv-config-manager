@@ -1,0 +1,120 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+"""Helm rendering tests for the Temporal API container probes.
+
+The probes are rendered by the ``nv-config-manager.probe`` helper from the
+``GET /healthcheck:9000`` handler plus ``temporal.api.probes``. Liveness keeps
+the timings the chart used to hardcode; readiness and startup are on by default.
+Helper semantics (merge, replace, ``null``) are covered by ``test_dhcp_probes.py``.
+"""
+
+from __future__ import annotations
+
+import io
+import shutil
+import subprocess
+from pathlib import Path
+from typing import Any
+
+import pytest
+from ruamel.yaml import YAML
+
+_CHART_DIR = Path(__file__).resolve().parents[3] / "deploy" / "helm"
+_TEMPORAL_API = "test-nv-config-manager-temporal-api"
+_HEALTHCHECK = {"path": "/healthcheck", "port": 9000}
+
+
+def _render(*set_args: str) -> list[dict[str, Any]]:
+    """Render the Temporal template with values-ci.yaml, or skip if unrenderable."""
+    if shutil.which("helm") is None:
+        pytest.skip("helm binary not available")
+    if not (_CHART_DIR / "charts").is_dir():
+        pytest.skip("helm chart dependencies not vendored (run `helm dependency build`)")
+
+    command = [
+        "helm",
+        "template",
+        "test",
+        str(_CHART_DIR),
+        "--values",
+        str(_CHART_DIR / "values-ci.yaml"),
+        "--show-only",
+        "templates/temporal.yaml",
+    ]
+    for set_arg in set_args:
+        command += ["--set", set_arg]
+    result = subprocess.run(command, capture_output=True, text=True, check=False)
+    if result.returncode != 0:
+        pytest.fail(f"helm template failed:\n{result.stderr.strip()}")
+    yaml = YAML(typ="safe", pure=True)
+    return [doc for doc in yaml.load_all(io.StringIO(result.stdout)) if isinstance(doc, dict)]
+
+
+def _probe(docs: list[dict[str, Any]], kind: str) -> Any:
+    """Return the rendered ``<kind>Probe`` of the Temporal API container, or None."""
+    for doc in docs:
+        if doc.get("kind") == "Deployment" and doc["metadata"]["name"] == _TEMPORAL_API:
+            container = next(
+                c for c in doc["spec"]["template"]["spec"]["containers"] if c["name"] == "api"
+            )
+            return container.get(f"{kind}Probe")
+    raise AssertionError(f"{_TEMPORAL_API} Deployment not rendered")
+
+
+def test_default_liveness_matches_previous_hardcoded_probe() -> None:
+    assert _probe(_render(), "liveness") == {
+        "httpGet": _HEALTHCHECK,
+        "initialDelaySeconds": 30,
+        "periodSeconds": 30,
+        "timeoutSeconds": 5,
+        "failureThreshold": 3,
+    }
+
+
+def test_default_readiness_probes_the_healthcheck() -> None:
+    assert _probe(_render(), "readiness") == {
+        "httpGet": _HEALTHCHECK,
+        "periodSeconds": 10,
+        "timeoutSeconds": 5,
+        "failureThreshold": 3,
+    }
+
+
+def test_default_startup_allows_the_previous_restart_window() -> None:
+    """Startup must allow at least the ~120s the old liveness gave before a restart."""
+    startup = _probe(_render(), "startup")
+    assert startup == {
+        "httpGet": _HEALTHCHECK,
+        "periodSeconds": 5,
+        "timeoutSeconds": 5,
+        "failureThreshold": 30,
+    }
+    assert startup["periodSeconds"] * startup["failureThreshold"] >= 120
+
+
+def test_timing_override_keeps_the_default_handler() -> None:
+    docs = _render("temporal.api.probes.readiness.failureThreshold=6")
+    readiness = _probe(docs, "readiness")
+    assert readiness["failureThreshold"] == 6
+    assert readiness["httpGet"] == _HEALTHCHECK
+    assert _probe(docs, "liveness")["failureThreshold"] == 3
+
+
+@pytest.mark.parametrize("kind", ["liveness", "readiness", "startup"])
+def test_enabled_false_omits_only_that_probe(kind: str) -> None:
+    docs = _render(f"temporal.api.probes.{kind}.enabled=false")
+    assert _probe(docs, kind) is None
+    others = {"liveness", "readiness", "startup"} - {kind}
+    assert all(_probe(docs, other) is not None for other in others)
