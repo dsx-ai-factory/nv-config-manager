@@ -550,10 +550,10 @@ nv-config-manager.ini body (consul-template): must stay in sync with vault-secre
           [dhcp.sync]
           refresh_interval = 300
           sync_interval = 10
-          redis_timeout = 10
-          kea_timeout = 15
-          startup_apply_attempts = 30
-          heartbeat_max_age = 90
+          redis_timeout = {{ $root.Values.networkDhcp.sync.redisTimeout }}
+          kea_timeout = {{ $root.Values.networkDhcp.sync.keaTimeout }}
+          startup_apply_attempts = {{ $root.Values.networkDhcp.sync.startupApplyAttempts }}
+          heartbeat_max_age = {{ $root.Values.networkDhcp.sync.heartbeatMaxAge }}
           heartbeat_file_v4 = /tmp/config-sync-v4.heartbeat
           heartbeat_file_v6 = /tmp/config-sync-v6.heartbeat
           expected_hash_file_v4 = /tmp/nv-config-manager-dhcp-state/expected-config-hash-v4

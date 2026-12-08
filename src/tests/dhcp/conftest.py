@@ -12,8 +12,9 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""DHCP test configuration - INI mocking handled by top-level conftest.py."""
+"""DHCP test configuration and isolation of verified-hash state."""
 
+from configparser import ConfigParser
 from pathlib import Path
 
 import pytest
@@ -27,6 +28,7 @@ def isolate_expected_config_hash_file(
     tmp_path: Path,
 ) -> None:
     """Keep each DHCP test's readiness state in its own temporary directory."""
+    monkeypatch.setattr(config_hash, "load_config", ConfigParser)
     monkeypatch.delenv("CONFIG_SYNC_EXPECTED_HASH_FILE", raising=False)
     monkeypatch.setattr(
         config_hash, "EXPECTED_CONFIG_HASH_FILE", str(tmp_path / "expected-config-hash-v4")

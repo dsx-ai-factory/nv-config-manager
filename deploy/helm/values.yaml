@@ -1655,6 +1655,14 @@ networkZtp:
 # =============================================================================
 networkDhcp:
   enabled: true
+  # Rendered into [dhcp.sync] in every INI provider. Keep overrides in your
+  # Helm values so upgrades preserve them; legacy CONFIG_SYNC_* env inputs
+  # apply only when the corresponding INI option is absent.
+  sync:
+    redisTimeout: 10
+    keaTimeout: 15
+    startupApplyAttempts: 30
+    heartbeatMaxAge: 90
   # Gateway routing - subdomain based
   gateway:
     # Hostname: dhcp.<baseHostname> (OIDC+JWT, browser access)

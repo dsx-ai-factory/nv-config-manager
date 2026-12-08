@@ -234,6 +234,32 @@ def test_runtime_configuration_is_rendered_into_every_ini_provider(method, templ
     assert "heartbeat_file_v4 = /tmp/config-sync-v4.heartbeat" in rendered
 
 
+@pytest.mark.parametrize(
+    "method,template",
+    [
+        ("eso", "templates/vault-secrets.yaml"),
+        ("kubernetes", "templates/kubernetes-secrets.yaml"),
+        ("vault-agent", "templates/vault-agent-configmap.yaml"),
+    ],
+)
+@pytest.mark.parametrize("custom", [False, True])
+def test_sync_settings_survive_chart_rendering_in_every_ini_provider(method, template, custom):
+    settings = (
+        ("redisTimeout", "redis_timeout", 10, 60),
+        ("keaTimeout", "kea_timeout", 15, 45),
+        ("startupApplyAttempts", "startup_apply_attempts", 30, 120),
+        ("heartbeatMaxAge", "heartbeat_max_age", 90, 180),
+    )
+    overrides = (
+        [f"networkDhcp.sync.{key}={value}" for key, _, _, value in settings] if custom else []
+    )
+    rendered = _render(f"secrets.method={method}", *overrides, template=template)
+    for _, ini_key, default, value in settings:
+        assert re.search(
+            rf"^\s*{ini_key} = {value if custom else default}\s*$", rendered, re.MULTILINE
+        )
+
+
 def test_kea_threading_defaults_match_historical_kea_config() -> None:
     """Default values keep Kea's auto-detected pool and 64-packet queue."""
     settings = _kea_threading()
