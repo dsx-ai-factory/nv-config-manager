@@ -15,10 +15,13 @@
 """Alembic environment configuration."""
 
 import asyncio
+import logging
 from logging.config import fileConfig
 
 from alembic import context
-from sqlalchemy import pool
+from alembic.script import ScriptDirectory
+from alembic.util import CommandError
+from sqlalchemy import pool, text
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import create_async_engine
 
@@ -43,6 +46,19 @@ target_metadata = Base.metadata
 # can be acquired:
 # my_important_option = config.get_main_option("my_important_option")
 # ... etc.
+
+# Every config-store API replica runs `alembic upgrade head` before it starts.
+# The lock makes concurrent runners wait, so only the first applies revisions
+# and the rest see the schema already at head.
+MIGRATION_LOCK_ID = 0x6E76636D  # "nvcm"
+
+logger = logging.getLogger("alembic.env")
+
+
+def unknown_revisions() -> list[str]:
+    """Return the database revisions that this image's migration files do not have."""
+    known = {revision.revision for revision in ScriptDirectory.from_config(config).walk_revisions()}
+    return [head for head in context.get_context().get_current_heads() if head not in known]
 
 
 def run_migrations_offline() -> None:
@@ -72,6 +88,29 @@ def do_run_migrations(connection: Connection) -> None:
     context.configure(connection=connection, target_metadata=target_metadata)
 
     with context.begin_transaction():
+        if connection.dialect.name == "postgresql":
+            connection.execute(
+                text("SELECT pg_advisory_xact_lock(:lock_id)"), {"lock_id": MIGRATION_LOCK_ID}
+            )
+        # A revision this image does not have may be newer (a rollback) or from
+        # another release line; the image cannot tell which, so it refuses to
+        # start. `-x allow_newer_schema=true` is the operator saying this release
+        # can read that schema: the schema is then left unchanged.
+        unknown = ", ".join(unknown_revisions())
+        if unknown:
+            if context.get_x_argument(as_dictionary=True).get("allow_newer_schema") != "true":
+                raise CommandError(
+                    f"Database is at revision {unknown}, which this image does not have. "
+                    "If this is a rollback, downgrade the schema with the release that "
+                    "applied it. To start against a schema this release is known to read, "
+                    "pass -x allow_newer_schema=true (chart: configStore.api.allowNewerSchema)."
+                )
+            logger.warning(
+                "Database is at revision %s, which this image does not have; "
+                "leaving the schema unchanged",
+                unknown,
+            )
+            return
         context.run_migrations()
 
 
