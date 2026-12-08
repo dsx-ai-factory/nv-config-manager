@@ -1,0 +1,98 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+"""Helm rendering tests for the health-check echo container probes.
+
+The probes are rendered by the ``nv-config-manager.probe`` helper from the
+``GET /:8080`` handler plus ``gateway.healthChecks.probes``. http-echo answers
+``OK`` on every path. Helper semantics (merge, replace, ``null``) are covered by
+``test_dhcp_probes.py``.
+"""
+
+from __future__ import annotations
+
+import io
+import shutil
+import subprocess
+from pathlib import Path
+from typing import Any
+
+import pytest
+from ruamel.yaml import YAML
+
+_CHART_DIR = Path(__file__).resolve().parents[3] / "deploy" / "helm"
+_ECHO = {"path": "/", "port": 8080}
+
+
+def _render(*set_args: str) -> list[dict[str, Any]]:
+    """Render the health-check template with values-ci.yaml, or skip if unrenderable."""
+    if shutil.which("helm") is None:
+        pytest.skip("helm binary not available")
+    if not (_CHART_DIR / "charts").is_dir():
+        pytest.skip("helm chart dependencies not vendored (run `helm dependency build`)")
+
+    command = [
+        "helm",
+        "template",
+        "test",
+        str(_CHART_DIR),
+        "--values",
+        str(_CHART_DIR / "values-ci.yaml"),
+        "--show-only",
+        "templates/health-check-service.yaml",
+    ]
+    for set_arg in set_args:
+        command += ["--set", set_arg]
+    result = subprocess.run(command, capture_output=True, text=True, check=False)
+    if result.returncode != 0:
+        pytest.fail(f"helm template failed:\n{result.stderr.strip()}")
+    yaml = YAML(typ="safe", pure=True)
+    return [doc for doc in yaml.load_all(io.StringIO(result.stdout)) if isinstance(doc, dict)]
+
+
+def _probe(docs: list[dict[str, Any]], kind: str) -> Any:
+    """Return the rendered ``<kind>Probe`` of the health-check container, or None."""
+    for doc in docs:
+        if doc.get("kind") == "Deployment" and doc["metadata"]["name"] == "health-check":
+            container = doc["spec"]["template"]["spec"]["containers"][0]
+            return container.get(f"{kind}Probe")
+    raise AssertionError("health-check Deployment not rendered")
+
+
+@pytest.mark.parametrize(
+    ("kind", "expected"),
+    [
+        ("liveness", {"periodSeconds": 10, "timeoutSeconds": 3, "failureThreshold": 3}),
+        ("readiness", {"periodSeconds": 5, "timeoutSeconds": 3, "failureThreshold": 3}),
+        ("startup", {"periodSeconds": 2, "timeoutSeconds": 3, "failureThreshold": 15}),
+    ],
+)
+def test_default_probes_hit_the_echo_listener(kind: str, expected: dict[str, Any]) -> None:
+    assert _probe(_render(), kind) == {"httpGet": _ECHO, **expected}
+
+
+def test_timing_override_keeps_the_default_handler() -> None:
+    docs = _render("gateway.healthChecks.probes.liveness.failureThreshold=6")
+    liveness = _probe(docs, "liveness")
+    assert liveness["failureThreshold"] == 6
+    assert liveness["httpGet"] == _ECHO
+    assert _probe(docs, "readiness")["failureThreshold"] == 3
+
+
+@pytest.mark.parametrize("kind", ["liveness", "readiness", "startup"])
+def test_enabled_false_omits_only_that_probe(kind: str) -> None:
+    docs = _render(f"gateway.healthChecks.probes.{kind}.enabled=false")
+    assert _probe(docs, kind) is None
+    others = {"liveness", "readiness", "startup"} - {kind}
+    assert all(_probe(docs, other) is not None for other in others)

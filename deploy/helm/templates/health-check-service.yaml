@@ -52,6 +52,9 @@ spec:
         ports:
         - containerPort: 8080
           name: http
+        {{- include "nv-config-manager.probe" (dict "kind" "liveness" "indent" 8 "probes" .Values.gateway.healthChecks.probes "handler" (dict "httpGet" (dict "path" "/" "port" 8080))) }}
+        {{- include "nv-config-manager.probe" (dict "kind" "readiness" "indent" 8 "probes" .Values.gateway.healthChecks.probes "handler" (dict "httpGet" (dict "path" "/" "port" 8080))) }}
+        {{- include "nv-config-manager.probe" (dict "kind" "startup" "indent" 8 "probes" .Values.gateway.healthChecks.probes "handler" (dict "httpGet" (dict "path" "/" "port" 8080))) }}
         resources:
           {{- include "nv-config-manager.globalResources" (dict "root" $ "key" "healthCheckResources") | nindent 10 }}
 {{- end }}

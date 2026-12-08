@@ -20,6 +20,10 @@ The promotion workflow extracts GitHub release notes from that commit.
   The installation guide includes suggested budgets and links the proxy
   requirements for SPIRE-backed Kata workloads. Runtime installation and
   operator-managed dependencies are configured separately.
+- The `health-check` echo container now has liveness, readiness, and startup
+  probes on `GET /:8080`, so a wedged echo pod is restarted and the gateway
+  health routes only reach a pod that answers. The probes are configurable
+  through `gateway.healthChecks.probes`.
 
 ### Changed
 

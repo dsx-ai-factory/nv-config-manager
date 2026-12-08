@@ -1035,6 +1035,26 @@ gateway:
       - /readyz
       - /ping
       - /healthcheck
+    # Container probes on GET /:8080 (http-echo answers "OK" on every path).
+    # Each entry takes the same keys as networkDhcp.probes: enabled, any
+    # Kubernetes probe field (null drops a default), or a httpGet / tcpSocket /
+    # exec / grpc handler override.
+    probes:
+      liveness:
+        enabled: true
+        periodSeconds: 10
+        timeoutSeconds: 3
+        failureThreshold: 3
+      readiness:
+        enabled: true
+        periodSeconds: 5
+        timeoutSeconds: 3
+        failureThreshold: 3
+      startup:
+        enabled: true
+        periodSeconds: 2
+        timeoutSeconds: 3
+        failureThreshold: 15
   # ---------------------------------------------------------------------------
   # Auth Bypass Configuration (per-service path-based auth bypass)
   # ---------------------------------------------------------------------------
