@@ -14,16 +14,36 @@
 # limitations under the License.
 """Scale fixtures must cooperate with the real DHCP reconciliation loop."""
 
+import importlib.util
+import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
+from pathlib import Path
+from types import ModuleType
 from typing import Any, Never
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 import requests
 
-from tests.integration import test_dhcp as scale
-from tests.integration.dcim_adapter import NautobotIntegrationAdapter
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def _load_module(name: str, path: Path) -> ModuleType:
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+# Load only the standalone test helpers; CI tooling needs neither application
+# fixtures nor an installed/importable "tests" package or a custom PYTHONPATH.
+adapter_module = _load_module(
+    "nvcm_scale_fixture_adapter", ROOT / "src/tests/integration/dcim_adapter.py"
+)
+with patch.dict(sys.modules, {"tests.integration.dcim_adapter": adapter_module}):
+    scale = _load_module("nvcm_scale_fixture", ROOT / "src/tests/integration/test_dhcp.py")
+NautobotIntegrationAdapter = adapter_module.NautobotIntegrationAdapter
 
 
 @pytest.mark.parametrize("fail", [False, True])
