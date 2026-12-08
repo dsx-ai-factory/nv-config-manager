@@ -31,6 +31,12 @@ tags: ["deployment", "dhcp", "provisioning", "networking"]
 
 ### Changed
 
+- External load-balancer health-check source CIDRs can be admitted separately
+  with `networkPolicy.loadBalancerHealthCheckPrefixes.dhcp` and `.ztp`, limited
+  to their health ports. NLB deployments with NetworkPolicy must configure
+  these sources as well as device prefixes. The SFTP function and CLI both
+  default to port 2222.
+
 - DHCPv6 bootstrap and sync reject an interface that does not own the supplied
   pod IPv6 address. Installer cache refresh names now follow chart naming for
   custom releases as well as the default release.

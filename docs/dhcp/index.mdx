@@ -212,6 +212,24 @@ DHCP or 8000 for ZTP. See the
 [controller annotation reference](https://kubernetes-sigs.github.io/aws-load-balancer-controller/latest/guide/service/annotations/)
 and [AWS EKS NLB guide](https://docs.aws.amazon.com/eks/latest/userguide/network-load-balancing.html).
 
+With `networkPolicy.enabled`, also admit the NLB health-check source addresses;
+device `allowedPrefixes` alone do not cover them. Set
+`networkPolicy.loadBalancerHealthCheckPrefixes.dhcp` and `.ztp` to the relevant
+private IPv4/IPv6 CIDRs of the NLB subnets. For example:
+
+```yaml
+networkPolicy:
+  loadBalancerHealthCheckPrefixes:
+    dhcp: ["10.0.10.0/24", "2001:db8:10::/64"]
+    ztp: ["10.0.20.0/24", "2001:db8:20::/64"]
+```
+
+Replace these examples with the health-check source CIDRs used by your NLBs.
+These rules admit only the target health ports (DHCP TCP 9090 and ZTP TCP 8000),
+without adding device UDP or SFTP access. They do not widen Service source
+ranges. Allowing a controller namespace does not admit traffic originating
+outside Kubernetes. See [AWS NLB health-check troubleshooting](https://docs.aws.amazon.com/elasticloadbalancing/latest/network/load-balancer-troubleshooting.html#target-not-in-service).
+
 The IPv6 DHCP Service additionally emits
 `aws-load-balancer-enable-prefix-for-ipv6-source-nat: "on"`, required for UDP.
 Prefixes are automatically allocated. To select them explicitly, set

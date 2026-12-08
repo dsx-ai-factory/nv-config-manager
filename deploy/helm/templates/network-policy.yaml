@@ -184,6 +184,10 @@ as the LoadBalancer Services. Keep DHCPv4 and DHCPv6 source/port rules separate.
 {{- end }}
 {{- end }}
 {{- end }}
+{{- $healthPrefixes := index ($.Values.networkPolicy.loadBalancerHealthCheckPrefixes | default dict) $component | default list }}
+{{- if $healthPrefixes }}
+{{- $rules = append $rules (dict "prefixes" $healthPrefixes "healthOnly" true) }}
+{{- end }}
 {{- if $rules }}
 ---
 apiVersion: networking.k8s.io/v1
@@ -215,17 +219,21 @@ spec:
         {{- end }}
       ports:
         {{- if eq $component "dhcp" }}
+        {{- if not $rule.healthOnly }}
         - protocol: UDP
           port: {{ ternary 547 67 $rule.six }}
+        {{- end }}
         - protocol: TCP
           port: 9090
         {{- else }}
         - protocol: TCP
           port: 8000
+        {{- if not $rule.healthOnly }}
         - protocol: TCP
           port: 9000
         - protocol: TCP
           port: 2222
+        {{- end }}
         {{- end }}
     {{- end }}
 {{- end }}

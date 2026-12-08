@@ -2588,10 +2588,16 @@ networkPolicy:
   allowFromGatewayNamespace: true
   gatewayNamespace: envoy-gateway-system
   # Allow ingress from LoadBalancer provider namespace
-  # Set to true if using MetalLB, Cilium LB, or AWS NLB
-  # Namespace defaults: metallb-system (MetalLB), kube-system (Cilium/NLB)
+  # Covers traffic from controller pods, not external load-balancer health checks.
+  # Namespace defaults: metallb-system (MetalLB), kube-system (Cilium)
   allowFromLBNamespace: false
   lbNamespace: metallb-system
+  # External LB health-check sources are distinct from device source ranges.
+  # For AWS NLB, supply the private IPv4/IPv6 CIDRs of its subnets as applicable.
+  # Only TCP 9090 (DHCP) / 8000 (ZTP) is admitted, never DHCP or SFTP traffic.
+  loadBalancerHealthCheckPrefixes:
+    dhcp: []
+    ztp: []
   # Additional namespaces to allow ingress from
   # Useful for: cnpg-system (CNPG operator needs HTTP to instance status port 8000),
   # monitoring (prometheus), logging, or other platform services

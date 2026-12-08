@@ -793,7 +793,7 @@ def _join_sessions(sessions: list[threading.Thread], timeout: float) -> None:
             thread.join(timeout=max(0.0, deadline - time.monotonic()))
 
 
-def start_server(host: str = "0.0.0.0", port: int = 8222, level: str = "INFO") -> None:  # nosec: B104
+def start_server(host: str = "0.0.0.0", port: int = 2222, level: str = "INFO") -> None:  # nosec: B104
     """Start the SFTP server and listen for incoming connections."""
     # Set up signal handlers for graceful shutdown
     signal.signal(signal.SIGTERM, signal_handler)

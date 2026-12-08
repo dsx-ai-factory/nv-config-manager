@@ -841,6 +841,29 @@ def test_ipv6_nlb_dns_requires_verified_alias_support(component, v6key):
     assert "ExternalDNS >=0.22.0" in result.stderr
 
 
+@pytest.mark.parametrize("component,port", [("dhcp", 9090), ("ztp", 8000)])
+@pytest.mark.parametrize("device_rules", [False, True])
+def test_external_health_checks_only_admit_health_port(component, port, device_rules):
+    settings = [
+        "networkPolicy.enabled=true",
+        f"networkPolicy.loadBalancerHealthCheckPrefixes.{component}={{10.0.10.0/24,2001:db8:10::/64}}",
+    ]
+    if device_rules:
+        key = "networkDhcp" if component == "dhcp" else "networkZtp"
+        settings.append(f"{key}.ingress.nlb.allowedPrefixes={{192.0.2.0/24}}")
+    docs = _load_docs(_render(*settings, template="templates/network-policy.yaml"))
+    policy = next(
+        d for d in docs if d.get("metadata", {}).get("name") == f"{component}-loadbalancer-access"
+    )
+    rules = policy["spec"]["ingress"]
+    health = next(r for r in rules if r["from"][0]["ipBlock"]["cidr"] == "10.0.10.0/24")
+    assert {p["ipBlock"]["cidr"] for p in health["from"]} == {"10.0.10.0/24", "2001:db8:10::/64"}
+    assert health["ports"] == [{"protocol": "TCP", "port": port}]
+    assert len(rules) == (2 if device_rules else 1)
+    if device_rules:
+        assert rules[0]["from"] == [{"ipBlock": {"cidr": "192.0.2.0/24"}}]
+
+
 @pytest.mark.parametrize("value", ["true", "false"])
 def test_nlb_backend_security_rule_management_is_explicit(value):
     service = _services(
