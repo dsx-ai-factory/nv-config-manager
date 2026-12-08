@@ -185,7 +185,7 @@ test("filters tenants by contiguous text and ranks an exact match first", async 
   await expect(
     tenantDialog.getByText("Engineering Cloud", { exact: true })
   ).toBeHidden();
-  await expect(tenantDialog.locator("[cmdk-item]:visible")).toHaveCount(3);
+  await expect(tenantDialog.getByRole("option")).toHaveCount(3);
 
   await tenantSearch.press("Enter");
   await expect(selected(page, "NGC")).toBeVisible();

@@ -140,9 +140,6 @@ The following npm packages are dependencies of the NVIDIA Config Manager UI. See
 | @radix-ui/react-label | MIT | https://github.com/radix-ui/primitives |
 | @radix-ui/react-navigation-menu | MIT | https://github.com/radix-ui/primitives |
 | @radix-ui/react-popover | MIT | https://github.com/radix-ui/primitives |
-| @radix-ui/react-radio-group | MIT | https://github.com/radix-ui/primitives |
-| @radix-ui/react-scroll-area | MIT | https://github.com/radix-ui/primitives |
-| @radix-ui/react-select | MIT | https://github.com/radix-ui/primitives |
 | @radix-ui/react-slot | MIT | https://github.com/radix-ui/primitives |
 | @radix-ui/react-switch | MIT | https://github.com/radix-ui/primitives |
 | @radix-ui/react-tabs | MIT | https://github.com/radix-ui/primitives |
@@ -158,7 +155,6 @@ The following npm packages are dependencies of the NVIDIA Config Manager UI. See
 | ajv-formats | MIT | https://github.com/ajv-validator/ajv-formats |
 | class-variance-authority | Apache-2.0 | https://github.com/joe-bell/cva |
 | clsx | MIT | https://github.com/lukeed/clsx |
-| cmdk | MIT | https://github.com/pacocoursey/cmdk |
 | date-fns | MIT | https://github.com/date-fns/date-fns |
 | jszip | MIT/GPL-3.0 | https://github.com/Stuk/jszip |
 | lucide-react | ISC | https://github.com/lucide-icons/lucide |

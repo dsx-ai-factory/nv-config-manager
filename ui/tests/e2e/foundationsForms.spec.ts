@@ -7,16 +7,21 @@ import { test } from "./shared/utils";
 import { mockServerCatalogAndUser, SERVER_WORKFLOW_FORMS } from "./shared/apiMocks";
 import type { WorkflowFormResponse } from "@/types/workflow-catalog.types";
 
-test("keeps nameless variant radios keyboard-selectable without submitting the form", async ({ page }) => {
+for (const theme of ["light", "dark"] as const) {
+test(`keeps labelled native variant radios keyboard-selectable in ${theme} mode without submitting`, async ({ page }) => {
+  await page.addInitScript((value) => localStorage.setItem("theme", value), theme);
   const posts: string[] = [];
   page.on("request", (request) => { if (request.method() === "POST") posts.push(request.url()); });
   await mockServerCatalogAndUser(page, ["executor"]);
   await page.goto("/workflows/new/ib-pkey-member-add");
-  const radios = page.getByRole("radio");
+  await expect(page.locator("html")).toHaveClass(new RegExp(`nv-${theme}`));
+  const group = page.getByRole("radiogroup", { name: "Input method", exact: true });
+  const radios = group.getByRole("radio");
   await expect(radios).toHaveCount(2);
+  await expect(radios.first()).toHaveAttribute("type", "radio");
+  expect(await radios.first().evaluate((element) => element.tagName)).toBe("INPUT");
   await radios.first().focus();
   await expect(radios.first()).toBeChecked();
-  // Radix defers roving focus; release only after its focus-driven selection.
   await page.keyboard.down("ArrowRight");
   try {
     await expect(radios.nth(1)).toBeFocused();
@@ -25,7 +30,6 @@ test("keeps nameless variant radios keyboard-selectable without submitting the f
     await page.keyboard.up("ArrowRight");
   }
   await expect(page.getByLabel("GUID 1", { exact: true })).toBeVisible();
-  expect(await radios.evaluateAll((elements) => elements.filter((element) => element.getAttribute("tabindex") === "0").length)).toBe(1);
   await page.keyboard.down("ArrowRight");
   try {
     await expect(radios.first()).toBeFocused();
@@ -33,12 +37,18 @@ test("keeps nameless variant radios keyboard-selectable without submitting the f
   } finally {
     await page.keyboard.up("ArrowRight");
   }
+  await page.keyboard.press("Tab");
+  await expect(page.getByLabel("Device 1", { exact: true })).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(radios.first()).toBeFocused();
+  await page.keyboard.press("Space");
   await page.keyboard.press("Enter");
   await expect(radios.first()).toBeChecked();
   expect(posts).toEqual([]);
   await page.getByText("By GUIDs", { exact: true }).click();
   await expect(radios.nth(1)).toBeChecked();
 });
+}
 
 test("keeps checkbox Space activation and Enter suppression", async ({ page }) => {
   const posts: string[] = [];

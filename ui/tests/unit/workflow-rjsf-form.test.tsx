@@ -394,7 +394,7 @@ describe("initial state and RJSF agreement", () => {
     expect(devicePicker.getAttribute("role")).toBe("combobox");
     expect(devicePicker.getAttribute("aria-label")).toMatch(/^Device:/);
     expect(devicePicker.getAttribute("aria-required")).toBe("true");
-    expect(devicePicker.getAttribute("aria-haspopup")).toBe("dialog");
+    expect(devicePicker.getAttribute("aria-haspopup")).toBe("listbox");
     expect(labels("Device")[0].textContent).toBe("Device");
     expect(devicePicker.getAttribute("aria-describedby")).not.toContain(
       `${devicePicker.id}__label`
@@ -409,7 +409,7 @@ describe("initial state and RJSF agreement", () => {
       const controlled = document.getElementById(
         sitePicker.getAttribute("aria-controls") ?? ""
       );
-      expect(controlled?.getAttribute("role")).toBe("dialog");
+      expect(controlled?.getAttribute("role")).toBe("listbox");
     });
   });
 
@@ -1114,6 +1114,68 @@ describe("submission errors", () => {
 });
 
 describe("variant rows", () => {
+  it("labels native mode radios and keeps per-mode drafts out of the inactive payload", async () => {
+    await renderForm(WORKFLOW_FORM_FIXTURES.IBPKeyMemberAddWorkflow);
+    const group = screen.getByRole("radiogroup", { name: "Input method" });
+    const interfaces = screen.getByRole("radio", { name: "By Interfaces" }) as HTMLInputElement;
+    const guids = screen.getByRole("radio", { name: "By GUIDs" }) as HTMLInputElement;
+    expect(group.getAttribute("aria-labelledby")).toBe(labels("Input method")[0].id);
+    expect(interfaces.tagName).toBe("INPUT");
+    expect(interfaces.type).toBe("radio");
+    expect(interfaces.name).toBeTruthy();
+    expect(interfaces.name).toBe(guids.name);
+    expect(interfaces.checked).toBe(true);
+    expect(guids.checked).toBe(false);
+    expect(interfaces.required || guids.required).toBe(false);
+
+    fireEvent.change(screen.getByRole("textbox", { name: "UFM Host" }), { target: { value: "ufm-1.lab" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "PKey" }), { target: { value: "0x8001" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Device 1" }), { target: { value: "hca01" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Interface 1" }), { target: { value: "mlx5_0" } });
+    const membership = () => screen.getByRole("combobox", { name: "Membership Type for row 1" });
+    fireEvent.keyDown(membership(), { key: "l" });
+    expect(membership().textContent).toBe("limited");
+    fireEvent.click(guids);
+    fireEvent.change(screen.getByRole("textbox", { name: "GUID 1" }), { target: { value: "0x0011223344556677" } });
+    fireEvent.keyDown(membership(), { key: "f" });
+    fireEvent.click(interfaces);
+    expect((screen.getByRole("textbox", { name: "Device 1" }) as HTMLInputElement).value).toBe("hca01");
+    expect(membership().textContent).toBe("limited");
+    fireEvent.click(guids);
+    expect((screen.getByRole("textbox", { name: "GUID 1" }) as HTMLInputElement).value).toBe("0x0011223344556677");
+    expect(membership().textContent).toBe("full");
+    fireEvent.click(screen.getByRole("button", { name: "Add Members" }));
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0].body).toEqual({ host: "ufm-1.lab", pkey: "0x8001", guids: ["0x0011223344556677"], guid_memberships: ["full"] });
+  });
+
+  it.each(["ui:disabled", "ui:readonly"])("locks native variant controls for %s", async (setting) => {
+    const form = structuredClone(WORKFLOW_FORM_FIXTURES.IBPKeyMemberAddWorkflow);
+    form.ui_schema.interfaces = { ...(form.ui_schema.interfaces as object), [setting]: true };
+    await renderForm(form);
+    const interfaces = screen.getByRole("radio", { name: "By Interfaces" }) as HTMLInputElement;
+    const guids = screen.getByRole("radio", { name: "By GUIDs" }) as HTMLInputElement;
+    expect(interfaces.disabled && guids.disabled).toBe(true);
+    expect((screen.getByRole("combobox", { name: "Membership Type for row 1" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(guids);
+    expect(interfaces.checked).toBe(true);
+    expect(guids.checked).toBe(false);
+    expect(screen.queryByRole("textbox", { name: "GUID 1" })).toBeNull();
+  });
+
+  it("leaves missing native row selections to schema validation", async () => {
+    await renderForm(WORKFLOW_FORM_FIXTURES.IBPKeyMemberAddWorkflow);
+    fireEvent.change(screen.getByRole("textbox", { name: "Device 1" }), { target: { value: "hca01" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Interface 1" }), { target: { value: "mlx5_0" } });
+    const membership = screen.getByRole("combobox", { name: "Membership Type for row 1" });
+    expect(membership.hasAttribute("required")).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Add Members" }));
+    await waitFor(() => expect(membership.getAttribute("aria-invalid")).toBe("true"));
+    expect(await screen.findByText("Membership Type is required in row 1.")).toBeTruthy();
+    expect(membership.getAttribute("aria-describedby")).toContain("__error");
+    expect(posts).toEqual([]);
+  });
+
   const config: VariantRowsFieldOptions = {
     ownedProperties: ["interfaces"],
     modes: [

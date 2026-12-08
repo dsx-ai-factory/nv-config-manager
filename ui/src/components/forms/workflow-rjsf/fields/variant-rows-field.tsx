@@ -22,13 +22,17 @@ import {
   getUiOptions,
   type FieldProps,
 } from "@rjsf/utils";
+import {
+  RadioGroupRoot,
+  RadioGroupItem,
+  RadioGroupInput,
+} from "@nvidia/foundations-react-core/RadioGroup";
 import { Plus, Trash2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { NativeSelect } from "@/components/ui/native-select";
 import { compileEcmascriptPattern } from "@/lib/ecmascript-pattern";
 
 import { contextOf } from "../context";
@@ -204,22 +208,21 @@ const RowInput = ({
   onChange(value: string): void;
 }) =>
   column.kind === "select" ? (
-    <Select value={value || undefined} disabled={disabled} onValueChange={onChange}>
-      <SelectTrigger
-        aria-label={`${column.label} for row ${rowNumber}`}
-        aria-describedby={describedBy}
-        aria-invalid={invalid || undefined}
-      >
-        <SelectValue placeholder={column.placeholder ?? column.label} />
-      </SelectTrigger>
-      <SelectContent>
-        {(column.choices ?? []).map((choice) => (
-          <SelectItem key={choice.value} value={choice.value}>
-            {choice.label}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
+    <NativeSelect
+      value={value}
+      disabled={disabled}
+      onValueChange={onChange}
+      aria-label={`${column.label} for row ${rowNumber}`}
+      aria-describedby={describedBy}
+      aria-invalid={invalid || undefined}
+      status={invalid ? "error" : undefined}
+      placeholder={column.placeholder ?? column.label}
+      className="w-full"
+      items={(column.choices ?? []).map((choice) => ({
+        value: choice.value,
+        children: choice.label,
+      }))}
+    />
   ) : (
     <Input
       value={value}
@@ -261,6 +264,8 @@ export const VariantRowsField = (props: FieldProps) => {
   const isDisabled = Boolean(disabled || readonly);
   const invalid = Boolean(rawErrors?.length);
   const id = fieldPathId.$id;
+  const inputMethodLabelId = `${id}__input-method-label`;
+  const inputMethodName = React.useId();
   const initialized = React.useRef(false);
   const mode = config.modes.find((candidate) => candidate.id === modeId) ?? config.modes[0];
   const rows = rowsByMode[mode.id] ?? rowsFromData(mode, context.formData, minimumRows);
@@ -289,6 +294,7 @@ export const VariantRowsField = (props: FieldProps) => {
       )
     );
   const changeMode = (id: string) => {
+    if (isDisabled) return;
     const nextMode = config.modes.find((candidate) => candidate.id === id);
     if (!nextMode) return;
     const nextRows = rowsByMode[id] ?? rowsFromData(nextMode, context.formData, minimumRows);
@@ -306,30 +312,38 @@ export const VariantRowsField = (props: FieldProps) => {
       className="flex flex-col gap-6"
     >
       <div className="flex flex-col gap-3">
-        <Label>Input method</Label>
-        <RadioGroup
+        <Label id={inputMethodLabelId}>Input method</Label>
+        <RadioGroupRoot
+          name={inputMethodName}
+          aria-labelledby={inputMethodLabelId}
           value={mode.id}
           onValueChange={changeMode}
-          className="flex flex-row gap-6"
+          orientation="horizontal"
+          className="flex-wrap"
           disabled={isDisabled}
+          required={false}
+          onKeyDown={(event) => {
+            // Native radios otherwise allow Enter to submit the surrounding form.
+            if (event.key === "Enter") event.preventDefault();
+          }}
         >
           {config.modes.map((candidate) => (
-            <label key={candidate.id} className="flex cursor-pointer items-center gap-2">
-              <RadioGroupItem value={candidate.id} />
+            <RadioGroupItem key={candidate.id}>
+              <RadioGroupInput value={candidate.id} />
               <span>{candidate.label}</span>
-            </label>
+            </RadioGroupItem>
           ))}
-        </RadioGroup>
+        </RadioGroupRoot>
       </div>
 
       <div className="flex flex-col gap-2">
         <Label>{mode.label}</Label>
         {rows.map((row, index) => (
-          <div key={index} className="flex items-start gap-2">
+          <div key={index} className="flex flex-wrap items-start gap-2">
             {mode.columns.map((column) => (
               <div
                 key={columnId(column)}
-                className={column.kind === "select" ? "w-40" : "min-w-0 flex-1"}
+                className={column.kind === "select" ? "w-48 max-w-full shrink-0" : "min-w-0 flex-1 basis-40"}
               >
                 <RowInput
                   column={column}

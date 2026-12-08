@@ -49,7 +49,7 @@ import {
 } from "@/components/data-table/workflow-filter-summary";
 import { useStickyTableHeader } from "@/hooks/useStickyTableHeader";
 import { usePopoverPosition } from "@/hooks/usePopoverPosition";
-import { TableSelect } from "@/components/data-table/table-select";
+import { NativeSelect } from "@/components/ui/native-select";
 import { fetcher } from "@/lib/fetcher";
 import { TokenError } from "@/lib/errors";
 import { useRuntimeConfig } from "@/config/runtime";
@@ -963,7 +963,7 @@ export function DataTable<TData, TValue>({
           className="flex w-full flex-wrap items-center justify-between gap-3 rounded-b-md border-t border-base bg-background-subtle p-4"
         >
           <div className="flex items-center gap-2">
-              <TableSelect
+              <NativeSelect
               aria-label="Rows per page"
               className="w-32"
               dismissible={false}

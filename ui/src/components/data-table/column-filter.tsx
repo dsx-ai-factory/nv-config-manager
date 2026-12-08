@@ -19,7 +19,7 @@
 
 import type { Column } from "@tanstack/react-table";
 
-import { TableSelect } from "@/components/data-table/table-select";
+import { NativeSelect } from "@/components/ui/native-select";
 import { DebouncedInput } from "@/components/ui/debounced-input";
 import type { Workflow } from "@/types/data-table.types";
 
@@ -38,7 +38,7 @@ export function ColumnFilter({ column }: { column: Column<Workflow, unknown> }) 
   };
 
   return filterVariant == "select" ? (
-    <TableSelect
+    <NativeSelect
       aria-label={`Filter by ${columnLabel ?? placeholder ?? column.id}`}
       className="w-full"
       dismissible={false}

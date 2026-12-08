@@ -116,6 +116,7 @@ test("the rows select retains closed typeahead, Escape cancellation and keyboard
   await expect(page.getByRole("listbox")).toHaveCount(0);
   await page.keyboard.press("Space");
   await expect(page.getByRole("listbox")).toBeVisible();
+  await expect(page.getByRole("option", { name: "50 Rows", exact: true })).toBeFocused();
   await page.keyboard.press("Home");
   await expect(page.getByRole("option", { name: "10 Rows", exact: true })).toBeFocused();
   await page.keyboard.press("Escape");
@@ -123,6 +124,7 @@ test("the rows select retains closed typeahead, Escape cancellation and keyboard
   await expect(trigger).toBeFocused();
   await expect(trigger).toHaveText("50 Rows");
   await page.keyboard.press("Space");
+  await expect(page.getByRole("option", { name: "50 Rows", exact: true })).toBeFocused();
   const lastChoice = await page.getByRole("option").last().innerText();
   await page.keyboard.press("End");
   await expect(page.getByRole("option").last()).toBeFocused();
@@ -140,15 +142,18 @@ test("membership selects preserve keyboard changes and do not submit the workflo
   const trigger = page.getByRole("combobox", { name: "Membership Type for row 1", exact: true });
   await page.evaluate(() => document.fonts.ready);
   const labelOverflow = await trigger.evaluate((element) => {
-    const label = element.querySelector("span")!;
+    const label = [...element.childNodes].find((node) => node.nodeType === Node.TEXT_NODE)!;
     const range = document.createRange();
     range.selectNodeContents(label);
-    return range.getBoundingClientRect().width - label.getBoundingClientRect().width;
+    const style = getComputedStyle(element);
+    const availableWidth = element.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    return range.getBoundingClientRect().width - availableWidth;
   });
   expect(labelOverflow, "The full membership placeholder must fit beside its chevron").toBeLessThanOrEqual(1);
   await trigger.focus();
   await page.keyboard.press("Space");
   await expect(page.getByRole("listbox")).toBeVisible();
+  await expect(page.getByRole("listbox")).toBeFocused();
   await page.keyboard.press("l");
   await expect(page.getByRole("option", { name: "limited", exact: true })).toBeFocused();
   await page.keyboard.press("Enter");
