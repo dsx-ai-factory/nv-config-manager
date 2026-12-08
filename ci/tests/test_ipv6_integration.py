@@ -37,6 +37,7 @@ def test_ci_has_no_adhoc_seed_or_ipv6_opt_in() -> None:
     publish = next(s for s in steps if s.get("name") == "Publish default DHCPv6 topology data")
     assert "if" not in publish
     assert "refresh-kea-configuration --ip-version 6" in publish["run"]
+    assert '-dhcp-v6-refresh" -c config-refresh-v6' in publish["run"]
     assert "nbshell" not in publish["run"] and "helm upgrade" not in publish["run"]
     conftest = (ROOT / "src/tests/integration/conftest.py").read_text()
     assert '"--ipv6"' not in conftest

@@ -283,7 +283,7 @@ jobs:
           # MockTopologyDesign already created IPv6 through the regular data path.
           # Publish now rather than waiting for the periodic refresh interval.
           kubectl exec -n "${NV_CONFIG_MANAGER_NAMESPACE}" \
-            "deploy/${NV_CONFIG_MANAGER_RELEASE}-dhcp-refresh" -c config-refresh-v6 -- \
+            "deploy/${NV_CONFIG_MANAGER_RELEASE}-dhcp-v6-refresh" -c config-refresh-v6 -- \
             nv-config-manager-dhcp-confgen refresh-kea-configuration --ip-version 6
       - name: Temporal history shard warning
         run: bash deploy/helm/tests/temporal-history-shard-warning.sh
