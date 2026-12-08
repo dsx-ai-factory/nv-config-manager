@@ -149,7 +149,8 @@ make kind-up
 
 The local Kind profiles require host IPv6 support and a dual-stack cluster.
 If you have an older IPv4-only local cluster, run `make kind-down` (which deletes
-its local data), then `make kind-up` to recreate it. The deployment checks the
+its local data), then rerun the target that created it: `make kind-up`,
+`make kind-up-sec`, or `make kind-up-sec-kgateway`. The deployment checks the
 cluster pod CIDRs before installing services.
 
 The default `make kind-up` target creates the Kind cluster if needed, builds local images, loads them into Kind, installs required operators, and deploys using `deploy/configs/local-superpod.yaml`.

@@ -68,7 +68,8 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 - Local Kind profiles now require host IPv6 support and dual-stack pod networking.
   Existing IPv4-only local clusters must be recreated with `make kind-down`
-  followed by `make kind-up`; deleting the cluster removes its local data.
+  followed by the target that created them: `make kind-up`, `make kind-up-sec`,
+  or `make kind-up-sec-kgateway`; deleting the cluster removes its local data.
 
 - Air lab setup preserves device/relay source IPs by removing the legacy
   destination masquerade rule and admitting only OOB device ports to the Kind
