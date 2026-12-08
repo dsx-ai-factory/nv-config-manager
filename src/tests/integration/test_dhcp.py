@@ -65,7 +65,7 @@ json.dump(responses, sys.stdout)
 
 
 def _get_dhcp_pod(namespace: str) -> str:
-    """Return the live DHCP pod used by the ephemeral Kind integration cluster."""
+    """Return the IPv4 serving pod without relying on deployment list order."""
     deployment = subprocess.run(
         [
             "kubectl",
@@ -76,7 +76,7 @@ def _get_dhcp_pod(namespace: str) -> str:
             "-l",
             "app.kubernetes.io/component=network-dhcp",
             "-o",
-            "jsonpath={.items[0].spec.selector.matchLabels.app}",
+            "json",
             "--request-timeout=15s",
         ],
         capture_output=True,
@@ -90,6 +90,17 @@ def _get_dhcp_pod(namespace: str) -> str:
             f"{deployment.stderr.strip() or 'empty kubectl response'}"
         )
 
+    candidates = [
+        item["spec"]["selector"]["matchLabels"]["app"]
+        for item in json.loads(deployment.stdout)["items"]
+        if any(
+            container["name"] == "config-sync-v4"
+            for container in item["spec"]["template"]["spec"]["containers"]
+        )
+    ]
+    if len(candidates) != 1:
+        pytest.fail(f"Expected one IPv4 DHCP deployment for scale setup, found {candidates!r}")
+
     result = subprocess.run(
         [
             "kubectl",
@@ -98,7 +109,7 @@ def _get_dhcp_pod(namespace: str) -> str:
             "-n",
             namespace,
             "-l",
-            f"app={deployment.stdout.strip()}",
+            f"app={candidates[0]}",
             "-o",
             "jsonpath={.items[0].metadata.name}",
             "--request-timeout=15s",

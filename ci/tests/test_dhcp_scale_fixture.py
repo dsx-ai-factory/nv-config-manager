@@ -15,6 +15,7 @@
 """Scale fixtures must cooperate with the real DHCP reconciliation loop."""
 
 import importlib.util
+import json
 import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -45,6 +46,33 @@ with patch.dict(sys.modules, {"tests.integration.dcim_adapter": adapter_module})
     scale = _load_module("nvcm_scale_fixture", ROOT / "src/tests/integration/test_dhcp.py")
 NautobotIntegrationAdapter = adapter_module.NautobotIntegrationAdapter
 ipv6 = _load_module("nvcm_ipv6_fixture", ROOT / "src/tests/integration/test_dhcp_ipv6.py")
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_scale_fixture_selects_ipv4_independently_of_deployment_order(
+    monkeypatch: pytest.MonkeyPatch, reverse: bool
+) -> None:
+    deployments = [
+        {
+            "spec": {
+                "selector": {"matchLabels": {"app": f"dhcp-v{family}"}},
+                "template": {"spec": {"containers": [{"name": f"config-sync-v{family}"}]}},
+            }
+        }
+        for family in (4, 6)
+    ]
+    run = MagicMock(
+        side_effect=[
+            MagicMock(
+                returncode=0,
+                stdout=json.dumps({"items": deployments[::-1] if reverse else deployments}),
+            ),
+            MagicMock(returncode=0, stdout="ipv4-pod"),
+        ]
+    )
+    monkeypatch.setattr(scale.subprocess, "run", run)
+    assert scale._get_dhcp_pod("test") == "ipv4-pod"
+    assert "app=dhcp-v4" in run.call_args_list[1].args[0]
 
 
 @pytest.mark.parametrize("fail", [False, True])
