@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
 # Final stage of the test-env promote flow: commit the machine-written
 # deployment state for one environment to its env branch in the downstream
 # ArgoCD values repository. The ApplicationSet's git file generator reads this

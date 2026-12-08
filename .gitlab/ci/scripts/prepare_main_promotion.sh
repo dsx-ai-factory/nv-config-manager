@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
 # Bind a manual main or RC promotion to its actual parent pipeline and build artifacts.
 set -euo pipefail
 : "${CI_API_V4_URL:?}"
