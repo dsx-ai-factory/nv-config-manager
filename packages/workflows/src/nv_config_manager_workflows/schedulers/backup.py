@@ -14,9 +14,12 @@
 # limitations under the License.
 """Provider-neutral reconciliation for scheduled configuration backups."""
 
+import asyncio
 import hashlib
+from collections import Counter
 from collections.abc import Sequence
 from datetime import timedelta
+from enum import Enum, auto
 from uuid import uuid4
 
 from google.protobuf.duration_pb2 import Duration
@@ -36,7 +39,7 @@ from temporalio.common import (
     SearchAttributePair,
     TypedSearchAttributes,
 )
-from temporalio.service import RPCError
+from temporalio.service import RPCError, RPCStatusCode
 
 from nv_config_manager_workflows.scheduler_identity import BACKUP_SCHEDULE_PREFIX
 from nv_config_manager_workflows.schedulers.runtime import (
@@ -57,6 +60,20 @@ from nv_config_manager_workflows.workflows.backup import (
 )
 
 SCHEDULER_USER = "nv-config-manager-temporal"
+_TRANSIENT_RPC_STATUSES = frozenset(
+    {
+        RPCStatusCode.UNAVAILABLE,
+        RPCStatusCode.DEADLINE_EXCEEDED,
+        RPCStatusCode.RESOURCE_EXHAUSTED,
+    }
+)
+
+
+class _Realignment(Enum):
+    ALIGNED = auto()
+    UPDATED = auto()
+    RETRY = auto()
+    DROPPED = auto()
 
 
 def _duration(value: timedelta) -> Duration:
@@ -73,11 +90,15 @@ class BackupScheduler:
     JITTER = timedelta(hours=1)
     EXECUTION_TIMEOUT = timedelta(minutes=30)
     RECONCILIATION_INTERVAL_SECONDS = timedelta(minutes=10).seconds
+    REALIGNMENT_CONCURRENCY = 10
+    MAX_REALIGNMENT_UPDATES = 3
 
     logger = get_logger(__name__, category=LogCategory.TEMPORAL_WORKFLOW)
 
-    # None until the first successful reconciliation, then the devices still to realign.
-    _pending_realignment: set[str] | None = None
+    def __init__(self) -> None:
+        # None until the first successful reconciliation, then the devices to check again.
+        self._pending_realignment: set[str] | None = None
+        self._realignment_updates: dict[str, int] = {}
 
     @classmethod
     def spec_for(cls, device_uuid: str) -> ScheduleSpec:
@@ -175,44 +196,67 @@ class BackupScheduler:
             ),
         )
 
-    async def realign_device(self, device_uuid: str, temporal_client: Client) -> bool:
-        """Move one existing backup schedule to the device's spec and execution timeout.
+    @classmethod
+    def _managed_interval(cls, spec: schedule_pb.ScheduleSpec) -> schedule_pb.IntervalSpec | None:
+        """Return the first 12-hour interval, which the scheduler manages.
+
+        Intervals with another cadence were added by operators and are kept, and a
+        schedule without a 12-hour interval does not get one back.
+        """
+        for interval in spec.interval:
+            if interval.interval.ToTimedelta() == cls.INTERVAL:
+                return interval
+        return None
+
+    @classmethod
+    def realigned_schedule(
+        cls, device_uuid: str, schedule: schedule_pb.Schedule
+    ) -> schedule_pb.Schedule | None:
+        """Return a described schedule moved to the device's timing, or None if it matches.
+
+        Only the managed interval, the jitter, and the execution timeout change, so
+        the schedule's state, action, and other spec fields are kept.
+        """
+        offset = cls.spec_for(device_uuid).intervals[0].offset or timedelta()
+        realigned = schedule_pb.Schedule()
+        realigned.CopyFrom(schedule)
+        changed = False
+        interval = cls._managed_interval(realigned.spec)
+        # Compare durations, not messages: Temporal omits a zero phase.
+        if interval is not None and interval.phase.ToTimedelta() != offset:
+            interval.phase.CopyFrom(_duration(offset))
+            changed = True
+        if realigned.spec.jitter.ToTimedelta() != cls.JITTER:
+            realigned.spec.jitter.CopyFrom(_duration(cls.JITTER))
+            changed = True
+        start_workflow = realigned.action.start_workflow
+        if start_workflow.workflow_execution_timeout.ToTimedelta() != cls.EXECUTION_TIMEOUT:
+            start_workflow.workflow_execution_timeout.CopyFrom(_duration(cls.EXECUTION_TIMEOUT))
+            changed = True
+        return realigned if changed else None
+
+    async def realign_device(
+        self, device_uuid: str, temporal_client: Client, *, update: bool = True
+    ) -> bool:
+        """Move one existing backup schedule to the device's timing and execution timeout.
 
         Temporal enforces the execution timeout stored on each schedule, and the
         offset only keeps backups inside their window if that timeout is
-        ``EXECUTION_TIMEOUT``. Returns whether the schedule changed.
+        ``EXECUTION_TIMEOUT``. Returns whether the schedule differed, and updates
+        it only when ``update`` is true.
         """
         schedule_id = f"{BACKUP_SCHEDULE_PREFIX}{device_uuid}"
-        spec = self.spec_for(device_uuid)
         description = await temporal_client.get_schedule_handle(schedule_id).describe()
-        current = description.schedule.spec
-        start_workflow = description.raw_description.schedule.action.start_workflow
-        if (
-            current.intervals == spec.intervals
-            and current.jitter == spec.jitter
-            and start_workflow.workflow_execution_timeout.ToTimedelta() == self.EXECUTION_TIMEOUT
-        ):
+        schedule = self.realigned_schedule(device_uuid, description.raw_description.schedule)
+        if schedule is None:
             return False
-
-        (interval,) = spec.intervals
-        schedule = schedule_pb.Schedule()
-        schedule.CopyFrom(description.raw_description.schedule)
-        schedule.action.start_workflow.workflow_execution_timeout.CopyFrom(
-            _duration(self.EXECUTION_TIMEOUT)
-        )
-        # Other spec fields, such as an operator's end time or calendars, are kept.
-        schedule.spec.ClearField("interval")
-        schedule.spec.interval.append(
-            schedule_pb.IntervalSpec(
-                interval=_duration(interval.every),
-                phase=_duration(interval.offset) if interval.offset else None,
-            )
-        )
-        schedule.spec.jitter.CopyFrom(_duration(self.JITTER))
+        if not update:
+            return True
         # ScheduleHandle.update sends no conflict token, so it would overwrite a
         # pause or other change accepted after the describe. With the token,
-        # Temporal drops a conflicting update and the schedule keeps its old
-        # spec until the next startup.
+        # Temporal drops a conflicting update. Calling the service directly skips
+        # the client's interceptors: the update is not traced, and the copied
+        # action keeps the retry-timeout header added when it was created.
         await temporal_client.workflow_service.update_schedule(
             workflowservice_pb.UpdateScheduleRequest(
                 namespace=temporal_client.namespace,
@@ -226,23 +270,68 @@ class BackupScheduler:
         )
         return True
 
-    async def realign_schedules(self, devices: set[str], temporal_client: Client) -> set[str]:
-        """Move existing backup schedules created with an older spec to their device spec.
-
-        Returns the devices whose schedule could not be realigned.
-        """
-        updated = 0
-        failed: set[str] = set()
-        for device in devices:
-            try:
-                updated += await self.realign_device(device, temporal_client)
-            except RPCError:
-                self.logger.exception("Failed to realign the backup schedule for %s", device)
-                failed.add(device)
-        self.logger.info(
-            "Sent realignment updates for %s of %s backup schedules.", updated, len(devices)
+    async def _realign_once(self, device: str, temporal_client: Client) -> _Realignment:
+        updates = self._realignment_updates.get(device, 0)
+        can_update = updates < self.MAX_REALIGNMENT_UPDATES
+        try:
+            differs = await self.realign_device(device, temporal_client, update=can_update)
+        except RPCError as error:
+            if error.status in _TRANSIENT_RPC_STATUSES:
+                self.logger.warning(
+                    "Temporal error realigning the backup schedule for %s, "
+                    "retrying on the next reconciliation: %s",
+                    device,
+                    error,
+                )
+                return _Realignment.RETRY
+            self.logger.exception("Failed to realign the backup schedule for %s", device)
+            self._realignment_updates.pop(device, None)
+            return _Realignment.DROPPED
+        if not differs:
+            self._realignment_updates.pop(device, None)
+            return _Realignment.ALIGNED
+        if can_update:
+            self._realignment_updates[device] = updates + 1
+            return _Realignment.UPDATED
+        self.logger.warning(
+            "The backup schedule for %s still differs after %s realignment updates, "
+            "leaving it until the scheduler restarts.",
+            device,
+            updates,
         )
-        return failed
+        self._realignment_updates.pop(device, None)
+        return _Realignment.DROPPED
+
+    async def realign_schedules(self, devices: set[str], temporal_client: Client) -> set[str]:
+        """Move kept backup schedules to their device timing.
+
+        Returns the devices to check again on the next reconciliation: those just
+        updated, because Temporal drops an update that conflicts with a concurrent
+        change, and those that hit a transient Temporal error.
+        """
+        semaphore = asyncio.Semaphore(self.REALIGNMENT_CONCURRENCY)
+        outcomes: dict[str, _Realignment] = {}
+
+        async def realign(device: str) -> None:
+            async with semaphore:
+                outcomes[device] = await self._realign_once(device, temporal_client)
+
+        async with asyncio.TaskGroup() as group:
+            for device in devices:
+                group.create_task(realign(device))
+
+        counts = Counter(outcomes.values())
+        self.logger.info(
+            "Checked %s backup schedules for realignment: %s updated, %s to retry.",
+            len(devices),
+            counts[_Realignment.UPDATED],
+            counts[_Realignment.RETRY],
+        )
+        return {
+            device
+            for device, outcome in outcomes.items()
+            if outcome in (_Realignment.UPDATED, _Realignment.RETRY)
+        }
 
     async def unschedule_device(
         self,
@@ -273,7 +362,7 @@ class BackupScheduler:
 
         # Reconciliation never updates kept schedules, so the first successful
         # cycle after startup moves any created with an older spec. Later cycles
-        # retry only the schedules that failed and are still kept.
+        # check again only the pending schedules that are still kept.
         kept_devices = scheduled_devices & desired_devices
         if self._pending_realignment is None:
             self._pending_realignment = kept_devices
