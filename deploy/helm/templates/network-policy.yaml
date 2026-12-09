@@ -108,7 +108,8 @@ spec:
               kubernetes.io/metadata.name: {{ .Values.networkPolicy.gatewayNamespace }}
     {{- end }}
     {{- if .Values.networkPolicy.allowFromLBNamespace }}
-    # Allow traffic from LoadBalancer provider namespace (MetalLB/Cilium/AWS NLB)
+# Allow controller-pod traffic from the LoadBalancer provider namespace.
+# External health-check traffic uses loadBalancerHealthCheckPrefixes below.
     - from:
         - namespaceSelector:
             matchLabels:
