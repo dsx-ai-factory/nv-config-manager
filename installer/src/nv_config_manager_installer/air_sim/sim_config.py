@@ -92,6 +92,8 @@ class SimConfig:
     ipv6_enabled: bool = False
 
     no_aggressive_dhcp: bool = False
+    # Legacy name retained for saved configs; suppresses the idempotent ZTP
+    # discovery start. Post-deploy no longer resets or reboots switches.
     no_reset_before_dhcp: bool = False
 
     # Runtime-only state populated after local content is copied to the AIR box.

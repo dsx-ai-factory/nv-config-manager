@@ -627,8 +627,16 @@ def test_derived_orchestrator_replaces_provider_post_deploy_behavior() -> None:
 
 
 @pytest.mark.parametrize("ipv6", [False, True])
-def test_post_deploy_does_not_reset_inventory_only_switches(ipv6: bool) -> None:
-    cfg = SimConfig(ipv6_enabled=ipv6)
+@pytest.mark.parametrize("no_aggressive", [False, True])
+@pytest.mark.parametrize("skip_discovery", [False, True])
+def test_post_deploy_only_starts_discovery_for_simulated_switches(
+    ipv6: bool, no_aggressive: bool, skip_discovery: bool
+) -> None:
+    cfg = SimConfig(
+        ipv6_enabled=ipv6,
+        no_aggressive_dhcp=no_aggressive,
+        no_reset_before_dhcp=skip_discovery,
+    )
     orchestrator = SimOrchestrator(cfg, _Callback())
     manager = Mock(spec=AirSimulationManager)
     builder = SimpleNamespace(
@@ -650,7 +658,10 @@ def test_post_deploy_does_not_reset_inventory_only_switches(ipv6: bool) -> None:
         "192.0.2.1",
     )
 
-    manager.reset_cumulus_nodes.assert_called_once_with("simulation-id", ["simulated"])
+    if skip_discovery:
+        manager.start_cumulus_ztp.assert_not_called()
+    else:
+        manager.start_cumulus_ztp.assert_called_once_with("simulation-id", ["simulated"])
     manager.wait_for_intended_configs.assert_called_once_with(
         "worker.example", 17117, expected_total=1
     )

@@ -36,6 +36,10 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ### Changed
 
+- Air post-deploy setup starts native ZTP discovery idempotently instead of
+  hard-resetting switches, preserving in-flight configuration and provisioning
+  callbacks when DHCP becomes available during deployment.
+
 - Chart ZTP listeners must use a wildcard address so localhost SFTP probes
   remain reachable. `networkZtp.listenHost` accepts empty (automatic),
   `0.0.0.0`, or `::`; IPv6 requires automatic or `::`.

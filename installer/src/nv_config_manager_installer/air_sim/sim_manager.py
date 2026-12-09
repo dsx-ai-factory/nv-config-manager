@@ -1408,59 +1408,63 @@ class AirSimulationManager:
             LOG.warning("Failed to create Nautobot demo user: %s", exc)
             return False
 
-    def reset_cumulus_nodes(
+    def start_cumulus_ztp(
         self,
         simulation_id: str,
         cumulus_device_names: list[str],
     ) -> int:
-        """Reset all Cumulus switch nodes so they restart ZTP/DHCP from scratch.
+        """Ensure native discovery is running without interrupting active ZTP.
 
-        On Cumulus 5.14+, ZTP polls DHCP for only 5 minutes after boot.
-        If the DHCP server wasn't reachable in that window (common for
-        switches far from the relay, e.g. tan/cin tiers), the switch stops
-        requesting DHCP entirely.  Resetting the node forces a fresh boot
-        and a new ZTP cycle when the DHCP infrastructure is actually ready.
-
-        This is fire-and-forget — device state is monitored via Nautobot,
-        not by polling the Air API.
-
-        Returns:
-            Number of nodes that were successfully sent a reset request.
+        DHCP can become available during deployment, before this post-deploy
+        step. Hard-resetting nodes here can kill a script after it applied the
+        startup config but before its provisioning callback. systemctl start is
+        idempotent for an active service, and native ZTP checks existing switch
+        configuration before beginning discovery on an inactive service.
         """
         target_names = set(cumulus_device_names)
         if not target_names:
             return 0
-
-        nodes_to_reset = [
+        nodes = [
             node
             for node in self.client.nodes.list(simulation=simulation_id)
             if node.name in target_names
         ]
-
-        if not nodes_to_reset:
-            LOG.warning("No matching Cumulus nodes found to reset")
-            return 0
-
-        LOG.info(
-            "Resetting %d Cumulus node(s) to force fresh ZTP/DHCP cycle: %s",
-            len(nodes_to_reset),
-            ", ".join(n.name for n in nodes_to_reset),
-        )
-        reset_count = 0
-        for node in nodes_to_reset:
+        missing = target_names - {node.name for node in nodes}
+        if missing:
+            raise RuntimeError(
+                f"Cumulus nodes missing from simulation: {', '.join(sorted(missing))}"
+            )
+        pending = {}
+        for node in nodes:
             try:
-                node.reset()
-                reset_count += 1
-                LOG.debug("Reset requested for %s", node.name)
-            except Exception as exc:
-                LOG.warning("Failed to reset node %s: %s", node.name, exc)
-
-        LOG.info(
-            "Reset requested for %d/%d node(s); monitor device state in Nautobot",
-            reset_count,
-            len(nodes_to_reset),
-        )
-        return reset_count
+                pending[node.name] = node.instructions.create(
+                    executor="shell",
+                    data={"commands": ["#!/bin/bash\nsystemctl start ztp.service"]},
+                    wait_for_network=False,
+                )
+            except Exception:
+                raise RuntimeError(f"Could not queue ZTP discovery start for {node.name}") from None
+        deadline = time.monotonic() + 180
+        while pending:
+            for name, instruction in list(pending.items()):
+                if time.monotonic() >= deadline:
+                    raise RuntimeError(
+                        f"Timed out starting ZTP discovery: {', '.join(sorted(pending))}"
+                    )
+                instruction.refresh()
+                state = instruction.state.lower()
+                if state in {"complete", "completed"}:
+                    LOG.info("Native ZTP discovery start completed for %s", name)
+                    del pending[name]
+                elif state in {"failed", "error", "cancelled", "canceled"}:
+                    raise RuntimeError(f"ZTP discovery start {state} for {name}")
+            if pending:
+                if time.monotonic() >= deadline:
+                    raise RuntimeError(
+                        f"Timed out starting ZTP discovery: {', '.join(sorted(pending))}"
+                    )
+                time.sleep(3)
+        return len(nodes)
 
     def restart_dhcp_refresh(
         self,

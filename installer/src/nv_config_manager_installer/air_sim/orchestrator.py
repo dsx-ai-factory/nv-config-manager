@@ -429,19 +429,19 @@ class SimOrchestrator:
             internal_iface=resolved_iface or "eth1",
         )
 
-        cumulus_reset = [
+        cumulus_discovery = [
             d.name for d in builder.devices.values() if "Cumulus" in d.platform and d.air_enabled
         ]
         manager.queue_render_all(host, port)
-        self._wait_for_provider_configs(manager, host, port, len(cumulus_reset))
+        self._wait_for_provider_configs(manager, host, port, len(cumulus_discovery))
         manager.restart_dhcp_refresh(host, port)
         if cfg.ipv6_enabled:
             manager.restart_dhcp_refresh(
                 host, port, deployment=CONFIG_MANAGER_DHCP6_REFRESH_DEPLOYMENT
             )
 
-        if not cfg.no_reset_before_dhcp and cumulus_reset:
-            manager.reset_cumulus_nodes(simulation_id, cumulus_reset)
+        if not cfg.no_reset_before_dhcp and cumulus_discovery:
+            manager.start_cumulus_ztp(simulation_id, cumulus_discovery)
 
         self._run_provider_post_deploy(manager, host, port)
         manager.ensure_temporal_search_attributes(host, port)
