@@ -18,7 +18,7 @@ The probes are rendered by the ``nv-config-manager.probe`` helper from the
 ``GET /healthcheck`` handler on port 9000 plus ``temporal.api.probes``. Liveness
 keeps the timings the chart used to hardcode; readiness and startup are on by
 default.
-Helper semantics (merge, replace, ``null``) are covered by ``test_dhcp_probes.py``.
+Helper semantics (merge, replace, ``null``) are covered by ``src/tests/helm/test_dhcp_probes.py``.
 """
 
 from __future__ import annotations
@@ -32,25 +32,25 @@ from typing import Any
 import pytest
 from ruamel.yaml import YAML
 
-_CHART_DIR = Path(__file__).resolve().parents[3] / "deploy" / "helm"
+_CHART_DIR = Path(__file__).resolve().parents[2] / "deploy" / "helm"
 _TEMPORAL_API = "test-nv-config-manager-temporal-api"
 _HEALTHCHECK = {"path": "/healthcheck", "port": 9000}
 
 
-def _render(*set_args: str) -> list[dict[str, Any]]:
+def _render(*set_args: str, chart_dir: Path = _CHART_DIR) -> list[dict[str, Any]]:
     """Render the Temporal template with values-ci.yaml, or skip if unrenderable."""
     if shutil.which("helm") is None:
         pytest.skip("helm binary not available")
-    if not (_CHART_DIR / "charts").is_dir():
+    if not (chart_dir / "charts").is_dir():
         pytest.skip("helm chart dependencies not vendored (run `helm dependency build`)")
 
     command = [
         "helm",
         "template",
         "test",
-        str(_CHART_DIR),
+        str(chart_dir),
         "--values",
-        str(_CHART_DIR / "values-ci.yaml"),
+        str(chart_dir / "values-ci.yaml"),
         "--show-only",
         "templates/temporal.yaml",
     ]
@@ -125,6 +125,28 @@ def test_missing_probes_map_keeps_the_chart_default_timings(kind: str) -> None:
 def test_null_entry_keeps_the_probe_with_chart_defaults(kind: str) -> None:
     """Nulling a whole entry does not omit the probe; only ``enabled: false`` does."""
     assert _probe(_render(f"temporal.api.probes.{kind}=null"), kind) == _probe(_render(), kind)
+
+
+@pytest.mark.parametrize("kind", ["liveness", "readiness", "startup"])
+def test_null_entry_kept_by_a_reuse_values_upgrade_gets_the_chart_defaults(
+    kind: str, tmp_path: Path
+) -> None:
+    """``--reuse-values`` after installing with ``temporal.api.probes.<kind>=null``.
+
+    Helm drops a null only where the chart's values have the key. The upgrade
+    merges the stored null over the previous values, which the null already
+    removed the entry from, so it reaches the marked map. A chart copy without
+    the entry reproduces that.
+    """
+    chart_dir = tmp_path / "helm"
+    shutil.copytree(_CHART_DIR, chart_dir)
+    yaml = YAML()
+    values_path = chart_dir / "values.yaml"
+    values = yaml.load(values_path)
+    del values["temporal"]["api"]["probes"][kind]
+    yaml.dump(values, values_path)
+    docs = _render(f"temporal.api.probes.{kind}=null", chart_dir=chart_dir)
+    assert _probe(docs, kind) == _probe(_render(), kind)
 
 
 # ``--reuse-values`` from an older chart renders with that chart's values, which

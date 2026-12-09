@@ -2536,9 +2536,9 @@ a chart-provided default handler plus operator-supplied values.
            --reuse-values from an older chart renders with that chart's values,
            so the map is missing or holds only what the upgrade passed with
            -f / --set. Each entry of such a map gets every default field it
-           lacks, whatever its `enabled`. In a marked map only a missing entry
-           (e.g. one set to null) gets the defaults, so a field set to null in
-           an override stays removed.
+           lacks, whatever its `enabled`. In a marked map only a missing or
+           null entry gets the defaults (--reuse-values can keep a stored
+           null), so a field set to null in an override stays removed.
 
 Entry in the probes map:
   enabled  false omits the probe entirely (default true when the key is absent).
@@ -2559,7 +2559,7 @@ Renders nothing when the probe is disabled.
 {{- $probes := .probes | default dict -}}
 {{- $user := deepCopy (get $probes .kind | default dict) -}}
 {{- $defaults := get . "defaults" -}}
-{{- if and $defaults (or (not (get $probes "chartDefaults")) (not (hasKey $probes .kind))) -}}
+{{- if and $defaults (or (not (get $probes "chartDefaults")) (not (hasKey $probes .kind)) (kindIs "invalid" (get $probes .kind))) -}}
 {{- range $k, $v := $defaults -}}
 {{- if not (hasKey $user $k) -}}
 {{- $_ := set $user $k $v -}}
