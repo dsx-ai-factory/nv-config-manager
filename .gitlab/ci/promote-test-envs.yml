@@ -36,9 +36,7 @@
 # =============================================================================
 
 .test-promote-rules: &test-promote-rules
-  - if: $NVCM_PROMOTE_ENV == "demo01" && $NVCM_DEMO_PROMOTION_READY != "true"
-    when: never
-  - if: $CI_PIPELINE_SOURCE == "parent_pipeline" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $NVCM_PROMOTE_PR && $NVCM_PROMOTE_PR_SHA && $NVCM_PROMOTE_BUILD_PIPELINE_ID && $NVCM_PROMOTE_ENV =~ /^(test|test01|demo01)$/ && $NVCM_PROMOTE_SOURCE_PIPELINE_ID && $NVCM_PROMOTE_SOURCE_REF && $NVCM_PROMOTE_SOURCE_SHA
+  - if: $CI_PIPELINE_SOURCE == "parent_pipeline" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $NVCM_PROMOTE_PR && $NVCM_PROMOTE_PR_SHA && $NVCM_PROMOTE_BUILD_PIPELINE_ID && ($NVCM_PROMOTE_ENV =~ /^(test|test01)$/ || ($NVCM_PROMOTE_ENV == "demo01" && $NVCM_DEMO_PROMOTION_READY == "true")) && $NVCM_PROMOTE_SOURCE_PIPELINE_ID && $NVCM_PROMOTE_SOURCE_REF && $NVCM_PROMOTE_SOURCE_SHA
     when: on_success
   - when: never
 
@@ -56,9 +54,7 @@
   - when: never
 
 .test-env-ops-rules: &test-env-ops-rules
-  - if: $NVCM_PROMOTE_ENV == "demo01" && $NVCM_DEMO_PROMOTION_READY != "true"
-    when: never
-  - if: ($CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api") && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $NVCM_PROMOTE_ENV =~ /^(test|test01|kiwi-qa|demo01)$/ && $NVCM_PROMOTE_PR == null
+  - if: ($CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api") && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && ($NVCM_PROMOTE_ENV =~ /^(test|test01|kiwi-qa)$/ || ($NVCM_PROMOTE_ENV == "demo01" && $NVCM_DEMO_PROMOTION_READY == "true")) && $NVCM_PROMOTE_PR == null
     when: manual
     allow_failure: true
   - when: never
