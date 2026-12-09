@@ -184,15 +184,17 @@ them in every cached sandbox.
 ## API Container Probes
 
 The Temporal API container has liveness, readiness, and startup probes on
-`GET /healthcheck` on port 9000. A new pod receives traffic only after it
-answers, and the startup probe allows 150 seconds (30 checks every 5 seconds)
-before kubelet restarts a container that never answers. Liveness checks begin
-after the startup probe succeeds.
+`GET /healthcheck` on port 9000. The Service sends traffic to a pod after its
+readiness probe succeeds. The startup probe gives the API about 150 seconds
+(30 checks every 5 seconds) to respond before the kubelet restarts the
+container. Kubernetes runs readiness and liveness checks after the startup
+probe succeeds.
 
 Set `temporal.api.probes` in a Helm values override to tune them. The installer
 configuration does not expose these settings, so layer the override after
-`values-generated.yaml` in your Helm or GitOps workflow. For example, tolerate
-a minute of failed readiness checks before the pod leaves the Service:
+`values-generated.yaml` in your Helm or GitOps workflow. The following
+override requires six consecutive readiness failures before Kubernetes marks
+the pod unready.
 
 ```yaml
 temporal:
@@ -211,10 +213,10 @@ keeps that probe with the chart defaults; use `enabled: false` to omit it. The
 liveness defaults match the probe that earlier chart versions hardcoded.
 
 After `helm upgrade --reuse-values` from a release that predates these
-settings, `temporal.api.probes` is unset or holds only the fields you pass with
-`-f` or `--set` during the upgrade. The chart fills each probe's missing fields with its defaults, so the
-API keeps these timings rather than Kubernetes' 1-second timeout. It fills only
-entries without an `enabled` key. When you set `enabled` on an entry during
+settings, `temporal.api.probes` is unset or contains only the probe overrides
+you supply in a values file (`-f`) or with `--set`. The chart fills missing
+fields for entries without an `enabled` key, preserving defaults such as
+the 5-second probe timeout. When you set `enabled` on an entry during
 such an upgrade, also set the timing fields you want for it, or upgrade with
 `--reset-then-reuse-values` (Helm 3.14 or later), which starts from the new
 chart's defaults and applies your previous overrides on top.
