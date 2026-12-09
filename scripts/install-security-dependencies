@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
 # Install the local security dependencies used by make kind-up-sec.
 #
 # This intentionally does not set up a VM, storage, MetalLB, OpenBao, or ESO.

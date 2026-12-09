@@ -4,6 +4,11 @@ sidebar-title: Reprovision
 position: 10
 ---
 
+{/*
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: Apache-2.0
+*/}
+
 The Device Reprovision workflow takes a backup and validates the intended configuration, wipes a network switch back to factory state via an API-driven factory reset, re-runs the ZTP process against it, and then takes another configuration backup once the device is provisioned. It is the recovery action when a device is still up and running, still reachable over its management IP, but its on-box configuration can no longer be trusted to match its intended state in Nautobot.
 
 This workflow is **not** for devices that are already factory-reset or have been physically replaced — those boot with no configuration and run through ZTP automatically on first power-up. Use Reprovision only when the device still has a configuration that needs to be wiped over API.

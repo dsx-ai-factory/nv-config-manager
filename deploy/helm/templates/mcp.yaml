@@ -1,4 +1,7 @@
-# Copyright (c) 2026, NVIDIA CORPORATION.  All rights reserved.
+{{/*
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: Apache-2.0
+*/ -}}
 {{- include "nv-config-manager.validateSecrets" . -}}
 {{- if .Values.mcp.enabled }}
 {{- $mcpName := include "nv-config-manager.componentName" (dict "root" . "component" "mcp") }}

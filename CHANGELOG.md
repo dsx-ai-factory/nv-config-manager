@@ -28,6 +28,10 @@ Changes since 1.4.3. This maintenance release contains the changes below.
     empty tables. Restore those records from the backup taken before cleanup.
   - Refer to [Firewall Models in 1.4.3 and 1.4.4](https://github.com/dsx-ai-factory/nv-config-manager/blob/1.4.4/docs/nautobot/nautobot-integration.mdx#firewall-models-in-143-and-144).
 
+- Aligned the repository license, source SPDX headers, and external-materials
+  notice with the Apache 2.0 release review.
+  Air-gapped bundles with optional Skopeo include its upstream Apache 2.0 license.
+
 ### Security
 
 - Updated the bundled Temporal server, bootstrap, and admin tools from 1.31.5

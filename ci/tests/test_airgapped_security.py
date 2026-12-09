@@ -176,3 +176,54 @@ uv() { printf '%s\n' "$*" > "$UV_TEST_CALLS"; }
     assert log.read_text().splitlines() == [
         f"run --project {tmp_path}/installer --no-sync --with {pip_requirement} python -m pip download fixture.whl"
     ]
+
+
+@pytest.mark.parametrize(
+    ("script", "example"),
+    [
+        (_SCRIPT, "--skopeo-binary PATH"),
+        (
+            _SCRIPT.parent / "manifests/load-airgapped-images.sh",
+            "--ssh --ssh-user admin --ssh-key ~/.ssh/id_rsa",
+        ),
+    ],
+)
+def test_airgapped_help_uses_usage_block(script: Path, example: str) -> None:
+    result = subprocess.run(
+        ["bash", str(script), "--help"], check=True, capture_output=True, text=True
+    )
+    assert example in result.stdout
+    assert "Usage:" in result.stdout
+    assert "SPDX-" not in result.stdout
+    assert "help:begin" not in result.stdout
+
+
+def test_bundle_uses_upstream_skopeo_license(tmp_path: Path) -> None:
+    binary = tmp_path / "skopeo"
+    binary.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    binary.chmod(0o755)
+    command = (
+        """
+set -eu
+log_success() { :; }
+log_warn() { :; }
+log_error() { printf '%s\n' "$*" >&2; }
+"""
+        + _shell_function("copy_skopeo_tool")
+        + "copy_skopeo_tool\n"
+    )
+    subprocess.run(
+        ["bash", "-c", command],
+        env={
+            **os.environ,
+            "BUILD_DIR": str(tmp_path / "bundle"),
+            "INCLUDE_SKOPEO": "true",
+            "REPO_ROOT": str(_SCRIPT.parents[2]),
+            "SCRIPT_DIR": str(_SCRIPT.parent),
+            "SKOPEO_BINARY": str(binary),
+        },
+        check=True,
+    )
+    output = tmp_path / "bundle/tools/skopeo/LICENSE.Apache-2.0.txt"
+    assert output.read_bytes() == (_SCRIPT.parent / "notices/skopeo.txt").read_bytes()
+    assert b"NVIDIA CORPORATION" not in output.read_bytes()

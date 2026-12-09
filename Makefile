@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
 .PHONY: help install dev test test-root test-ci test-workflow-package test-workflow-wheels lint format sort-check sort-fix clean docker-build docker-push ui-install ui-dev ui-build \
         local-up local-down local-destroy local-status local-logs deploy kind-up kind-up-sec kind-up-sec-kgateway kind-up-secure kind-down topology install-cert workflow-perf-seed \
         openapi openapi-check go-bindings python-bindings api-generate docs-assets docs-assets-check docs-format docs-lint docs-lint-fern docs-live docs-preview docs-publish docs-publish-in-ci docs-screenshots docs-air-sim-screenshots docs-ui-screenshots \
@@ -54,6 +57,7 @@ NVCM_NUMPY_CPU_DISPATCH ?=
 NVCM_NUMPY_ALLOW_NOBLAS ?=
 NVCM_NUMPY_BUILD_ARGS = $(if $(NVCM_NUMPY_FROM_SOURCE),--build-arg NVCM_NUMPY_FROM_SOURCE=$(NVCM_NUMPY_FROM_SOURCE),) $(if $(NVCM_NUMPY_CPU_BASELINE),--build-arg NVCM_NUMPY_CPU_BASELINE=$(NVCM_NUMPY_CPU_BASELINE),) $(if $(NVCM_NUMPY_CPU_DISPATCH),--build-arg NVCM_NUMPY_CPU_DISPATCH=$(NVCM_NUMPY_CPU_DISPATCH),) $(if $(NVCM_NUMPY_ALLOW_NOBLAS),--build-arg NVCM_NUMPY_ALLOW_NOBLAS=$(NVCM_NUMPY_ALLOW_NOBLAS),)
 NAUTOBOT_APP_OVERLAYS_VERSION ?= $(TEMPLATE_ENGINE_VERSION)
+NAUTOBOT_BUILD_CONTEXT = --build-context nvcm-source=.
 NAUTOBOT_APP_OVERLAYS_VERSION_ARG = $(if $(NAUTOBOT_APP_OVERLAYS_VERSION),--build-arg NAUTOBOT_APP_OVERLAYS_VERSION=$(NAUTOBOT_APP_OVERLAYS_VERSION),)
 NAUTOBOT_NV_CONFIG_MANAGER_VERSION ?= $(TEMPLATE_ENGINE_VERSION)
 NAUTOBOT_NV_CONFIG_MANAGER_VERSION_ARG = $(if $(NAUTOBOT_NV_CONFIG_MANAGER_VERSION),--build-arg NAUTOBOT_NV_CONFIG_MANAGER_VERSION=$(NAUTOBOT_NV_CONFIG_MANAGER_VERSION),)
@@ -491,7 +495,7 @@ docker-build-ui:
 # Build Nautobot image
 docker-build-nb:
 	@echo "🏗️  Building Nautobot image with tag $(LOCAL_TAG)..."
-	docker build --provenance=false $(APT_MIRROR_DEBIAN_ARGS) $(NAUTOBOT_APP_OVERLAYS_VERSION_ARG) $(NAUTOBOT_NV_CONFIG_MANAGER_VERSION_ARG) -t nv-config-manager-nautobot:$(LOCAL_TAG) -f build/nautobot.Dockerfile components/nautobot/
+	docker build --provenance=false $(APT_MIRROR_DEBIAN_ARGS) $(NAUTOBOT_BUILD_CONTEXT) $(NAUTOBOT_APP_OVERLAYS_VERSION_ARG) $(NAUTOBOT_NV_CONFIG_MANAGER_VERSION_ARG) -t nv-config-manager-nautobot:$(LOCAL_TAG) -f build/nautobot.Dockerfile components/nautobot/
 	@echo "✅ Built nv-config-manager-nautobot:$(LOCAL_TAG)"
 
 # Build NATS-ready init container
@@ -672,6 +676,7 @@ docker-build-single-nb: ## Builds and pushes Nautobot image for PLATFORM.
 		-t $(REGISTRY)/nv-config-manager-nautobot:$(VERSION) \
 		$(EXTRA_TAGS) \
 		$(APT_MIRROR_DEBIAN_ARGS) \
+		$(NAUTOBOT_BUILD_CONTEXT) \
 		$(NAUTOBOT_APP_OVERLAYS_VERSION_ARG) \
 		$(NAUTOBOT_NV_CONFIG_MANAGER_VERSION_ARG) \
 		-f build/nautobot.Dockerfile \
@@ -813,6 +818,7 @@ docker-build-nb-multiarch: docker-buildx-setup ## Builds and pushes multi-arch N
 		$(LATEST_TAG_nautobot) \
 		$(EXTRA_TAGS) \
 		$(APT_MIRROR_DEBIAN_ARGS) \
+		$(NAUTOBOT_BUILD_CONTEXT) \
 		$(NAUTOBOT_APP_OVERLAYS_VERSION_ARG) \
 		$(NAUTOBOT_NV_CONFIG_MANAGER_VERSION_ARG) \
 		-f build/nautobot.Dockerfile \

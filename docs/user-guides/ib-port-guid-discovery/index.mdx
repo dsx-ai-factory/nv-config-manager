@@ -4,6 +4,11 @@ sidebar-title: IB Port GUID Discovery
 position: 50
 ---
 
+{/*
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: Apache-2.0
+*/}
+
 The InfiniBand Port GUID Discovery workflow reads port GUIDs from UFM and writes them onto the matching Nautobot interfaces (`custom_fields.ib_guid`). Run it to populate `ib_guid` before workflows that consume it, such as [IB PKey Member Add](../ib-pkey-member-add/index.mdx) in By-Interfaces mode.
 
 GUIDs are written only onto compute-side interfaces -- the host/GPU HCA ports. The InfiniBand switches you select are the topology anchor, not sync targets: each UFM port is matched to the switch port it connects to, and the GUID is written onto the compute interface cabled to that switch port in Nautobot. Switch-owned ports and inter-switch links are skipped; no switch interface is ever modified.

@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
 # Resolve an allowlisted non-production environment's deployment configuration from the
 # NVCM_TEST_ENV_TARGETS CI variable (GHF: env branch/namespace/path names are
 # internal details, so they live in protected GitLab variables, not in this

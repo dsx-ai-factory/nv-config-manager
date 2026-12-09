@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
 # Stage 1 of the test-env promote flow: obtain a successful secret-free build
 # of the vetted copy-pr-bot snapshot (pull-request/<n>) on the mirror.
 #

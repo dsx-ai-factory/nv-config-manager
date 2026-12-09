@@ -133,21 +133,6 @@ check_commit_signing() {
 
 check_commit_signing
 
-EXTENSIONS=("py" "ts" "tsx" "js" "jsx" "mjs" "cjs" "go")
-
-CHECK_DIRS=(
-    "src/"
-    "ui/src/"
-    "ui/tests/"
-    "components/"
-    "db/migrations/"
-    "scripts/"
-    "development/"
-    "installer/src/"
-    "installer/tests/"
-    "installer/scripts/"
-)
-
 SKIP_PATTERNS=(
     "__pycache__"
     "node_modules"
@@ -159,12 +144,6 @@ SKIP_PATTERNS=(
     "build/"
     "dist/"
 )
-
-SPDX_IDENTIFIER="SPDX-License-Identifier: Apache-2.0"
-LICENSE_TEXT="Licensed under the Apache License"
-
-missing_files=()
-checked_count=0
 
 staged_files=()
 while IFS= read -r -d '' staged_file; do
@@ -178,42 +157,6 @@ should_skip() {
             return 0
         fi
     done
-    return 1
-}
-
-is_in_check_dir() {
-    local file="$1"
-    for dir in "${CHECK_DIRS[@]}"; do
-        if [[ "$file" == "$dir"* ]]; then
-            return 0
-        fi
-    done
-    return 1
-}
-
-has_extension() {
-    local file="$1"
-    local ext="${file##*.}"
-    for check_ext in "${EXTENSIONS[@]}"; do
-        if [[ "$ext" == "$check_ext" ]]; then
-            return 0
-        fi
-    done
-    return 1
-}
-
-check_spdx_header() {
-    local file="$1"
-
-    if [[ "$(git cat-file -s ":$file")" == "0" ]]; then
-        return 0
-    fi
-
-    if git show ":$file" | head -n 20 | grep -q "$SPDX_IDENTIFIER" && \
-        git show ":$file" | head -n 20 | grep -q "$LICENSE_TEXT"; then
-        return 0
-    fi
-
     return 1
 }
 
@@ -305,56 +248,15 @@ if [[ ${#staged_py_files[@]} -gt 0 ]]; then
 fi
 
 # --- SPDX header checks ---
-echo -e "${YELLOW}Checking SPDX license headers...${NC}"
-
-for file in "${staged_files[@]}"; do
-    if ! is_in_check_dir "$file"; then
-        continue
+# Installed hooks can also run on branches that predate the shared checker.
+if [[ -f scripts/check_spdx_headers.py ]]; then
+    echo -e "${YELLOW}Checking SPDX license headers...${NC}"
+    if command -v uv >/dev/null 2>&1; then
+        uv run --no-project python scripts/check_spdx_headers.py --staged
+    elif command -v python3 >/dev/null 2>&1 && python3 -c 'import sys; sys.exit(sys.version_info < (3, 9))'; then
+        python3 scripts/check_spdx_headers.py --staged
+    else
+        printf '%s\n' 'SPDX header checks require uv or Python 3.9 or newer.' >&2
+        exit 1
     fi
-
-    if ! has_extension "$file"; then
-        continue
-    fi
-
-    if should_skip "$file"; then
-        continue
-    fi
-
-    ((checked_count += 1))
-
-    if ! check_spdx_header "$file"; then
-        missing_files+=("$file")
-    fi
-done
-
-if [[ ${#missing_files[@]} -gt 0 ]]; then
-    echo -e "${RED}ERROR: The following files are missing full SPDX license headers:${NC}"
-    echo ""
-    for file in "${missing_files[@]}"; do
-        echo -e "  ${RED}✗${NC} $file"
-    done
-    echo ""
-    echo -e "${YELLOW}Required header for Python files:${NC}"
-    echo "  # SPDX-FileCopyrightText: Copyright (c) 2024-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved."
-    echo "  # SPDX-License-Identifier: Apache-2.0"
-    echo "  #"
-    echo "  # Licensed under the Apache License, Version 2.0 (the \"License\");"
-    echo "  # ..."
-    echo ""
-    echo -e "${YELLOW}Required header for TypeScript/JavaScript/Go files:${NC}"
-    echo "  /*"
-    echo "   * SPDX-FileCopyrightText: Copyright (c) 2024-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved."
-    echo "   * SPDX-License-Identifier: Apache-2.0"
-    echo "   * ..."
-    echo "   */"
-    echo ""
-    echo -e "Run ${GREEN}uv run python scripts/add_spdx_headers.py${NC}, then re-stage the modified files."
-    echo ""
-    exit 1
 fi
-
-if [[ $checked_count -gt 0 ]]; then
-    echo -e "${GREEN}✓ All $checked_count checked files have valid SPDX headers${NC}"
-fi
-
-exit 0

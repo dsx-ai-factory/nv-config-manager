@@ -4,6 +4,11 @@ sidebar-title: Configuration Deploy
 position: 10
 ---
 
+{/*
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: Apache-2.0
+*/}
+
 The Configuration Deploy workflow applies a single device's intended configuration to that device, with a human approval step that lets an operator review the diff before any change is applied. It is the workflow to use when you need to push a configuration change to one device — for example, after a Nautobot edit on a specific switch, or to converge a single device that has drifted from its intended state.
 
 For fabric-wide changes across many devices, use [Multi-Device Deploy](../multi-deploy/index.mdx) instead. For Spectrum-X port-assignment changes that should run without human approval, use [Spectrum-X Overlay Tenant Change](../vpc-tenant-change/index.mdx), which performs its tenant-scoped deployment internally.

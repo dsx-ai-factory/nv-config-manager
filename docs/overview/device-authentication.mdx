@@ -4,6 +4,11 @@ sidebar-title: Device Authentication
 position: 50
 ---
 
+{/*
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: Apache-2.0
+*/}
+
 Config Manager uses a dedicated service account to connect to managed devices. The default service account username is `nv-config-manager`. For production deployments, keep the account password in Vault or OpenBao and expose it to Config Manager through External Secrets Operator. Kubernetes secrets are useful for local development and constrained lab installs, but they are not the preferred production source of truth.
 
 Render uses the service account secret to write the hashed device account into intended configuration. ZTP applies that configuration during bootstrap. Temporal workers use the same secret to authenticate to devices for workflows such as backup, deploy, reprovision, and password rotation.

@@ -4,6 +4,11 @@ sidebar-title: Design Builder Data Loading
 position: 25
 ---
 
+{/*
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: Apache-2.0
+*/}
+
 Use Nautobot Design Builder jobs when you want a repeatable way to populate Nautobot with site or lab topology data. A Design Builder job combines Python context code with ordered YAML/Jinja design files. The job renders the design files and creates or updates Nautobot objects such as locations, devices, interfaces, IP addresses, prefixes, VLANs, VRFs, cables, and Config Manager managed-device metadata.
 
 Config Manager ships a mock topology Design Builder job for local development. Treat it as an implementation reference, not production input data:

@@ -1,3 +1,7 @@
+{#
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: Apache-2.0
+#}
     vrf:
 {% for vrf in device_data|attached_vrfs %}
 {% set lo_intf = device_data|interface_by_name("lo-" + vrf.name|lower, false) %}

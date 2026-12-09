@@ -4,6 +4,11 @@ sidebar-title: InfiniBand Port GUID Discovery
 position: 50
 ---
 
+{/*
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: Apache-2.0
+*/}
+
 Discovers InfiniBand port GUIDs from UFM and syncs them onto the matching Nautobot interfaces (`custom_fields.ib_guid`). GUIDs are written only onto compute-side interfaces; the selected switches anchor the topology and are never modified. Compute interfaces are resolved from Nautobot's cable topology, not from UFM node descriptions.
 
 For step-by-step instructions, see the [InfiniBand Port GUID Discovery](../../user-guides/ib-port-guid-discovery/index.mdx) user guide.

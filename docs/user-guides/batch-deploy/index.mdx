@@ -4,6 +4,11 @@ sidebar-title: Batch Deploy
 position: 20
 ---
 
+{/*
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: Apache-2.0
+*/}
+
 The Batch Deploy workflow applies one shared configuration diff to a small group of network devices behind a single human approval gate. It is an internal child workflow invoked by [Multi-Device Deploy](../multi-deploy/index.mdx): Multi-Deploy discovers deploy-enabled devices, collects their diffs, groups devices with identical diffs, splits oversized groups into batches, and starts one Batch Deploy child workflow per batch. Batch Deploy is not exposed through the Workflow API or as a standalone UI workflow.
 
 ## Prerequisites

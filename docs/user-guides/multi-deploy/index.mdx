@@ -4,6 +4,11 @@ sidebar-title: Multi-Device Deploy
 position: 10
 ---
 
+{/*
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: Apache-2.0
+*/}
+
 The Multi-Deploy workflow rolls a configuration change out across every device that matches a given role, grouping devices by the shape of their pending diff so that operators approve each unique change only once. It is the standard tool for fabric-wide updates — for example, pushing a new BGP policy, NTP server, or AAA stanza across all spine switches in a site.
 
 Each batch still requires a human approver to review the shared diff before any device is touched. For changes to a single device, use [Configuration Deploy](../configuration-deploy/index.mdx) instead.

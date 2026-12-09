@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
 # Validate a pull-request branch push webhook, resolve its secret-free build,
 # and expose the GitLab-verified PR/build identity to trusted manual buttons.
 #
