@@ -2517,7 +2517,8 @@ auto-detected, and otherwise defaults to eight packets per worker.
 Render one container probe (livenessProbe / readinessProbe / startupProbe) from
 a chart-provided default handler plus operator-supplied values.
 
-  Context: (dict "kind" "liveness" "handler" <dict> "probes" <values map> "indent" <int>)
+  Context: (dict "kind" "liveness" "handler" <dict> "probes" <values map> "indent" <int>
+                 ["defaults" <dict>])
 
   kind     liveness | readiness | startup; rendered as "<kind>Probe:".
   handler  The probe's default action as a dict, e.g.
@@ -2529,10 +2530,11 @@ a chart-provided default handler plus operator-supplied values.
            default handler and no timing fields, unless `defaults` is given).
   indent   Spaces to indent the rendered block (it starts on a new line).
   defaults Optional. The entry's values.yaml defaults, e.g.
-           (dict "periodSeconds" 10 "timeoutSeconds" 5). Every values.yaml entry
-           that uses this sets `enabled`, so an entry without `enabled` did not
-           come from those defaults: it is missing, or holds only overrides kept
-           by helm upgrade --reuse-values from an older chart. Such an entry gets
+           (dict "periodSeconds" 10 "timeoutSeconds" 5). Callers that pass this
+           must set `enabled` on every matching values.yaml entry, so an entry
+           without `enabled` did not come from those defaults: it is missing, or
+           holds only overrides kept by helm upgrade --reuse-values from an older
+           chart or passed with that upgrade's -f / --set. Such an entry gets
            each default field it lacks. An entry with `enabled` is used as is, so
            a field set to null in an override stays removed.
 

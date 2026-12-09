@@ -147,10 +147,26 @@ def test_partial_probes_map_from_an_older_release_gets_the_missing_defaults() ->
     assert _probe(docs, "readiness") == {**_probe(defaults, "readiness"), "failureThreshold": 6}
 
 
-def test_null_still_drops_a_default_timing_field() -> None:
-    readiness = _probe(_render("temporal.api.probes.readiness.timeoutSeconds=null"), "readiness")
-    assert "timeoutSeconds" not in readiness
-    assert readiness["periodSeconds"] == 10
+def test_partial_probes_map_keeps_a_zero_override() -> None:
+    """A zero passed with ``--set`` on such an upgrade is an override, not a missing field."""
+    docs = _render(
+        "temporal.api.probes.liveness.enabled=null",
+        "temporal.api.probes.liveness.periodSeconds=null",
+        "temporal.api.probes.liveness.timeoutSeconds=null",
+        "temporal.api.probes.liveness.failureThreshold=null",
+        "temporal.api.probes.liveness.initialDelaySeconds=0",
+    )
+    assert _probe(docs, "liveness") == {**_probe(_render(), "liveness"), "initialDelaySeconds": 0}
+
+
+@pytest.mark.parametrize(
+    ("kind", "period_seconds"), [("liveness", 30), ("readiness", 10), ("startup", 5)]
+)
+def test_null_still_drops_a_default_timing_field(kind: str, period_seconds: int) -> None:
+    """Holds only while every values.yaml entry sets ``enabled``, which marks it as chart-owned."""
+    probe = _probe(_render(f"temporal.api.probes.{kind}.timeoutSeconds=null"), kind)
+    assert "timeoutSeconds" not in probe
+    assert probe["periodSeconds"] == period_seconds
 
 
 @pytest.mark.parametrize("kind", ["liveness", "readiness", "startup"])

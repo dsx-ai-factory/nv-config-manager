@@ -212,7 +212,7 @@ liveness defaults match the probe that earlier chart versions hardcoded.
 
 After `helm upgrade --reuse-values` from a release that predates these
 settings, `temporal.api.probes` is unset or holds only the fields you pass with
-`--set`. The chart fills each probe's missing fields with its defaults, so the
+`-f` or `--set` during the upgrade. The chart fills each probe's missing fields with its defaults, so the
 API keeps these timings rather than Kubernetes' 1-second timeout. It fills only
 entries without an `enabled` key. When you set `enabled` on an entry during
 such an upgrade, also set the timing fields you want for it, or upgrade with

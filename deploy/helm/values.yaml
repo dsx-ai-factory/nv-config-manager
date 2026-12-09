@@ -2029,7 +2029,7 @@ temporal:
     affinity: null
     # Container probes on GET /healthcheck, port 9000. Each entry takes the same
     # keys as each networkDhcp.probes.<container> entry: enabled, any Kubernetes
-    # probe field (null drops a default), or a httpGet / tcpSocket / exec / grpc
+    # probe field (null drops a default), or an httpGet / tcpSocket / exec / grpc
     # handler override. Startup allows 150s (30 x 5s) before kubelet restarts a
     # container that never answers; liveness only starts once startup has
     # succeeded. The template repeats these defaults and fills them into any
