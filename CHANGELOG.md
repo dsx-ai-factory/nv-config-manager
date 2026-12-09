@@ -25,8 +25,7 @@ The promotion workflow extracts GitHub release notes from that commit.
   container after repeated liveness failures and marks the pod's Service
   endpoint unready after repeated readiness failures. Configure the probes
   through `gateway.healthChecks.probes`. Upgrades with `--reuse-values` use
-  the chart's probe timings for settings you leave unset, unless you also set
-  that probe's `enabled` key.
+  the chart's probe timings for settings you leave unset.
 
 ### Changed
 

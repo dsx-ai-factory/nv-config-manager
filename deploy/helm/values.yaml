@@ -1040,12 +1040,13 @@ gateway:
     # entry: enabled, any Kubernetes probe field (null drops a default), or an
     # httpGet / tcpSocket / exec / grpc handler override. Use enabled: false to
     # omit a probe; nulling a whole entry keeps it with these defaults. The
-    # template repeats these defaults and fills them into any entry without
-    # `enabled`, which helm upgrade --reuse-values from an older chart leaves
-    # missing or holding only overrides. Setting `enabled` yourself on such an
-    # upgrade turns that fill-in off for the entry. Keep both copies in sync,
-    # and keep `enabled` on every entry here.
+    # template repeats these defaults and fills them into the map that helm
+    # upgrade --reuse-values from an older chart leaves missing or holding only
+    # overrides; keep both in sync.
     probes:
+      # Marks this map as the chart's own, so the template fills defaults only
+      # into entries that are missing. Leave it set.
+      chartDefaults: true
       liveness:
         enabled: true
         periodSeconds: 10

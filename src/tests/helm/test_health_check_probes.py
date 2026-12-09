@@ -108,13 +108,16 @@ def test_null_entry_keeps_the_probe_with_chart_defaults(kind: str) -> None:
     )
 
 
-def test_partial_probes_map_from_an_older_release_gets_the_missing_defaults() -> None:
-    """``--reuse-values --set gateway.healthChecks.probes.liveness.failureThreshold=6``.
+# ``--reuse-values`` from an older chart renders with that chart's values, which
+# have no ``gateway.healthChecks.probes``. ``helm template`` always merges in this
+# chart's values.yaml, so the older map is reproduced by nulling the chart's keys.
+_OLDER_RELEASE_MAP = ("gateway.healthChecks.probes.chartDefaults=null",)
 
-    Helm then supplies only the override. Nulling the chart's keys reproduces
-    that map, since ``helm template`` always merges in values.yaml.
-    """
+
+def test_partial_probes_map_from_an_older_release_gets_the_missing_defaults() -> None:
+    """``--reuse-values --set gateway.healthChecks.probes.liveness.failureThreshold=6``."""
     docs = _render(
+        *_OLDER_RELEASE_MAP,
         "gateway.healthChecks.probes.readiness=null",
         "gateway.healthChecks.probes.startup=null",
         "gateway.healthChecks.probes.liveness.enabled=null",
@@ -128,11 +131,25 @@ def test_partial_probes_map_from_an_older_release_gets_the_missing_defaults() ->
     assert _probe(docs, "liveness") == {**_probe(defaults, "liveness"), "failureThreshold": 6}
 
 
+def test_enabling_a_probe_on_an_older_release_upgrade_keeps_the_default_timings() -> None:
+    """``--reuse-values --set gateway.healthChecks.probes.startup.enabled=true``."""
+    docs = _render(
+        *_OLDER_RELEASE_MAP,
+        "gateway.healthChecks.probes.liveness=null",
+        "gateway.healthChecks.probes.readiness=null",
+        "gateway.healthChecks.probes.startup.periodSeconds=null",
+        "gateway.healthChecks.probes.startup.timeoutSeconds=null",
+        "gateway.healthChecks.probes.startup.failureThreshold=null",
+    )
+    defaults = _render()
+    assert all(_probe(docs, k) == _probe(defaults, k) for k in ("liveness", "readiness", "startup"))
+
+
 @pytest.mark.parametrize(
     ("kind", "period_seconds"), [("liveness", 10), ("readiness", 5), ("startup", 2)]
 )
 def test_null_still_drops_a_default_timing_field(kind: str, period_seconds: int) -> None:
-    """Holds only while every values.yaml entry sets ``enabled``, which marks it as chart-owned."""
+    """Holds because values.yaml marks the map with ``chartDefaults``, so nothing is filled."""
     probe = _probe(_render(f"gateway.healthChecks.probes.{kind}.timeoutSeconds=null"), kind)
     assert "timeoutSeconds" not in probe
     assert probe["periodSeconds"] == period_seconds
