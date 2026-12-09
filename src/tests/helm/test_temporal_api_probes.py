@@ -15,8 +15,9 @@
 """Helm rendering tests for the Temporal API container probes.
 
 The probes are rendered by the ``nv-config-manager.probe`` helper from the
-``GET /healthcheck:9000`` handler plus ``temporal.api.probes``. Liveness keeps
-the timings the chart used to hardcode; readiness and startup are on by default.
+``GET /healthcheck`` handler on port 9000 plus ``temporal.api.probes``. Liveness
+keeps the timings the chart used to hardcode; readiness and startup are on by
+default.
 Helper semantics (merge, replace, ``null``) are covered by ``test_dhcp_probes.py``.
 """
 
@@ -110,6 +111,16 @@ def test_timing_override_keeps_the_default_handler() -> None:
     assert readiness["failureThreshold"] == 6
     assert readiness["httpGet"] == _HEALTHCHECK
     assert _probe(docs, "liveness")["failureThreshold"] == 3
+
+
+@pytest.mark.parametrize("kind", ["liveness", "readiness", "startup"])
+def test_missing_probes_map_keeps_the_chart_default_timings(kind: str) -> None:
+    """``helm upgrade --reuse-values`` from an older chart leaves ``temporal.api.probes`` unset.
+
+    Without a fallback the helper would render bare handlers, and Kubernetes'
+    1s timeout and 30s startup window would restart a slow-starting API.
+    """
+    assert _probe(_render("temporal.api.probes=null"), kind) == _probe(_render(), kind)
 
 
 @pytest.mark.parametrize("kind", ["liveness", "readiness", "startup"])

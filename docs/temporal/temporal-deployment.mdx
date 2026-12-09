@@ -181,6 +181,36 @@ Custom workflow plugins should follow the
 to share deterministic dependencies with the worker instead of re-importing
 them in every cached sandbox.
 
+## API Container Probes
+
+The Temporal API container has liveness, readiness, and startup probes on
+`GET /healthcheck` on port 9000. A new pod receives traffic only after it
+answers, and the startup probe allows 150 seconds (30 checks every 5 seconds)
+before kubelet restarts a container that never answers. Liveness checks begin
+after the startup probe succeeds.
+
+Set `temporal.api.probes` in a Helm values override to tune them. The installer
+configuration does not expose these settings, so layer the override after
+`values-generated.yaml` in your Helm or GitOps workflow. For example, tolerate
+a minute of failed readiness checks before the pod leaves the Service:
+
+```yaml
+temporal:
+  api:
+    probes:
+      readiness:
+        failureThreshold: 6
+```
+
+Each of `liveness`, `readiness`, and `startup` accepts the same settings as a
+[DHCP container probe](../dhcp/index.mdx#configure-container-probes): `enabled:
+false` omits the probe, Kubernetes probe fields override the chart defaults,
+`null` removes an inherited default, and a custom handler replaces or merges
+with the default `httpGet`. The liveness defaults match the probe that earlier
+chart versions hardcoded. If `temporal.api.probes` is unset or null, for
+example after `helm upgrade --reuse-values` from a release that predates it,
+the chart renders these defaults.
+
 ## Server Dynamic Configuration
 
 For the managed Temporal server, `temporal.dynamicConfig` uses Temporal's

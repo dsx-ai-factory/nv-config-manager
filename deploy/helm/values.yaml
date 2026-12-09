@@ -2027,11 +2027,13 @@ temporal:
         memory: 512Mi
     nodeSelector: null
     affinity: null
-    # Container probes on GET /healthcheck:9000. Each entry takes the same keys
-    # as networkDhcp.probes: enabled, any Kubernetes probe field (null drops a
-    # default), or a httpGet / tcpSocket / exec / grpc handler override.
-    # Startup allows 150s (30 x 5s) before kubelet restarts a container that
-    # never answers; liveness only starts once startup has succeeded.
+    # Container probes on GET /healthcheck, port 9000. Each entry takes the same
+    # keys as each networkDhcp.probes.<container> entry: enabled, any Kubernetes
+    # probe field (null drops a default), or a httpGet / tcpSocket / exec / grpc
+    # handler override. Startup allows 150s (30 x 5s) before kubelet restarts a
+    # container that never answers; liveness only starts once startup has
+    # succeeded. If this map is missing (helm upgrade --reuse-values from an
+    # older chart), the template applies these same defaults.
     probes:
       liveness:
         enabled: true
