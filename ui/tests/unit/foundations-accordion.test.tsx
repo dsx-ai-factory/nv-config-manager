@@ -1,32 +1,15 @@
 // @vitest-environment jsdom
 /*
- * SPDX-FileCopyrightText: Copyright (c) 2024-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+ * SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
  * SPDX-License-Identifier: Apache-2.0
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- * http://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
  */
 import * as React from "react";
-import { Accordion as FoundationsAccordion } from "@nvidia/foundations-react-core/Accordion";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import {
-  Accordion,
-  AccordionContent,
-  AccordionItem,
-  AccordionTrigger,
-} from "@/components/ui/accordion";
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 
+afterEach(cleanup);
 function sections(disabledMiddle = false) {
   return ["History", "Output", "Inputs"].map((label, index) => (
     <AccordionItem value={label} key={label} disabled={disabledMiddle && index === 1}>
@@ -35,273 +18,182 @@ function sections(disabledMiddle = false) {
     </AccordionItem>
   ));
 }
-
-function trigger(name: string) {
-  return screen.getByRole("button", { name });
+function trigger(name: string) { return screen.getByRole("button", { name }); }
+async function toggle(name: string, open: boolean) {
+  fireEvent.click(trigger(name));
+  await waitFor(() => expect(trigger(name).getAttribute("aria-expanded")).toBe(String(open)));
 }
 
-afterEach(cleanup);
-
-describe("Foundations Accordion compatibility adapter", () => {
-  it("preserves h3/button/region anatomy, refs, IDs and native event targets", () => {
-    const rootRef = React.createRef<HTMLDivElement>();
-    const itemRef = React.createRef<HTMLDivElement>();
-    const triggerRef = React.createRef<HTMLButtonElement>();
-    const contentRef = React.createRef<HTMLDivElement>();
+describe("native Foundations Accordion", () => {
+  it("uses details/summary refs, native labels and named content regions", () => {
+    const root = React.createRef<HTMLDivElement>();
+    const item = React.createRef<HTMLDetailsElement>();
+    const summary = React.createRef<HTMLElement>();
+    const content = React.createRef<HTMLDivElement>();
     const onClick = vi.fn();
-    const onFocus = vi.fn();
-    render(<Accordion type="multiple" defaultValue={["output"]} ref={rootRef} id="sections" className="root-class">
-      <AccordionItem value="output" ref={itemRef} id="output-item" className="item-class">
-        <AccordionTrigger ref={triggerRef} className="trigger-class" onFocus={onFocus}
-          onClick={(event) => onClick(event.currentTarget, event.target)}>
-          Output
-        </AccordionTrigger>
-        <AccordionContent ref={contentRef} className="inner-class p-2" data-probe="content">
-          <a href="/configs">View config</a>
-        </AccordionContent>
+    render(<Accordion type="multiple" defaultValue={["output"]} ref={root} id="sections" className="root-class">
+      <AccordionItem value="output" ref={item} id="output-item" className="item-class">
+        <AccordionTrigger ref={summary} className="trigger-class" onClick={onClick}>Output</AccordionTrigger>
+        <AccordionContent ref={content} className="content-class p-2" data-probe="content"><a href="/configs">View config</a></AccordionContent>
       </AccordionItem>
     </Accordion>);
     const button = trigger("Output");
-    const heading = screen.getByRole("heading", { name: "Output", level: 3 });
     const region = screen.getByRole("region", { name: "Output" });
-    expect(button.parentElement).toBe(heading);
-    expect(button).toBeInstanceOf(HTMLButtonElement);
-    expect(button.getAttribute("type")).toBe("button");
-    expect(rootRef.current?.id).toBe("sections");
-    expect(rootRef.current?.classList.contains("nv-accordion-root")).toBe(true);
-    expect(rootRef.current?.classList.contains("root-class")).toBe(true);
-    expect(itemRef.current?.id).toBe("output-item");
-    expect(itemRef.current?.classList.contains("nv-accordion-item")).toBe(true);
-    expect(triggerRef.current).toBe(button);
+    expect(root.current?.id).toBe("sections");
+    expect(root.current?.classList.contains("nv-accordion-root")).toBe(true);
+    expect(root.current?.classList.contains("root-class")).toBe(true);
+    expect(item.current?.tagName).toBe("DETAILS");
+    expect(item.current?.open).toBe(true);
+    expect(item.current?.id).toBe("output-item");
+    expect(summary.current).toBe(button);
+    expect(button.tagName).toBe("SUMMARY");
+    expect(button.parentElement).toBe(item.current);
     expect(button.classList.contains("nv-accordion-trigger")).toBe(true);
-    expect(button.classList.contains("trigger-class")).toBe(true);
     expect(button.querySelectorAll(".nv-animated-chevron")).toHaveLength(1);
-    expect(button.querySelector(".nv-animated-chevron")?.getAttribute("aria-hidden")).toBe("true");
     expect(button.getAttribute("aria-controls")).toBe(region.id);
     expect(region.getAttribute("aria-labelledby")).toBe(button.id);
-    expect(contentRef.current).toBe(region);
+    expect(content.current).toBe(region);
+    expect(region.classList.contains("content-class")).toBe(true);
     expect(region.getAttribute("data-probe")).toBe("content");
-    expect(region.classList.contains("inner-class")).toBe(false);
-    expect(region.firstElementChild?.classList.contains("nv-accordion-content")).toBe(true);
-    expect(region.firstElementChild?.classList.contains("inner-class")).toBe(true);
     expect(screen.getByRole("link", { name: "View config" }).getAttribute("href")).toBe("/configs");
-    act(() => triggerRef.current?.focus());
+    act(() => summary.current?.focus());
     expect(document.activeElement).toBe(button);
-    expect(onFocus).toHaveBeenCalledTimes(1);
     fireEvent.click(button);
-    expect(onClick).toHaveBeenCalledExactlyOnceWith(button, button);
-  });
-
-  it("preserves independent multiple sections and array callback order", () => {
-    const onValueChange = vi.fn();
-    render(<Accordion type="multiple" defaultValue={["Output"]} onValueChange={onValueChange}>
-      {sections()}
-    </Accordion>);
-    expect(trigger("Output").getAttribute("aria-expanded")).toBe("true");
-    expect(trigger("History").getAttribute("aria-expanded")).toBe("false");
-    expect(onValueChange).not.toHaveBeenCalled();
-    fireEvent.click(trigger("History"));
-    expect(onValueChange).toHaveBeenLastCalledWith(["Output", "History"]);
-    expect(trigger("Output").getAttribute("aria-expanded")).toBe("true");
-    fireEvent.click(trigger("Inputs"));
-    expect(onValueChange).toHaveBeenLastCalledWith(["Output", "History", "Inputs"]);
-    fireEvent.click(trigger("Output"));
-    expect(onValueChange).toHaveBeenLastCalledWith(["History", "Inputs"]);
-    expect(onValueChange).toHaveBeenCalledTimes(3);
-  });
-
-  it("retains single-mode noncollapsible default and caller click callbacks", () => {
-    const onValueChange = vi.fn();
-    const onClick = vi.fn();
-    render(<Accordion type="single" defaultValue="output" onValueChange={onValueChange}>
-      <AccordionItem value="output">
-        <AccordionTrigger onClick={onClick}>Output</AccordionTrigger>
-        <AccordionContent>Output content</AccordionContent>
-      </AccordionItem>
-      <AccordionItem value="history"><AccordionTrigger>History</AccordionTrigger></AccordionItem>
-    </Accordion>);
-    expect(trigger("Output").getAttribute("aria-disabled")).toBe("true");
-    fireEvent.click(trigger("Output"));
     expect(onClick).toHaveBeenCalledTimes(1);
-    expect(onValueChange).not.toHaveBeenCalled();
+  });
+
+  it("preserves independent multiple sections and array callback order", async () => {
+    const changed = vi.fn();
+    render(<Accordion type="multiple" defaultValue={["Output"]} onValueChange={changed}>{sections()}</Accordion>);
     expect(trigger("Output").getAttribute("aria-expanded")).toBe("true");
-    fireEvent.click(trigger("History"));
-    expect(onValueChange).toHaveBeenCalledExactlyOnceWith("history");
+    expect(changed).not.toHaveBeenCalled();
+    await toggle("History", true);
+    expect(changed).toHaveBeenLastCalledWith(["Output", "History"]);
+    expect(trigger("Output").getAttribute("aria-expanded")).toBe("true");
+    await toggle("Inputs", true);
+    expect(changed).toHaveBeenLastCalledWith(["Output", "History", "Inputs"]);
+    await toggle("Output", false);
+    expect(changed).toHaveBeenLastCalledWith(["History", "Inputs"]);
+    expect(changed).toHaveBeenCalledTimes(3);
+  });
+
+  it("keeps a single noncollapsible selection until another section opens", async () => {
+    const changed = vi.fn();
+    render(<Accordion type="single" defaultValue="Output" onValueChange={changed}>{sections()}</Accordion>);
+    fireEvent.click(trigger("Output"));
+    expect((trigger("Output").parentElement as HTMLDetailsElement).open).toBe(true);
+    expect(changed).not.toHaveBeenCalled();
+    await toggle("History", true);
+    expect(changed).toHaveBeenCalledExactlyOnceWith("History");
     expect(trigger("Output").getAttribute("aria-expanded")).toBe("false");
   });
 
-  it("preserves explicit collapsibility and controlled single values", () => {
-    const onValueChange = vi.fn();
-    const Harness = () => {
+  it("supports controlled single values and explicit collapsibility", async () => {
+    const changed = vi.fn();
+    function Harness() {
       const [value, setValue] = React.useState("History");
-      return <Accordion type="single" collapsible value={value} onValueChange={(next) => { onValueChange(next); setValue(next); }}>
-        {sections()}
-      </Accordion>;
-    };
+      return <Accordion type="single" collapsible value={value} onValueChange={(next) => { changed(next); setValue(next); }}>{sections()}</Accordion>;
+    }
     render(<Harness />);
-    fireEvent.click(trigger("Output"));
-    expect(onValueChange).toHaveBeenLastCalledWith("Output");
+    await toggle("Output", true);
+    expect(changed).toHaveBeenLastCalledWith("Output");
     expect(trigger("History").getAttribute("aria-expanded")).toBe("false");
-    expect(trigger("Output").getAttribute("aria-expanded")).toBe("true");
-    fireEvent.click(trigger("Output"));
-    expect(onValueChange).toHaveBeenLastCalledWith("");
-    expect(trigger("Output").getAttribute("aria-expanded")).toBe("false");
-    expect(onValueChange).toHaveBeenCalledTimes(2);
+    await toggle("Output", false);
+    expect(changed).toHaveBeenLastCalledWith("");
+    expect(changed).toHaveBeenCalledTimes(2);
   });
 
-  it("does not mutate a controlled multiple value until its parent updates", () => {
-    const onValueChange = vi.fn();
-    const { rerender } = render(<Accordion type="multiple" value={["Output"]} onValueChange={onValueChange}>{sections()}</Accordion>);
-    fireEvent.click(trigger("History"));
-    expect(onValueChange).toHaveBeenCalledExactlyOnceWith(["Output", "History"]);
-    expect(trigger("History").getAttribute("aria-expanded")).toBe("false");
-    rerender(<Accordion type="multiple" value={["Inputs"]} onValueChange={onValueChange}>{sections()}</Accordion>);
+  it("updates controlled multiple sections when the caller changes values", () => {
+    const changed = vi.fn();
+    const { rerender } = render(<Accordion type="multiple" value={["Output"]} onValueChange={changed}>{sections()}</Accordion>);
+    expect(trigger("Output").getAttribute("aria-expanded")).toBe("true");
+    rerender(<Accordion type="multiple" value={["Inputs"]} onValueChange={changed}>{sections()}</Accordion>);
     expect(trigger("Output").getAttribute("aria-expanded")).toBe("false");
     expect(trigger("Inputs").getAttribute("aria-expanded")).toBe("true");
-    expect(onValueChange).toHaveBeenCalledTimes(1);
+    expect(changed).not.toHaveBeenCalled();
   });
 
-  it("retains disabled root/item behavior and default-prevented activation", () => {
-    const onValueChange = vi.fn();
-    const { rerender } = render(<Accordion type="multiple" disabled onValueChange={onValueChange}>{sections()}</Accordion>);
+  it("preserves disabled root/item behavior and caller cancellation", async () => {
+    const changed = vi.fn();
+    const { rerender } = render(<Accordion type="multiple" disabled onValueChange={changed}>{sections()}</Accordion>);
     for (const button of screen.getAllByRole("button")) {
-      expect(button.hasAttribute("disabled")).toBe(true);
+      expect(button.getAttribute("aria-disabled")).toBe("true");
       fireEvent.click(button);
+      expect((button.parentElement as HTMLDetailsElement).open).toBe(false);
     }
-    expect(onValueChange).not.toHaveBeenCalled();
-    rerender(<Accordion type="multiple" onValueChange={onValueChange}>{sections(true)}</Accordion>);
+    rerender(<Accordion type="multiple" onValueChange={changed}>{sections(true)}</Accordion>);
     fireEvent.click(trigger("Output"));
-    expect(onValueChange).not.toHaveBeenCalled();
-    rerender(<Accordion type="multiple" onValueChange={onValueChange}>
-      <AccordionItem value="output">
-        <AccordionTrigger onClick={(event) => event.preventDefault()}>Output</AccordionTrigger>
-        <AccordionContent>Output content</AccordionContent>
-      </AccordionItem>
+    expect((trigger("Output").parentElement as HTMLDetailsElement).open).toBe(false);
+    rerender(<Accordion type="multiple" onValueChange={changed}>
+      <AccordionItem value="output"><AccordionTrigger onClick={(event) => event.preventDefault()}>Output</AccordionTrigger><AccordionContent>Output content</AccordionContent></AccordionItem>
     </Accordion>);
     fireEvent.click(trigger("Output"));
-    expect(onValueChange).not.toHaveBeenCalled();
-    expect(trigger("Output").getAttribute("aria-expanded")).toBe("false");
+    expect((trigger("Output").parentElement as HTMLDetailsElement).open).toBe(false);
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(changed).not.toHaveBeenCalled();
   });
 
-  it("retains vertical arrow wraparound, Home/End and disabled-item skipping", () => {
-    const onValueChange = vi.fn();
-    render(<Accordion type="multiple" onValueChange={onValueChange}>{sections(true)}</Accordion>);
+  it("uses native vertical navigation, Home/End, disabled skipping and bounded focus", () => {
+    const changed = vi.fn();
+    render(<Accordion type="multiple" onValueChange={changed}>{sections(true)}</Accordion>);
     act(() => trigger("History").focus());
     fireEvent.keyDown(trigger("History"), { key: "ArrowDown" });
     expect(document.activeElement).toBe(trigger("Inputs"));
     fireEvent.keyDown(trigger("Inputs"), { key: "ArrowDown" });
-    expect(document.activeElement).toBe(trigger("History"));
-    fireEvent.keyDown(trigger("History"), { key: "ArrowUp" });
     expect(document.activeElement).toBe(trigger("Inputs"));
     fireEvent.keyDown(trigger("Inputs"), { key: "Home" });
     expect(document.activeElement).toBe(trigger("History"));
     fireEvent.keyDown(trigger("History"), { key: "End" });
     expect(document.activeElement).toBe(trigger("Inputs"));
-    expect(onValueChange).not.toHaveBeenCalled();
+    fireEvent.keyDown(trigger("Inputs"), { key: "ArrowUp" });
+    expect(document.activeElement).toBe(trigger("History"));
+    expect(changed).not.toHaveBeenCalled();
   });
 
-  it.each(["ltr", "rtl"] as const)("retains horizontal %s key navigation", (dir) => {
-    render(<Accordion type="multiple" orientation="horizontal" dir={dir}>{sections()}</Accordion>);
-    act(() => trigger("Output").focus());
-    fireEvent.keyDown(trigger("Output"), { key: "ArrowRight" });
-    expect(document.activeElement).toBe(trigger(dir === "ltr" ? "Inputs" : "History"));
-    fireEvent.keyDown(document.activeElement ?? document.body, { key: "ArrowLeft" });
-    expect(document.activeElement).toBe(trigger("Output"));
-    fireEvent.keyDown(trigger("Output"), { key: "ArrowDown" });
-    expect(document.activeElement).toBe(trigger("Output"));
-    expect(trigger("Output").getAttribute("data-orientation")).toBe("horizontal");
-  });
-
-  it("retains root key event cancellation without changing focused triggers", () => {
-    const onKeyDown = vi.fn((event: React.KeyboardEvent) => event.preventDefault());
-    render(<Accordion type="multiple" onKeyDown={onKeyDown}>{sections()}</Accordion>);
+  it("honors root keyboard cancellation", () => {
+    const keyDown = vi.fn((event: React.KeyboardEvent) => event.preventDefault());
+    render(<Accordion type="multiple" onKeyDown={keyDown}>{sections()}</Accordion>);
     act(() => trigger("History").focus());
     expect(fireEvent.keyDown(trigger("History"), { key: "ArrowDown" })).toBe(false);
     expect(document.activeElement).toBe(trigger("History"));
-    expect(onKeyDown).toHaveBeenCalledTimes(1);
+    expect(keyDown).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps initially closed children unmounted and unmounts them again on close", () => {
+  it("mounts details lazily and unmounts them again when collapsed", async () => {
     const mounted = vi.fn();
     const unmounted = vi.fn();
-    const Content = () => {
+    function Content() {
       React.useEffect(() => { mounted(); return () => { unmounted(); }; }, []);
       return <input aria-label="Output editor" defaultValue="initial" />;
-    };
-    render(<Accordion type="multiple"><AccordionItem value="output">
-      <AccordionTrigger>Output</AccordionTrigger>
-      <AccordionContent><Content /></AccordionContent>
-    </AccordionItem></Accordion>);
+    }
+    render(<Accordion type="multiple"><AccordionItem value="output"><AccordionTrigger>Output</AccordionTrigger><AccordionContent><Content /></AccordionContent></AccordionItem></Accordion>);
     expect(mounted).not.toHaveBeenCalled();
-    expect(screen.queryByRole("textbox")).toBeNull();
-    fireEvent.click(trigger("Output"));
+    await toggle("Output", true);
     expect(mounted).toHaveBeenCalledTimes(1);
     fireEvent.change(screen.getByRole("textbox"), { target: { value: "edited" } });
-    fireEvent.click(trigger("Output"));
+    await toggle("Output", false);
     expect(unmounted).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("textbox")).toBeNull();
-    fireEvent.click(trigger("Output"));
+    await toggle("Output", true);
     expect(mounted).toHaveBeenCalledTimes(2);
-    expect(screen.getByRole("textbox").getAttribute("value")).toBe("initial");
+    expect((screen.getByRole("textbox") as HTMLInputElement).value).toBe("initial");
   });
 
-  it("retains forceMount children and content state when closed", () => {
+  it("retains force-mounted input state inside collapsed native details", async () => {
     const mounted = vi.fn();
-    const Content = () => {
+    function Content() {
       React.useEffect(() => { mounted(); }, []);
       return <input aria-label="Persistent editor" defaultValue="initial" />;
-    };
-    const ref = React.createRef<HTMLDivElement>();
-    render(<Accordion type="multiple"><AccordionItem value="output">
-      <AccordionTrigger>Output</AccordionTrigger>
-      <AccordionContent forceMount ref={ref}><Content /></AccordionContent>
-    </AccordionItem></Accordion>);
-    expect(mounted).toHaveBeenCalledTimes(1);
-    expect(ref.current?.getAttribute("data-state")).toBe("closed");
-    const editor = screen.getByRole("textbox");
+    }
+    const content = React.createRef<HTMLDivElement>();
+    render(<Accordion type="multiple"><AccordionItem value="output"><AccordionTrigger>Output</AccordionTrigger><AccordionContent forceMount ref={content}><Content /></AccordionContent></AccordionItem></Accordion>);
+    const editor = screen.getByLabelText("Persistent editor") as HTMLInputElement;
     fireEvent.change(editor, { target: { value: "edited" } });
-    fireEvent.click(trigger("Output"));
-    fireEvent.click(trigger("Output"));
-    expect(ref.current?.getAttribute("data-state")).toBe("closed");
+    await toggle("Output", true);
+    await toggle("Output", false);
+    expect(content.current?.getAttribute("data-state")).toBe("closed");
     expect(mounted).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole("textbox")).toBe(editor);
-    if (!(editor instanceof HTMLInputElement)) throw new Error("Expected editor input");
+    expect(screen.getByLabelText("Persistent editor")).toBe(editor);
     expect(editor.value).toBe("edited");
-  });
-
-  it("retains native root/item asChild composition without inserting wrappers", () => {
-    const rootRef = React.createRef<HTMLDivElement>();
-    const itemRef = React.createRef<HTMLDivElement>();
-    render(<Accordion type="multiple" asChild ref={rootRef} className="caller-root">
-      <section aria-label="Sections">
-        <AccordionItem value="output" asChild ref={itemRef} className="caller-item">
-          <article><AccordionTrigger>Output</AccordionTrigger><AccordionContent>Output content</AccordionContent></article>
-        </AccordionItem>
-      </section>
-    </Accordion>);
-    const section = screen.getByRole("region", { name: "Sections" });
-    expect(rootRef.current).toBe(section);
-    expect(rootRef.current?.tagName).toBe("SECTION");
-    expect(rootRef.current?.classList.contains("nv-accordion-root")).toBe(true);
-    expect(itemRef.current).toBe(screen.getByRole("article"));
-    expect(itemRef.current?.classList.contains("nv-accordion-item")).toBe(true);
-    expect(section.firstElementChild).toBe(itemRef.current);
-    fireEvent.click(trigger("Output"));
-    expect(trigger("Output").getAttribute("aria-expanded")).toBe("true");
-  });
-
-  it("records native KUI anatomy and always-mounted content incompatibility", () => {
-    const mounted = vi.fn();
-    const Content = () => {
-      React.useEffect(() => { mounted(); }, []);
-      return <span>Native content</span>;
-    };
-    const { container } = render(<FoundationsAccordion items={[{ value: "output", slotTrigger: "Native output", slotContent: <Content /> }]} />);
-    expect(container.querySelector("details")).not.toBeNull();
-    expect(container.querySelector("summary")).not.toBeNull();
-    expect(container.querySelector("h3 > button")).toBeNull();
-    expect(container.querySelector("details")?.open).toBe(false);
-    expect(mounted).toHaveBeenCalledTimes(1);
-    expect(screen.getByText("Native content").isConnected).toBe(true);
   });
 });

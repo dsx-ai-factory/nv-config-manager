@@ -16,13 +16,20 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useLayoutEffect, useState, type CSSProperties, type RefObject } from "react";
+import {
+  useLayoutEffect,
+  useState,
+  type CSSProperties,
+  type RefObject,
+} from "react";
 
 interface PopoverPositionOptions {
   open: boolean;
   triggerRef: RefObject<HTMLElement | null>;
   contentRef: RefObject<HTMLElement | null>;
-  align?: "start" | "end";
+  align?: "start" | "end" | "center";
+  side?: "top" | "bottom" | "left" | "right";
+  sideOffset?: number;
   constrainToViewport?: boolean;
 }
 
@@ -42,16 +49,21 @@ export function usePopoverPosition({
   triggerRef,
   contentRef,
   align = "start",
+  side = "bottom",
+  sideOffset = 4,
   constrainToViewport = false,
 }: PopoverPositionOptions): CSSProperties | undefined {
   const [position, setPosition] = useState<Position>();
 
   useLayoutEffect(() => {
-    if (!open || (!constrainToViewport &&
-      typeof CSS !== "undefined" &&
-      CSS.supports("position-anchor", "--anchor") &&
-      CSS.supports("position-area", "bottom")
-    )) return;
+    if (
+      !open ||
+      (!constrainToViewport &&
+        typeof CSS !== "undefined" &&
+        CSS.supports("position-anchor", "--anchor") &&
+        CSS.supports("position-area", "bottom"))
+    )
+      return;
 
     const trigger = triggerRef.current;
     const content = contentRef.current;
@@ -66,21 +78,57 @@ export function usePopoverPosition({
       const viewportWidth = document.documentElement.clientWidth;
       const viewportHeight = window.innerHeight;
       const edge = 8;
-      const gap = 4;
+      const gap = sideOffset;
       const below = viewportHeight - bounds.bottom - gap - edge;
       const above = bounds.top - gap - edge;
-      const preferredTop = height <= below || below >= above
-        ? bounds.bottom + gap
-        : bounds.top - height - gap;
-      const preferredLeft = align === "end" ? bounds.right - width : bounds.left;
+      let preferredTop =
+        height <= below || below >= above
+          ? bounds.bottom + gap
+          : bounds.top - height - gap;
+      let preferredLeft =
+        align === "end"
+          ? bounds.right - width
+          : align === "center"
+            ? bounds.left + (bounds.width - width) / 2
+            : bounds.left;
+      if (side === "top") {
+        preferredTop =
+          height <= above || above >= below
+            ? bounds.top - height - gap
+            : bounds.bottom + gap;
+      } else if (side === "left" || side === "right") {
+        const right = viewportWidth - bounds.right - gap - edge;
+        const left = bounds.left - gap - edge;
+        const useRight =
+          side === "right"
+            ? width <= right || right >= left
+            : !(width <= left || left >= right);
+        preferredLeft = useRight
+          ? bounds.right + gap
+          : bounds.left - width - gap;
+        preferredTop =
+          align === "start"
+            ? bounds.top
+            : align === "end"
+              ? bounds.bottom - height
+              : bounds.top + (bounds.height - height) / 2;
+      }
       const next = {
-        top: Math.max(edge, Math.min(preferredTop, viewportHeight - height - edge)),
-        left: Math.max(edge, Math.min(preferredLeft, viewportWidth - width - edge)),
+        top: Math.max(
+          edge,
+          Math.min(preferredTop, viewportHeight - height - edge),
+        ),
+        left: Math.max(
+          edge,
+          Math.min(preferredLeft, viewportWidth - width - edge),
+        ),
       };
 
-      setPosition((current) => current?.top === next.top && current.left === next.left
-        ? current
-        : next);
+      setPosition((current) =>
+        current?.top === next.top && current.left === next.left
+          ? current
+          : next,
+      );
     };
 
     updatePosition();
@@ -89,7 +137,10 @@ export function usePopoverPosition({
     observer.observe(content);
     content.addEventListener("toggle", updatePosition);
     window.addEventListener("resize", updatePosition, { passive: true });
-    window.addEventListener("scroll", updatePosition, { capture: true, passive: true });
+    window.addEventListener("scroll", updatePosition, {
+      capture: true,
+      passive: true,
+    });
 
     return () => {
       observer.disconnect();
@@ -97,7 +148,15 @@ export function usePopoverPosition({
       window.removeEventListener("resize", updatePosition);
       window.removeEventListener("scroll", updatePosition, true);
     };
-  }, [open, triggerRef, contentRef, align, constrainToViewport]);
+  }, [
+    open,
+    triggerRef,
+    contentRef,
+    align,
+    side,
+    sideOffset,
+    constrainToViewport,
+  ]);
 
   if (!open || !position) return undefined;
 

@@ -18,22 +18,12 @@
 import * as React from "react";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ImperativePanelHandle } from "react-resizable-panels";
 
 import {
   Toast, ToastAction, ToastClose, ToastDescription, ToastProvider, ToastTitle, ToastViewport,
 } from "@/components/ui/toast";
 import { Toaster } from "@/components/ui/toaster";
 import { reducer, toast, useToast } from "@/components/ui/use-toast";
-import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
-
-// Vitest's Node condition selects the package's SSR implementation, whose layout
-// effects are removed. Exercise the actual browser implementation in jsdom.
-vi.mock("react-resizable-panels", () =>
-  vi.importActual<typeof import("react-resizable-panels")>(
-    "../../node_modules/react-resizable-panels/dist/react-resizable-panels.browser.development.esm.js"
-  )
-);
 
 class TestPointerEvent extends MouseEvent {
   readonly pointerId: number;
@@ -171,6 +161,28 @@ describe("Foundations notification presentation with retained Toast behavior", (
     expect(changed).toHaveBeenCalledExactlyOnceWith(false);
   });
 
+  it.each([undefined, 0])("retains the five-second default for duration %s", (duration) => {
+    const changed = vi.fn();
+    render(toastSurface(undefined, { duration, onOpenChange: changed }));
+    act(() => vi.advanceTimersByTime(4999));
+    expect(changed).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("toast")).not.toBeNull();
+    act(() => vi.advanceTimersByTime(1));
+    expect(changed).toHaveBeenCalledExactlyOnceWith(false);
+    expect(screen.queryByTestId("toast")).toBeNull();
+  });
+
+  it("focuses the viewport with F8 and dismisses once with Escape", () => {
+    const changed = vi.fn();
+    render(toastSurface(undefined, { duration: Infinity, onOpenChange: changed }));
+    fireEvent.keyDown(document, { code: "F8" });
+    const viewport = screen.getByTestId("viewport");
+    expect(document.activeElement).toBe(viewport);
+    fireEvent.keyDown(viewport, { key: "Escape" });
+    expect(changed).toHaveBeenCalledExactlyOnceWith(false);
+    expect(screen.queryByTestId("toast")).toBeNull();
+  });
+
   it("preserves controlled refusal, cancellable Escape and forceMount", () => {
     const changed = vi.fn();
     const escaped = vi.fn((event: KeyboardEvent) => event.preventDefault());
@@ -233,6 +245,8 @@ describe("unchanged toast store and Toaster composition", () => {
     act(() => { first = toast({ title: "First", description: "Earlier message", duration: Infinity }); });
     act(() => { second = toast({ title: "Second", description: "Current message", duration: Infinity }); });
     expect(first?.id).not.toBe(second?.id);
+    expect(first?.id).toMatch(/^\d+$/);
+    expect(second?.id).toBe(String(Number(first?.id) + 1));
     expect(typeof second?.update).toBe("function");
     expect(typeof second?.dismiss).toBe("function");
     expect(state?.toasts.map((item) => item.id)).toEqual([second?.id]);
@@ -252,6 +266,153 @@ describe("unchanged toast store and Toaster composition", () => {
     expect(state?.toasts).toHaveLength(0);
   });
 
+  it("replaces earlier messages permanently without resurrecting them after the latest closes", () => {
+    let state: ReturnType<typeof useToast> | undefined;
+    const Observer = () => { state = useToast(); dismissAll = state.dismiss; return null; };
+    render(<><Observer /><Toaster /></>);
+    let earlier: ReturnType<typeof toast> | undefined;
+    let latest: ReturnType<typeof toast> | undefined;
+    act(() => { earlier = toast({ title: "Earlier", duration: Infinity }); });
+    act(() => { latest = toast({ title: "Latest", duration: Infinity }); });
+    expect(state?.toasts.map((item) => item.id)).toEqual([latest?.id]);
+    expect(screen.queryByText("Earlier")).toBeNull();
+    expect(screen.queryByText("Latest")).not.toBeNull();
+    act(() => latest?.dismiss());
+    expect(state?.toasts.map((item) => ({ id: item.id, open: item.open }))).toEqual([
+      { id: latest?.id, open: false },
+    ]);
+    act(() => vi.advanceTimersByTime(5000));
+    expect(document.querySelectorAll("li.nv-notification-root")).toHaveLength(0);
+    act(() => earlier?.update({ title: "Earlier updated" }));
+    expect(screen.queryByText("Earlier updated")).toBeNull();
+    expect(state?.toasts).toHaveLength(1);
+    act(() => vi.advanceTimersByTime(995000));
+    expect(state?.toasts).toHaveLength(0);
+    expect(screen.queryByText("Earlier")).toBeNull();
+    expect(screen.queryByText("Latest")).toBeNull();
+  });
+
+  it("does not restart an active timer when a partial update repeats the same duration", () => {
+    let state: ReturnType<typeof useToast> | undefined;
+    const Observer = () => { state = useToast(); dismissAll = state.dismiss; return null; };
+    render(<><Observer /><Toaster /></>);
+    let item: ReturnType<typeof toast> | undefined;
+    act(() => { item = toast({ title: "Saving", description: "Original details", duration: 1000 }); });
+    const root = document.querySelector("li.nv-notification-root");
+    act(() => vi.advanceTimersByTime(400));
+    act(() => item?.update({ description: "Updated details", duration: 1000 }));
+    expect(document.querySelector("li.nv-notification-root")).toBe(root);
+    expect(screen.queryByText("Saving")).not.toBeNull();
+    expect(screen.queryByText("Updated details")).not.toBeNull();
+    act(() => vi.advanceTimersByTime(599));
+    expect(state?.toasts[0]?.open).toBe(true);
+    act(() => vi.advanceTimersByTime(1));
+    expect(state?.toasts[0]?.open).toBe(false);
+    expect(screen.queryByText("Saving")).toBeNull();
+  });
+
+  it("retains store-owned dismissal without forwarding the caller's onOpenChange", () => {
+    let state: ReturnType<typeof useToast> | undefined;
+    const Observer = () => { state = useToast(); dismissAll = state.dismiss; return null; };
+    const changed = vi.fn();
+    render(<><Observer /><Toaster /></>);
+    act(() => { toast({ title: "Saved config", duration: Infinity, onOpenChange: changed }); });
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss notification" }));
+    expect(state?.toasts[0]?.open).toBe(false);
+    expect(changed).not.toHaveBeenCalled();
+    act(() => vi.advanceTimersByTime(999999));
+    expect(state?.toasts).toHaveLength(1);
+    act(() => vi.advanceTimersByTime(1));
+    expect(state?.toasts).toHaveLength(0);
+    expect(changed).not.toHaveBeenCalled();
+  });
+
+  it("moves the same toast into and out of a native modal without restarting its timer", async () => {
+    let state: ReturnType<typeof useToast> | undefined;
+    const Observer = () => { state = useToast(); dismissAll = state.dismiss; return null; };
+    render(<><Observer /><dialog data-testid="modal" aria-modal="true" /><Toaster /></>);
+    act(() => { toast({ title: "Replaced feedback", duration: Infinity }); });
+    act(() => { toast({ title: "Timed feedback", duration: 1000 }); });
+    const root = document.querySelector("li.nv-notification-root");
+    const host = document.querySelector("[data-toast-portal]");
+    const dialog = screen.getByTestId("modal");
+    expect(host?.parentElement).toBe(document.body);
+    act(() => vi.advanceTimersByTime(400));
+    await act(async () => { dialog.setAttribute("open", ""); });
+    expect(host?.parentElement).toBe(dialog);
+    expect(dialog.querySelector("li.nv-notification-root")).toBe(root);
+    act(() => vi.advanceTimersByTime(200));
+    await act(async () => { dialog.removeAttribute("open"); });
+    expect(host?.parentElement).toBe(document.body);
+    expect(document.querySelector("li.nv-notification-root")).toBe(root);
+    act(() => vi.advanceTimersByTime(399));
+    expect(state?.toasts[0]?.open).toBe(true);
+    act(() => vi.advanceTimersByTime(1));
+    expect(state?.toasts[0]?.open).toBe(false);
+    expect(screen.queryByText("Timed feedback")).toBeNull();
+    expect(screen.queryByText("Replaced feedback")).toBeNull();
+    expect(state?.toasts.map((item) => item.title)).toEqual(["Timed feedback"]);
+  });
+
+  it("announces plain message text inside a native modal without duplicating controls", async () => {
+    let state: ReturnType<typeof useToast> | undefined;
+    const Observer = () => { state = useToast(); dismissAll = state.dismiss; return null; };
+    render(<><Observer /><dialog data-testid="modal" aria-modal="true" /><Toaster /></>);
+    act(() => { toast({
+      title: "Deployment failed",
+      description: <p>Check <strong>spine-01</strong>. <a href="/configs">Inspect configuration</a></p>,
+      action: <ToastAction altText="Review the failure">Review</ToastAction>,
+      duration: Infinity,
+    }); });
+    const host = document.querySelector("[data-toast-portal]");
+    expect(host?.querySelector('span[role="status"]')).toBeNull();
+    const dialog = screen.getByTestId("modal");
+    await act(async () => { dialog.setAttribute("open", ""); });
+    const announcer = dialog.querySelector('span[role="status"]');
+    expect(announcer).not.toBeNull();
+    expect(announcer?.getAttribute("aria-live")).toBe("assertive");
+    expect(announcer?.getAttribute("aria-atomic")).toBe("true");
+    expect(announcer?.textContent).toBe("");
+    act(() => vi.advanceTimersByTime(49));
+    expect(announcer?.textContent).toBe("");
+    act(() => vi.advanceTimersByTime(1));
+    expect(announcer?.textContent).toBe("Notification Deployment failed Check spine-01. Inspect configuration Review the failure");
+    expect(announcer?.childElementCount).toBe(0);
+    expect(within(dialog).getAllByRole("link", { name: "Inspect configuration" })).toHaveLength(1);
+    expect(within(dialog).getAllByRole("button", { name: "Review" })).toHaveLength(1);
+    expect(within(dialog).getAllByRole("button", { name: "Dismiss notification" })).toHaveLength(1);
+    act(() => vi.advanceTimersByTime(950));
+    expect(announcer?.textContent).toBe("");
+    await act(async () => { dialog.removeAttribute("open"); });
+    expect(host?.querySelector('span[role="status"]')).toBeNull();
+  });
+
+  it.each([false, true])("consumes real Toaster Escape inside a modal after caller cancellation=%s", (preventDismiss) => {
+    let state: ReturnType<typeof useToast> | undefined;
+    const Observer = () => { state = useToast(); dismissAll = state.dismiss; return null; };
+    const escaped = vi.fn((event: KeyboardEvent) => {
+      if (preventDismiss) event.preventDefault();
+    });
+    render(<><Observer /><dialog data-testid="modal" open aria-modal="true"><button>Modal action</button></dialog><Toaster /></>);
+    act(() => { toast({ title: "Modal feedback", duration: Infinity, onEscapeKeyDown: escaped }); });
+    const dialog = screen.getByTestId("modal");
+    const ancestorKeyDown = vi.fn();
+    dialog.addEventListener("keydown", ancestorKeyDown);
+    const root = dialog.querySelector<HTMLElement>("li.nv-notification-root");
+    if (!root) throw new Error("Expected notification inside the modal");
+    act(() => root.focus());
+    expect(fireEvent.keyDown(root, { key: "Escape" })).toBe(false);
+    expect(escaped).toHaveBeenCalledWith(expect.any(KeyboardEvent));
+    expect(ancestorKeyDown).not.toHaveBeenCalled();
+    expect(state?.toasts[0]?.open).toBe(preventDismiss);
+    expect(dialog.hasAttribute("open")).toBe(true);
+
+    // The containment belongs to the toast portal, not the surrounding dialog.
+    act(() => state?.dismiss());
+    expect(fireEvent.keyDown(within(dialog).getByRole("button", { name: "Modal action" }), { key: "Escape" })).toBe(true);
+    expect(ancestorKeyDown).toHaveBeenCalledTimes(1);
+  });
+
   it("retains reducer insertion order, update identity and explicit removal", () => {
     const first = { id: "first", title: "One", open: true };
     const second = { id: "second", title: "Two", open: true };
@@ -261,88 +422,5 @@ describe("unchanged toast store and Toaster composition", () => {
     expect(updated.toasts).toEqual([{ ...second, description: "Updated details" }]);
     expect(reducer(updated, { type: "REMOVE_TOAST", toastId: "first" }).toasts).toEqual(updated.toasts);
     expect(reducer(updated, { type: "REMOVE_TOAST", toastId: "second" }).toasts).toEqual([]);
-  });
-});
-
-function panelFixture(props: { direction?: "horizontal" | "vertical"; disabled?: boolean; withHandle?: boolean; onLayout?: (layout: number[]) => void; panelRef?: React.Ref<ImperativePanelHandle>; onCollapse?: () => void; onExpand?: () => void; onResize?: (size: number, previous: number | undefined) => void } = {}) {
-  return <ResizablePanelGroup id="panels" direction={props.direction ?? "horizontal"} keyboardResizeBy={5} onLayout={props.onLayout} data-testid="panels" className="caller-group">
-    <ResizablePanel id="first" defaultSize={30} minSize={20} maxSize={70} collapsible collapsedSize={5} ref={props.panelRef} onCollapse={props.onCollapse} onExpand={props.onExpand} onResize={props.onResize} aria-label="Navigation panel" className="caller-panel"><button>Panel action</button></ResizablePanel>
-    <ResizableHandle id="separator" disabled={props.disabled} withHandle={props.withHandle} aria-label="Resize navigation" data-testid="handle" className="caller-handle" />
-    <ResizablePanel id="second" defaultSize={70} minSize={20}>Details</ResizablePanel>
-  </ResizablePanelGroup>;
-}
-
-describe("Foundations separator presentation with retained panel model", () => {
-  it("retains percentage initialization, IDs, native attributes and optional grip", () => {
-    const onLayout = vi.fn();
-    render(panelFixture({ onLayout, withHandle: true }));
-    expect(onLayout).toHaveBeenLastCalledWith([30, 70]);
-    const root = screen.getByTestId("panels");
-    expect(root.classList.contains("caller-group")).toBe(true);
-    expect(root.getAttribute("data-panel-group-direction")).toBe("horizontal");
-    expect(root.querySelector('[data-panel-id="first"]')?.classList.contains("caller-panel")).toBe(true);
-    const handle = screen.getByRole("separator", { name: "Resize navigation" });
-    expect(handle).toBe(screen.getByTestId("handle"));
-    expect(handle.classList.contains("caller-handle")).toBe(true);
-    expect(handle.getAttribute("data-panel-group-id")).toBe("panels");
-    expect(handle.getAttribute("data-resize-handle-state")).toBe("inactive");
-    expect(handle.getAttribute("aria-valuenow")).toBe("30");
-    expect(handle.querySelector("svg")).not.toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Panel action" }));
-    expect(screen.getByText("Details")).not.toBeNull();
-  });
-
-  it("retains imperative panel refs, percentage limits and collapse/expand callbacks", () => {
-    const ref = React.createRef<ImperativePanelHandle>();
-    const onCollapse = vi.fn();
-    const onExpand = vi.fn();
-    const onResize = vi.fn();
-    render(panelFixture({ panelRef: ref, onCollapse, onExpand, onResize }));
-    expect(ref.current?.getId()).toBe("first");
-    expect(ref.current?.getSize()).toBe(30);
-    expect(onExpand).toHaveBeenCalledTimes(1);
-    act(() => ref.current?.resize(90));
-    expect(ref.current?.getSize()).toBe(70);
-    act(() => ref.current?.collapse());
-    expect(ref.current?.getSize()).toBe(5);
-    expect(ref.current?.isCollapsed()).toBe(true);
-    expect(onCollapse).toHaveBeenCalledTimes(1);
-    act(() => ref.current?.expand());
-    expect(ref.current?.getSize()).toBe(70);
-    expect(ref.current?.isExpanded()).toBe(true);
-    expect(onExpand).toHaveBeenCalledTimes(2);
-    expect(onResize).toHaveBeenLastCalledWith(70, 5);
-  });
-
-  it.each([["horizontal", "ArrowRight"], ["vertical", "ArrowDown"]] as const)("retains %s keyboard resizing and Home/End constraints", (direction, key) => {
-    const onLayout = vi.fn();
-    const ref = React.createRef<ImperativePanelHandle>();
-    render(panelFixture({ direction, onLayout, panelRef: ref }));
-    const handle = screen.getByRole("separator");
-    act(() => handle.focus());
-    expect(document.activeElement).toBe(handle);
-    fireEvent.keyDown(handle, { key });
-    expect(ref.current?.getSize()).toBe(35);
-    expect(onLayout).toHaveBeenLastCalledWith([35, 65]);
-    fireEvent.keyDown(handle, { key: "End" });
-    expect(ref.current?.getSize()).toBe(70);
-    fireEvent.keyDown(handle, { key: "Home" });
-    expect(ref.current?.getSize()).toBe(5);
-    expect(handle.getAttribute("data-panel-group-direction")).toBe(direction);
-  });
-
-  it("retains disabled handles, grip omission and clean remount lifecycle", () => {
-    const ref = React.createRef<ImperativePanelHandle>();
-    const view = render(panelFixture({ disabled: true, panelRef: ref }));
-    const handle = screen.getByRole("separator");
-    expect(handle.getAttribute("data-panel-resize-handle-enabled")).toBe("false");
-    expect(handle.querySelector("svg")).toBeNull();
-    fireEvent.keyDown(handle, { key: "ArrowRight" });
-    expect(ref.current?.getSize()).toBe(30);
-    view.unmount();
-    expect(ref.current).toBeNull();
-    render(panelFixture({ panelRef: ref }));
-    expect(ref.current?.getSize()).toBe(30);
-    expect(screen.getAllByRole("separator")).toHaveLength(1);
   });
 });

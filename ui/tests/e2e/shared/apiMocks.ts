@@ -20,6 +20,7 @@ import { Page } from "@playwright/test";
 import workflowFormIds from "@/config/workflow-form-ids.json";
 import { validateSiteBackupPayload } from "@/mocks/handlers/siteBackupHandlers";
 import { createGenericWorkflow } from "@/mocks/data/workflows/genericWorkflow";
+import { CONFIG_DIFF_WORKFLOW } from "@/mocks/data/workflows/configDiffWorkflow";
 import {
   SITES_LIST_API_RESPONSE,
   DEVICES_LIST,
@@ -1844,6 +1845,14 @@ export async function mockWorkflowDetailsEndpoint(page: Page) {
       await route.fulfill({
         status: 200,
         json: DEPLOY_PENDING_APPROVAL_WORKFLOW,
+      });
+      return;
+    }
+
+    if (id === CONFIG_DIFF_WORKFLOW.id) {
+      await route.fulfill({
+        status: 200,
+        json: CONFIG_DIFF_WORKFLOW,
       });
       return;
     }

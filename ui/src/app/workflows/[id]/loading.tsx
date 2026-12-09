@@ -62,15 +62,15 @@ const WorkflowLoadingPage = () => {
   return (
     <div className="h-screen">
       {/* The route fallback and page loading tree must share panel identities during hydration. */}
-      <ResizablePanelGroup id="workflow-loading-panels" className="h-full" direction="horizontal">
-        <ResizablePanel id="workflow-loading-stages" defaultSize={25}>
+      <ResizablePanelGroup id="workflow-loading-panels" className="h-full" orientation="horizontal">
+        <ResizablePanel id="workflow-loading-stages" value="stages" aria-label="Workflow stages" defaultSize={25} minSize="200px">
           <div className="flex flex-col h-full items-center overflow-auto">
             <span className="text-body-bold-lg mb-2">Stages</span>
             <SkeletonDataTable />
           </div>
         </ResizablePanel>
         <ResizableHandle id="workflow-loading-resize" />
-        <ResizablePanel id="workflow-loading-details">
+        <ResizablePanel id="workflow-loading-details" value="details" aria-label="Stage details" minSize="240px">
           <div className="flex w-full h-full items-center justify-center p-6">
             <Card className="w-full h-full min-h-0 justify-start overflow-auto">
               <CardHeader>

@@ -68,3 +68,26 @@ test.describe("shouldEnableMocks", () => {
     }
   });
 });
+
+// Run against next dev: PLAYWRIGHT_TEST_DEV_MSW=true npx playwright test shouldEnableMocks.spec.ts
+test("next dev waits for mocks before fetching header and workflow data", async ({
+  page,
+}) => {
+  test.skip(
+    process.env.PLAYWRIGHT_TEST_DEV_MSW !== "true",
+    "Requires next dev with MSW enabled and the default local API URLs"
+  );
+
+  // Requests answered by MSW never reach Playwright's network routes.
+  const escapedRequests: string[] = [];
+  await page.route("http://localhost:9000/**", async (route) => {
+    escapedRequests.push(route.request().url());
+    await route.abort();
+  });
+
+  await page.goto("/workflows");
+  await expect(page.getByRole("table").locator("tbody tr").nth(1)).toBeVisible();
+  await page.getByRole("button", { name: "User roles", exact: true }).click();
+  await expect(page.getByText("joliao@nvidia.com", { exact: true })).toBeVisible();
+  expect(escapedRequests).toEqual([]);
+});

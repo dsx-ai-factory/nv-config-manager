@@ -17,26 +17,32 @@
  */
 
 import * as React from "react"
-import * as SwitchPrimitives from "@radix-ui/react-switch"
+import { SwitchInput, SwitchRoot } from "@nvidia/foundations-react-core/Switch"
 
 import { cn } from "@/lib/utils"
 
 const Switch = React.forwardRef<
-  React.ElementRef<typeof SwitchPrimitives.Root>,
-  React.ComponentPropsWithoutRef<typeof SwitchPrimitives.Root>
->(({ className, ...props }, ref) => (
-  // KUI's native checkbox changes this control's button refs and keyboard events.
-  <SwitchPrimitives.Root
-    className={cn(
-      "nv-switch-root nv-switch-input peer shrink-0",
-      className
-    )}
-    {...props}
-    ref={ref}
-  >
-    <SwitchPrimitives.Thumb />
-  </SwitchPrimitives.Root>
+  HTMLInputElement,
+  Omit<React.ComponentPropsWithoutRef<typeof SwitchInput>, "type">
+>(({ className, onKeyDown, ...props }, ref) => (
+  <SwitchRoot className="shrink-0">
+    <SwitchInput
+      ref={ref}
+      className={cn("peer shrink-0", className)}
+      {...props}
+      onKeyDown={(event) => {
+        onKeyDown?.(event)
+        if (event.key === "Enter" && !event.defaultPrevented) {
+          // Preserve switch activation without implicitly submitting the form.
+          event.preventDefault()
+          if (!event.currentTarget.disabled && !event.currentTarget.readOnly) {
+            event.currentTarget.click()
+          }
+        }
+      }}
+    />
+  </SwitchRoot>
 ))
-Switch.displayName = SwitchPrimitives.Root.displayName
+Switch.displayName = "Switch"
 
 export { Switch }

@@ -19,6 +19,7 @@
 import { useState, useMemo, use } from "react";
 import { useSearchParams } from "next/navigation";
 import { useConfigVersions, useConfigDiff } from "@/lib/config-store-api";
+import { useRuntimeConfig } from "@/config/runtime";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -90,6 +91,7 @@ export default function ConfigHistoryPage({
   const searchParams = useSearchParams();
   const fileType = (searchParams?.get("file_type") as "intended" | "backup") || "intended";
   const decodedFilename = decodeURIComponent(filename);
+  const { isError: configError } = useRuntimeConfig();
   const { data: versions, error, isLoading } = useConfigVersions(uuid, decodedFilename, fileType);
   const [selectedVersions, setSelectedVersions] = useState<[number | null, number | null]>([null, null]);
   
@@ -103,7 +105,9 @@ export default function ConfigHistoryPage({
     fileType
   );
 
-  if (isLoading) {
+  // SWR has no loading request until runtime config supplies the API URL.
+  // Keep one loading view until data exists so focused tabs are not remounted.
+  if (!error && !configError && (isLoading || !versions)) {
     return (
       <div className="container py-6">
         <div className="flex items-center justify-center">
@@ -113,7 +117,7 @@ export default function ConfigHistoryPage({
     );
   }
 
-  if (error) {
+  if (error || configError) {
     return (
       <div className="container py-6">
         <Card className="border-feedback-danger">

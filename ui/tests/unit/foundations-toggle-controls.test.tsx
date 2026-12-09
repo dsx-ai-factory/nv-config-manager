@@ -16,51 +16,34 @@
  * limitations under the License.
  */
 import * as React from "react";
-import * as CheckboxPrimitive from "@radix-ui/react-checkbox";
-import * as SwitchPrimitive from "@radix-ui/react-switch";
-import { CheckboxInput } from "@nvidia/foundations-react-core/Checkbox";
-import { SwitchInput } from "@nvidia/foundations-react-core/Switch";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 
 type Kind = "checkbox" | "switch";
-type ToggleProps = Omit<React.ComponentProps<typeof Switch>, "onCheckedChange"> & {
-  onCheckedChange?: (checked: boolean | "indeterminate") => void;
-};
+type ToggleProps = React.ComponentProps<typeof Switch>;
 
-function control(kind: Kind, props: ToggleProps, baseline = false) {
-  if (kind === "checkbox") {
-    return baseline ? (
-      <CheckboxPrimitive.Root {...props}><CheckboxPrimitive.Indicator /></CheckboxPrimitive.Root>
-    ) : <Checkbox {...props} />;
-  }
-  return baseline ? (
-    <SwitchPrimitive.Root {...props}><SwitchPrimitive.Thumb /></SwitchPrimitive.Root>
+function control(kind: Kind, props: ToggleProps) {
+  return kind === "checkbox" ? (
+    <Checkbox {...props} onCheckedChange={(checked) => props.onCheckedChange?.(checked === true)} />
   ) : <Switch {...props} />;
 }
 
-beforeEach(() => {
-  // jsdom has no layout; Radix observes its visible control to size a form proxy.
-  vi.stubGlobal("ResizeObserver", class {
-    observe() {}
-    unobserve() {}
-    disconnect() {}
-  });
-});
+function input(kind: Kind, name?: string) {
+  const element = screen.getByRole(kind, name ? { name } : undefined);
+  if (!(element instanceof HTMLInputElement)) throw new Error("Expected native input");
+  return element;
+}
 
-afterEach(() => {
-  cleanup();
-  vi.unstubAllGlobals();
-});
+afterEach(cleanup);
 
 for (const kind of ["checkbox", "switch"] as const) {
-  describe(`Foundations ${kind} visual adapter`, () => {
-    it("retains button refs, event targets, attributes, focus, and caller classes", () => {
-      const ref = React.createRef<HTMLButtonElement>();
+  describe(`Foundations native ${kind}`, () => {
+    it("forwards native refs, events, accessibility attributes and caller classes", () => {
+      const ref = React.createRef<HTMLInputElement>();
       const onClick = vi.fn();
       const onFocus = vi.fn();
       render(<>
@@ -68,14 +51,12 @@ for (const kind of ["checkbox", "switch"] as const) {
         {control(kind, {
           ref, id: "toggle", "aria-label": "Show items", "aria-describedby": "help",
           "aria-invalid": "true", className: "caller-class", tabIndex: 3,
-          onFocus,
-          onClick: (event) => onClick(event.currentTarget, event.target),
+          onFocus, onClick: (event) => onClick(event.currentTarget, event.target),
         })}
       </>);
-      const toggle = screen.getByRole(kind, { name: "Show items" });
+      const toggle = input(kind, "Show items");
       expect(ref.current).toBe(toggle);
-      expect(toggle).toBeInstanceOf(HTMLButtonElement);
-      expect(toggle.getAttribute("type")).toBe("button");
+      expect(toggle.type).toBe("checkbox");
       expect(toggle.getAttribute("aria-describedby")).toBe("help");
       expect(toggle.getAttribute("aria-invalid")).toBe("true");
       expect(toggle.tabIndex).toBe(3);
@@ -86,37 +67,33 @@ for (const kind of ["checkbox", "switch"] as const) {
       expect(onFocus).toHaveBeenCalledTimes(1);
       fireEvent.click(toggle);
       expect(onClick).toHaveBeenCalledExactlyOnceWith(toggle, toggle);
-      expect(toggle.getAttribute("aria-checked")).toBe("true");
+      expect(toggle.checked).toBe(true);
     });
 
-    it("retains one controlled update per activation and disabled/prevented clicks", () => {
+    it("emits one native change and checked callback for each controlled activation", () => {
       const onCheckedChange = vi.fn();
+      const onChange = vi.fn();
       const Harness = () => {
         const [checked, setChecked] = React.useState(false);
         return control(kind, {
           "aria-label": "Controlled", checked,
-          onCheckedChange: (next) => { onCheckedChange(next); setChecked(next === true); },
+          onChange: (event) => onChange(event.currentTarget, event.currentTarget.checked),
+          onCheckedChange: (next) => { onCheckedChange(next); setChecked(next); },
         });
       };
-      const { rerender } = render(<Harness />);
-      const toggle = screen.getByRole(kind, { name: "Controlled" });
+      render(<Harness />);
+      const toggle = input(kind, "Controlled");
       fireEvent.click(toggle);
-      expect(toggle.getAttribute("data-state")).toBe("checked");
+      expect(toggle.checked).toBe(true);
       expect(onCheckedChange).toHaveBeenCalledExactlyOnceWith(true);
+      expect(onChange).toHaveBeenCalledExactlyOnceWith(toggle, true);
       fireEvent.click(toggle);
+      expect(toggle.checked).toBe(false);
       expect(onCheckedChange.mock.calls).toEqual([[true], [false]]);
-      rerender(control(kind, { "aria-label": "Controlled", disabled: true, onCheckedChange }));
-      fireEvent.click(screen.getByRole(kind));
-      expect(onCheckedChange).toHaveBeenCalledTimes(2);
-      rerender(control(kind, {
-        "aria-label": "Controlled", onCheckedChange,
-        onClick: (event) => event.preventDefault(),
-      }));
-      fireEvent.click(screen.getByRole(kind));
-      expect(onCheckedChange).toHaveBeenCalledTimes(2);
+      expect(onChange.mock.calls).toEqual([[toggle, true], [toggle, false]]);
     });
 
-    it("retains external labels and form association, validation and submitted values", () => {
+    it("supports external labels, native validation and externally associated forms", () => {
       const onSubmit = vi.fn((event: React.FormEvent) => event.preventDefault());
       render(<>
         <form id="settings" aria-label="Settings" onSubmit={onSubmit}>
@@ -127,121 +104,146 @@ for (const kind of ["checkbox", "switch"] as const) {
       </>);
       const form = screen.getByRole("form", { name: "Settings" });
       if (!(form instanceof HTMLFormElement)) throw new Error("Expected settings form");
-      const toggle = screen.getByRole(kind, { name: "Include inactive items" });
-      const input = document.querySelector('input[name="include"]');
-      if (!(input instanceof HTMLInputElement)) throw new Error("Expected form proxy");
-      expect(input.form).toBe(form);
-      expect(input.required).toBe(true);
-      expect(toggle.getAttribute("aria-required")).toBe("true");
+      const toggle = input(kind, "Include inactive items");
+      expect(toggle.form).toBe(form);
+      expect(toggle.required).toBe(true);
       expect(form.checkValidity()).toBe(false);
       expect(new FormData(form).has("include")).toBe(false);
       fireEvent.click(screen.getByText("Include inactive items"));
-      expect(toggle.getAttribute("aria-checked")).toBe("true");
+      expect(toggle.checked).toBe(true);
       expect(form.checkValidity()).toBe(true);
       expect(new FormData(form).getAll("include")).toEqual(["inactive"]);
       fireEvent.click(screen.getByRole("button", { name: "Save" }));
       expect(onSubmit).toHaveBeenCalledTimes(1);
     });
 
-    it("toggles exactly once inside an existing wrapping label", () => {
+    it("toggles once from a wrapping label and leaves disabled controls untouched", () => {
       const onCheckedChange = vi.fn();
-      render(<label>{control(kind, { onCheckedChange })}<span>Hide completed</span></label>);
+      const { rerender } = render(<label>{control(kind, { onCheckedChange })}<span>Hide completed</span></label>);
       fireEvent.click(screen.getByText("Hide completed"));
-      expect(screen.getByRole(kind).getAttribute("aria-checked")).toBe("true");
+      expect(input(kind).checked).toBe(true);
       expect(onCheckedChange).toHaveBeenCalledExactlyOnceWith(true);
+      rerender(<label>{control(kind, { disabled: true, onCheckedChange })}<span>Hide completed</span></label>);
+      fireEvent.click(screen.getByText("Hide completed"));
+      expect(input(kind).disabled).toBe(true);
+      expect(onCheckedChange).toHaveBeenCalledTimes(1);
     });
 
-    it("matches existing Radix form bubbling, callback counts, submission and reset", () => {
-      const observations = [true, false].map((baseline) => {
-        const changes: (boolean | "indeterminate")[] = [];
-        const clicks: string[] = [];
-        const submits: FormDataEntryValue[][] = [];
-        const view = render(<form aria-label="Toggle form"
-          onClick={(event) => { if (event.target instanceof HTMLElement) clicks.push(event.target.tagName); }}
-          onSubmit={(event) => { event.preventDefault(); submits.push(new FormData(event.currentTarget).getAll("option")); }}
-        >
-          {control(kind, { "aria-label": "Option", name: "option", defaultChecked: true, onCheckedChange: (value) => changes.push(value) }, baseline)}
-          <button type="submit">Save</button>
-          <button type="reset">Reset</button>
-        </form>);
-        const toggle = screen.getByRole(kind, { name: "Option" });
-        fireEvent.click(toggle);
-        fireEvent.click(screen.getByRole("button", { name: "Save" }));
-        fireEvent.click(screen.getByRole("button", { name: "Reset" }));
-        const afterReset = toggle.getAttribute("aria-checked");
-        fireEvent.click(screen.getByRole("button", { name: "Save" }));
-        const result = { changes, clicks, submits, afterReset };
-        view.unmount();
-        return result;
-      });
-      expect(observations[1]).toEqual(observations[0]);
-      expect(observations[1].clicks[0]).toBe("INPUT");
-      expect(observations[1].submits).toHaveLength(2);
+    it("bubbles input events and restores the native default on form reset", () => {
+      const onChange = vi.fn();
+      const onCheckedChange = vi.fn();
+      render(<form aria-label="Toggle form" onChange={(event) => onChange(event.target)}>
+        {control(kind, { "aria-label": "Option", name: "option", defaultChecked: true, onCheckedChange })}
+        <button type="reset">Reset</button>
+      </form>);
+      const toggle = input(kind, "Option");
+      const form = toggle.form!;
+      fireEvent.click(toggle);
+      expect(toggle.checked).toBe(false);
+      expect(onChange).toHaveBeenCalledExactlyOnceWith(toggle);
+      expect(onCheckedChange).toHaveBeenCalledExactlyOnceWith(false);
+      expect(new FormData(form).has("option")).toBe(false);
+      fireEvent.click(screen.getByRole("button", { name: "Reset" }));
+      expect(toggle.checked).toBe(true);
+      expect(new FormData(form).getAll("option")).toEqual(["on"]);
+      expect(onCheckedChange).toHaveBeenCalledTimes(1);
     });
 
-    it("preserves existing asChild slot behavior and keyboard event cancellation", () => {
-      const observations = [true, false].map((baseline) => {
-        const onKeyDown = vi.fn();
-        const onClick = vi.fn();
-        const view = render(control(kind, {
-          asChild: true, checked: true, "aria-label": "Slot", onKeyDown, onClick,
-        }, baseline));
-        const toggle = screen.getByRole(kind, { name: "Slot" });
-        const enter = fireEvent.keyDown(toggle, { key: "Enter" });
-        const space = fireEvent.keyDown(toggle, { key: " " });
-        fireEvent.click(toggle);
-        const result = { tag: toggle.tagName, enter, space, keys: onKeyDown.mock.calls.length, clicks: onClick.mock.calls.length };
-        view.unmount();
-        return result;
-      });
-      expect(observations[1]).toEqual(observations[0]);
-      expect(observations[1].enter).toBe(kind !== "checkbox");
-      expect(observations[1].space).toBe(true);
+    it("does not require optional controls to be checked for form submission", () => {
+      render(<form>{control(kind, { "aria-label": "Optional" })}</form>);
+      const toggle = input(kind);
+      expect(toggle.required).toBe(false);
+      expect(toggle.form!.checkValidity()).toBe(true);
+    });
+
+    it("cancels Enter submission while preserving caller handlers and Space activation", () => {
+      const onKeyDown = vi.fn();
+      const onCheckedChange = vi.fn();
+      render(control(kind, { "aria-label": "Option", onKeyDown, onCheckedChange }));
+      const toggle = input(kind);
+      expect(fireEvent.keyDown(toggle, { key: "Enter" })).toBe(false);
+      expect(fireEvent.keyDown(toggle, { key: " " })).toBe(true);
+      expect(onKeyDown).toHaveBeenCalledTimes(2);
+      if (kind === "switch") {
+        expect(toggle.checked).toBe(true);
+        expect(onCheckedChange).toHaveBeenCalledExactlyOnceWith(true);
+      } else {
+        expect(onCheckedChange).not.toHaveBeenCalled();
+      }
+      // jsdom does not synthesize the browser's click for Space.
+      fireEvent.click(toggle);
+      expect(onCheckedChange.mock.calls).toEqual(kind === "switch" ? [[true], [false]] : [[true]]);
     });
   });
 }
 
-describe("Checkbox mixed state", () => {
-  it("preserves uncontrolled and controlled indeterminate state and resolves once to checked", () => {
+describe("Switch Enter activation", () => {
+  it("toggles through native events without submitting its surrounding form", () => {
+    const onSubmit = vi.fn((event: React.FormEvent) => event.preventDefault());
+    const onChange = vi.fn();
     const onCheckedChange = vi.fn();
-    const { rerender } = render(<Checkbox aria-label="Select all" defaultChecked="indeterminate" onCheckedChange={onCheckedChange} />);
-    const toggle = screen.getByRole("checkbox", { name: "Select all" });
-    expect(toggle.getAttribute("aria-checked")).toBe("mixed");
-    expect(toggle.getAttribute("data-state")).toBe("indeterminate");
-    fireEvent.click(toggle);
+    render(<form onSubmit={onSubmit}>
+      <Switch aria-label="Show inactive" onChange={onChange} onCheckedChange={onCheckedChange} />
+      <button type="submit">Save</button>
+    </form>);
+    const toggle = input("switch");
+    expect(fireEvent.keyDown(toggle, { key: "Enter" })).toBe(false);
+    expect(toggle.checked).toBe(true);
+    expect(onChange).toHaveBeenCalledTimes(1);
     expect(onCheckedChange).toHaveBeenCalledExactlyOnceWith(true);
-    expect(toggle.getAttribute("aria-checked")).toBe("true");
-    rerender(<Checkbox aria-label="Select all" checked="indeterminate" onCheckedChange={onCheckedChange} />);
-    fireEvent.click(toggle);
-    expect(onCheckedChange.mock.calls).toEqual([[true], [true]]);
-    expect(toggle.getAttribute("aria-checked")).toBe("mixed");
+    expect(onSubmit).not.toHaveBeenCalled();
   });
 
-  it("does not submit a mixed value and still requires a fully checked option", () => {
-    render(<form aria-label="Mixed form"><Checkbox name="selection" value="all" required defaultChecked="indeterminate" aria-label="Select all" /></form>);
-    const form = screen.getByRole("form", { name: "Mixed form" });
-    if (!(form instanceof HTMLFormElement)) throw new Error("Expected mixed form");
-    expect(new FormData(form).has("selection")).toBe(false);
-    expect(form.checkValidity()).toBe(false);
-    fireEvent.click(screen.getByRole("checkbox"));
-    expect(new FormData(form).get("selection")).toBe("all");
-    expect(form.checkValidity()).toBe(true);
+  it.each(["prevented", "disabled", "readOnly"] as const)("does not toggle when Enter is %s", (mode) => {
+    const onCheckedChange = vi.fn();
+    render(<Switch
+      aria-label="Show inactive"
+      disabled={mode === "disabled"}
+      readOnly={mode === "readOnly"}
+      onKeyDown={mode === "prevented" ? (event) => event.preventDefault() : undefined}
+      onCheckedChange={onCheckedChange}
+    />);
+    const toggle = input("switch");
+    fireEvent.keyDown(toggle, { key: "Enter" });
+    expect(toggle.checked).toBe(false);
+    expect(onCheckedChange).not.toHaveBeenCalled();
   });
 });
 
-it("records why native Foundations inputs cannot replace the public button-ref API", () => {
-  const checkboxRef = React.createRef<HTMLInputElement>();
-  const switchRef = React.createRef<HTMLInputElement>();
-  render(<>
-    <CheckboxInput aria-label="Native checkbox" ref={checkboxRef} />
-    <SwitchInput aria-label="Native switch" ref={switchRef} />
-    <Checkbox aria-label="Existing checkbox" />
-    <Switch aria-label="Existing switch" />
-  </>);
-  expect(checkboxRef.current).toBeInstanceOf(HTMLInputElement);
-  expect(switchRef.current).toBeInstanceOf(HTMLInputElement);
-  expect(screen.getByRole("checkbox", { name: "Existing checkbox" })).toBeInstanceOf(HTMLButtonElement);
-  expect(screen.getByRole("switch", { name: "Existing switch" })).toBeInstanceOf(HTMLButtonElement);
-  expect(fireEvent.keyDown(screen.getByRole("checkbox", { name: "Native checkbox" }), { key: "Enter" })).toBe(true);
-  expect(fireEvent.keyDown(screen.getByRole("checkbox", { name: "Existing checkbox" }), { key: "Enter" })).toBe(false);
+describe("Checkbox mixed state", () => {
+  it("exposes native indeterminate state and resolves an uncontrolled value to checked", () => {
+    const onCheckedChange = vi.fn();
+    render(<Checkbox aria-label="Select all" defaultChecked="indeterminate" onCheckedChange={onCheckedChange} />);
+    const toggle = input("checkbox", "Select all");
+    expect(toggle.indeterminate).toBe(true);
+    expect(toggle.checked).toBe(false);
+    fireEvent.click(toggle);
+    expect(onCheckedChange).toHaveBeenCalledExactlyOnceWith(true);
+    expect(toggle.indeterminate).toBe(false);
+    expect(toggle.checked).toBe(true);
+  });
+
+  it("updates controlled native indeterminate state when the parent changes selection", () => {
+    const Harness = () => {
+      const [checked, setChecked] = React.useState<boolean | "indeterminate">("indeterminate");
+      return <Checkbox aria-label="Select all" checked={checked} onCheckedChange={setChecked} />;
+    };
+    render(<Harness />);
+    const toggle = input("checkbox");
+    expect(toggle.indeterminate).toBe(true);
+    fireEvent.click(toggle);
+    expect(toggle.indeterminate).toBe(false);
+    expect(toggle.checked).toBe(true);
+  });
+
+  it("does not submit a mixed value and requires a fully checked option only when requested", () => {
+    render(<form aria-label="Mixed form"><Checkbox name="selection" value="all" required defaultChecked="indeterminate" aria-label="Select all" /></form>);
+    const toggle = input("checkbox");
+    const form = toggle.form!;
+    expect(new FormData(form).has("selection")).toBe(false);
+    expect(form.checkValidity()).toBe(false);
+    fireEvent.click(toggle);
+    expect(new FormData(form).get("selection")).toBe("all");
+    expect(form.checkValidity()).toBe(true);
+  });
 });

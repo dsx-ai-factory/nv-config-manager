@@ -33,7 +33,7 @@ export function MainNav({ items }: Readonly<MainNavProps>) {
   )?.href ?? ""
 
   return (
-    <div className="contents sm:flex sm:gap-6 md:gap-10">
+    <div className="contents lg:flex lg:gap-10">
       <Link
         href="/"
         className="col-start-1 row-start-1 flex min-w-0 items-center text-body-bold-md sm:text-body-bold-lg sm:leading-[26px]"
@@ -50,6 +50,7 @@ export function MainNav({ items }: Readonly<MainNavProps>) {
               href: item.href,
               children: item.title,
               disabled: item.disabled,
+              className: "px-1.5 [--nav-padding-x:0.375rem] sm:px-4 sm:[--nav-padding-x:1rem]",
             }] : [])}
             renderLink={({ href, children }) => <Link href={href}>{children}</Link>}
           />

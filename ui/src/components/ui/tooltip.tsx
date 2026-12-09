@@ -17,31 +17,115 @@
  */
 
 import * as React from "react";
-import * as TooltipPrimitive from "@radix-ui/react-tooltip";
+import {
+  TooltipProvider as NativeTooltipProvider,
+  TooltipRoot,
+  TooltipTrigger as NativeTooltipTrigger,
+  TooltipContent as NativeTooltipContent,
+  useTooltipContext,
+} from "@nvidia/foundations-react-core/Tooltip";
 
 import { cn } from "@/lib/utils";
+import { usePopoverPosition } from "@/hooks/usePopoverPosition";
 
-// KUI's native popover changes delays, hover/focus handling, dismissal and positioning.
-const TooltipProvider = TooltipPrimitive.Provider;
-
-const Tooltip = TooltipPrimitive.Root;
-
-const TooltipTrigger = TooltipPrimitive.Trigger;
+function TooltipProvider({
+  delayDuration = 700,
+  ...props
+}: React.ComponentProps<typeof NativeTooltipProvider> & {
+  delayDuration?: number;
+}) {
+  return <NativeTooltipProvider openDelayDuration={delayDuration} {...props} />;
+}
+const TriggerRefContext =
+  React.createContext<React.MutableRefObject<HTMLButtonElement | null> | null>(
+    null,
+  );
+function Tooltip({
+  delayDuration,
+  ...props
+}: React.ComponentProps<typeof TooltipRoot> & { delayDuration?: number }) {
+  const triggerRef = React.useRef<HTMLButtonElement | null>(null);
+  return (
+    <TriggerRefContext.Provider value={triggerRef}>
+      <TooltipRoot openDelayDuration={delayDuration} {...props} />
+    </TriggerRefContext.Provider>
+  );
+}
+// The native tooltip context exposes its content ref; keep the trigger ref for
+// the CSS anchor positioning fallback used by browsers without anchor support.
+const TooltipTrigger = React.forwardRef<
+  HTMLButtonElement,
+  React.ComponentPropsWithoutRef<typeof NativeTooltipTrigger>
+>((props, ref) => {
+  const triggerRef = React.useContext(TriggerRefContext);
+  return (
+    <NativeTooltipTrigger
+      {...props}
+      ref={(element) => {
+        if (triggerRef) triggerRef.current = element;
+        if (typeof ref === "function") ref(element);
+        else if (ref) ref.current = element;
+      }}
+    />
+  );
+});
+TooltipTrigger.displayName = "TooltipTrigger";
 
 const TooltipContent = React.forwardRef<
-  React.ElementRef<typeof TooltipPrimitive.Content>,
-  React.ComponentPropsWithoutRef<typeof TooltipPrimitive.Content>
->(({ className, sideOffset = 4, ...props }, ref) => (
-  <TooltipPrimitive.Content
-    ref={ref}
-    sideOffset={sideOffset}
-    className={cn(
-      "z-50 overflow-hidden rounded-md border border-component-tooltip bg-component-tooltip px-4 py-2 text-label-semibold-xs text-accent-white shadow-md animate-in fade-in-0 zoom-in-95 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2",
-      className
-    )}
-    {...props}
-  />
-));
-TooltipContent.displayName = TooltipPrimitive.Content.displayName;
+  HTMLDivElement,
+  React.ComponentPropsWithoutRef<typeof NativeTooltipContent> & {
+    sideOffset?: number;
+  }
+>(
+  (
+    {
+      className,
+      sideOffset = 4,
+      side = "top",
+      align = "center",
+      style,
+      ...props
+    },
+    ref,
+  ) => {
+    const { open, contentRef, onClose } = useTooltipContext();
+    React.useEffect(() => {
+      if (!open) return;
+      const stopEscape = (event: KeyboardEvent) => {
+        // Handle the top tooltip before Kaizen's document capture listener can
+        // unmount it and expose this Escape to a containing popover.
+        if (event.key === "Escape") {
+          onClose();
+          event.preventDefault();
+          event.stopPropagation();
+        }
+      };
+      window.addEventListener("keydown", stopEscape, true);
+      return () => window.removeEventListener("keydown", stopEscape, true);
+    }, [open, onClose]);
+    const localRef = React.useRef<HTMLButtonElement>(null);
+    const triggerRef = React.useContext(TriggerRefContext) ?? localRef;
+    const position = usePopoverPosition({
+      open,
+      triggerRef,
+      contentRef,
+      align,
+      side,
+      sideOffset,
+    });
+    return (
+      <NativeTooltipContent
+        portal
+        ref={ref}
+        side={side}
+        align={align}
+        style={{ ...position, ...style }}
+        className={cn("z-50 max-w-sm", className)}
+        {...props}
+      />
+    );
+  },
+);
+TooltipContent.displayName = "TooltipContent";
 
 export { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider };

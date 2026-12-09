@@ -418,7 +418,7 @@ const SelectBox = React.forwardRef<HTMLInputElement, SelectBoxProps>(
             </div>
           </InputShell>
           <PopoverContent
-            className="w-[var(--radix-popover-trigger-width)] p-0"
+            className="w-[var(--nvcm-popover-trigger-width)] p-0"
             align="start"
           >
             <SelectBoxOptions

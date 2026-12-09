@@ -17,70 +17,86 @@
  */
 
 import * as React from "react"
-import * as AccordionPrimitive from "@radix-ui/react-accordion"
-import { AnimatedChevron } from "@nvidia/foundations-react-core/AnimatedChevron"
+import {
+  AccordionRoot as FoundationsAccordionRoot,
+  AccordionItem as FoundationsAccordionItem,
+  AccordionTrigger as FoundationsAccordionTrigger,
+  AccordionContent as FoundationsAccordionContent,
+  useAccordionItemContext,
+  type AccordionRootProps,
+} from "@nvidia/foundations-react-core/Accordion"
 
 import { cn } from "@/lib/utils"
 
-// KUI's details/summary cannot preserve button refs, mounting and arrow-key navigation.
+type AccordionProps = Omit<AccordionRootProps, "multiple" | "value" | "defaultValue" | "onValueChange" | "collapsible"> & (
+  | { type: "single"; value?: string; defaultValue?: string; collapsible?: boolean; onValueChange?: (value: string) => void }
+  | { type: "multiple"; value?: string[]; defaultValue?: string[]; onValueChange?: (value: string[]) => void }
+)
+
 const Accordion = React.forwardRef<
-  React.ElementRef<typeof AccordionPrimitive.Root>,
-  React.ComponentPropsWithoutRef<typeof AccordionPrimitive.Root>
->(({ className, ...props }, ref) => (
-  <AccordionPrimitive.Root
-    {...props}
-    ref={ref}
-    className={cn("nv-accordion-root", className)}
-  />
-))
-Accordion.displayName = AccordionPrimitive.Root.displayName
+  HTMLDivElement,
+  AccordionProps
+>((props, ref) => {
+  if (props.type === "multiple") {
+    const { type: _type, ...nativeProps } = props
+    return <FoundationsAccordionRoot {...nativeProps} multiple ref={ref} />
+  }
+  const { type: _type, collapsible = false, ...nativeProps } = props
+  return <FoundationsAccordionRoot {...nativeProps} collapsible={collapsible} ref={ref} />
+})
+Accordion.displayName = "Accordion"
+
+const ItemIdsContext = React.createContext({ trigger: "", content: "" })
 
 const AccordionItem = React.forwardRef<
-  React.ElementRef<typeof AccordionPrimitive.Item>,
-  React.ComponentPropsWithoutRef<typeof AccordionPrimitive.Item>
->(({ className, ...props }, ref) => (
-  <AccordionPrimitive.Item
-    ref={ref}
-    className={cn("nv-accordion-item", className)}
-    {...props}
-  />
-))
+  HTMLDetailsElement,
+  React.ComponentPropsWithoutRef<typeof FoundationsAccordionItem>
+>(({ children, ...props }, ref) => {
+  const id = React.useId()
+  return <ItemIdsContext.Provider value={{ trigger: `${id}-trigger`, content: `${id}-content` }}>
+    <FoundationsAccordionItem {...props} ref={ref}>{children}</FoundationsAccordionItem>
+  </ItemIdsContext.Provider>
+})
 AccordionItem.displayName = "AccordionItem"
 
 const AccordionTrigger = React.forwardRef<
-  React.ElementRef<typeof AccordionPrimitive.Trigger>,
-  React.ComponentPropsWithoutRef<typeof AccordionPrimitive.Trigger>
->(({ className, children, ...props }, ref) => (
-  <AccordionPrimitive.Header className="flex">
-    <AccordionPrimitive.Trigger
+  HTMLElement,
+  React.ComponentPropsWithoutRef<typeof FoundationsAccordionTrigger>
+>(({ className, ...props }, ref) => {
+  const { open } = useAccordionItemContext()
+  const ids = React.useContext(ItemIdsContext)
+  return <FoundationsAccordionTrigger
       ref={ref}
+      role="button"
+      id={ids.trigger}
+      aria-expanded={open}
+      aria-controls={open ? ids.content : undefined}
       className={cn(
-        "nv-accordion-trigger nv-accordion-trigger--chevron-end flex-1 px-0 py-4 text-body-semibold-lg",
+        "px-0 py-4 text-body-semibold-lg",
         className
       )}
       {...props}
-    >
-      {children}
-      <AnimatedChevron />
-    </AccordionPrimitive.Trigger>
-  </AccordionPrimitive.Header>
-))
-AccordionTrigger.displayName = AccordionPrimitive.Trigger.displayName
+    />
+})
+AccordionTrigger.displayName = "AccordionTrigger"
 
 const AccordionContent = React.forwardRef<
-  React.ElementRef<typeof AccordionPrimitive.Content>,
-  React.ComponentPropsWithoutRef<typeof AccordionPrimitive.Content>
->(({ className, children, ...props }, ref) => (
-  <AccordionPrimitive.Content
+  HTMLDivElement,
+  React.ComponentPropsWithoutRef<typeof FoundationsAccordionContent> & { forceMount?: true }
+>(({ className, forceMount, ...props }, ref) => {
+  const { open } = useAccordionItemContext()
+  const ids = React.useContext(ItemIdsContext)
+  if (!open && !forceMount) return null
+  return <FoundationsAccordionContent
     ref={ref}
-    // KUI's ::details-content animation does not apply to Radix's div.
-    className="overflow-hidden transition-all data-[state=closed]:animate-accordion-up data-[state=open]:animate-accordion-down"
+    id={ids.content}
+    role="region"
+    aria-labelledby={ids.trigger}
+    className={cn("px-0 pt-0 pb-4 text-body-regular-md leading-5", className)}
     {...props}
-  >
-    <div className={cn("nv-accordion-content px-0 pt-0 pb-4 text-body-regular-md leading-5", className)}>{children}</div>
-  </AccordionPrimitive.Content>
-))
+  />
+})
 
-AccordionContent.displayName = AccordionPrimitive.Content.displayName
+AccordionContent.displayName = "AccordionContent"
 
 export { Accordion, AccordionItem, AccordionTrigger, AccordionContent }

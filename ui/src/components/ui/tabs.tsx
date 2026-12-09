@@ -17,87 +17,101 @@
 "use client";
 
 import * as React from "react";
-import { Slot } from "@radix-ui/react-slot";
-import * as TabsPrimitive from "@radix-ui/react-tabs";
+import {
+  TabsRoot as FoundationsTabsRoot,
+  TabsList as FoundationsTabsList,
+  TabsTrigger as FoundationsTabsTrigger,
+  TabsContent as FoundationsTabsContent,
+} from "@nvidia/foundations-react-core/Tabs";
 
 import { cn } from "@/lib/utils";
 
-// KUI Tabs changes activation, event cancellation, directional focus and panel mounting.
+// Panels may live inside collection components, as they do on the DHCP page.
+// Register their values so native triggers can link to their mounted content.
+const PanelRegistryContext = React.createContext<(value: string) => () => void>(() => () => {});
+const usePanelRegistrationEffect = typeof window === "undefined" ? React.useEffect : React.useLayoutEffect;
+
 const Tabs = React.forwardRef<
-  React.ElementRef<typeof TabsPrimitive.Root>,
-  React.ComponentPropsWithoutRef<typeof TabsPrimitive.Root>
->(({ className, ...props }, ref) => (
-  <TabsPrimitive.Root
+  React.ElementRef<typeof FoundationsTabsRoot>,
+  React.ComponentPropsWithoutRef<typeof FoundationsTabsRoot>
+>(({ className, children, activationMode = "automatic", value, defaultValue, onValueChange, ...props }, ref) => {
+  const [panelValues, setPanelValues] = React.useState<Set<string>>(() => new Set());
+  const registerPanel = React.useCallback((panelValue: string) => {
+    setPanelValues((current) => new Set(current).add(panelValue));
+    return () => setPanelValues((current) => {
+      const next = new Set(current);
+      next.delete(panelValue);
+      return next;
+    });
+  }, []);
+  const selected = React.useRef(value ?? defaultValue ?? "");
+  if (value !== undefined) selected.current = value;
+  return <PanelRegistryContext.Provider value={registerPanel}><FoundationsTabsRoot
     ref={ref}
-    className={cn("nv-tabs-root block overflow-visible", className)}
+    className={cn("block overflow-visible", className)}
+    activationMode={activationMode}
+    value={value}
+    defaultValue={defaultValue}
+    panelValues={panelValues}
+    onValueChange={(next) => {
+      if (selected.current === next) return;
+      if (value === undefined) selected.current = next;
+      onValueChange?.(next);
+    }}
     {...props}
-  />
-));
-Tabs.displayName = TabsPrimitive.Root.displayName;
+  >{children}</FoundationsTabsRoot></PanelRegistryContext.Provider>;
+});
+Tabs.displayName = "Tabs";
 
 const TabsList = React.forwardRef<
-  React.ElementRef<typeof TabsPrimitive.List>,
-  React.ComponentPropsWithoutRef<typeof TabsPrimitive.List>
+  React.ElementRef<typeof FoundationsTabsList>,
+  React.ComponentPropsWithoutRef<typeof FoundationsTabsList>
 >(({ className, ...props }, ref) => (
-  <TabsPrimitive.List
+  <FoundationsTabsList
     ref={ref}
+    kind="secondary"
     className={cn(
-      "nv-tabs-list nv-tabs-list--kind-secondary inline-flex min-h-8 w-fit",
+      "inline-flex min-h-8 w-fit [&>.nv-tabs-scroll-container]:col-span-full [&>.nv-tabs-scroll-container]:w-full [&>.nv-tabs-scroll-container]:justify-between",
       className
     )}
     {...props}
   />
 ));
-TabsList.displayName = TabsPrimitive.List.displayName;
-
-type TriggerSurfaceProps = React.ComponentPropsWithoutRef<"button"> & {
-  asChild?: boolean;
-  "data-state"?: "active" | "inactive";
-};
-
-// Radix injects data-state through asChild before this adapter reads it.
-const TriggerSurface = React.forwardRef<HTMLButtonElement, TriggerSurfaceProps>(
-  ({ asChild, "data-state": state, ...props }, ref) => {
-    const Component = asChild ? Slot : "button";
-    return <Component ref={ref} data-state={state} data-active={state === "active" ? "" : undefined} {...props} />;
-  }
-);
-TriggerSurface.displayName = "TabsTriggerSurface";
+TabsList.displayName = "TabsList";
 
 const TabsTrigger = React.forwardRef<
-  React.ElementRef<typeof TabsPrimitive.Trigger>,
-  React.ComponentPropsWithoutRef<typeof TabsPrimitive.Trigger>
->(({ asChild, className, children, ...props }, ref) => (
-  <TabsPrimitive.Trigger
-    asChild
-    ref={ref}
-    className={cn(
-      "nv-tabs-trigger h-8 whitespace-nowrap",
-      className
-    )}
-    {...props}
-  >
-    <TriggerSurface asChild={asChild}>{children}</TriggerSurface>
-  </TabsPrimitive.Trigger>
-));
-TabsTrigger.displayName = TabsPrimitive.Trigger.displayName;
-
-const TabsContent = React.forwardRef<
-  React.ElementRef<typeof TabsPrimitive.Content>,
-  React.ComponentPropsWithoutRef<typeof TabsPrimitive.Content>
+  React.ElementRef<typeof FoundationsTabsTrigger>,
+  React.ComponentPropsWithoutRef<typeof FoundationsTabsTrigger>
 >(({ className, ...props }, ref) => (
-  <TabsPrimitive.Content
+  <FoundationsTabsTrigger
     ref={ref}
-    // Disable KUI's inactive-panel hiding so Radix's hidden attribute owns visibility.
-    data-active=""
     className={cn(
-      "nv-tabs-content block gap-0 p-0 mt-2 [&[hidden]]:hidden",
+      "h-8 flex-1 whitespace-nowrap",
       className
     )}
     {...props}
   />
 ));
-TabsContent.displayName = TabsPrimitive.Content.displayName;
+TabsTrigger.displayName = "TabsTrigger";
+
+const TabsContent = React.forwardRef<
+  React.ElementRef<typeof FoundationsTabsContent>,
+  React.ComponentPropsWithoutRef<typeof FoundationsTabsContent>
+>(({ className, value, ...props }, ref) => {
+  const registerPanel = React.useContext(PanelRegistryContext);
+  usePanelRegistrationEffect(() => registerPanel(value), [registerPanel, value]);
+  return <FoundationsTabsContent
+    ref={ref}
+    value={value}
+    unstyled
+    className={cn(
+      "block gap-0 p-0 mt-2 [&[hidden]]:hidden",
+      className
+    )}
+    {...props}
+  />;
+});
+TabsContent.displayName = "TabsContent";
 
 export { Tabs, TabsList, TabsTrigger, TabsContent };
 

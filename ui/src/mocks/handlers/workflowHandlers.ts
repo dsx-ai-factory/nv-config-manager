@@ -19,6 +19,7 @@ import { sanitizeUrl } from "@/lib/utils";
 import { mockApiURL as apiURL } from "@/config/mockApiUrl";
 import { FORBIDDEN_WORKFLOW_ID } from "@/mocks/data/formData";
 import { DEVELOPMENT_WORKFLOWS } from "@/mocks/data/workflows/developmentWorkflows";
+import { CONFIG_DIFF_WORKFLOW } from "@/mocks/data/workflows/configDiffWorkflow";
 import { createGenericWorkflow } from "@/mocks/data/workflows/genericWorkflow";
 import { getWorkflowFormFixture } from "@/mocks/data/workflowForms";
 import workflowFormIds from "@/config/workflow-form-ids.json";
@@ -385,6 +386,10 @@ export const workflowFetchingHandlers = [
     }
 
     await delay(2500);
+
+    if (id === CONFIG_DIFF_WORKFLOW.id) {
+      return HttpResponse.json(CONFIG_DIFF_WORKFLOW);
+    }
 
     return HttpResponse.json(createGenericWorkflow(String(id)));
   }),

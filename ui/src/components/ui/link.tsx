@@ -16,6 +16,7 @@
  */
 import NextLink, { LinkProps as NextLinkProps } from "next/link";
 import * as React from "react";
+import { Anchor } from "@nvidia/foundations-react-core/Anchor";
 
 interface LinkProps extends NextLinkProps {
   children: React.ReactNode;
@@ -25,8 +26,8 @@ interface LinkProps extends NextLinkProps {
 /**
  * Custom Link component.
  *
- * Extends NextJS Link component to style external links with an icon, and open
- * them in a new tab.
+ * Uses Kaizen link styling with Next.js routing and opens external links in a
+ * new tab.
  */
 export const Link: React.FC<LinkProps> = ({
   href,
@@ -36,15 +37,16 @@ export const Link: React.FC<LinkProps> = ({
 }) => {
   const isExternal = String(href).startsWith("http");
   return (
-    <NextLink
-      href={href}
-      title={title}
-      target={isExternal ? "_blank" : undefined}
-      rel={isExternal ? "noopener noreferrer" : undefined}
-      {...props}
-    >
-      {children}
-    </NextLink>
+    <Anchor asChild>
+      <NextLink
+        href={href}
+        title={title}
+        target={isExternal ? "_blank" : undefined}
+        rel={isExternal ? "noopener noreferrer" : undefined}
+        {...props}
+      >
+        {children}
+      </NextLink>
+    </Anchor>
   );
 };
-

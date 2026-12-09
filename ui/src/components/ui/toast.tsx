@@ -1,4 +1,4 @@
-"use client"
+"use client";
 /*
  * SPDX-FileCopyrightText: Copyright (c) 2024-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
  * SPDX-License-Identifier: Apache-2.0
@@ -16,20 +16,20 @@
  * limitations under the License.
  */
 
-import * as React from "react"
-import * as ToastPrimitives from "@radix-ui/react-toast"
-import { Button as FoundationsButton } from "@nvidia/foundations-react-core/Button"
+import * as React from "react";
+import * as ToastPrimitives from "@radix-ui/react-toast";
+import { Button as FoundationsButton } from "@nvidia/foundations-react-core/Button";
 import {
   NotificationHeading,
   NotificationRoot,
   NotificationSubheading,
-} from "@nvidia/foundations-react-core/Notification"
-import { cva, type VariantProps } from "class-variance-authority"
-import { X } from "lucide-react"
+} from "@nvidia/foundations-react-core/Notification";
+import { cva, type VariantProps } from "class-variance-authority";
+import { X } from "lucide-react";
 
-import { cn } from "@/lib/utils"
+import { cn } from "@/lib/utils";
 
-const ToastProvider = ToastPrimitives.Provider
+const ToastProvider = ToastPrimitives.Provider;
 
 const ToastViewport = React.forwardRef<
   React.ElementRef<typeof ToastPrimitives.Viewport>,
@@ -38,17 +38,17 @@ const ToastViewport = React.forwardRef<
   <ToastPrimitives.Viewport
     ref={ref}
     className={cn(
-      "fixed top-0 z-[100] flex max-h-screen w-full flex-col-reverse p-4 sm:bottom-0 sm:right-0 sm:top-auto sm:flex-col md:max-w-[420px]",
-      className
+      "fixed left-0 top-0 z-[100] flex max-h-screen w-full flex-col-reverse p-4 sm:bottom-0 sm:left-auto sm:right-0 sm:top-auto sm:flex-col md:max-w-[420px]",
+      className,
     )}
     {...props}
   />
-))
-ToastViewport.displayName = ToastPrimitives.Viewport.displayName
+));
+ToastViewport.displayName = ToastPrimitives.Viewport.displayName;
 
 // Keep swipe movement on transform so it shares the existing animation keyframes.
 const toastVariants = cva(
-  "group pointer-events-auto relative flex w-full items-center justify-between gap-4 overflow-hidden pr-10 transition-all data-[swipe=cancel]:[transform:translateX(0)] data-[swipe=end]:[transform:translateX(var(--radix-toast-swipe-end-x))] data-[swipe=move]:[transform:translateX(var(--radix-toast-swipe-move-x))] data-[swipe=move]:transition-none data-[state=open]:animate-in data-[state=closed]:animate-out data-[swipe=end]:animate-out data-[state=closed]:fade-out-80 data-[state=closed]:slide-out-to-right-full data-[state=open]:slide-in-from-top-full data-[state=open]:sm:slide-in-from-bottom-full",
+  "group pointer-events-auto relative flex w-full items-center justify-between gap-4 max-h-[calc(100dvh-32px)] overflow-y-auto pr-10 transition-all data-[swipe=cancel]:[transform:translateX(0)] data-[swipe=end]:[transform:translateX(var(--radix-toast-swipe-end-x))] data-[swipe=move]:[transform:translateX(var(--radix-toast-swipe-move-x))] data-[swipe=move]:transition-none data-[state=open]:animate-in data-[state=closed]:animate-out data-[swipe=end]:animate-out data-[state=closed]:fade-out-80 data-[state=closed]:slide-out-to-right-full data-[state=open]:slide-in-from-top-full data-[state=open]:sm:slide-in-from-bottom-full",
   {
     variants: {
       variant: {
@@ -59,8 +59,8 @@ const toastVariants = cva(
     defaultVariants: {
       variant: "default",
     },
-  }
-)
+  },
+);
 
 const Toast = React.forwardRef<
   React.ElementRef<typeof ToastPrimitives.Root>,
@@ -69,16 +69,19 @@ const Toast = React.forwardRef<
 >(({ className, variant, ...props }, ref) => {
   return (
     // KUI Toast truncates rich messages; Notification provides an auto-height surface.
-    <NotificationRoot asChild status={variant === "destructive" ? "error" : "info"}>
+    <NotificationRoot
+      asChild
+      status={variant === "destructive" ? "error" : "info"}
+    >
       <ToastPrimitives.Root
         ref={ref}
         className={cn(toastVariants({ variant }), className)}
         {...props}
       />
     </NotificationRoot>
-  )
-})
-Toast.displayName = ToastPrimitives.Root.displayName
+  );
+});
+Toast.displayName = ToastPrimitives.Root.displayName;
 
 const ToastAction = React.forwardRef<
   React.ElementRef<typeof ToastPrimitives.Action>,
@@ -91,8 +94,8 @@ const ToastAction = React.forwardRef<
       {...props}
     />
   </FoundationsButton>
-))
-ToastAction.displayName = ToastPrimitives.Action.displayName
+));
+ToastAction.displayName = ToastPrimitives.Action.displayName;
 
 const ToastClose = React.forwardRef<
   React.ElementRef<typeof ToastPrimitives.Close>,
@@ -102,14 +105,15 @@ const ToastClose = React.forwardRef<
     <ToastPrimitives.Close
       ref={ref}
       className={cn("absolute right-1 top-1", className)}
+      aria-label="Dismiss notification"
       toast-close=""
       {...props}
     >
       <X className="h-4 w-4" />
     </ToastPrimitives.Close>
   </FoundationsButton>
-))
-ToastClose.displayName = ToastPrimitives.Close.displayName
+));
+ToastClose.displayName = ToastPrimitives.Close.displayName;
 
 const ToastTitle = React.forwardRef<
   React.ElementRef<typeof ToastPrimitives.Title>,
@@ -118,12 +122,12 @@ const ToastTitle = React.forwardRef<
   <NotificationHeading asChild>
     <ToastPrimitives.Title
       ref={ref}
-      className={cn("wrap-break-word", className)}
+      className={cn("[overflow-wrap:anywhere]", className)}
       {...props}
     />
   </NotificationHeading>
-))
-ToastTitle.displayName = ToastPrimitives.Title.displayName
+));
+ToastTitle.displayName = ToastPrimitives.Title.displayName;
 
 const ToastDescription = React.forwardRef<
   React.ElementRef<typeof ToastPrimitives.Description>,
@@ -132,16 +136,16 @@ const ToastDescription = React.forwardRef<
   <NotificationSubheading asChild>
     <ToastPrimitives.Description
       ref={ref}
-      className={cn("wrap-break-word", className)}
+      className={cn("[overflow-wrap:anywhere]", className)}
       {...props}
     />
   </NotificationSubheading>
-))
-ToastDescription.displayName = ToastPrimitives.Description.displayName
+));
+ToastDescription.displayName = ToastPrimitives.Description.displayName;
 
-type ToastProps = React.ComponentPropsWithoutRef<typeof Toast>
+type ToastProps = React.ComponentPropsWithoutRef<typeof Toast>;
 
-type ToastActionElement = React.ReactElement<typeof ToastAction>
+type ToastActionElement = React.ReactElement<typeof ToastAction>;
 
 export {
   type ToastProps,
@@ -153,4 +157,4 @@ export {
   ToastDescription,
   ToastClose,
   ToastAction,
-}
+};

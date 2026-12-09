@@ -1354,19 +1354,19 @@ describe("form-only minItems on an optional list", () => {
     fireEvent.click(active[0]);
     await waitFor(() => expect(formData().status).toEqual([]));
     for (const checkbox of active) {
-      expect(checkbox.getAttribute("aria-checked")).toBe("false");
+      expect((checkbox as HTMLInputElement).checked).toBe(false);
     }
 
     fireEvent.click(active[1]);
     await waitFor(() => expect(formData().status).toEqual(["Active"]));
     for (const checkbox of active) {
-      expect(checkbox.getAttribute("aria-checked")).toBe("true");
+      expect((checkbox as HTMLInputElement).checked).toBe(true);
     }
 
     fireEvent.click(screen.getByRole("button", { name: "Select all" }));
     await waitFor(() => expect(formData().status).toEqual(["Active", "Planned"]));
     for (const checkbox of screen.getAllByRole("checkbox")) {
-      expect(checkbox.getAttribute("aria-checked")).toBe("true");
+      expect((checkbox as HTMLInputElement).checked).toBe(true);
     }
     const selectAll = screen.getByRole("button", { name: "Select all" });
     expect((selectAll as HTMLButtonElement).disabled).toBe(true);

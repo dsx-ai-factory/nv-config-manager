@@ -134,17 +134,9 @@ The following npm packages are dependencies of the NVIDIA Config Manager UI. See
 
 | Package | License | URL |
 |---------|---------|-----|
-| @radix-ui/react-accordion | MIT | https://github.com/radix-ui/primitives |
-| @radix-ui/react-checkbox | MIT | https://github.com/radix-ui/primitives |
-| @radix-ui/react-dialog | MIT | https://github.com/radix-ui/primitives |
-| @radix-ui/react-label | MIT | https://github.com/radix-ui/primitives |
-| @radix-ui/react-navigation-menu | MIT | https://github.com/radix-ui/primitives |
-| @radix-ui/react-popover | MIT | https://github.com/radix-ui/primitives |
+| @nvidia/foundations-react-core | Apache-2.0 | https://www.npmjs.com/package/@nvidia/foundations-react-core |
 | @radix-ui/react-slot | MIT | https://github.com/radix-ui/primitives |
-| @radix-ui/react-switch | MIT | https://github.com/radix-ui/primitives |
-| @radix-ui/react-tabs | MIT | https://github.com/radix-ui/primitives |
 | @radix-ui/react-toast | MIT | https://github.com/radix-ui/primitives |
-| @radix-ui/react-tooltip | MIT | https://github.com/radix-ui/primitives |
 | @rjsf/core | Apache-2.0 | https://github.com/rjsf-team/react-jsonschema-form |
 | @rjsf/utils | Apache-2.0 | https://github.com/rjsf-team/react-jsonschema-form |
 | @rjsf/validator-ajv8 | Apache-2.0 | https://github.com/rjsf-team/react-jsonschema-form |
@@ -166,7 +158,6 @@ The following npm packages are dependencies of the NVIDIA Config Manager UI. See
 | react-diff-view | MIT | https://github.com/otakustay/react-diff-view |
 | react-dom | MIT | https://github.com/facebook/react |
 | react-markdown | MIT | https://github.com/remarkjs/react-markdown |
-| react-resizable-panels | MIT | https://github.com/bvaughn/react-resizable-panels |
 | react-syntax-highlighter | MIT | https://github.com/react-syntax-highlighter/react-syntax-highlighter |
 | remark-gfm | MIT | https://github.com/remarkjs/remark-gfm |
 | swr | MIT | https://github.com/vercel/swr |

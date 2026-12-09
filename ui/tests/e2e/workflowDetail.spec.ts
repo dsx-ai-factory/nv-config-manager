@@ -18,6 +18,7 @@ import { expect } from "@playwright/test";
 import { test } from "./shared/utils";
 import { FORBIDDEN_WORKFLOW_ID } from "@/mocks/data";
 import { createGenericWorkflow } from "@/mocks/data/workflows/genericWorkflow";
+import { CONFIG_DIFF_WORKFLOW } from "@/mocks/data/workflows/configDiffWorkflow";
 import { DEPLOY_PENDING_APPROVAL_WORKFLOW } from "../shared/deployPendingApprovalFixture";
 import type { WorkflowStage } from "@/types/data-table.types";
 
@@ -115,6 +116,100 @@ const createTwoApprovalWorkflow = (id: string, firstApproved: boolean) => {
 };
 
 test.describe("Workflow Detail Page", () => {
+  test("renders the completed Configuration Diff fixture with read-only stage output", async ({ page }) => {
+    const mutations: string[] = [];
+    const copied: string[] = [];
+    await page.exposeFunction("__recordWorkflowDiff", (value: string) => { copied.push(value); });
+    await page.addInitScript(() => {
+      if (!localStorage.getItem("theme")) localStorage.setItem("theme", "light");
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: {
+          writeText: (value: string) => (window as unknown as {
+            __recordWorkflowDiff: (text: string) => Promise<void>;
+          }).__recordWorkflowDiff(value),
+        },
+      });
+    });
+    page.on("request", (request) => {
+      const path = new URL(request.url()).pathname;
+      if (request.method() !== "GET" && path.startsWith(`/v1/workflow/${CONFIG_DIFF_WORKFLOW.id}`)) {
+        mutations.push(`${request.method()} ${path}`);
+      }
+    });
+    await page.goto(`/workflows/${CONFIG_DIFF_WORKFLOW.id}`);
+
+    const summary = page.getByRole("group", { name: "Workflow stages", exact: true });
+    const details = page.getByRole("group", { name: "Stage details", exact: true });
+    await expect(summary.getByRole("heading", { name: "ConfigDiffWorkflow", exact: true })).toBeVisible();
+    await expect(summary.getByText("COMPLETED", { exact: true })).toBeVisible();
+    await expect(summary.getByText(/Device:\s*LEAF2-GP1-CIN2-PDX01/)).toBeVisible();
+    await expect(summary.getByRole("button", { name: /^Select / })).toHaveCount(3);
+
+    const getDevice = summary.getByRole("button", { name: "Select Get the device data if not provided already.", exact: true });
+    const loadIntended = summary.getByRole("button", { name: "Select Load the latest intended configuration from the Config Store.", exact: true });
+    const compare = summary.getByRole("button", { name: "Select Compare the intended configuration against the live device.", exact: true });
+    await expect(getDevice).toBeVisible();
+    await expect(loadIntended).toBeVisible();
+    await compare.click();
+    await expect(compare).toHaveAttribute("aria-pressed", "true");
+    const output = details.getByRole("region", { name: "Output", exact: true });
+    await expect(output.getByText("Configuration Diff", { exact: true })).toBeVisible();
+    const diff = output.locator("pre");
+    await expect(diff).toContainText("@@");
+    await expect(diff).toContainText("-        description: Temporary uplink");
+    await expect(diff).toContainText("+        description: Uplink to SPINE1-GP1-CIN2-PDX01");
+    await expect(diff).toContainText("-            198.51.100.0/31");
+    await expect(diff).toContainText("+            198.51.100.2/31");
+    await expect(diff).toContainText("+          mtu: 9216");
+
+    // Prism consumes styled selector classes, so identify actual diff tokens by text.
+    const deleted = diff.locator(".token").filter({ hasText: /^\s*-?\s*description: Temporary uplink\s*$/ }).first();
+    const inserted = diff.locator(".token").filter({ hasText: /^\s*\+?\s*description: Uplink to SPINE1-GP1-CIN2-PDX01\s*$/ }).first();
+    const context = diff.locator(".token").filter({ hasText: /^\s*swp1:\s*$/ }).first();
+    const lineNumbers = diff.locator(".linenumber");
+    for (const token of [deleted, inserted, context]) await expect(token).toBeVisible();
+    await expect(lineNumbers.first()).toBeVisible();
+    await expect(lineNumbers.first()).toHaveText("1");
+    await expect(lineNumbers.nth(1)).toHaveText("2");
+    const colors = () => Promise.all([deleted, inserted, context].map((token) => token.evaluate((element) => getComputedStyle(element).color)));
+    await expect(page.locator("html")).toHaveClass(/nv-light/);
+    const lightColors = await colors();
+    expect(new Set(lightColors).size).toBe(3);
+
+    await page.getByRole("button", { name: "Toggle theme", exact: true }).click();
+    await expect(page.locator("html")).toHaveClass(/nv-dark/);
+    await expect.poll(() => deleted.evaluate((element) => getComputedStyle(element).color)).not.toBe(lightColors[0]);
+    await expect.poll(() => inserted.evaluate((element) => getComputedStyle(element).color)).not.toBe(lightColors[1]);
+    const darkColors = await colors();
+    expect(new Set(darkColors).size).toBe(3);
+    await expect(lineNumbers.first()).toBeVisible();
+    await page.reload();
+    await compare.click();
+    await expect(page.locator("html")).toHaveClass(/nv-dark/);
+    await expect.poll(colors).toEqual(darkColors);
+    expect(await page.evaluate(() => localStorage.getItem("theme"))).toBe("dark");
+    await expect(lineNumbers.first()).toBeVisible();
+    const copy = output.getByRole("button", { name: "Copy configuration", exact: true });
+    await expect(copy).toHaveText("Copy");
+    await copy.click();
+    await expect.poll(() => copied).toEqual([(CONFIG_DIFF_WORKFLOW.result as { diff: string }).diff]);
+    await expect(output.getByRole("button", { name: "Copied configuration", exact: true })).toHaveText("Copied");
+
+    await expect(page.getByRole("button", { name: /^(Approve|Reject|Retry|Terminate)$/ }).and(page.locator(":enabled"))).toHaveCount(0);
+    await loadIntended.click();
+    await expect(loadIntended).toHaveAttribute("aria-pressed", "true");
+    await expect(output.getByRole("link", { name: "7ff67cec-4009-44d8-8f28-25e8a26764ec/startup.yaml", exact: true })).toHaveAttribute(
+      "href", "https://config-manager.example.com/device/7ff67cec-4009-44d8-8f28-25e8a26764ec/startup.yaml?file_type=intended",
+    );
+    await expect(output.locator("pre")).toHaveCount(0);
+    await compare.click();
+    await expect(diff).toContainText("+          mtu: 9216");
+    await details.getByRole("button", { name: "Input Parameters", exact: true }).click();
+    await expect(details.getByRole("region", { name: "Input Parameters", exact: true }).locator("pre")).toContainText('"device_id": "7ff67cec-4009-44d8-8f28-25e8a26764ec"');
+    expect(mutations).toEqual([]);
+  });
+
   test("renders the shared running Deploy fixture", async ({ page }) => {
     await page.goto(`/workflows/${DEPLOY_PENDING_APPROVAL_WORKFLOW.id}`);
 

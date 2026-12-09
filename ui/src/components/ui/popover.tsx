@@ -17,32 +17,138 @@
  */
 
 import * as React from "react";
-import * as PopoverPrimitive from "@radix-ui/react-popover";
+import {
+  PopoverRoot,
+  PopoverTrigger,
+  PopoverContent as NativePopoverContent,
+  usePopoverContext,
+} from "@nvidia/foundations-react-core/Popover";
 
 import { cn } from "@/lib/utils";
+import { usePopoverPosition } from "@/hooks/usePopoverPosition";
 
-// KUI's native popover changes portaling, positioning and initial focus.
-const Popover = PopoverPrimitive.Root;
-
-const PopoverTrigger = PopoverPrimitive.Trigger;
+function Popover({
+  open: controlledOpen,
+  defaultOpen = false,
+  onOpenChange,
+  ...props
+}: React.ComponentProps<typeof PopoverRoot>) {
+  const [open, setOpen] = React.useState(defaultOpen);
+  return (
+    <PopoverRoot
+      {...props}
+      open={controlledOpen ?? open}
+      onOpenChange={(next) => {
+        if (controlledOpen === undefined) setOpen(next);
+        onOpenChange?.(next);
+      }}
+    />
+  );
+}
 
 const PopoverContent = React.forwardRef<
-  React.ElementRef<typeof PopoverPrimitive.Content>,
-  React.ComponentPropsWithoutRef<typeof PopoverPrimitive.Content>
->(({ className, align = "center", sideOffset = 4, ...props }, ref) => (
-  <PopoverPrimitive.Portal>
-    <PopoverPrimitive.Content
-      ref={ref}
-      align={align}
-      sideOffset={sideOffset}
-      className={cn(
-        "z-50 w-72 rounded-md border border-base bg-surface-overlay p-4 text-body-regular-md text-primary shadow-md outline-hidden data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2",
-        className
-      )}
-      {...props}
-    />
-  </PopoverPrimitive.Portal>
-));
-PopoverContent.displayName = PopoverPrimitive.Content.displayName;
+  HTMLDivElement,
+  React.ComponentPropsWithoutRef<typeof NativePopoverContent> & {
+    sideOffset?: number;
+  }
+>(
+  (
+    {
+      className,
+      align = "center",
+      side = "bottom",
+      sideOffset = 4,
+      style,
+      onOpenAutoFocus,
+      onCloseAutoFocus,
+      ...props
+    },
+    ref,
+  ) => {
+    const { open, triggerRef, anchorRef, contentRef } = usePopoverContext();
+    const [element, setElement] = React.useState<HTMLDivElement | null>(null);
+    const focusHooks = React.useRef({ onOpenAutoFocus, onCloseAutoFocus });
+    focusHooks.current = { onOpenAutoFocus, onCloseAutoFocus };
+    const setContentRef = React.useCallback(
+      (node: HTMLDivElement | null) => {
+        setElement(node);
+        if (typeof ref === "function") ref(node);
+        else if (ref) ref.current = node;
+      },
+      [ref],
+    );
+    React.useLayoutEffect(() => {
+      if (!open || !element) return;
+      const trigger = triggerRef.current;
+      const event = new Event("openautofocus", { cancelable: true });
+      focusHooks.current.onOpenAutoFocus?.(event);
+      if (!event.defaultPrevented) {
+        element
+          .querySelector<HTMLElement>(
+            'input:not(:disabled),button:not(:disabled),select:not(:disabled),textarea:not(:disabled),a[href],[tabindex]:not([tabindex="-1"]),[role="listbox"]',
+          )
+          ?.focus();
+      }
+      return () => {
+        const event = new Event("closeautofocus", { cancelable: true });
+        focusHooks.current.onCloseAutoFocus?.(event);
+        queueMicrotask(() => {
+          const active = element.ownerDocument.activeElement;
+          if (
+            !event.defaultPrevented &&
+            trigger?.isConnected &&
+            (active === document.body || (active && element.contains(active)))
+          )
+            trigger.focus();
+        });
+      };
+    }, [open, element, triggerRef]);
+    const [triggerWidth, setTriggerWidth] = React.useState<number>();
+    React.useLayoutEffect(() => {
+      if (!open) return;
+      const trigger = anchorRef.current ?? triggerRef.current;
+      if (!trigger) return;
+      const update = () =>
+        setTriggerWidth(trigger.getBoundingClientRect().width);
+      update();
+      const observer = new ResizeObserver(update);
+      observer.observe(trigger);
+      return () => observer.disconnect();
+    }, [open, anchorRef, triggerRef]);
+    const position = usePopoverPosition({
+      open,
+      triggerRef: anchorRef.current ? anchorRef : triggerRef,
+      contentRef,
+      align,
+      side,
+      sideOffset,
+    });
+    // Searchable controls depend on their panel unmounting between openings.
+    // Kaizen owns dismissal and focus while the native panel is mounted.
+    if (!open) return null;
+    return (
+      <NativePopoverContent
+        portal
+        ref={setContentRef}
+        align={align}
+        side={side}
+        style={
+          {
+            "--nvcm-popover-trigger-width":
+              triggerWidth === undefined ? undefined : `${triggerWidth}px`,
+            ...position,
+            ...style,
+          } as React.CSSProperties
+        }
+        // Focus follows the lazy panel lifecycle, including programmatic close.
+        onOpenAutoFocus={(event) => event.preventDefault()}
+        onCloseAutoFocus={(event) => event.preventDefault()}
+        className={cn("z-50 w-72 p-4 outline-hidden", className)}
+        {...props}
+      />
+    );
+  },
+);
+PopoverContent.displayName = "PopoverContent";
 
 export { Popover, PopoverTrigger, PopoverContent };

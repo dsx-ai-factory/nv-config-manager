@@ -9,9 +9,42 @@ import {
 } from "./shared/disclosureFixtures";
 
 async function expectPanelLink(tab: Locator, panel: Locator) {
+  await expect(tab).toHaveAttribute("aria-controls", /.+/);
   await expect(panel).toHaveAttribute("id", (await tab.getAttribute("aria-controls"))!);
   await expect(panel).toHaveAttribute("aria-labelledby", (await tab.getAttribute("id"))!);
 }
+
+test("workflow panels support native keyboard and pointer resizing and stack on narrow screens", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await mockDisclosureWorkflow(page);
+  await page.goto(`/workflows/${DISCLOSURE_WORKFLOW_ID}`);
+  const stages = page.getByRole("group", { name: "Workflow stages", exact: true });
+  const details = page.getByRole("group", { name: "Stage details", exact: true });
+  const separator = page.locator(".nv-resizable-separator");
+  await expect(stages).toBeVisible();
+  await expect(details).toBeVisible();
+  await expect(separator).toHaveAccessibleName("Workflow stages");
+  await expect(separator).toHaveAttribute("aria-valuenow", /\d/);
+  const initial = Number(await separator.getAttribute("aria-valuenow"));
+  await separator.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(async () => Number(await separator.getAttribute("aria-valuenow"))).toBeGreaterThan(initial);
+  const bounds = await separator.boundingBox();
+  if (!bounds) throw new Error("Expected a visible panel separator");
+  const beforeDrag = Number(await separator.getAttribute("aria-valuenow"));
+  await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x + 60, bounds.y + bounds.height / 2, { steps: 8 });
+  await page.mouse.up();
+  await expect.poll(async () => Number(await separator.getAttribute("aria-valuenow"))).toBeGreaterThan(beforeDrag);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(async () => {
+    const first = await stages.boundingBox();
+    const second = await details.boundingBox();
+    return Boolean(first && second && second.y >= first.y + first.height - 1);
+  }).toBe(true);
+  await expect(separator).not.toHaveAttribute("aria-valuenow");
+});
 
 test("config tabs activate on focus and retain filters with one request per change", async ({ page }) => {
   const searches: URL[] = [];
@@ -118,6 +151,32 @@ test("history comparison stays disabled while loading and retains selected versi
   }
 });
 
+test("history waits for runtime configuration before mounting focusable tabs", async ({ page }) => {
+  const { counts } = await mockDisclosureHistory(page);
+  let releaseConfig!: () => void;
+  const gate = new Promise<void>((resolve) => { releaseConfig = resolve; });
+  await page.route("**/api/config", async (route) => {
+    await gate;
+    await route.fallback();
+  });
+  try {
+    await page.goto(HISTORY_URL);
+    await expect(page.getByText("Loading version history...", { exact: true })).toBeVisible();
+    await expect(page.getByRole("tab")).toHaveCount(0);
+    expect(counts.versions).toBe(0);
+    releaseConfig();
+    const history = page.getByRole("tab", { name: "Version History", exact: true });
+    await expect(history).toBeVisible();
+    await history.focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(history).toBeFocused();
+    await expect(page.getByRole("tab", { name: "Select 2 Versions to Compare", exact: true })).toBeDisabled();
+    expect(counts.versions).toBe(1);
+  } finally {
+    releaseConfig();
+  }
+});
+
 test("workflow disclosures preserve independent sections, keyboard focus and selected stage", async ({ page }) => {
   const { requests } = await mockDisclosureWorkflow(page);
   await page.goto(`/workflows/${DISCLOSURE_WORKFLOW_ID}`);
@@ -164,7 +223,7 @@ test("workflow loading disclosures transition to the same default-open output", 
   });
   try {
     await page.goto(`/workflows/${DISCLOSURE_WORKFLOW_ID}`);
-    const loadingTriggers = page.locator("h3 button[aria-expanded]");
+    const loadingTriggers = page.getByRole("group", { name: "Stage details", exact: true }).getByRole("button");
     await expect(loadingTriggers).toHaveCount(2);
     await expect(loadingTriggers.nth(0)).toHaveAttribute("aria-expanded", "false");
     await expect(loadingTriggers.nth(1)).toHaveAttribute("aria-expanded", "false");

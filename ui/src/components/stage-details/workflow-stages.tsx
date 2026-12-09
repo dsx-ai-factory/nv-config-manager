@@ -47,6 +47,7 @@ import {
 } from "@/components/ui/resizable";
 import WorkflowSummary from "@/components/stage-details/workflow-summary";
 import WorkflowInputDisplay from "@/components/stage-details/workflow-input-display";
+import { StageOutput } from "@/components/stage-details/stage-output";
 import { WorkflowClientComponentProps } from "@/types/workflow-page.types";
 import { StateHistory, WorkflowStage } from "@/types/data-table.types";
 import { Button } from "@/components/ui/button";
@@ -66,11 +67,7 @@ import {
   sanitizeUrl,
   getInitialStage,
 } from "@/lib/utils";
-import { ErrorTracebackViewer } from "@/components/error-traceback";
-import Markdown, { defaultUrlTransform } from "react-markdown";
-import remarkGfm from "remark-gfm";
 import { Layers } from "lucide-react";
-import "@/styles/markdown.css";
 
 function getWorkflowStatusBadgeState(
   status: string
@@ -153,55 +150,6 @@ const terminateWorkflow = async (workflowId: string) => {
   }
 
   return response;
-};
-
-function customUrlTransform(url: string) {
-  // Allow CSV and Excel data URLs
-  if (
-    url.startsWith("data:text/csv") ||
-    url.startsWith(
-      "data:application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-    )
-  ) {
-    return url;
-  }
-  return sanitizeUrl(defaultUrlTransform(url));
-}
-
-const StageOutput = ({ stage }: { stage: WorkflowStage }) => {
-  const stageOutput = stage?.output as { display?: string } | null | undefined;
-  const output = stageOutput?.display;
-
-  if (stage.state === "FAILED") {
-    return (
-      <div className="flex min-w-0 flex-col gap-density-xl">
-        {output && (
-          <Markdown
-            className="stageMarkdown"
-            remarkPlugins={[remarkGfm]}
-            urlTransform={customUrlTransform}
-          >
-            {output}
-          </Markdown>
-        )}
-        <ErrorTracebackViewer error={{ traceback: stage.traceback || "" }} />
-      </div>
-    );
-  }
-
-  if (!output) {
-    return <div>No output to display</div>;
-  }
-
-  return (
-    <Markdown
-      className="stageMarkdown"
-      remarkPlugins={[remarkGfm]}
-      urlTransform={customUrlTransform}
-    >
-      {output}
-    </Markdown>
-  );
 };
 
 export const WorkflowClientComponent: React.FC<
@@ -417,8 +365,8 @@ export const WorkflowClientComponent: React.FC<
 
   return (
     <div className="h-screen">
-      <ResizablePanelGroup className="h-full" direction="horizontal">
-        <ResizablePanel defaultSize={25} className="flex flex-col">
+      <ResizablePanelGroup className="h-full" orientation="horizontal">
+        <ResizablePanel value="stages" aria-label="Workflow stages" defaultSize={25} minSize="200px" className="flex flex-col">
           <div className="my-density-lg flex min-w-0 shrink-0 flex-col items-center px-density-xs">
             <h1 className="max-w-full text-center text-title-xs leading-8 [overflow-wrap:anywhere] sm:text-title-sm sm:leading-8 lg:text-title-md lg:leading-8">
               Workflow Details
@@ -472,7 +420,7 @@ export const WorkflowClientComponent: React.FC<
           </div>
         </ResizablePanel>
         <ResizableHandle />
-        <ResizablePanel>
+        <ResizablePanel value="details" aria-label="Stage details" minSize="240px">
           <div className="flex h-full w-full min-w-0 items-center justify-center p-density-md sm:p-density-2xl">
             {stage ? (
               <Card

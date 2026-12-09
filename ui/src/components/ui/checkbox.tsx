@@ -17,26 +17,25 @@
  */
 
 import * as React from "react"
-import * as CheckboxPrimitive from "@radix-ui/react-checkbox"
+import { CheckboxInput } from "@nvidia/foundations-react-core/Checkbox"
 
 import { cn } from "@/lib/utils"
 
 const Checkbox = React.forwardRef<
-  React.ElementRef<typeof CheckboxPrimitive.Root>,
-  React.ComponentPropsWithoutRef<typeof CheckboxPrimitive.Root>
->(({ className, ...props }, ref) => (
-  // KUI's native input changes this control's button refs, events and form behavior.
-  <CheckboxPrimitive.Root
+  HTMLInputElement,
+  React.ComponentPropsWithoutRef<typeof CheckboxInput>
+>(({ className, onKeyDown, ...props }, ref) => (
+  <CheckboxInput
     ref={ref}
-    className={cn(
-      "nv-checkbox-input peer shrink-0",
-      className
-    )}
+    className={cn("peer shrink-0", className)}
     {...props}
-  >
-    <CheckboxPrimitive.Indicator />
-  </CheckboxPrimitive.Root>
+    onKeyDown={(event) => {
+      onKeyDown?.(event)
+      // Enter on a native checkbox can implicitly submit the surrounding form.
+      if (event.key === "Enter") event.preventDefault()
+    }}
+  />
 ))
-Checkbox.displayName = CheckboxPrimitive.Root.displayName
+Checkbox.displayName = "Checkbox"
 
 export { Checkbox }
