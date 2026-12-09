@@ -206,15 +206,18 @@ Each of `liveness`, `readiness`, and `startup` accepts the same settings as a
 [DHCP container probe](../dhcp/index.mdx#configure-container-probes): `enabled:
 false` omits the probe, Kubernetes probe fields override the chart defaults,
 `null` removes an inherited default, and a custom handler replaces or merges
-with the default `httpGet`. The liveness defaults match the probe that earlier
-chart versions hardcoded.
+with the default `httpGet`. Setting a whole entry such as `readiness` to `null`
+keeps that probe with the chart defaults; use `enabled: false` to omit it. The
+liveness defaults match the probe that earlier chart versions hardcoded.
 
 After `helm upgrade --reuse-values` from a release that predates these
 settings, `temporal.api.probes` is unset or holds only the fields you pass with
 `--set`. The chart fills each probe's missing fields with its defaults, so the
 API keeps these timings rather than Kubernetes' 1-second timeout. It fills only
 entries without an `enabled` key. When you set `enabled` on an entry during
-such an upgrade, also set the timing fields you want for it.
+such an upgrade, also set the timing fields you want for it, or upgrade with
+`--reset-then-reuse-values` (Helm 3.14 or later), which starts from the new
+chart's defaults and applies your previous overrides on top.
 
 ## Server Dynamic Configuration
 

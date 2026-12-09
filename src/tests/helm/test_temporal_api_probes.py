@@ -122,8 +122,8 @@ def test_missing_probes_map_keeps_the_chart_default_timings(kind: str) -> None:
 
 
 @pytest.mark.parametrize("kind", ["liveness", "readiness", "startup"])
-def test_missing_probe_entry_keeps_the_chart_default_timings(kind: str) -> None:
-    """A reused map can lack an entry, e.g. when only another probe was overridden."""
+def test_null_entry_keeps_the_probe_with_chart_defaults(kind: str) -> None:
+    """Nulling a whole entry does not omit the probe; only ``enabled: false`` does."""
     assert _probe(_render(f"temporal.api.probes.{kind}=null"), kind) == _probe(_render(), kind)
 
 
