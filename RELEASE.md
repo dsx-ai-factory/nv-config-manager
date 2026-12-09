@@ -60,8 +60,9 @@ Run both tagging workflows from `main`; their inputs select the source.
    workflow does not compute a different version, and with
    `allow_breaking_changes_commit` set to `$COMMIT`, so it fails if the source
    resolves to any other commit. Set `source_ref` to `$COMMIT`, not `main`; a
-   maintenance RC must use `source_ref=release/X.Y.Z`. Use this override for a
-   major RC only, because on a non-major RC it also lets breaking findings pass.
+   maintenance RC must use `source_ref=release/X.Y.Z`. For a major RC the
+   override only pins the commit. On a non-major RC it also lets breaking
+   findings pass, so set it there only after the review described above.
 1. Validate the candidate using the project's release qualification process.
 1. Run **Promote Release** for the validated candidate. The workflow promotes the
    same commit and publishes a GitHub Release using its changelog section. The
