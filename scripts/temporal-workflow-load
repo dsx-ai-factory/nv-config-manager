@@ -198,20 +198,23 @@ def start_port_forward(args: argparse.Namespace) -> subprocess.Popen[bytes] | No
             detail = stderr_log.read().decode(errors="replace").strip()
             return f": {detail[-2000:]}" if detail else ""
 
-        deadline = time.monotonic() + 30
-        while time.monotonic() < deadline:
-            if process.poll() is not None:
-                raise RuntimeError(
-                    f"kubectl port-forward exited with {process.returncode}{kubectl_stderr()}"
-                )
-            if can_connect("127.0.0.1", args.local_port):
-                args.temporal_address = f"127.0.0.1:{args.local_port}"
-                return process
-            time.sleep(0.25)
-        stop_port_forward(process)
-        raise TimeoutError(
-            f"Timed out waiting for Temporal on local port {args.local_port}{kubectl_stderr()}"
-        )
+        try:
+            deadline = time.monotonic() + 30
+            while time.monotonic() < deadline:
+                if process.poll() is not None:
+                    raise RuntimeError(
+                        f"kubectl port-forward exited with {process.returncode}{kubectl_stderr()}"
+                    )
+                if can_connect("127.0.0.1", args.local_port):
+                    args.temporal_address = f"127.0.0.1:{args.local_port}"
+                    return process
+                time.sleep(0.25)
+            raise TimeoutError(
+                f"Timed out waiting for Temporal on local port {args.local_port}{kubectl_stderr()}"
+            )
+        except BaseException:
+            stop_port_forward(process)
+            raise
 
 
 def stop_port_forward(process: subprocess.Popen[bytes] | None) -> None:
@@ -417,6 +420,9 @@ async def run_load(args: argparse.Namespace) -> int:
                     task = asyncio.create_task(run_one(f"{run_prefix}-{sequence:07d}"))
                     in_flight.add(task)
                     task.add_done_callback(in_flight.discard)
+                remaining = stage_start + args.stage_seconds - time.monotonic()
+                if remaining > 0:
+                    await asyncio.sleep(remaining)
 
             current_rate = 0.0
             current_stage = StageSummary(label="drain")

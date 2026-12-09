@@ -224,6 +224,18 @@ def test_zero_stabilization_window_is_preserved(direction: str) -> None:
     assert behavior[direction]["stabilizationWindowSeconds"] == 0
 
 
+@pytest.mark.parametrize("window", ["300s", "-1", "1.5"])
+def test_rejects_non_integer_stabilization_window(window: str) -> None:
+    """A malformed window fails the render instead of silently disabling stabilization."""
+    result = _helm_template(
+        _ENABLED,
+        f"temporal.configManagerWorker.autoscaling.behavior.scaleDown.stabilizationWindowSeconds={window}",
+    )
+
+    assert result.returncode != 0
+    assert "stabilizationWindowSeconds must be a whole number of seconds" in result.stderr
+
+
 def test_external_temporal_uses_client_address_without_network_rule() -> None:
     """A user-managed server is dialed at its client address; nothing in this namespace needs opening."""
     docs = _render(_ENABLED, *_EXTERNAL_TEMPORAL)

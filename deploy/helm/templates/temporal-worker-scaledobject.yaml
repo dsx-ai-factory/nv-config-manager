@@ -32,14 +32,18 @@
 {{- $scaleDown := $behavior.scaleDown | default dict }}
 {{- $scaleDownPolicies := $scaleDown.policies | default dict }}
 {{- /* A zero stabilization window is valid, so these use hasKey rather than `default`. */}}
-{{- $scaleUpWindow := 0 }}
-{{- if hasKey $scaleUp "stabilizationWindowSeconds" }}
-{{- $scaleUpWindow = int $scaleUp.stabilizationWindowSeconds }}
+{{- $windows := dict "scaleUp" 0 "scaleDown" 300 }}
+{{- range $direction, $settings := dict "scaleUp" $scaleUp "scaleDown" $scaleDown }}
+{{- if hasKey $settings "stabilizationWindowSeconds" }}
+{{- $window := $settings.stabilizationWindowSeconds }}
+{{- if not (regexMatch "^[0-9]+$" (toString $window)) }}
+{{- fail (printf "temporal.configManagerWorker.autoscaling.behavior.%s.stabilizationWindowSeconds must be a whole number of seconds, got %q" $direction (toString $window)) }}
 {{- end }}
-{{- $scaleDownWindow := 300 }}
-{{- if hasKey $scaleDown "stabilizationWindowSeconds" }}
-{{- $scaleDownWindow = int $scaleDown.stabilizationWindowSeconds }}
+{{- $_ := set $windows $direction (int $window) }}
 {{- end }}
+{{- end }}
+{{- $scaleUpWindow := $windows.scaleUp }}
+{{- $scaleDownWindow := $windows.scaleDown }}
 ---
 apiVersion: keda.sh/v1alpha1
 kind: ScaledObject
