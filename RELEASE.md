@@ -42,8 +42,9 @@ Run both tagging workflows from `main`; their inputs select the source.
    of the reviewed commit, which the failed run reports. Rerunning the failed
    run reuses its inputs. The override applies only when the source still
    resolves to that commit, so a branch that moved since the review fails until
-   the new commit is reviewed. Comparisons that could not complete fail the run
-   even with the override.
+   the new commit is reviewed. For a non-major RC, comparisons that could not
+   complete fail the run even with the override. A major RC only reports
+   findings and incomplete comparisons, so read its notes before tagging.
 1. Validate the candidate using the project's release qualification process.
 1. Run **Promote Release** for the validated candidate. The workflow promotes the
    same commit and publishes a GitHub Release using its changelog section. The
