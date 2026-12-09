@@ -44,7 +44,14 @@ Run both tagging workflows from `main`; their inputs select the source.
    resolves to that commit, so a branch that moved since the review fails until
    the new commit is reviewed. For a non-major RC, comparisons that could not
    complete fail the run even with the override. A major RC only reports
-   findings and incomplete comparisons, so read its notes before tagging.
+   findings and incomplete comparisons, and the workflow tags without pausing
+   for review. Before starting a major RC, fetch the tags and run the check
+   against the source commit, then review the findings and any notes:
+
+   ```bash
+   git fetch --tags origin
+   uv run python .github/scripts/check-breaking-changes.py --release 2.0.0-rc.1 --head origin/main
+   ```
 1. Validate the candidate using the project's release qualification process.
 1. Run **Promote Release** for the validated candidate. The workflow promotes the
    same commit and publishes a GitHub Release using its changelog section. The
