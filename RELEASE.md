@@ -57,10 +57,11 @@ Run both tagging workflows from `main`; their inputs select the source.
    ```
 
    Then start the run with `rc_tag` set to the same `X.Y.Z-rc.N`, so the
-   workflow does not compute a different version, and with `source_ref` set to
-   `$COMMIT`, not `main`, so it tags the reviewed commit. A maintenance RC must use `source_ref=release/X.Y.Z`,
-   which tags the branch tip. Immediately before starting it, check that
-   `git ls-remote origin refs/heads/release/X.Y.Z` still reports `$COMMIT`.
+   workflow does not compute a different version, and with
+   `allow_breaking_changes_commit` set to `$COMMIT`, so it fails if the source
+   resolves to any other commit. Set `source_ref` to `$COMMIT`, not `main`; a
+   maintenance RC must use `source_ref=release/X.Y.Z`. Use this override for a
+   major RC only, because on a non-major RC it also lets breaking findings pass.
 1. Validate the candidate using the project's release qualification process.
 1. Run **Promote Release** for the validated candidate. The workflow promotes the
    same commit and publishes a GitHub Release using its changelog section. The
