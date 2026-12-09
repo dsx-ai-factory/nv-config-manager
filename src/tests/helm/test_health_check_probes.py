@@ -128,12 +128,14 @@ def test_partial_probes_map_from_an_older_release_gets_the_missing_defaults() ->
     assert _probe(docs, "liveness") == {**_probe(defaults, "liveness"), "failureThreshold": 6}
 
 
-def test_null_still_drops_a_default_timing_field() -> None:
-    liveness = _probe(
-        _render("gateway.healthChecks.probes.liveness.timeoutSeconds=null"), "liveness"
-    )
-    assert "timeoutSeconds" not in liveness
-    assert liveness["periodSeconds"] == 10
+@pytest.mark.parametrize(
+    ("kind", "period_seconds"), [("liveness", 10), ("readiness", 5), ("startup", 2)]
+)
+def test_null_still_drops_a_default_timing_field(kind: str, period_seconds: int) -> None:
+    """Holds only while every values.yaml entry sets ``enabled``, which marks it as chart-owned."""
+    probe = _probe(_render(f"gateway.healthChecks.probes.{kind}.timeoutSeconds=null"), kind)
+    assert "timeoutSeconds" not in probe
+    assert probe["periodSeconds"] == period_seconds
 
 
 @pytest.mark.parametrize("kind", ["liveness", "readiness", "startup"])

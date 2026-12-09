@@ -21,8 +21,8 @@ The promotion workflow extracts GitHub release notes from that commit.
   requirements for SPIRE-backed Kata workloads. Runtime installation and
   operator-managed dependencies are configured separately.
 - The `health-check` echo container now has liveness, readiness, and startup
-  probes on `GET /` on port 8080, so a wedged echo pod is restarted and the
-  gateway health routes only reach a pod that answers. The probes are
+  probes on `GET /` on port 8080, so a wedged pod is restarted and the
+  `health-check-service` Service lists only a pod that answers. The probes are
   configurable through `gateway.healthChecks.probes`, and upgrades with
   `--reuse-values` keep the chart's probe timings.
 
