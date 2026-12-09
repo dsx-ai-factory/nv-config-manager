@@ -3,6 +3,8 @@ set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)"
 final_validator="${repo_root}/.gitlab/ci/scripts/validate_promote_request.sh"
+button_generator="${repo_root}/.gitlab/ci/scripts/generate_promote_buttons.sh"
+env_allowlist="${repo_root}/.gitlab/ci/scripts/promotion_envs.sh"
 source_validator="${repo_root}/.gitlab/ci/scripts/validate_promote_source_pipeline.sh"
 webhook_fixture="${repo_root}/.gitlab/ci/scripts/tests/fixtures/push_webhook.json"
 test_dir="$(mktemp -d)"
@@ -77,6 +79,10 @@ curl() {
             printf '{"ref":"main","sha":"%s","status":"running","source":"trigger"}\n' \
                 "$main_sha"
             ;;
+        */projects/7/pipelines/250)
+            printf '{"ref":"main","sha":"%s","status":"manual","source":"%s"}\n' \
+                "$main_sha" "${MOCK_BUTTON_PIPELINE_SOURCE:-parent_pipeline}"
+            ;;
         */projects/7/pipelines/300/metadata)
             [[ "$pipeline_name" == "Promote PR #123 (${pr_sha:0:8})" ]] || return 96
             printf '{}\n'
@@ -110,8 +116,12 @@ curl() {
                 "${MOCK_VERIFIED_PR:-123}" "$pr_sha"
             ;;
         */projects/7/pipelines/200/bridges\?per_page=100)
-            printf '[{"id":201,"name":"%s","status":"success","pipeline":{"id":200,"ref":"main","sha":"%s"},"user":{"id":42},"downstream_pipeline":{"id":400}}]\n' \
-                "${MOCK_BRIDGE_NAME:-promote-to-test}" "$main_sha"
+            printf '[{"id":203,"name":"test-promote-buttons","status":"success","pipeline":{"id":200,"ref":"main","sha":"%s"},"downstream_pipeline":{"id":%s}}]\n' \
+                "$main_sha" "${MOCK_BUTTONS_DOWNSTREAM:-250}"
+            ;;
+        */projects/7/pipelines/250/bridges\?per_page=100)
+            printf '[{"id":251,"name":"%s","status":"success","pipeline":{"id":250,"ref":"main","sha":"%s"},"user":{"id":42},"downstream_pipeline":{"id":400}}]\n' \
+                "${MOCK_BRIDGE_NAME:-promote-to-env-a}" "$main_sha"
             ;;
         */projects/7)
             printf '{"default_branch":"main"}\n'
@@ -123,7 +133,10 @@ curl() {
     esac
 }
 export -f curl
-export pr_sha main_sha
+# Placeholder names: real environment names live in protected CI/CD variables.
+default_targets=$'env-a|env-a-branch|ns-a|rel-a|base-a.yaml|state-a|app-a\n  # comment\n\nenv-b|env-b-branch|ns-b|rel-b|base-b.yaml|state-b|app-b|shared.yaml\nenv-c|env-c-branch|ns-c|rel-c|base-c.yaml|state-c|app-c\n'
+default_pr_envs="env-a env-b"
+export pr_sha main_sha default_targets default_pr_envs
 
 run_source_validator() (
     cd "$test_dir"
@@ -167,10 +180,14 @@ run_final_validator() (
     export CI_JOB_TOKEN=job-token CI_API_V4_URL="${TEST_CI_API_V4_URL:-https://gitlab.example/api/v4}" CI_PROJECT_ID=7
     export NVCM_MIRROR_API_TOKEN=read-token
     export NVCM_PROMOTE_PR=123 NVCM_PROMOTE_PR_SHA="$pr_sha"
-    export NVCM_PROMOTE_BUILD_PIPELINE_ID=100 NVCM_PROMOTE_ENV="${TEST_PROMOTE_ENV:-test}"
-    export NVCM_PROMOTE_SOURCE_PIPELINE_ID=200
+    export NVCM_PROMOTE_BUILD_PIPELINE_ID=100 NVCM_PROMOTE_ENV="${TEST_PROMOTE_ENV:-env-a}"
+    export NVCM_PROMOTE_REQUEST_PIPELINE_ID=200 NVCM_PROMOTE_SOURCE_PIPELINE_ID=250
     export NVCM_PROMOTE_SOURCE_REF=main NVCM_PROMOTE_SOURCE_SHA="$main_sha"
-    export MOCK_BRIDGE_NAME="${TEST_BRIDGE_NAME:-promote-to-test}"
+    export MOCK_BRIDGE_NAME="${TEST_BRIDGE_NAME:-promote-to-env-a}"
+    export MOCK_BUTTONS_DOWNSTREAM="${TEST_BUTTONS_DOWNSTREAM:-250}"
+    export MOCK_BUTTON_PIPELINE_SOURCE="${TEST_BUTTON_PIPELINE_SOURCE:-parent_pipeline}"
+    export NVCM_TEST_ENV_TARGETS="${TEST_TARGETS-$default_targets}"
+    export NVCM_PR_PROMOTION_ENVS="${TEST_PR_ENVS-$default_pr_envs}"
     export MOCK_VERIFIED_PR="${TEST_VERIFIED_PR:-123}"
     export MOCK_ARTIFACT_REDIRECT_URL="${TEST_ARTIFACT_REDIRECT_URL:-https://artifacts.example/promote-request.env}"
     export MOCK_ARTIFACT_DIRECT="${TEST_ARTIFACT_DIRECT:-false}"
@@ -199,9 +216,14 @@ run_source_validator
 TEST_AMBIGUOUS_BUILD_REFS=true run_source_validator
 TEST_REF=main run_source_validator
 run_final_validator
-TEST_PROMOTE_ENV=kiwi-qa TEST_BRIDGE_NAME=promote-to-kiwi-qa assert_final_rejected "unsupported target environment 'kiwi-qa'"
-NVCM_DEMO_PROMOTION_READY=true TEST_PROMOTE_ENV=demo01 TEST_BRIDGE_NAME=promote-to-demo01 run_final_validator
-NVCM_DEMO_PROMOTION_READY=false TEST_PROMOTE_ENV=demo01 TEST_BRIDGE_NAME=promote-to-demo01 assert_final_rejected "demo01 promotion is not enabled"
+TEST_PROMOTE_ENV=env-b TEST_BRIDGE_NAME=promote-to-env-b run_final_validator
+TEST_PROMOTE_ENV=env-c TEST_BRIDGE_NAME=promote-to-env-c assert_final_rejected "unsupported target environment 'env-c'"
+TEST_PROMOTE_ENV=env-z TEST_BRIDGE_NAME=promote-to-env-z assert_final_rejected "unsupported target environment 'env-z'"
+TEST_PR_ENVS='env-a Bad_Name' assert_final_rejected "invalid environment name 'Bad_Name'"
+TEST_PR_ENVS='env-a env-q' assert_final_rejected "'env-q' is in NVCM_PR_PROMOTION_ENVS but has no NVCM_TEST_ENV_TARGETS record"
+TEST_PR_ENVS='*' assert_final_rejected "invalid environment name '*'"
+TEST_BUTTONS_DOWNSTREAM=999 assert_final_rejected "was not created by request pipeline 200"
+TEST_BUTTON_PIPELINE_SOURCE=trigger assert_final_rejected "button pipeline was not generated by the request pipeline"
 TEST_ARTIFACT_DIRECT=true run_final_validator
 TEST_CI_API_V4_URL=http://gitlab.example/api/v4 assert_source_rejected "CI_API_V4_URL must use HTTPS"
 TEST_CURRENT_SOURCE=web assert_source_rejected "pipeline source 'web' is not a push webhook trigger"
@@ -219,6 +241,57 @@ TEST_CURRENT_SOURCE=push assert_final_rejected "pipeline source 'push' is not a 
 TEST_CURRENT_PIPELINE_REF=other assert_final_rejected "current job and pipeline refs do not match"
 TEST_ARTIFACT_REDIRECT_URL=http://artifacts.example/promote-request.env assert_final_rejected "artifact redirect must use HTTPS"
 TEST_VERIFIED_PR=999 assert_final_rejected "verified request PR does not match"
-TEST_BRIDGE_NAME=promote-to-test01 assert_final_rejected "source trigger job"
+TEST_BRIDGE_NAME=promote-to-env-b assert_final_rejected "source trigger job"
+
+# A bare "! cmd" does not trip errexit, so negative checks use this helper.
+refute() {
+    if "$@" >/dev/null 2>&1; then
+        echo "expected failure: $*" >&2
+        exit 1
+    fi
+}
+
+run_allowlist() (
+    export NVCM_TEST_ENV_TARGETS="${TEST_TARGETS-$default_targets}"
+    export NVCM_PR_PROMOTION_ENVS="${TEST_PR_ENVS-$default_pr_envs}"
+    bash "$env_allowlist" "$@"
+)
+
+[[ "$(run_allowlist list)" == $'env-a\nenv-b\nenv-c' ]]
+[[ "$(run_allowlist list pr)" == $'env-a\nenv-b' ]]
+run_allowlist check env-c
+refute run_allowlist check env-c pr
+refute run_allowlist check env-z
+TEST_TARGETS='Bad_Name|b|n|r|v|s|a' refute run_allowlist list
+TEST_TARGETS='' refute run_allowlist list
+[[ -z "$(TEST_PR_ENVS='' run_allowlist list pr)" ]]
+refute run_allowlist check
+
+run_generator() (
+    cd "$test_dir"
+    printf 'VERIFIED_PROMOTE_PR=%s\nVERIFIED_PROMOTE_PR_SHA=%s\nVERIFIED_PROMOTE_BUILD_PIPELINE_ID=100\n' \
+        "${TEST_VERIFIED_PR:-123}" "$pr_sha" > promote-request.env
+    export CI_PIPELINE_ID=200 CI_COMMIT_REF_NAME=main CI_COMMIT_SHA="$main_sha"
+    export NVCM_TEST_ENV_TARGETS="${TEST_TARGETS-$default_targets}"
+    export NVCM_PR_PROMOTION_ENVS="${TEST_PR_ENVS-$default_pr_envs}"
+    bash "$button_generator" promote-request.env
+)
+
+buttons="$(run_generator)"
+grep -qx 'promote-to-env-a:' <<<"$buttons"
+grep -qx 'promote-to-env-b:' <<<"$buttons"
+if grep -q 'env-c' <<<"$buttons"; then
+    echo "generator emitted a button for an environment that does not accept PR builds" >&2
+    exit 1
+fi
+grep -qx '    NVCM_PROMOTE_PR: "123"' <<<"$buttons"
+grep -qx '    NVCM_PROMOTE_REQUEST_PIPELINE_ID: "200"' <<<"$buttons"
+grep -qx '    NVCM_PROMOTE_SOURCE_PIPELINE_ID: "$CI_PIPELINE_ID"' <<<"$buttons"
+grep -qx "    NVCM_PROMOTE_SOURCE_SHA: \"${main_sha}\"" <<<"$buttons"
+if python3 -c 'import yaml' 2>/dev/null; then
+    python3 -c 'import sys, yaml; yaml.safe_load(sys.stdin)' <<<"$buttons"
+fi
+TEST_VERIFIED_PR='1"; x' refute run_generator
+TEST_PR_ENVS='' refute run_generator
 
 echo "validate promote request tests passed"

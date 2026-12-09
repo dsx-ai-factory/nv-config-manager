@@ -36,25 +36,16 @@ shell_export() {
 
 requested_env="$(trim "${1:?usage: test_env_config.sh <env>}")"
 
-# Defence in depth. The promote pipeline's rules already constrain
-# NVCM_PROMOTE_ENV to the allowlisted environments, but this script is the point
-# where an environment name becomes a concrete branch, namespace and release
-# name - so refuse anything outside that set here too. A mis-set variable, a
-# stray NVCM_TEST_ENV_TARGETS record, or a future caller that forgets the rule
-# then fails closed instead of resolving production.
-#
-# Deliberately hardcoded rather than configurable: making the allowlist itself
-# overridable would let the same variable injection this guards against widen
-# it. Adding an environment is a reviewed code change, by design.
-case "$requested_env" in
-  test|test01|kiwi-qa|demo01) ;;
-  *)
-    echo "Refusing to resolve environment '${requested_env}'." >&2
-    echo "Only the non-production environments (test, test01, kiwi-qa, demo01) may be resolved;" >&2
-    echo "production is deployed by the tag-driven release flow, not this one." >&2
-    exit 1
-    ;;
-esac
+# This script is the point where an environment name becomes a concrete
+# branch, namespace and release name. Only environments with a record in the
+# protected NVCM_TEST_ENV_TARGETS variable resolve, so that variable is the
+# non-production allowlist; production is deployed by the tag-driven release
+# flow, not this one. Names are checked before use because they also become
+# job and environment names.
+if [[ ! "$requested_env" =~ ^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$ ]]; then
+  echo "Refusing to resolve invalid environment name '${requested_env}'." >&2
+  exit 1
+fi
 
 records="${NVCM_TEST_ENV_TARGETS:-}"
 

@@ -211,7 +211,8 @@ manifests from the exact audited digests, without resolving the tags again.
 | `NVCM_VALUES_REPO_PATH` | Downstream values repository path |
 | `NV_CONFIG_MANAGER_VALUES_REPO_URL` | Optional full downstream values repo override |
 | `NVCM_MIRROR_API_TOKEN` | Project access token (Reporter, `read_api`) used to verify the source pipeline/job and artifact jobs; protected + masked |
-| `NVCM_TEST_ENV_TARGETS` | One record per env: `env\|env_branch\|namespace\|release_name\|baseline_values\|state_dir\|argocd_application[\|shared_values]`. The optional eighth field supplies a shared overlay (see `scripts/test_env_config.sh`). |
+| `NVCM_TEST_ENV_TARGETS` | One record per env: `env\|env_branch\|namespace\|release_name\|baseline_values\|state_dir\|argocd_application[\|shared_values]`. The optional eighth field supplies a shared overlay (see `scripts/test_env_config.sh`). Only environments with a record can be promoted, rolled back or released, so this variable is the non-production allowlist. |
+| `NVCM_PR_PROMOTION_ENVS` | Space-separated environments that accept PR builds, each with an `NVCM_TEST_ENV_TARGETS` record. The request pipeline generates one **promote-to-&lt;env&gt;** button per entry. Protected, scope `*` (the request and button pipelines have no GitLab environment). |
 | `NVCM_CHART_REPO` | Helm repo URL ArgoCD reads the promoted chart from, e.g. `https://helm.ngc.nvidia.com/nvidian/cfa` (must match the `ngc` target in `NVCM_CHART_TARGETS`); written into deploy-state as `chartRepo` |
 | `NVCM_ARGOCD_SERVER` | ArgoCD API base URL used by the post-deployment health gate |
 | `NVCM_ARGOCD_AUTH_TOKEN` | Protected, masked, and hidden token for a read-only ArgoCD role allowed to `get` only the allowlisted Applications; disable **Expand variable reference** and confirm the saved variable remains masked |
@@ -249,13 +250,12 @@ Runbooks:
 
 - **Deploy a PR**: a vetted `pull-request/<n>` mirror sync automatically starts
   the no-secrets build and a protected `main` request pipeline named for the
-  PR. Select **promote-to-test**, **promote-to-test01**, or
-  **promote-to-demo01** (shown only when `NVCM_DEMO_PROMOTION_READY=true`).
-  PR builds cannot target `kiwi-qa`, which stays locked to main and RC builds
-  during QA cycles. A request pipeline runs the configuration of the commit it
-  was created on, so request pipelines from before that change keep a working
-  **promote-to-kiwi-qa** button; cancel them to close the gap sooner than
-  their artifacts expire (3 days). There is no separate
+  PR. That pipeline generates a child pipeline with one **promote-to-&lt;env&gt;**
+  button per environment in `NVCM_PR_PROMOTION_ENVS`; select one. Environment
+  names live only in protected variables, so this public repository does not
+  name them. To stop PR promotion to an environment, remove it from
+  `NVCM_PR_PROMOTION_ENVS`; buttons that were already generated are then
+  rejected by the promotion validator, which rereads the variable. There is no separate
   **Run pipeline** step and no variables to enter. The runnerless button creates
   a same-project child pipeline, which waits for the build if necessary. The
   request validator does not occupy a runner while the PR build runs, and the
@@ -325,8 +325,9 @@ Project settings required (GitLab UI):
 - On GitLab Self-Managed, the administrator must allow webhook requests to the
   instance's own hostname (Settings > Network > Outbound requests), or add that
   hostname to the local-request allowlist.
-- Protect the `test`, `test01`, and `kiwi-qa` GitLab environments and grant deploy access
-  only to the people or groups allowed to use the promotion buttons.
+- Protect the GitLab environments named in `NVCM_PR_PROMOTION_ENVS` and grant
+  deploy access only to the people or groups allowed to use the promotion
+  buttons.
 - The **values repo** (`NVCM_VALUES_REPO_PATH`) must allow this project in its
   inbound **job token allowlist**. `test-promote-chart` reads the baseline and
   overrides with `CI_JOB_TOKEN` rather than the push token, since it only reads;
