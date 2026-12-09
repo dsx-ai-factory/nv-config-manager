@@ -305,7 +305,7 @@ async def test_execute_render_updates_template_version_without_deployable_file(
 async def test_execute_render_resyncs_unchanged_deployable_file(
     mock_config_store_ui_url, mock_template_version_key, mock_renderer, mock_config_store
 ):
-    """No-diff renders retain the existing Config Store re-sync behavior."""
+    """A no-diff render re-syncs the stored version under that version's own attribution."""
     dcim_client = AsyncMock()
     dcim_client.get_render_device_status.return_value = MagicMock(is_aggregate_managed=False)
     dcim_client.get_render_data.return_value = _render_data()
@@ -324,6 +324,8 @@ async def test_execute_render_resyncs_unchanged_deployable_file(
         filename="startup.yaml",
         sha="abc123",
         created_at="2024-03-15T10:30:00.000000",
+        author="alice@example.com",
+        commit_message="alice's change",
     )
     config_store.__aenter__.return_value = config_store
     mock_config_store.return_value = config_store
@@ -332,4 +334,41 @@ async def test_execute_render_resyncs_unchanged_deployable_file(
         assert await execute_render("device-id", "message", "user") == []
 
     dcim_client.upsert_intended_configuration.assert_awaited_once()
-    assert dcim_client.upsert_intended_configuration.await_args.args[0].commit_id == "42"
+    update = dcim_client.upsert_intended_configuration.await_args.args[0]
+    assert update.commit_id == "42"
+    assert update.updated == "2024-03-15T10:30:00.000000"
+    assert (update.updated_by, update.commit_message) == ("alice", "alice's change")
+
+
+@pytest.mark.asyncio
+@patch("nv_config_manager.render.render.config_store_client")
+@patch("nv_config_manager.render.render.Renderer")
+@patch("nv_config_manager.render.render.template_version_key", return_value=TEMPLATE_VERSION)
+@patch("nv_config_manager.render.render.config_store_ui_url", return_value="https://config-store/")
+async def test_execute_render_resync_falls_back_to_request_attribution(
+    mock_config_store_ui_url, mock_template_version_key, mock_renderer, mock_config_store
+):
+    """A stored version without attribution keeps the request's author and message."""
+    dcim_client = AsyncMock()
+    dcim_client.get_render_device_status.return_value = MagicMock(is_aggregate_managed=False)
+    dcim_client.get_render_data.return_value = _render_data()
+
+    @asynccontextmanager
+    async def session():
+        yield dcim_client
+
+    mock_renderer.return_value.render_entrypoints.return_value = {"startup.yaml": "test"}
+    mock_renderer.return_value.plugin_data_requirements = {}
+    config_store = AsyncMock()
+    config_store.persist_files.return_value = None
+    config_store.load_file.return_value = ConfigFile(
+        content="test", commit="42", filename="startup.yaml", sha="abc123"
+    )
+    config_store.__aenter__.return_value = config_store
+    mock_config_store.return_value = config_store
+
+    with patch("nv_config_manager.render.render.dcim_client_session", session):
+        assert await execute_render("device-id", "message", "user") == []
+
+    update = dcim_client.upsert_intended_configuration.await_args.args[0]
+    assert (update.updated_by, update.commit_message) == ("user", "message")

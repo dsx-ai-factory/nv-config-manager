@@ -92,6 +92,10 @@ tags: ["deployment", "dcim", "rendering"]
   failed service outcomes from user input errors and recovered retries. DCIM
   event give-ups use a separate consumer label and must not be mixed into the
   device-render SLI.
+- A render that finds no configuration change re-syncs the DCIM with the stored
+  version's own author and commit message. Previously it used the current
+  request's, so a redelivered render could attribute a newer version to an
+  older request.
 
 <Warning>
 When upgrading from a version older than **1.5.0**, DCIM changes made while old

@@ -74,6 +74,10 @@ The promotion workflow extracts GitHub release notes from that commit.
   skips and permanent input failures do not enter that terminal-failure count.
   Transient DCIM events also use the configured delivery budget and can appear
   in the same give-up metric under their own consumer name.
+- A render that finds no configuration change now re-syncs the DCIM with the
+  stored version's own author and commit message instead of the current
+  request's. A redelivered render can otherwise attribute a newer version to an
+  older request.
 - Config Store schema migrations now run in a `migrate` init container on each
   Config Store API pod, so a new API image never serves against the previous
   schema. The `config-store-db-init` Job, a `post-install,post-upgrade` hook,
