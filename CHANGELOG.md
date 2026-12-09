@@ -20,11 +20,13 @@ The promotion workflow extracts GitHub release notes from that commit.
   The installation guide includes suggested budgets and links the proxy
   requirements for SPIRE-backed Kata workloads. Runtime installation and
   operator-managed dependencies are configured separately.
-- The `health-check` echo container now has liveness, readiness, and startup
-  probes on `GET /` on port 8080, so a wedged pod is restarted and the
-  `health-check-service` Service lists only a pod that answers. The probes are
-  configurable through `gateway.healthChecks.probes`, and upgrades with
-  `--reuse-values` keep the chart's probe timings.
+- The `health-check` container now uses liveness, readiness, and startup
+  probes that send `GET /` requests to port 8080. Kubernetes restarts the
+  container after repeated liveness failures and marks the pod's Service
+  endpoint unready after repeated readiness failures. Configure the probes
+  through `gateway.healthChecks.probes`. Upgrades with `--reuse-values` use
+  the chart's probe timings for settings you leave unset, unless you also set
+  that probe's `enabled` key.
 
 ### Changed
 
