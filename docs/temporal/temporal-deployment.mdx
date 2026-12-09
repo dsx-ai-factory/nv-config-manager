@@ -214,12 +214,11 @@ liveness defaults match the probe that earlier chart versions hardcoded.
 
 After `helm upgrade --reuse-values` from a release that predates these
 settings, `temporal.api.probes` is unset or contains only the probe overrides
-you supply in a values file (`-f`) or with `--set`. The chart fills missing
-fields for entries without an `enabled` key, preserving defaults such as
-the 5-second probe timeout. When you set `enabled` on an entry during
-such an upgrade, also set the timing fields you want for it, or upgrade with
-`--reset-then-reuse-values` (Helm 3.14 or later), which starts from the new
-chart's defaults and applies your previous overrides on top.
+you supply in a values file (`-f`) or with `--set`. The chart fills each
+probe's missing fields, including when you set only `enabled`, preserving
+defaults such as the 5-second probe timeout. The chart recognizes its own
+values by the `temporal.api.probes.chartDefaults` marker, so do not override
+that key.
 
 ## Server Dynamic Configuration
 

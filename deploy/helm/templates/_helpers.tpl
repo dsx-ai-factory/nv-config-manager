@@ -2531,12 +2531,14 @@ a chart-provided default handler plus operator-supplied values.
   indent   Spaces to indent the rendered block (it starts on a new line).
   defaults Optional. The entry's values.yaml defaults, e.g.
            (dict "periodSeconds" 10 "timeoutSeconds" 5). Callers that pass this
-           must set `enabled` on every matching values.yaml entry, so an entry
-           without `enabled` did not come from those defaults: it is missing, or
-           holds only overrides kept by helm upgrade --reuse-values from an older
-           chart or passed with that upgrade's -f / --set. Such an entry gets
-           each default field it lacks. An entry with `enabled` is used as is, so
-           a field set to null in an override stays removed.
+           must set `chartDefaults: true` on the probes map in values.yaml. A map
+           without it did not come from those defaults: helm upgrade
+           --reuse-values from an older chart renders with that chart's values,
+           so the map is missing or holds only what the upgrade passed with
+           -f / --set. Each entry of such a map gets every default field it
+           lacks, whatever its `enabled`. In a marked map only a missing entry
+           (e.g. one set to null) gets the defaults, so a field set to null in
+           an override stays removed.
 
 Entry in the probes map:
   enabled  false omits the probe entirely (default true when the key is absent).
@@ -2554,9 +2556,10 @@ Renders nothing when the probe is disabled.
 */}}
 {{- define "nv-config-manager.probe" -}}
 {{- $handlerKeys := list "httpGet" "tcpSocket" "exec" "grpc" -}}
-{{- $user := deepCopy (get (.probes | default dict) .kind | default dict) -}}
+{{- $probes := .probes | default dict -}}
+{{- $user := deepCopy (get $probes .kind | default dict) -}}
 {{- $defaults := get . "defaults" -}}
-{{- if and $defaults (not (hasKey $user "enabled")) -}}
+{{- if and $defaults (or (not (get $probes "chartDefaults")) (not (hasKey $probes .kind))) -}}
 {{- range $k, $v := $defaults -}}
 {{- if not (hasKey $user $k) -}}
 {{- $_ := set $user $k $v -}}

@@ -127,13 +127,16 @@ def test_null_entry_keeps_the_probe_with_chart_defaults(kind: str) -> None:
     assert _probe(_render(f"temporal.api.probes.{kind}=null"), kind) == _probe(_render(), kind)
 
 
-def test_partial_probes_map_from_an_older_release_gets_the_missing_defaults() -> None:
-    """``--reuse-values --set temporal.api.probes.readiness.failureThreshold=6`` from an older chart.
+# ``--reuse-values`` from an older chart renders with that chart's values, which
+# have no ``temporal.api.probes``. ``helm template`` always merges in this
+# chart's values.yaml, so the older map is reproduced by nulling the chart's keys.
+_OLDER_RELEASE_MAP = ("temporal.api.probes.chartDefaults=null",)
 
-    Helm then supplies only the override. Nulling the chart's keys reproduces
-    that map, since ``helm template`` always merges in values.yaml.
-    """
+
+def test_partial_probes_map_from_an_older_release_gets_the_missing_defaults() -> None:
+    """``--reuse-values --set temporal.api.probes.readiness.failureThreshold=6`` from an older chart."""
     docs = _render(
+        *_OLDER_RELEASE_MAP,
         "temporal.api.probes.liveness=null",
         "temporal.api.probes.startup=null",
         "temporal.api.probes.readiness.enabled=null",
@@ -147,9 +150,24 @@ def test_partial_probes_map_from_an_older_release_gets_the_missing_defaults() ->
     assert _probe(docs, "readiness") == {**_probe(defaults, "readiness"), "failureThreshold": 6}
 
 
+def test_enabling_a_probe_on_an_older_release_upgrade_keeps_the_default_timings() -> None:
+    """``--reuse-values --set temporal.api.probes.startup.enabled=true`` from an older chart."""
+    docs = _render(
+        *_OLDER_RELEASE_MAP,
+        "temporal.api.probes.liveness=null",
+        "temporal.api.probes.readiness=null",
+        "temporal.api.probes.startup.periodSeconds=null",
+        "temporal.api.probes.startup.timeoutSeconds=null",
+        "temporal.api.probes.startup.failureThreshold=null",
+    )
+    defaults = _render()
+    assert all(_probe(docs, k) == _probe(defaults, k) for k in ("liveness", "readiness", "startup"))
+
+
 def test_partial_probes_map_keeps_a_zero_override() -> None:
     """A zero passed with ``--set`` on such an upgrade is an override, not a missing field."""
     docs = _render(
+        *_OLDER_RELEASE_MAP,
         "temporal.api.probes.liveness.enabled=null",
         "temporal.api.probes.liveness.periodSeconds=null",
         "temporal.api.probes.liveness.timeoutSeconds=null",
@@ -163,7 +181,7 @@ def test_partial_probes_map_keeps_a_zero_override() -> None:
     ("kind", "period_seconds"), [("liveness", 30), ("readiness", 10), ("startup", 5)]
 )
 def test_null_still_drops_a_default_timing_field(kind: str, period_seconds: int) -> None:
-    """Holds only while every values.yaml entry sets ``enabled``, which marks it as chart-owned."""
+    """Holds because values.yaml marks the map with ``chartDefaults``, so nothing is filled."""
     probe = _probe(_render(f"temporal.api.probes.{kind}.timeoutSeconds=null"), kind)
     assert "timeoutSeconds" not in probe
     assert probe["periodSeconds"] == period_seconds
