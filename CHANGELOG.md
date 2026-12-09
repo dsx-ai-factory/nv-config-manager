@@ -9,6 +9,33 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ## Unreleased
 
+## 1.4.4
+
+Changes since 1.4.3. This maintenance release contains the changes below.
+
+### Fixed
+
+- Restored the `nautobot_firewall_models` app in the bundled Nautobot image
+  and its enabled apps. 1.4.3 removed the app, which was an incompatible
+  change for a patch release. 1.4.4 bundles Firewall Models 2.4.0, the same
+  version as 1.4.2.
+  - Upgrading from 1.4.2 or earlier: upgrade directly to 1.4.4 and skip the
+    firewall-app cleanup described for 1.4.3.
+  - Upgrading from 1.4.3: the 1.4.3 upgrade did not drop firewall tables or
+    content types, so firewall data that was not explicitly deleted becomes
+    available again. If an operator ran
+    `nautobot-server migrate nautobot_firewall_models zero`, 1.4.4 recreates
+    empty tables. Restore those records from the backup taken before cleanup.
+  - Refer to [Firewall Models in 1.4.3 and 1.4.4](https://github.com/dsx-ai-factory/nv-config-manager/blob/1.4.4/docs/nautobot/nautobot-integration.mdx#firewall-models-in-143-and-144).
+
+### Security
+
+- Updated the bundled Temporal server, bootstrap, and admin tools from 1.31.5
+  to 1.31.6. This patch release rebuilds Temporal with Apache Thrift 0.25.0,
+  klauspost/compress 1.20.2 or later, and golang.org/x/net 0.62.0, which fix
+  the Thrift CVEs, GO-2026-6865 and GO-2026-6860. 1.31.6 keeps the same
+  PostgreSQL schema versions, so no database migration is needed.
+
 ## 1.4.3
 
 Changes since 1.4.2.
