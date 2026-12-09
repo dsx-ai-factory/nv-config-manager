@@ -203,15 +203,25 @@ def test_enabling_on_reused_values_falls_back_to_defaults() -> None:
 
 
 def test_operator_pod_labels_are_configurable() -> None:
-    """Clusters that label the KEDA operator differently can select it explicitly."""
-    docs = _render(
-        _ENABLED,
-        "networkPolicy.kedaOperatorPodLabels.app\\.kubernetes\\.io/name=null",
-        "networkPolicy.kedaOperatorPodLabels.app=keda-operator",
-    )
+    """Custom operator labels replace the default selector instead of merging with it."""
+    docs = _render(_ENABLED, "networkPolicy.kedaOperatorPodLabels.app=custom-keda-operator")
 
     [rule] = _keda_frontend_rules(docs)
-    assert rule["from"][0]["podSelector"] == {"matchLabels": {"app": "keda-operator"}}
+    assert rule["from"][0]["podSelector"] == {"matchLabels": {"app": "custom-keda-operator"}}
+
+
+@pytest.mark.parametrize("direction", ["scaleUp", "scaleDown"])
+def test_zero_stabilization_window_is_preserved(direction: str) -> None:
+    """An explicit zero disables stabilization rather than falling back to the default window."""
+    docs = _render(
+        _ENABLED,
+        f"temporal.configManagerWorker.autoscaling.behavior.{direction}.stabilizationWindowSeconds=0",
+    )
+
+    scaled_object = _find(docs, "ScaledObject", _WORKER)
+    assert scaled_object is not None
+    behavior = scaled_object["spec"]["advanced"]["horizontalPodAutoscalerConfig"]["behavior"]
+    assert behavior[direction]["stabilizationWindowSeconds"] == 0
 
 
 def test_external_temporal_uses_client_address_without_network_rule() -> None:

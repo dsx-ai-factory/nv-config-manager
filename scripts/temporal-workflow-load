@@ -29,6 +29,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import csv
+import math
 import socket
 import statistics
 import subprocess
@@ -254,7 +255,7 @@ def percentile(values: list[float], fraction: float) -> float | None:
     if not values:
         return None
     ordered = sorted(values)
-    return ordered[min(len(ordered) - 1, int(fraction * len(ordered)))]
+    return ordered[max(0, math.ceil(fraction * len(ordered)) - 1)]
 
 
 async def queue_backlog(
@@ -385,6 +386,13 @@ async def run_load(args: argparse.Namespace) -> int:
         writer = csv.DictWriter(handle_file, fieldnames=CSV_FIELDS)
         writer.writeheader()
         sampler = asyncio.create_task(sample(writer, handle_file))
+
+        def raise_if_sampler_failed() -> None:
+            # Backlog query errors are retried inside sample(); anything that ends it,
+            # such as a CSV write error, must stop the run instead of silently dropping samples.
+            if sampler.done():
+                sampler.result()
+
         try:
             for rate in args.stage_rates:
                 current_rate = rate
@@ -395,10 +403,11 @@ async def run_load(args: argparse.Namespace) -> int:
                 )
                 stage_start = time.monotonic()
                 index = 0
-                while (now := time.monotonic()) - stage_start < args.stage_seconds:
-                    due = stage_start + index / rate
-                    if due > now:
-                        await asyncio.sleep(due - now)
+                while (offset := index / rate) < args.stage_seconds:
+                    raise_if_sampler_failed()
+                    delay = stage_start + offset - time.monotonic()
+                    if delay > 0:
+                        await asyncio.sleep(delay)
                     index += 1
                     if len(in_flight) >= args.max_in_flight:
                         counters.throttled += 1
@@ -419,6 +428,7 @@ async def run_load(args: argparse.Namespace) -> int:
             if in_flight:
                 await asyncio.wait(set(in_flight), timeout=args.drain_seconds)
             await asyncio.sleep(args.sample_seconds)
+            raise_if_sampler_failed()
         finally:
             sampler.cancel()
             for task in in_flight:

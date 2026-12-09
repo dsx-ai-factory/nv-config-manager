@@ -31,6 +31,15 @@
 {{- $scaleUpPolicies := $scaleUp.policies | default dict }}
 {{- $scaleDown := $behavior.scaleDown | default dict }}
 {{- $scaleDownPolicies := $scaleDown.policies | default dict }}
+{{- /* A zero stabilization window is valid, so these use hasKey rather than `default`. */}}
+{{- $scaleUpWindow := 0 }}
+{{- if hasKey $scaleUp "stabilizationWindowSeconds" }}
+{{- $scaleUpWindow = int $scaleUp.stabilizationWindowSeconds }}
+{{- end }}
+{{- $scaleDownWindow := 300 }}
+{{- if hasKey $scaleDown "stabilizationWindowSeconds" }}
+{{- $scaleDownWindow = int $scaleDown.stabilizationWindowSeconds }}
+{{- end }}
 ---
 apiVersion: keda.sh/v1alpha1
 kind: ScaledObject
@@ -65,7 +74,7 @@ spec:
     horizontalPodAutoscalerConfig:
       behavior:
         scaleUp:
-          stabilizationWindowSeconds: {{ $scaleUp.stabilizationWindowSeconds | default 0 }}
+          stabilizationWindowSeconds: {{ $scaleUpWindow }}
           policies:
             - type: Percent
               value: {{ $scaleUpPolicies.percent | default 100 }}
@@ -75,7 +84,7 @@ spec:
               periodSeconds: {{ $scaleUpPolicies.periodSeconds | default 30 }}
           selectPolicy: Max
         scaleDown:
-          stabilizationWindowSeconds: {{ $scaleDown.stabilizationWindowSeconds | default 300 }}
+          stabilizationWindowSeconds: {{ $scaleDownWindow }}
           policies:
             - type: Percent
               value: {{ $scaleDownPolicies.percent | default 25 }}

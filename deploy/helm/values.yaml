@@ -2578,8 +2578,9 @@ networkPolicy:
   kedaNamespace: keda
   # Labels selecting the KEDA operator pods within kedaNamespace. Only these
   # pods may reach the bundled Temporal frontend for worker autoscaling.
-  kedaOperatorPodLabels:
-    app.kubernetes.io/name: keda-operator
+  # Empty selects app.kubernetes.io/name: keda-operator. A non-empty map
+  # replaces that default rather than merging with it.
+  kedaOperatorPodLabels: {}
 # =============================================================================
 # Reference Grants (for cross-namespace service references)
 # =============================================================================
