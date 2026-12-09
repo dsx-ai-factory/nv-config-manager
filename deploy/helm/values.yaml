@@ -1443,6 +1443,7 @@ externalDns:
 networkZtp:
   enabled: true
   # Empty selects :: when IPv6 is enabled, otherwise 0.0.0.0.
+  # Wildcards only: localhost SFTP probes must reach the same listener.
   listenHost: ""
   ipv6:
     enabled: false

@@ -36,6 +36,10 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ### Changed
 
+- Chart ZTP listeners must use a wildcard address so localhost SFTP probes
+  remain reachable. `networkZtp.listenHost` accepts empty (automatic),
+  `0.0.0.0`, or `::`; IPv6 requires automatic or `::`.
+
 - External load-balancer health-check source CIDRs can be admitted separately
   with `networkPolicy.loadBalancerHealthCheckPrefixes.dhcp` and `.ztp`, limited
   to their health ports. NLB deployments with NetworkPolicy must configure

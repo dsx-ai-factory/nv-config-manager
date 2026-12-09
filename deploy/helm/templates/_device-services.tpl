@@ -20,6 +20,9 @@ legacy IPv4 name and allocate an independent IPv6 VIP/NLB only when opted in.
 {{- if and $v6.enabled (not $dhcp) $config.listenHost (ne $config.listenHost "::") -}}
 {{- fail "networkZtp.ipv6.enabled requires listenHost to be empty (automatic) or ::" -}}
 {{- end -}}
+{{- if and (not $dhcp) $config.listenHost (not (has $config.listenHost (list "0.0.0.0" "::"))) -}}
+{{- fail "networkZtp.listenHost must be empty (automatic), 0.0.0.0, or :: so localhost health probes can reach SFTP" -}}
+{{- end -}}
 {{- $v4Provider := or $v4Ingress.nlb $v4Ingress.cilium $v4Ingress.metallb -}}
 {{- $v6Provider := or $v6Ingress.nlb $v6Ingress.cilium $v6Ingress.metallb -}}
 {{- if and $v6.enabled $v4Provider (not $v6Provider) -}}

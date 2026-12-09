@@ -801,6 +801,13 @@ def test_ztp_ipv6_rejects_ipv4_only_listener():
     assert "requires listenHost" in result.stderr
 
 
+@pytest.mark.parametrize("host", ["192.0.2.1", "2001:db8::1", "pod.example.com"])
+def test_ztp_chart_rejects_listeners_unreachable_by_local_probes(host):
+    result = _render_result(f"networkZtp.listenHost={host}")
+    assert result.returncode != 0
+    assert "localhost health probes" in result.stderr
+
+
 @pytest.mark.parametrize("provider", ["nlb", "cilium", "metallb"])
 @pytest.mark.parametrize("component,v6key", [("Dhcp", "dhcp6"), ("Ztp", "ipv6")])
 @pytest.mark.parametrize("enabled", [False, True])

@@ -111,7 +111,10 @@ IPv4/IPv6 `staticIP` list with the two settings above; `ipFamilies` and
 configure each family's provider explicitly. IPv6-only ZTP ingress can also be
 configured independently. Provider pools must advertise both families.
 The ZTP listener automatically uses `::` when `networkZtp.ipv6.enabled` is true;
-a custom `listenHost` must also be `::` in that case.
+a custom `listenHost` must also be `::` in that case. The chart accepts only
+wildcard listeners (`0.0.0.0` or `::`, or empty for automatic selection), because
+SFTP health probes connect through localhost. Pod-specific IPs and hostnames
+are rejected during chart rendering rather than deploying failing probes.
 
 Permit the traffic listed in [Firewall Ports](../firewall-ports/index.mdx).
 DHCPv6 requires UDP 547 at the server and UDP 546 at the client and uses
