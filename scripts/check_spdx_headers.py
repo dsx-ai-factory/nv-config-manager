@@ -16,6 +16,8 @@
 
 """Check leading SPDX headers in tracked source files."""
 
+from __future__ import annotations
+
 import argparse
 import re
 import subprocess
@@ -194,7 +196,11 @@ def main() -> int:
         if args.staged:
             raw = subprocess.check_output(["git", "cat-file", "blob", blob.decode()], cwd=ROOT)
         else:
-            raw = (ROOT / relative).read_bytes()
+            try:
+                raw = (ROOT / relative).read_bytes()
+            except FileNotFoundError:
+                # An unstaged deletion has no working-tree content to check.
+                continue
         if header_kind(relative, raw[:256].decode("utf-8-sig", errors="replace")) is None:
             continue
         checked += 1

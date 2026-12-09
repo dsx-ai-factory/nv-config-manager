@@ -251,5 +251,12 @@ fi
 # Installed hooks can also run on branches that predate the shared checker.
 if [[ -f scripts/check_spdx_headers.py ]]; then
     echo -e "${YELLOW}Checking SPDX license headers...${NC}"
-    uv run --no-project python scripts/check_spdx_headers.py --staged
+    if command -v uv >/dev/null 2>&1; then
+        uv run --no-project python scripts/check_spdx_headers.py --staged
+    elif command -v python3 >/dev/null 2>&1 && python3 -c 'import sys; sys.exit(sys.version_info < (3, 9))'; then
+        python3 scripts/check_spdx_headers.py --staged
+    else
+        printf '%s\n' 'SPDX header checks require uv or Python 3.9 or newer.' >&2
+        exit 1
+    fi
 fi

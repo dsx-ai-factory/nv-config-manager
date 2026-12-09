@@ -192,4 +192,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines.
 
 ## License
 
-Licensed under [Apache 2.0](../../../LICENSE).
+Licensed under [Apache 2.0](https://github.com/dsx-ai-factory/nv-config-manager/blob/main/LICENSE).

@@ -7,9 +7,11 @@ import os
 import shutil
 import subprocess
 import sys
+from datetime import datetime
 from pathlib import Path
 
 import pytest
+from mako.template import Template
 
 CHECKER = Path(__file__).resolve().parents[2] / "scripts/check_spdx_headers.py"
 COPYRIGHT = (
@@ -112,17 +114,37 @@ def test_staged_check_reads_index(
     assert working.returncode == 0
     assert "Checked SPDX headers in 1 source files" in working.stdout
 
+    path.unlink()
+    deleted = subprocess.run(
+        [sys.executable, str(local_checker)], capture_output=True, text=True, check=False
+    )
+    assert deleted.returncode == 0
+    assert "(0 findings)" in deleted.stdout
 
-@pytest.mark.parametrize("checker_exists", [False, True])
-def test_installed_hook_uses_uv_when_checker_exists(tmp_path: Path, checker_exists: bool) -> None:
+
+@pytest.mark.parametrize(
+    ("checker_exists", "runner_name"),
+    [(False, "uv"), (True, "uv"), (True, "python3"), (True, None)],
+)
+def test_installed_hook_uses_compatible_python(
+    tmp_path: Path, checker_exists: bool, runner_name: str | None
+) -> None:
     subprocess.run(["git", "init", "--quiet", str(tmp_path)], check=True)
     if checker_exists:
         script = tmp_path / "scripts" / CHECKER.name
         script.parent.mkdir()
         script.touch()
-    uv = tmp_path / "uv"
-    uv.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > uv-args\n', encoding="utf-8")
-    uv.chmod(0o755)
+    for command in ("bash", "git"):
+        executable = shutil.which(command)
+        assert executable is not None
+        (tmp_path / command).symlink_to(executable)
+    if runner_name:
+        runner = tmp_path / runner_name
+        runner.write_text(
+            '#!/bin/sh\n[ "$1" != "-c" ] || exit 0\nprintf "%s\\n" "$@" > runner-args\n',
+            encoding="utf-8",
+        )
+        runner.chmod(0o755)
     hook = CHECKER.with_name("hooks") / "pre-commit"
     result = subprocess.run(
         ["bash", str(hook)],
@@ -130,21 +152,47 @@ def test_installed_hook_uses_uv_when_checker_exists(tmp_path: Path, checker_exis
         env={
             **os.environ,
             "GIT_CONFIG_GLOBAL": os.devnull,
-            "PATH": f"{tmp_path}:{os.environ['PATH']}",
+            "PATH": str(tmp_path),
         },
         capture_output=True,
         check=False,
         text=True,
     )
+    args = tmp_path / "runner-args"
+    if runner_name is None:
+        assert result.returncode == 1
+        assert "SPDX header checks require uv or Python 3.9 or newer." in result.stderr
+        assert not args.exists()
+        return
     assert result.returncode == 0, result.stderr
-    args = tmp_path / "uv-args"
     if checker_exists:
-        assert args.read_text().splitlines() == [
-            "run",
-            "--no-project",
-            "python",
-            "scripts/check_spdx_headers.py",
-            "--staged",
-        ]
+        expected = ["scripts/check_spdx_headers.py", "--staged"]
+        if runner_name == "uv":
+            expected = ["run", "--no-project", "python", *expected]
+        assert args.read_text().splitlines() == expected
     else:
         assert not args.exists()
+
+
+def test_generated_alembic_migration_passes_spdx_check() -> None:
+    template = CHECKER.parents[1] / "db/migrations/script.py.mako"
+    migration = Template(filename=str(template)).render(
+        message="example migration",
+        up_revision="123",
+        down_revision=None,
+        create_date=datetime(2026, 1, 1),
+        imports="",
+        branch_labels=None,
+        depends_on=None,
+        upgrades="",
+        downgrades="",
+        comma=str,
+    )
+    result = subprocess.run(
+        [sys.executable, str(CHECKER), "--stdin", "db/migrations/versions/123_example.py"],
+        input=migration,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0
+    assert '"""example migration' in migration

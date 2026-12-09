@@ -50,7 +50,8 @@ ARG NAUTOBOT_NV_CONFIG_MANAGER_VERSION=""
 # Copy configuration and dependencies
 # Note: Build context is components/nautobot/
 COPY pyproject.toml uv.lock /opt/nautobot/
-COPY nautobot-app-overlays/pyproject.toml nautobot-app-overlays/README.md /opt/nautobot/nautobot-app-overlays/
+COPY nautobot-app-overlays/pyproject.toml nautobot-app-overlays/README.md nautobot-app-overlays/hatch_build.py /opt/nautobot/nautobot-app-overlays/
+COPY --from=nvcm-source /LICENSE /opt/nautobot/nautobot-app-overlays/LICENSE
 COPY nautobot-app-overlays/nautobot_app_overlays/ /opt/nautobot/nautobot-app-overlays/nautobot_app_overlays/
 COPY nautobot-nv-config-manager/pyproject.toml nautobot-nv-config-manager/README.md /opt/nautobot/nautobot-nv-config-manager/
 COPY nautobot-nv-config-manager/nv_config_manager/ /opt/nautobot/nautobot-nv-config-manager/nv_config_manager/

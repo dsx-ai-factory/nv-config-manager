@@ -1606,11 +1606,14 @@ class Deployer:
         build_output_args = ["--load"] if use_buildx else []
         build_commands: list[_ParallelCommand] = []
         image_builds = self._local_image_builds()
+        nautobot_dockerfile = Path("build/nautobot.Dockerfile").resolve()
         for name, dockerfile, context, target in image_builds:
             build_tag = f"{name}:local"
             image_build_args = [*apt_mirror_args]
             if name == "nv-config-manager":
                 image_build_args += nv_config_manager_build_args
+            if Path(dockerfile).resolve() == nautobot_dockerfile:
+                image_build_args += ["--build-context", "nvcm-source=."]
             if target:
                 image_build_args += ["--target", target]
             build_commands.append(

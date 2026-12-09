@@ -36,7 +36,8 @@ uv run nv-config-manager-installer deploy ../deploy/configs/local-superpod.yaml 
 Manual build commands:
 
 ```bash
-docker build -t nv-config-manager-nautobot:local -f build/nautobot.Dockerfile components/nautobot/
+docker build --build-context scripts=build/ --build-context nvcm-source=. \
+  -t nv-config-manager-nautobot:local -f build/nautobot.Dockerfile components/nautobot/
 docker build -t nv-config-manager-nats-ready:local -f build/nats-ready.Dockerfile components/nats-ready/
 ```
 
