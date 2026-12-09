@@ -4,6 +4,11 @@ sidebar-title: Device Password Rotation
 position: 10
 ---
 
+{/*
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: Apache-2.0
+*/}
+
 The Device Password Rotation workflow rotates the password for a single user account on a single network device. It renders the device's intended configuration (which by then contains the new password from the secrets store), computes the diff against the running configuration, validates that the diff only changes the target user's password — and on that condition auto-approves and applies the change. The auto-approval is the central feature: a pure password rotation never blocks on a human reviewer; a diff that touches anything else fails closed.
 
 For site-wide bulk rotation across every device at a site, use [Site Password Rotation](../site-password-rotation/index.mdx) instead — it fans out a Device Password Rotation per device.

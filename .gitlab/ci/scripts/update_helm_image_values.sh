@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
 set -euo pipefail
 
 values_file="${1:?usage: update_helm_image_values.sh VALUES_FILE IMAGE_REPOSITORY IMAGE_TAG}"

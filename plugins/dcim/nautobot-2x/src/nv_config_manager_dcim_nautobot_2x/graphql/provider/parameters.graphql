@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
 query ListLocations($location_types: [String]) {
   locations(location_type: $location_types) { id name location_type { name } }
 }

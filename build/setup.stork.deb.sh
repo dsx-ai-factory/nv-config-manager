@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
 #
 # Setup script for ISC Stork agent on Debian/Ubuntu
 # Source: https://dl.cloudsmith.io/public/isc/stork/

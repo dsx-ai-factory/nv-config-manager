@@ -4,6 +4,11 @@ sidebar-title: Switch OS Upgrade
 position: 10
 ---
 
+{/*
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: Apache-2.0
+*/}
+
 The Switch OS Upgrade workflow upgrades a single Cumulus Linux or Juniper Junos switch to a new firmware version. It compares the device's current firmware intent with the target assigned to its location, pauses for a human to approve the upgrade, backs up the current configuration, updates device-context state, drives the factory-reset + ZTP cycle, and validates that the device came back on the right version. Multiple short-circuit paths exit safely when no work is required.
 
 <Note>

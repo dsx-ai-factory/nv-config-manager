@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
 # Accepts a desired Nautobot version as build argument, default to 2.4.5
 ARG NAUTOBOT_VER="2.4.5"
 
@@ -19,7 +22,10 @@ WORKDIR /source
 COPY pyproject.toml /source/
 
 # Copy only the package inputs required for the editable install.
-COPY README.md /source/
+COPY README.md hatch_build.py /source/
+
+# Keep the root license available when Compose bind-mounts /source.
+COPY --from=nvcm-source /LICENSE /LICENSE
 COPY nautobot_app_overlays/ /source/nautobot_app_overlays/
 
 # Install dependencies

@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
 # Guard against building or promoting a stale pull-request/<n> SHA.
 #
 # The mirror replicates copy-pr-bot's pull-request/<n> branches from GitHub, and

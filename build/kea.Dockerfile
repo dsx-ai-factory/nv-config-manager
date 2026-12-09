@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
 # NVIDIA Config Manager - KEA DHCP Server Image
 # Build with: docker build -t nv-config-manager-kea -f Dockerfile.kea .
 # This image contains the ISC Kea DHCP4 server with Stork agent for monitoring

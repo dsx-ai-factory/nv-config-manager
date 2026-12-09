@@ -4,6 +4,11 @@ sidebar-title: Nautobot Bootstrap Data Reference
 position: 30
 ---
 
+{/*
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: Apache-2.0
+*/}
+
 This document provides a comprehensive reference for the YAML schema types used to populate Nautobot with baseline Config Manager data. The `LoadBootstrapData` job (located in `jobs/load_bootstrap_data.py`) processes these YAML files in a specific dependency order to create manufacturers, device types, platforms, roles, tags, statuses, locations, tenants, namespaces, relationships, and config contexts in Nautobot.
 
 The bootstrap data files are located in the `data/` directory and are organized by schema type. The job supports deployment type filtering using the `NV_CONFIG_MANAGER_DEPLOYMENT_TYPE` environment variable, allowing different data sets to be loaded for different deployment scenarios (for example, `superpod`, a site-specific label, or `all`).

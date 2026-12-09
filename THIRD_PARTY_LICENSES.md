@@ -249,7 +249,7 @@ Air-gapped bundles can optionally include CLI tools copied from the build host. 
 
 | Tool | License | URL |
 |------|---------|-----|
-| skopeo | Apache-2.0 | https://github.com/containers/skopeo |
+| skopeo | Apache-2.0 | https://github.com/podman-container-tools/skopeo |
 
 ---
 

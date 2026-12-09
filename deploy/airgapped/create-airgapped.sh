@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
 #
+# help:begin
 # NVIDIA Config Manager Air-Gapped Tarball Creator
 #
 # Creates architecture-specific install bundles with:
@@ -38,7 +42,7 @@
 #   ../operator-versions.env Operator/dependency chart and CRD versions used for image discovery
 #   extraimages.config       Additional images not discovered from charts
 #   --extra-images-file      Site-specific images, including external DCIM provider packages
-#
+# help:end
 set -euo pipefail
 
 # Color output
@@ -145,7 +149,11 @@ while [[ $# -gt 0 ]]; do
             shift 2
             ;;
         --help)
-            sed -n '2,/^set -euo pipefail/p' "$0" | sed '/^set -euo pipefail/d; s/^# \?//'
+            sed -n '/^# help:begin$/,/^# help:end$/{
+                /^# help:/d
+                s/^# \{0,1\}//
+                p
+            }' "${BASH_SOURCE[0]}"
             exit 0
             ;;
         *)
@@ -1214,9 +1222,8 @@ copy_skopeo_tool() {
     cp "$src" "$tools_dir/skopeo"
     chmod +x "$tools_dir/skopeo"
 
-    if [[ -f "$REPO_ROOT/LICENSE" ]]; then
-        cp "$REPO_ROOT/LICENSE" "$tools_dir/LICENSE.Apache-2.0.txt"
-    fi
+    # Skopeo upstream license at https://github.com/podman-container-tools/skopeo/blob/8bd9c541f0513a3f688bdae54c5f0ec4e581f420/LICENSE
+    cp "$SCRIPT_DIR/notices/skopeo.txt" "$tools_dir/LICENSE.Apache-2.0.txt"
 
     cat > "$tools_dir/README.md" << 'SKOPEO_README'
 # Bundled Skopeo

@@ -401,7 +401,11 @@ All source files must include SPDX license headers. The pre-commit hook will che
  */
 ```
 
-To automatically add headers to all source files, run:
+The SPDX check accepts the two canonical SPDX tags shown above in a leading,
+language-appropriate comment. Preserve any existing license notices.
+
+To automatically add headers to supported Python, JavaScript, TypeScript, and
+Go files, run:
 ```bash
 uv run python scripts/add_spdx_headers.py
 ```

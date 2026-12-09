@@ -3,6 +3,11 @@ description: Require Developer Certificate of Origin sign-off on commits
 alwaysApply: true
 ---
 
+<!--
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: Apache-2.0
+-->
+
 # DCO Sign-Off
 
 - Create every commit with `git commit --signoff` (or `git commit -s`).

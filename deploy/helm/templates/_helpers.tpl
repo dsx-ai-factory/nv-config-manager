@@ -1,4 +1,8 @@
 {{/*
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: Apache-2.0
+*/ -}}
+{{/*
 Init and migration resources are opt-in, independently of RuntimeClass selection.
 Render explicit maps without merging defaults: a request-only override must not
 inherit a smaller limit. Only the health-check service had resources before these

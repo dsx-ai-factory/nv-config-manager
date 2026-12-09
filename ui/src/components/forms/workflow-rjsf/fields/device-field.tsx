@@ -1,4 +1,3 @@
-"use client";
 /*
  * SPDX-FileCopyrightText: Copyright (c) 2024-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
  * SPDX-License-Identifier: Apache-2.0
@@ -15,6 +14,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+"use client";
 
 /**
  * `ui:field: "device"`: a device picker (multiple when the property is an array)

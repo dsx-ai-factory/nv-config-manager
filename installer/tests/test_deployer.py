@@ -829,6 +829,9 @@ class TestImageBuilds:
             for command in commands
         )
         assert all("--load" not in command.cmd for command in commands)
+        assert [command.label for command in commands if "nvcm-source=." in command.cmd] == [
+            "nv-config-manager-nautobot"
+        ]
         assert all(command.timeout == 900 for command in commands)
         assert all(command.env and command.env["DOCKER_BUILDKIT"] == "1" for command in commands)
         assert len(run_commands) == 10
@@ -878,6 +881,28 @@ class TestImageBuilds:
         assert all(
             command.env and command.env["BUILDX_BUILDER"] == "ci-builder" for command in commands
         )
+
+    def test_build_images_passes_license_context_to_renamed_nautobot_image(self, monkeypatch):
+        run_builds = MagicMock()
+        monkeypatch.setattr("nv_config_manager_installer.deployer._run_logged_parallel", run_builds)
+        monkeypatch.setattr(
+            "nv_config_manager_installer.deployer._get_image_digest_tag",
+            lambda image: "",
+        )
+        deployer = Deployer(_make_config(), DeployOptions(build_images=True), RecordingCallback())
+        monkeypatch.setattr(
+            deployer,
+            "_local_image_builds",
+            lambda: (
+                ("custom-nautobot", "./build/nautobot.Dockerfile", "components/nautobot", None),
+            ),
+        )
+
+        deployer._build_images()
+
+        (command,) = run_builds.call_args.args[0]
+        assert command.label == "custom-nautobot"
+        assert "nvcm-source=." in command.cmd
 
     def test_build_images_forwards_numpy_source_build_args_to_service_image(self, monkeypatch):
         parallel_calls: list[list[_ParallelCommand]] = []
