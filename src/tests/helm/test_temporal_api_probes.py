@@ -94,15 +94,13 @@ def test_default_readiness_probes_the_healthcheck() -> None:
 
 
 def test_default_startup_allows_the_previous_restart_window() -> None:
-    """Startup must allow at least the ~120s the old liveness gave before a restart."""
-    startup = _probe(_render(), "startup")
-    assert startup == {
+    """Startup allows 150s, more than the ~95s the old liveness gave before a restart."""
+    assert _probe(_render(), "startup") == {
         "httpGet": _HEALTHCHECK,
         "periodSeconds": 5,
         "timeoutSeconds": 5,
         "failureThreshold": 30,
     }
-    assert startup["periodSeconds"] * startup["failureThreshold"] >= 120
 
 
 def test_timing_override_keeps_the_default_handler() -> None:
@@ -121,6 +119,38 @@ def test_missing_probes_map_keeps_the_chart_default_timings(kind: str) -> None:
     1s timeout and 30s startup window would restart a slow-starting API.
     """
     assert _probe(_render("temporal.api.probes=null"), kind) == _probe(_render(), kind)
+
+
+@pytest.mark.parametrize("kind", ["liveness", "readiness", "startup"])
+def test_missing_probe_entry_keeps_the_chart_default_timings(kind: str) -> None:
+    """A reused map can lack an entry, e.g. when only another probe was overridden."""
+    assert _probe(_render(f"temporal.api.probes.{kind}=null"), kind) == _probe(_render(), kind)
+
+
+def test_partial_probes_map_from_an_older_release_gets_the_missing_defaults() -> None:
+    """``--reuse-values --set temporal.api.probes.readiness.failureThreshold=6`` from an older chart.
+
+    Helm then supplies only the override. Nulling the chart's keys reproduces
+    that map, since ``helm template`` always merges in values.yaml.
+    """
+    docs = _render(
+        "temporal.api.probes.liveness=null",
+        "temporal.api.probes.startup=null",
+        "temporal.api.probes.readiness.enabled=null",
+        "temporal.api.probes.readiness.periodSeconds=null",
+        "temporal.api.probes.readiness.timeoutSeconds=null",
+        "temporal.api.probes.readiness.failureThreshold=6",
+    )
+    defaults = _render()
+    assert _probe(docs, "liveness") == _probe(defaults, "liveness")
+    assert _probe(docs, "startup") == _probe(defaults, "startup")
+    assert _probe(docs, "readiness") == {**_probe(defaults, "readiness"), "failureThreshold": 6}
+
+
+def test_null_still_drops_a_default_timing_field() -> None:
+    readiness = _probe(_render("temporal.api.probes.readiness.timeoutSeconds=null"), "readiness")
+    assert "timeoutSeconds" not in readiness
+    assert readiness["periodSeconds"] == 10
 
 
 @pytest.mark.parametrize("kind", ["liveness", "readiness", "startup"])

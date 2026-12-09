@@ -2032,8 +2032,9 @@ temporal:
     # probe field (null drops a default), or a httpGet / tcpSocket / exec / grpc
     # handler override. Startup allows 150s (30 x 5s) before kubelet restarts a
     # container that never answers; liveness only starts once startup has
-    # succeeded. If this map is missing (helm upgrade --reuse-values from an
-    # older chart), the template applies these same defaults.
+    # succeeded. The template repeats these defaults and fills them into any
+    # entry without `enabled`, which helm upgrade --reuse-values from an older
+    # chart leaves missing or holding only overrides. Keep both in sync.
     probes:
       liveness:
         enabled: true

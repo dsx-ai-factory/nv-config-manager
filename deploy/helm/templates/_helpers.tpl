@@ -2526,8 +2526,15 @@ a chart-provided default handler plus operator-supplied values.
   probes   The container's values map holding the liveness / readiness / startup
            entries (e.g. .Values.networkDhcp.probes.api); the entry named by
            `kind` is used. May be nil/empty (the probe is then rendered with the
-           default handler and no timing fields).
+           default handler and no timing fields, unless `defaults` is given).
   indent   Spaces to indent the rendered block (it starts on a new line).
+  defaults Optional. The entry's values.yaml defaults, e.g.
+           (dict "periodSeconds" 10 "timeoutSeconds" 5). Every values.yaml entry
+           that uses this sets `enabled`, so an entry without `enabled` did not
+           come from those defaults: it is missing, or holds only overrides kept
+           by helm upgrade --reuse-values from an older chart. Such an entry gets
+           each default field it lacks. An entry with `enabled` is used as is, so
+           a field set to null in an override stays removed.
 
 Entry in the probes map:
   enabled  false omits the probe entirely (default true when the key is absent).
@@ -2546,6 +2553,14 @@ Renders nothing when the probe is disabled.
 {{- define "nv-config-manager.probe" -}}
 {{- $handlerKeys := list "httpGet" "tcpSocket" "exec" "grpc" -}}
 {{- $user := deepCopy (get (.probes | default dict) .kind | default dict) -}}
+{{- $defaults := get . "defaults" -}}
+{{- if and $defaults (not (hasKey $user "enabled")) -}}
+{{- range $k, $v := $defaults -}}
+{{- if not (hasKey $user $k) -}}
+{{- $_ := set $user $k $v -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
 {{- $enabled := true -}}
 {{- if hasKey $user "enabled" -}}
 {{- $enabled = $user.enabled -}}
