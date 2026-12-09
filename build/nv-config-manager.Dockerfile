@@ -1,4 +1,7 @@
 # syntax=docker/dockerfile:1.7
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
 # NVIDIA Config Manager - Unified Python Image
 # Build with: docker build -t nv-config-manager .
 # Run different services by changing the entrypoint

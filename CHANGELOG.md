@@ -44,6 +44,10 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ### Fixed
 
+- Aligned the repository license, source SPDX headers, and external-materials
+  notice with the Apache 2.0 release review. Nautobot overlays distributions
+  include the root license, and air-gapped bundles with optional Skopeo
+  include its upstream Apache 2.0 license.
 - Restored the `nautobot_firewall_models` app in the bundled Nautobot image
   and its enabled apps. 1.4.3 removed the app, which was an incompatible
   change for a patch release. The image again bundles Firewall Models 2.4.0,

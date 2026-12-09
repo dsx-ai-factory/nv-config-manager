@@ -4,6 +4,11 @@ sidebar-title: Spectrum-X Overlay Assignment
 position: 30
 ---
 
+{/*
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: Apache-2.0
+*/}
+
 The Spectrum-X Overlay Assignment workflow changes the Spectrum-X assignment on a specific set of device ports. With a target Overlay ID, it binds that overlay's VRF to the device and ports. Without a target Overlay ID, it removes the selected ports' existing Spectrum-X assignment without creating a replacement. It updates Nautobot's IPAM intent and matching `OverlayAssignment` entries in the overlays plugin without touching the device itself; the device-side change happens when a subsequent deploy applies the resulting intended configuration. Assignment is the second step in the Spectrum-X Overlay lifecycle, after [Spectrum-X Overlay Creation](../vpc-creation/index.mdx) provisions the VRF and Overlay objects.
 
 For the end-to-end assign + render + deploy lifecycle, use [Spectrum-X Overlay Tenant Change](../vpc-tenant-change/index.mdx) — it calls this workflow as a child plus the render and deploy steps.

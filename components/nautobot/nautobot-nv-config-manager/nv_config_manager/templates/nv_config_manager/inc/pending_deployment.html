@@ -1,5 +1,8 @@
+{% comment %}
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: Apache-2.0
+{% endcomment %}
 {% load helpers %}
-
 {% if is_pending_deployment %}
   <button type="button" class="btn btn-warning">
     <a href="{{ temporal_url }}/workflows/deployworkflow/form?site={{ site }}&device-id={{ device_id }}" target="_blank">

@@ -1,5 +1,8 @@
 #!/bin/bash
-# =============================================================================
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+# help:begin
 # Load Airgapped Images to Cluster Nodes
 # =============================================================================
 # Loads container images directly into all Kubernetes cluster nodes.
@@ -31,7 +34,7 @@
 #   ./load-airgapped-images.sh /path/to/images --platform linux/arm64
 #
 # After running this script, deploy with the offline installer and a config that sets cluster.airgapped: true.
-# =============================================================================
+# help:end
 
 set -e
 set -o pipefail
@@ -109,7 +112,11 @@ while [[ $# -gt 0 ]]; do
             shift
             ;;
         -h|--help)
-            head -30 "$0" | tail -25
+            sed -n '/^# help:begin$/,/^# help:end$/{
+                /^# help:/d
+                s/^# \{0,1\}//
+                p
+            }' "${BASH_SOURCE[0]}"
             exit 0
             ;;
         *)

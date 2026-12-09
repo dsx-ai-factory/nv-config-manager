@@ -4,6 +4,11 @@ sidebar-title: IB PKey Member Update
 position: 30
 ---
 
+{/*
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: Apache-2.0
+*/}
+
 The InfiniBand PKey Member Update workflow reconciles a PKey's membership to a declarative list of interfaces or GUIDs. Members already attached are left alone, missing ones are added, and members not in the submitted list are removed. The UI labels this as "Replace PKey Membership" — the submitted list is treated as the desired complete state.
 
 Use this when you want the PKey to match an exact set of members. If you only want to add or only want to remove, prefer [IB PKey Member Add](../ib-pkey-member-add/index.mdx) or [IB PKey Member Delete](../ib-pkey-member-delete/index.mdx).

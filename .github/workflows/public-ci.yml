@@ -86,8 +86,8 @@ jobs:
           SETUPTOOLS_SCM_PRETEND_VERSION: "0.0.0+ci"
         run: |
           uv sync --all-extras --dev
-          uv run ruff format --check nautobot_app_overlays tasks.py
-          uv run ruff check nautobot_app_overlays tasks.py
+          uv run ruff format --check nautobot_app_overlays tasks.py hatch_build.py
+          uv run ruff check nautobot_app_overlays tasks.py hatch_build.py
           uv build --out-dir dist --clear
 
   nautobot-nv-config-manager:
@@ -130,26 +130,11 @@ jobs:
           persist-credentials: false
       - name: Setup proxy cache
         uses: *setup_proxy_cache
+      - uses: *actions_setup_python
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
       - name: Check source headers
-        run: |
-          SPDX_ID="SPDX-License-Identifier: Apache-2.0"
-          LICENSE_TEXT="Licensed under the Apache License"
-          CHECK_DIRS="src/ ci/tests/ ui/src/ ui/tests/ packages/ plugins/ components/ db/migrations/ scripts/ development/ installer/src/"
-          EXTENSIONS="py ts tsx go"
-          FAILED=0
-          for dir in $CHECK_DIRS; do
-            if [ ! -d "$dir" ]; then continue; fi
-            for ext in $EXTENSIONS; do
-              while IFS= read -r file; do
-                if [ ! -s "$file" ]; then continue; fi
-                if ! head -n 20 "$file" | grep -q "$SPDX_ID" || ! head -n 20 "$file" | grep -q "$LICENSE_TEXT"; then
-                  echo "Missing full SPDX header: $file"
-                  FAILED=1
-                fi
-              done < <(find "$dir" -name "*.$ext" -not -path '*__pycache__*' -not -path '*node_modules*' -not -path '*.git*')
-            done
-          done
-          exit "$FAILED"
+        run: python3 scripts/check_spdx_headers.py
 
   python-tests:
     name: Python Tests

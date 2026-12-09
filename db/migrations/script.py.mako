@@ -1,3 +1,10 @@
+<%doc>
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: Apache-2.0
+</%doc>\
+# SPDX-FileCopyrightText: Copyright (c) ${create_date.year} NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
 """${message}
 
 Revision ID: ${up_revision}

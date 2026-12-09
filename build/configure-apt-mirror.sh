@@ -1,4 +1,7 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
 # Usage: configure-apt-mirror.sh <mirror_url> <gpg_key_url> <distro>
 # Reconfigures apt to use a custom mirror. No-op if mirror_url is empty.
 # distro: ubuntu → main restricted universe multiverse
