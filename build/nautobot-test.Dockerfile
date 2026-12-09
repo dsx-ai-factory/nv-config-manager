@@ -1,4 +1,7 @@
 # syntax=docker/dockerfile:1.7
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
 # Test image for running the vendored nv_config_manager plugin's Django test
 # suite. Derived from the production runtime image with test-only deps added.
 #

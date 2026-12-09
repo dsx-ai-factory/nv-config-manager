@@ -130,6 +130,9 @@ jobs:
           persist-credentials: false
       - name: Setup proxy cache
         uses: *setup_proxy_cache
+      - uses: *actions_setup_python
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
       - name: Check source headers
         run: python3 scripts/check_spdx_headers.py
 

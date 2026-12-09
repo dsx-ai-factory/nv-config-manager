@@ -184,7 +184,7 @@ def main() -> int:
         if file_mode not in {b"100644", b"100755"} or (changed is not None and name not in changed):
             continue
         relative = Path(name.decode("utf-8", errors="surrogateescape"))
-        if relative.suffix not in {
+        if relative.suffix.lower() not in {
             "",
             *HASH_SUFFIXES,
             *C_SUFFIXES,

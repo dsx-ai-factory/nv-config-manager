@@ -248,6 +248,8 @@ if [[ ${#staged_py_files[@]} -gt 0 ]]; then
 fi
 
 # --- SPDX header checks ---
-echo -e "${YELLOW}Checking SPDX license headers...${NC}"
-
-python3 scripts/check_spdx_headers.py --staged
+# Installed hooks can also run on branches that predate the shared checker.
+if [[ -f scripts/check_spdx_headers.py ]]; then
+    echo -e "${YELLOW}Checking SPDX license headers...${NC}"
+    uv run --no-project python scripts/check_spdx_headers.py --staged
+fi

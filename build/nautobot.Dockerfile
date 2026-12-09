@@ -1,4 +1,7 @@
 # syntax=docker/dockerfile:1.7
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
 # NVIDIA Config Manager Nautobot Dockerfile - Pared down version for external customers
 #
 # Uses NVIDIA distroless Python image for minimal attack surface.

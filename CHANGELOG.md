@@ -30,6 +30,7 @@ Changes since 1.4.3. This maintenance release contains the changes below.
 
 - Aligned the repository license, source SPDX headers, and external-materials
   notice with the Apache 2.0 release review.
+  Air-gapped bundles with optional Skopeo include its upstream Apache 2.0 license.
 
 ### Security
 
