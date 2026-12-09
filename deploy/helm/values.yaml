@@ -1035,10 +1035,14 @@ gateway:
       - /readyz
       - /ping
       - /healthcheck
-    # Container probes on GET /:8080 (http-echo answers "OK" on every path).
-    # Each entry takes the same keys as networkDhcp.probes: enabled, any
-    # Kubernetes probe field (null drops a default), or a httpGet / tcpSocket /
-    # exec / grpc handler override.
+    # Container probes on GET /, port 8080 (http-echo answers "OK" on every
+    # path). Each entry takes the same keys as each networkDhcp.probes.<container>
+    # entry: enabled, any Kubernetes probe field (null drops a default), or a
+    # httpGet / tcpSocket / exec / grpc handler override. Use enabled: false to
+    # omit a probe; nulling a whole entry keeps it with these defaults. The
+    # template repeats these defaults and fills them into any entry without
+    # `enabled`, which helm upgrade --reuse-values from an older chart leaves
+    # missing or holding only overrides. Keep both in sync.
     probes:
       liveness:
         enabled: true

@@ -15,7 +15,7 @@
 """Helm rendering tests for the health-check echo container probes.
 
 The probes are rendered by the ``nv-config-manager.probe`` helper from the
-``GET /:8080`` handler plus ``gateway.healthChecks.probes``. http-echo answers
+``GET /`` handler on port 8080 plus ``gateway.healthChecks.probes``. http-echo answers
 ``OK`` on every path. Helper semantics (merge, replace, ``null``) are covered by
 ``test_dhcp_probes.py``.
 """
@@ -88,6 +88,52 @@ def test_timing_override_keeps_the_default_handler() -> None:
     assert liveness["failureThreshold"] == 6
     assert liveness["httpGet"] == _ECHO
     assert _probe(docs, "readiness")["failureThreshold"] == 3
+
+
+@pytest.mark.parametrize("kind", ["liveness", "readiness", "startup"])
+def test_missing_probes_map_keeps_the_chart_default_timings(kind: str) -> None:
+    """``helm upgrade --reuse-values`` from an older chart leaves the map unset.
+
+    Without defaults the helper would render bare handlers with Kubernetes'
+    1s timeout instead of the chart's timings.
+    """
+    assert _probe(_render("gateway.healthChecks.probes=null"), kind) == _probe(_render(), kind)
+
+
+@pytest.mark.parametrize("kind", ["liveness", "readiness", "startup"])
+def test_null_entry_keeps_the_probe_with_chart_defaults(kind: str) -> None:
+    """Nulling a whole entry does not omit the probe; only ``enabled: false`` does."""
+    assert _probe(_render(f"gateway.healthChecks.probes.{kind}=null"), kind) == _probe(
+        _render(), kind
+    )
+
+
+def test_partial_probes_map_from_an_older_release_gets_the_missing_defaults() -> None:
+    """``--reuse-values --set gateway.healthChecks.probes.liveness.failureThreshold=6``.
+
+    Helm then supplies only the override. Nulling the chart's keys reproduces
+    that map, since ``helm template`` always merges in values.yaml.
+    """
+    docs = _render(
+        "gateway.healthChecks.probes.readiness=null",
+        "gateway.healthChecks.probes.startup=null",
+        "gateway.healthChecks.probes.liveness.enabled=null",
+        "gateway.healthChecks.probes.liveness.periodSeconds=null",
+        "gateway.healthChecks.probes.liveness.timeoutSeconds=null",
+        "gateway.healthChecks.probes.liveness.failureThreshold=6",
+    )
+    defaults = _render()
+    assert _probe(docs, "readiness") == _probe(defaults, "readiness")
+    assert _probe(docs, "startup") == _probe(defaults, "startup")
+    assert _probe(docs, "liveness") == {**_probe(defaults, "liveness"), "failureThreshold": 6}
+
+
+def test_null_still_drops_a_default_timing_field() -> None:
+    liveness = _probe(
+        _render("gateway.healthChecks.probes.liveness.timeoutSeconds=null"), "liveness"
+    )
+    assert "timeoutSeconds" not in liveness
+    assert liveness["periodSeconds"] == 10
 
 
 @pytest.mark.parametrize("kind", ["liveness", "readiness", "startup"])
