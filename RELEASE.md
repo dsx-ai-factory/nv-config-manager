@@ -56,8 +56,9 @@ Run both tagging workflows from `main`; their inputs select the source.
    uv run python .github/scripts/check-breaking-changes.py --release X.Y.Z-rc.N --head "$COMMIT"
    ```
 
-   Then start the run with `source_ref` set to `$COMMIT`, not `main`, so it tags
-   the reviewed commit. A maintenance RC must use `source_ref=release/X.Y.Z`,
+   Then start the run with `rc_tag` set to the same `X.Y.Z-rc.N`, so the
+   workflow does not compute a different version, and with `source_ref` set to
+   `$COMMIT`, not `main`, so it tags the reviewed commit. A maintenance RC must use `source_ref=release/X.Y.Z`,
    which tags the branch tip. Immediately before starting it, check that
    `git ls-remote origin refs/heads/release/X.Y.Z` still reports `$COMMIT`.
 1. Validate the candidate using the project's release qualification process.
