@@ -45,13 +45,21 @@ Run both tagging workflows from `main`; their inputs select the source.
    the new commit is reviewed. For a non-major RC, comparisons that could not
    complete fail the run even with the override. A major RC only reports
    findings and incomplete comparisons, and the workflow tags without pausing
-   for review. Before starting a major RC, fetch the tags and run the check
-   against the source commit, then review the findings and any notes:
+   for review. Before starting a major RC, run the check against the commit you
+   will tag and review its findings and notes. Replace `X.Y.Z-rc.N` with the
+   candidate tag, and use `origin/release/X.Y.Z` instead of `origin/main` for a
+   maintenance RC:
 
    ```bash
    git fetch --tags origin
-   uv run python .github/scripts/check-breaking-changes.py --release 2.0.0-rc.1 --head origin/main
+   COMMIT="$(git rev-parse origin/main)"
+   uv run python .github/scripts/check-breaking-changes.py --release X.Y.Z-rc.N --head "$COMMIT"
    ```
+
+   Then start the run with `source_ref` set to `$COMMIT`, not `main`, so it tags
+   the reviewed commit. A maintenance RC must use `source_ref=release/X.Y.Z`,
+   which tags the branch tip. Immediately before starting it, check that
+   `git ls-remote origin refs/heads/release/X.Y.Z` still reports `$COMMIT`.
 1. Validate the candidate using the project's release qualification process.
 1. Run **Promote Release** for the validated candidate. The workflow promotes the
    same commit and publishes a GitHub Release using its changelog section. The
