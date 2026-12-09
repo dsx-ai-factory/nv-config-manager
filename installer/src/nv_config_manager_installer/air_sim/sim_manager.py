@@ -38,7 +38,6 @@ from air_sdk import AirApi
 from air_sdk.endpoints.user_configs import UserConfig as UserConfigModel
 
 from nv_config_manager_installer.air_sim.constants import (
-    AGGRESSIVE_DHCLIENT_CONF,
     CONFIG_MANAGER_DHCP6_DEPLOYMENT,
     CONFIG_MANAGER_DHCP6_REFRESH_DEPLOYMENT,
     CONFIG_MANAGER_DHCP_DEPLOYMENT,
@@ -667,62 +666,6 @@ class AirSimulationManager:
         except Exception as exc:
             LOG.error("Failed to prepare server: %s", exc)
             return None
-
-    # ------------------------------------------------------------------
-    # Aggressive dhclient tuning for Cumulus switches
-    # ------------------------------------------------------------------
-
-    def attach_dhclient_tuning(
-        self,
-        simulation_id: str,
-        cumulus_device_names: list[str],
-    ) -> list[Any]:
-        """Push aggressive dhclient.conf onto Cumulus switches via node instructions.
-
-        Uses the Air SDK ``file`` executor to overwrite
-        ``/etc/dhcp/dhclient.conf`` with shorter retry/timeout values so
-        switches acquire DHCP leases faster in simulations.
-
-        Must be called *before* the simulation is started.
-
-        Args:
-            simulation_id: Simulation ID.
-            cumulus_device_names: Names of Cumulus nodes to configure.
-
-        Returns:
-            List of created NodeInstruction objects.
-        """
-        target_names = set(cumulus_device_names)
-        instructions: list[Any] = []
-
-        data_payload = {
-            "files": [
-                {
-                    "path": "/etc/dhcp/dhclient.conf",
-                    "content": AGGRESSIVE_DHCLIENT_CONF,
-                }
-            ],
-            "post_commands": [
-                "#!/bin/bash\npkill -HUP dhclient 2>/dev/null || true",
-            ],
-        }
-
-        for node in self.client.nodes.list(simulation=simulation_id):
-            if node.name not in target_names:
-                continue
-
-            instr = node.instructions.create(
-                executor="file",
-                data=data_payload,
-                wait_for_network=False,
-            )
-            instructions.append(instr)
-            LOG.debug(f"Created dhclient tuning instruction for {node.name}")
-
-        LOG.info(
-            f"Attached dhclient tuning to {len(instructions)}/{len(target_names)} Cumulus switches"
-        )
-        return instructions
 
     # ------------------------------------------------------------------
     # SSH poll + log tail for cloud-init progress
@@ -1407,64 +1350,6 @@ class AirSimulationManager:
         except Exception as exc:
             LOG.warning("Failed to create Nautobot demo user: %s", exc)
             return False
-
-    def start_cumulus_ztp(
-        self,
-        simulation_id: str,
-        cumulus_device_names: list[str],
-    ) -> int:
-        """Ensure native discovery is running without interrupting active ZTP.
-
-        DHCP can become available during deployment, before this post-deploy
-        step. Hard-resetting nodes here can kill a script after it applied the
-        startup config but before its provisioning callback. systemctl start is
-        idempotent for an active service, and native ZTP checks existing switch
-        configuration before beginning discovery on an inactive service.
-        """
-        target_names = set(cumulus_device_names)
-        if not target_names:
-            return 0
-        nodes = [
-            node
-            for node in self.client.nodes.list(simulation=simulation_id)
-            if node.name in target_names
-        ]
-        missing = target_names - {node.name for node in nodes}
-        if missing:
-            raise RuntimeError(
-                f"Cumulus nodes missing from simulation: {', '.join(sorted(missing))}"
-            )
-        pending = {}
-        for node in nodes:
-            try:
-                pending[node.name] = node.instructions.create(
-                    executor="shell",
-                    data={"commands": ["#!/bin/bash\nsystemctl start ztp.service"]},
-                    wait_for_network=False,
-                )
-            except Exception:
-                raise RuntimeError(f"Could not queue ZTP discovery start for {node.name}") from None
-        deadline = time.monotonic() + 180
-        while pending:
-            for name, instruction in list(pending.items()):
-                if time.monotonic() >= deadline:
-                    raise RuntimeError(
-                        f"Timed out starting ZTP discovery: {', '.join(sorted(pending))}"
-                    )
-                instruction.refresh()
-                state = instruction.state.lower()
-                if state in {"complete", "completed"}:
-                    LOG.info("Native ZTP discovery start completed for %s", name)
-                    del pending[name]
-                elif state in {"failed", "error", "cancelled", "canceled"}:
-                    raise RuntimeError(f"ZTP discovery start {state} for {name}")
-            if pending:
-                if time.monotonic() >= deadline:
-                    raise RuntimeError(
-                        f"Timed out starting ZTP discovery: {', '.join(sorted(pending))}"
-                    )
-                time.sleep(3)
-        return len(nodes)
 
     def restart_dhcp_refresh(
         self,

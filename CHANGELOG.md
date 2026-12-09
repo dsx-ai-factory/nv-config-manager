@@ -36,9 +36,11 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ### Changed
 
-- Air post-deploy setup starts native ZTP discovery idempotently instead of
-  hard-resetting switches, preserving in-flight configuration and provisioning
-  callbacks when DHCP becomes available during deployment.
+- Air simulations preserve native DHCP retries without signaling DHCP clients
+  or resetting switches/ZTP after deployment. This avoids terminating management
+  DHCP clients and interrupting in-flight provisioning. Legacy saved settings
+  `no_aggressive_dhcp` and `no_reset_before_dhcp` remain accepted as deprecated
+  no-ops until 2.0. Post-deploy failures now mark the UI step failed.
 
 - Chart ZTP listeners must use a wildcard address so localhost SFTP probes
   remain reachable. `networkZtp.listenHost` accepts empty (automatic),

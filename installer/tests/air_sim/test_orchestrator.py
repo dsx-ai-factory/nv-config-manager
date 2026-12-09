@@ -63,8 +63,12 @@ def test_resolve_topology_prefers_direct_path() -> None:
 
 
 @pytest.mark.parametrize("invalid_network", [None, "missing-exit", "static-ip"])
+@pytest.mark.parametrize("legacy_flags", [False, True])
 def test_superpod_lldp_is_attached_before_boot_without_touching_spx_hosts(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, invalid_network: str | None
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    invalid_network: str | None,
+    legacy_flags: bool,
 ) -> None:
     """Attach LLDP boot configuration only to valid fixture hosts before startup."""
     design = build_site_design_from_mock_context("air_superpod", "demo")
@@ -79,7 +83,13 @@ def test_superpod_lldp_is_attached_before_boot_without_touching_spx_hosts(
     topology = tmp_path / "topology.json"
     topology.write_text(json.dumps(design))
     orchestrator = SimOrchestrator(
-        SimConfig(topology_path=str(topology), auto_configure=False, config_manager_repo=""),
+        SimConfig(
+            topology_path=str(topology),
+            auto_configure=False,
+            config_manager_repo="",
+            no_aggressive_dhcp=legacy_flags,
+            no_reset_before_dhcp=legacy_flags,
+        ),
         _Callback(),
     )
     manager = Mock(spec=AirSimulationManager)
@@ -96,6 +106,9 @@ def test_superpod_lldp_is_attached_before_boot_without_touching_spx_hosts(
     assert manager.attach_cloud_init.call_args.args[:2] == ("test-sim", "su02-hyperreach-host")
     names = [call[0] for call in manager.mock_calls]
     assert names.index("attach_cloud_init") < names.index("start_simulation")
+    # Native clients must survive boot regardless of old saved flag values.
+    assert "attach_dhclient_tuning" not in names
+    assert not any("instructions" in name or "reset" in name for name in names)
 
 
 def test_resolve_topology_uses_installer_checkout_fallback(
@@ -517,13 +530,14 @@ def test_staging_failure_marks_upload_step_failed(
     manager.run_deploy.assert_not_called()
 
 
-def test_failed_cloud_init_cannot_report_success_or_start_deployment(monkeypatch):
+@pytest.mark.parametrize("failure_stage", ["wait-setup", "post-deploy"])
+def test_failed_setup_cannot_report_success(monkeypatch, failure_stage):
     cfg = SimConfig(topology_path="fabric.yaml", no_aggressive_dhcp=True)
     callback = Mock(spec=_Callback)
     orchestrator = SimOrchestrator(cfg, callback)
     manager = Mock(spec=AirSimulationManager)
     manager.create_ssh_service.return_value = ("worker.example", 17117)
-    manager.wait_for_cloud_init.return_value = False
+    manager.wait_for_cloud_init.return_value = failure_stage != "wait-setup"
     builder = Mock(
         devices={
             cfg.oob_server_name: SimpleNamespace(
@@ -546,16 +560,25 @@ def test_failed_cloud_init_cannot_report_success_or_start_deployment(monkeypatch
     monkeypatch.setattr(f"{module}.shutil.which", Mock(return_value="/usr/bin/sshpass"))
     monkeypatch.setattr(orchestrator, "_create_simulation_manager", Mock(return_value=manager))
     monkeypatch.setattr(orchestrator, "_local_content_sources", Mock(return_value=[]))
-    staging = Mock()
+    staging = Mock(return_value=cfg)
     monkeypatch.setattr(orchestrator, "_stage_local_sources", staging)
+    monkeypatch.setattr(orchestrator, "_generate_install_yaml", Mock(return_value="config"))
+    monkeypatch.setattr(orchestrator, "_build_deploy_command", Mock(return_value="deploy"))
+    monkeypatch.setattr(
+        orchestrator, "_run_post_deploy", Mock(side_effect=RuntimeError("post-deploy failed"))
+    )
     orchestrator.run()
     callback.on_complete.assert_called_once_with(False, "", 0)
-    staging.assert_not_called()
-    manager.run_deploy.assert_not_called()
-    assert any(
-        call.args[:2] == ("wait-setup", StepStatus.FAILED)
-        for call in callback.on_step.call_args_list
-    )
+    if failure_stage == "wait-setup":
+        staging.assert_not_called()
+        manager.run_deploy.assert_not_called()
+    else:
+        staging.assert_called_once()
+        manager.run_deploy.assert_called_once()
+    phase_statuses = [
+        call.args[1] for call in callback.on_step.call_args_list if call.args[0] == failure_stage
+    ]
+    assert phase_statuses == [StepStatus.RUNNING, StepStatus.FAILED]
 
 
 def test_derived_orchestrator_replaces_provider_post_deploy_behavior() -> None:
@@ -629,7 +652,7 @@ def test_derived_orchestrator_replaces_provider_post_deploy_behavior() -> None:
 @pytest.mark.parametrize("ipv6", [False, True])
 @pytest.mark.parametrize("no_aggressive", [False, True])
 @pytest.mark.parametrize("skip_discovery", [False, True])
-def test_post_deploy_only_starts_discovery_for_simulated_switches(
+def test_post_deploy_preserves_native_switch_discovery(
     ipv6: bool, no_aggressive: bool, skip_discovery: bool
 ) -> None:
     cfg = SimConfig(
@@ -639,6 +662,7 @@ def test_post_deploy_only_starts_discovery_for_simulated_switches(
     )
     orchestrator = SimOrchestrator(cfg, _Callback())
     manager = Mock(spec=AirSimulationManager)
+    manager.client = Mock()
     builder = SimpleNamespace(
         relay_return_prefixes=[],
         devices={
@@ -658,10 +682,9 @@ def test_post_deploy_only_starts_discovery_for_simulated_switches(
         "192.0.2.1",
     )
 
-    if skip_discovery:
-        manager.start_cumulus_ztp.assert_not_called()
-    else:
-        manager.start_cumulus_ztp.assert_called_once_with("simulation-id", ["simulated"])
+    manager.client.assert_not_called()
+    manager.client.nodes.list.assert_not_called()
+    assert not any("ztp" in call[0] or "reset" in call[0] for call in manager.mock_calls)
     manager.wait_for_intended_configs.assert_called_once_with(
         "worker.example", 17117, expected_total=1
     )

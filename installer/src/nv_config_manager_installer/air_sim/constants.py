@@ -101,26 +101,6 @@ CONFIG_MANAGER_TEMPORAL_WORKER_DEPLOYMENT = (
 )
 DEFAULT_CONFIG_MANAGER_REPO = "https://github.com/dsx-ai-factory/nv-config-manager"
 
-AGGRESSIVE_DHCLIENT_CONF = """\
-option rfc3442-classless-static-routes code 121 = array of unsigned integer 8;
-option cumulus-provision-url code 239 = text;
-
-send host-name = gethostname();
-request subnet-mask, broadcast-address, time-offset, routers,
-        domain-name, domain-name-servers, domain-search, host-name,
-        dhcp6.name-servers, dhcp6.domain-search, dhcp6.fqdn, dhcp6.sntp-servers,
-        netbios-name-servers, netbios-scope, interface-mtu,
-        rfc3442-classless-static-routes, ntp-servers, cumulus-provision-url;
-
-send dhcp-lease-time 7200;
-timeout 30;
-retry 30;
-reboot 5;
-backoff-cutoff 2;
-initial-interval 1;
-send vendor-class-identifier "cumulus-linux  x86_64";
-"""
-
 NVCM_SECRETS = {
     "cumulus_user": "cumulus",
     "cumulus_password": NVCM_BOX_PASSWORD,

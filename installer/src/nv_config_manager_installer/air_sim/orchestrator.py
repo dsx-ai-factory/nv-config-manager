@@ -440,9 +440,6 @@ class SimOrchestrator:
                 host, port, deployment=CONFIG_MANAGER_DHCP6_REFRESH_DEPLOYMENT
             )
 
-        if not cfg.no_reset_before_dhcp and cumulus_discovery:
-            manager.start_cumulus_ztp(simulation_id, cumulus_discovery)
-
         self._run_provider_post_deploy(manager, host, port)
         manager.ensure_temporal_search_attributes(host, port)
 
@@ -601,16 +598,6 @@ class SimOrchestrator:
             manager.attach_cloud_init(simulation_id, name, host_cloud_init)
             self._log(f"Persistent LLDP host setup attached to {name}")
 
-        if not cfg.no_aggressive_dhcp:
-            cumulus_names = [
-                d.name
-                for d in builder.devices.values()
-                if "Cumulus" in d.platform and d.air_enabled
-            ]
-            if cumulus_names:
-                manager.attach_dhclient_tuning(simulation_id, cumulus_names)
-                self._log(f"Aggressive DHCP attached to {len(cumulus_names)} switch(es)")
-
         self._step("start-sim", StepStatus.RUNNING)
         self._log("Waiting for simulation to boot (this may take several minutes)...")
         manager.start_simulation(simulation_id, wait=True)
@@ -709,16 +696,20 @@ class SimOrchestrator:
         self._step("run-deploy", StepStatus.SUCCESS)
 
         self._step("post-deploy", StepStatus.RUNNING)
-        self._run_post_deploy(
-            manager,
-            cfg,
-            builder,
-            simulation_id,
-            host,
-            port,
-            internal_mac,
-            oob_gateway,
-        )
+        try:
+            self._run_post_deploy(
+                manager,
+                cfg,
+                builder,
+                simulation_id,
+                host,
+                port,
+                internal_mac,
+                oob_gateway,
+            )
+        except Exception as exc:
+            self._step("post-deploy", StepStatus.FAILED, str(exc))
+            raise
         self._step("post-deploy", StepStatus.SUCCESS)
         self._log(f"\nDone! {NVCM_BOX_USER}@{host}:{port}")
         return host, port

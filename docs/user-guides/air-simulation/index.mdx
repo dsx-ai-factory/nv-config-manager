@@ -27,13 +27,12 @@ installs the Kind return routes. IPv4 remains the factory Cumulus ZTP path. Demo
 DUIDs describe the synthetic data; use a client's actual DUID when validating
 native DHCPv6 allocation with that client.
 
-After deployment, Air starts the native ZTP service idempotently instead of
-resetting switches. A switch may already be applying its startup configuration
-when DHCP becomes available; a reset at that point can interrupt the final
-provisioning callback. Running discovery and applied configuration are preserved.
-Air waits for agent completion and fails bringup if the discovery start fails
-or times out. The legacy saved setting `no_reset_before_dhcp: true` suppresses
-this discovery start; it no longer controls an automatic reboot.
+Air preserves the image's native DHCP configuration and retry behavior. It does
+not signal DHCP clients, reset switches, or restart ZTP after deployment. This
+lets switches wait for DHCP while NVCM installs and preserves any provisioning
+already in progress. The legacy saved settings `no_aggressive_dhcp` and
+`no_reset_before_dhcp` are accepted as compatibility no-ops, deprecated for
+removal in 2.0.
 
 ## Prerequisites
 
