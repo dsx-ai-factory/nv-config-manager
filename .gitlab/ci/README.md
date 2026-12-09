@@ -252,7 +252,10 @@ Runbooks:
   PR. Select **promote-to-test**, **promote-to-test01**, or
   **promote-to-demo01** (shown only when `NVCM_DEMO_PROMOTION_READY=true`).
   PR builds cannot target `kiwi-qa`, which stays locked to main and RC builds
-  during QA cycles; there is no separate
+  during QA cycles. A request pipeline runs the configuration of the commit it
+  was created on, so request pipelines from before that change keep a working
+  **promote-to-kiwi-qa** button; cancel them to close the gap sooner than
+  their artifacts expire (3 days). There is no separate
   **Run pipeline** step and no variables to enter. The runnerless button creates
   a same-project child pipeline, which waits for the build if necessary. The
   request validator does not occupy a runner while the PR build runs, and the
