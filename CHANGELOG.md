@@ -59,14 +59,15 @@ The promotion workflow extracts GitHub release notes from that commit.
   Temporal rejects memo updates for workflow-backed schedules. Prefix-only
   and other unowned `backup-*` schedules are left unchanged and desired-ID
   collisions block managed creation until resolved. Ownership is described
-  and verified again before update or deletion. Temporal 1.32.2 has no
+  and verified again before update or deletion. Temporal Server has no
   incarnation-bound mutation precondition, leaving a small residual race if a
   schedule is deleted and re-created under that ID after verification.
-  - **Enablement impact:** when distribution moves a device to its stable
-    slot, it can go up to about 12 extra hours without a scheduled backup
-    once. In a cell with N backup-enabled devices, each fresh scheduler
-    process describes N schedules, up to 10 at a time, and updates those that
-    differ.
+  - **Transition impact:** turning `distributeSchedules` on or off realigns
+    each device's schedule to its new phase. The next scheduled backup can
+    be delayed by up to roughly one additional 12-hour interval, once, after
+    which backups are 12 hours apart again. In a cell with N backup-enabled
+    devices, each fresh scheduler process describes N schedules, up to 10 at
+    a time, and updates those that differ.
 - Updated the bundled Temporal server, bootstrap, and admin tools from 1.31.5
   to 1.31.6. This patch release rebuilds Temporal with Apache Thrift 0.25.0,
   klauspost/compress 1.20.2 or later, and golang.org/x/net 0.62.0, and keeps the

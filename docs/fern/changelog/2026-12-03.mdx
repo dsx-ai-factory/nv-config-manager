@@ -43,14 +43,15 @@ tags: ["deployment", "workflows"]
     updates for workflow-backed schedules. Prefix-only and other unowned
     `backup-*` schedules remain untouched, and a desired-ID collision blocks
     managed creation until the operator resolves it. Ownership is described
-    and verified again before an update or deletion. Temporal 1.32.2 has no
+    and verified again before an update or deletion. Temporal Server has no
     incarnation-bound mutation precondition, leaving a small residual race if
     a schedule is deleted and re-created under that ID after verification. See
     [Workflow schedulers](../../temporal/temporal-deployment.mdx#workflow-schedulers) for how
     conflicts with operator changes and Temporal errors are handled.
-  - **Enablement impact:** when distribution moves a device to its stable
-    slot, it can go up to about 12 extra hours without a scheduled backup
-    once. After that, backups are 12 hours apart again.
+  - **Transition impact:** turning `distributeSchedules` on or off realigns
+    each device's schedule to its new phase. The next scheduled backup can
+    be delayed by up to roughly one additional 12-hour interval, once. After
+    that, backups are 12 hours apart again.
 
 ### Fixed
 

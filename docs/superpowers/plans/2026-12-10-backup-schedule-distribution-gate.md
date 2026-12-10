@@ -126,7 +126,7 @@
 - [ ] **Step 5: Mark new schedules and preserve legacy ownership safely**
 
   Add the ownership memo to new schedules. Raw updates omit memo so Temporal
-  preserves the existing memo unchanged. Temporal 1.32 does not permit adding
+  preserves the existing memo unchanged. Temporal Server does not permit adding
   memo to existing workflow-backed schedules, so cache strict legacy ownership
   per process and reverify it before every mutation.
 
