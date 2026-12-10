@@ -81,6 +81,7 @@ export const siteConfig = {
     {
       title: "Configs",
       href: "/configs",
+      activePaths: ["/device"],
     },
     {
       title: "DHCP",

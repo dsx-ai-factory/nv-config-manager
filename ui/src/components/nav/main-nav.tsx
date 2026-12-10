@@ -29,7 +29,11 @@ interface MainNavProps {
 export function MainNav({ items }: Readonly<MainNavProps>) {
   const pathname = usePathname()
   const activeHref = items?.find(
-    (item) => item.href && (pathname === item.href || pathname.startsWith(`${item.href}/`))
+    (item) =>
+      item.href &&
+      [item.href, ...(item.activePaths ?? [])].some(
+        (path) => pathname === path || pathname.startsWith(`${path}/`)
+      )
   )?.href ?? ""
 
   return (

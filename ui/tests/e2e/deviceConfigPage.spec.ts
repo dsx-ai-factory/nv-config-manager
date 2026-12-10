@@ -86,3 +86,21 @@ for (const { path, title, panelTitle } of [
     }
   });
 }
+
+test.describe("Configs navigation", () => {
+  for (const path of [
+    "/configs",
+    "/device/device-uuid-1",
+    "/device/device-uuid-1/running-config.txt?file_type=intended",
+    "/device/device-uuid-1/running-config.txt/history?file_type=intended",
+  ]) {
+    test(`marks Configs as the current navigation item on ${path}`, async ({ page }) => {
+      await page.goto(path);
+      const nav = page.getByRole("banner");
+      await expect(nav.getByRole("link", { name: "Configs", exact: true })).toHaveAttribute("aria-current", "page", {
+        timeout: TEST_TIMEOUT,
+      });
+      await expect(nav.getByRole("link", { name: "DHCP", exact: true })).not.toHaveAttribute("aria-current", "page");
+    });
+  }
+});
