@@ -16,16 +16,18 @@
  */
 import * as React from "react";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
+import { PageContainer } from "@/components/layout/page-container";
 
 export const WorkflowFormSkeleton: React.FC = () => {
   return (
-    <div className="flex items-center justify-center p-6">
-      <Card className="h-full w-full max-w-md border-2 shadow-md p-6 border-base">
-        <CardHeader>
-          <Skeleton className="h-8 w-3/4 rounded-md" />
-        </CardHeader>
-        <CardContent>
+    <PageContainer as="main" className="flex flex-col gap-8" aria-busy="true" aria-label="Loading workflow form">
+      <div className="flex flex-col gap-2">
+        <Skeleton className="h-10 w-96 max-w-full rounded-md" />
+        <Skeleton className="h-[1.3125rem] w-64 max-w-full rounded-md" />
+      </div>
+      <Card className="w-full max-w-5xl border-base">
+        <CardContent className="pt-density-xl">
           <div className="flex flex-col gap-density-2xl">
             <div className="flex flex-col gap-density-md">
               <Skeleton className="h-4 w-24 rounded-md" />{" "}
@@ -35,6 +37,6 @@ export const WorkflowFormSkeleton: React.FC = () => {
           </div>
         </CardContent>
       </Card>
-    </div>
+    </PageContainer>
   );
 };

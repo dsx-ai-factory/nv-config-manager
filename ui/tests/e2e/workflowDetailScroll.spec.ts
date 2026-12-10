@@ -59,7 +59,8 @@ test("short desktop: the whole workflow sidebar scrolls independently with wheel
   await page.goto(`/workflows/${WORKFLOW_ID}`);
   const sidebar = page.locator('[aria-label="Workflow stages"]');
   const details = page.locator('[aria-label="Stage details"]');
-  const heading = sidebar.getByRole("heading", { name: "Workflow Details", exact: true });
+  const heading = page.getByRole("heading", { name: "Workflow details", exact: true });
+  const stagesHeading = sidebar.getByRole("heading", { name: "Stages", exact: true });
   const card = details.locator(".nv-card-root");
   const first = sidebar.getByRole("button", { name: "Select Sidebar stage 1", exact: true });
   const last = sidebar.getByRole("button", { name: "Select Sidebar stage 24", exact: true });
@@ -68,13 +69,14 @@ test("short desktop: the whole workflow sidebar scrolls independently with wheel
   const before = await details.boundingBox();
   const pageScroll = await page.evaluate(() => ({ x: scrollX, y: scrollY }));
   const geometry = await sidebar.evaluate((element) => ({ height: element.clientHeight, content: element.scrollHeight }));
-  expect(geometry.height).toBeGreaterThan(500);
+  expect(geometry.height).toBeGreaterThan(380);
   expect(geometry.content).toBeGreaterThan(geometry.height + 1000);
 
-  await heading.hover();
+  await stagesHeading.hover();
   await page.mouse.wheel(0, 400);
   await expect.poll(() => sidebar.evaluate((element) => element.scrollTop)).toBeGreaterThan(100);
-  await expect(heading).not.toBeInViewport();
+  await expect(stagesHeading).not.toBeInViewport();
+  await expect(heading).toBeInViewport();
   await expect.poll(() => card.evaluate((element) => element.scrollTop)).toBe(0);
   expect(await details.boundingBox()).toEqual(before);
   expect(await page.evaluate(() => ({ x: scrollX, y: scrollY }))).toEqual(pageScroll);

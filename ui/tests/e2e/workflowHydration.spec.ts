@@ -2,14 +2,23 @@
  * SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
  * SPDX-License-Identifier: Apache-2.0
  */
-import { expect, type Locator } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { test } from "./shared/utils";
 import { DISCLOSURE_WORKFLOW_ID, mockDisclosureWorkflow } from "./shared/disclosureFixtures";
 
-async function expectSizes(group: Locator, sizes: number[]) {
-  await expect.poll(() => group.locator("[data-panel]").evaluateAll((panels) =>
-    panels.map((panel) => Number(panel.getAttribute("data-panel-size")))
-  )).toEqual(sizes);
+async function expectDefaultLayoutAndKeyboardResize(group: Locator, page: Page) {
+  const stages = group.getByRole("group", { name: "Workflow stages", exact: true });
+  const details = group.getByRole("group", { name: "Stage details", exact: true });
+  await expect(stages).toBeVisible();
+  await expect(details).toBeVisible();
+  await expect.poll(async () => (await stages.boundingBox())?.width ?? 0).toBeCloseTo(360, 0);
+  const handle = group.getByRole("separator", { name: "Workflow stages", exact: true });
+  await expect(handle).toHaveAttribute("aria-valuenow", /\d/);
+  const initial = Number(await handle.getAttribute("aria-valuenow"));
+  await handle.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(async () => Number(await handle.getAttribute("aria-valuenow"))).toBeGreaterThan(initial);
+  await expect(handle).toBeFocused();
 }
 
 test("workflow panels hydrate on direct navigation and reload without changing layout or requests", async ({ page }) => {
@@ -37,27 +46,17 @@ test("workflow panels hydrate on direct navigation and reload without changing l
 
       const loading = page.locator("#workflow-loading-panels:visible");
       await expect(loading).toHaveCount(1);
-      await expectSizes(loading, [25, 75]);
-      const loadingHandle = loading.getByRole("separator");
-      await expect(loadingHandle).toHaveAttribute("aria-valuenow", "25");
-      await loadingHandle.focus();
-      await page.keyboard.press("ArrowRight");
-      await expectSizes(loading, [35, 65]);
+      await expectDefaultLayoutAndKeyboardResize(loading, page);
     } finally {
       release();
     }
 
-    await expect(page.getByRole("heading", { name: "Workflow Details", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Workflow details", exact: true })).toBeVisible();
     await expect(page.getByText("second stage output", { exact: true })).toBeVisible();
     await expect(page.locator("#workflow-loading-panels")).toHaveCount(0);
-    const loaded = page.locator("[data-panel-group]:visible");
+    const loaded = page.locator(".nv-resizable-root:visible");
     await expect(loaded).toHaveCount(1);
-    await expectSizes(loaded, [25, 75]);
-    const handle = loaded.getByRole("separator");
-    await handle.focus();
-    await page.keyboard.press("ArrowRight");
-    await expectSizes(loaded, [35, 65]);
-    await expect(handle).toBeFocused();
+    await expectDefaultLayoutAndKeyboardResize(loaded, page);
     expect(requests()).toBe(navigation === "direct" ? 1 : 2);
     expect(pageErrors).toEqual([]);
     expect(panelErrors).toEqual([]);

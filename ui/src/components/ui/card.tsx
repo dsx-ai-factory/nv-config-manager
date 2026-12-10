@@ -44,7 +44,7 @@ const CardHeader = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <FoundationsCardContent
     ref={ref}
-    className={cn("flex flex-none flex-col gap-1.5", className)}
+    className={cn("flex flex-none flex-col items-stretch gap-1.5", className)}
     {...props}
   />
 ));
@@ -65,7 +65,7 @@ const CardDescription = React.forwardRef<
   React.HTMLAttributes<HTMLParagraphElement>
 >(({ className, ...props }, ref) => (
   <Text asChild kind="body/regular/md">
-    <p ref={ref} className={cn("text-secondary", className)} {...props} />
+    <p ref={ref} className={cn("max-w-[65ch] text-secondary [overflow-wrap:anywhere]", className)} {...props} />
   </Text>
 ));
 CardDescription.displayName = "CardDescription";

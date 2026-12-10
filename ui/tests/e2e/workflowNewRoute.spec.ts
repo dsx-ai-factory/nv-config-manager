@@ -34,7 +34,7 @@ import {
 } from "./shared/apiMocks";
 import { test, TEST_TIMEOUT, WORKFLOW_DETAILS_TIMEOUT } from "./shared/utils";
 
-const DEPLOY_TITLE = "New Configuration Deploy Workflow";
+const DEPLOY_TITLE = "New Configuration Deploy workflow";
 const DEPLOY_ROLES_REASON = "Required execute roles: DeployWorkflow, executor";
 const API_UPGRADE_REQUIRED =
   "Upgrade the Config Manager workflow API before deploying this UI version. Browser workflow forms require the backend form metadata and endpoints.";
@@ -136,7 +136,7 @@ test.describe("/workflows/new/<form_id>", () => {
     });
 
     await expect(
-      page.getByRole("heading", { name: "Workflow Details" })
+      page.getByRole("heading", { name: "Workflow details" })
     ).toBeVisible({
       timeout: WORKFLOW_DETAILS_TIMEOUT,
     });
@@ -186,7 +186,7 @@ test.describe("/workflows/new/<form_id>", () => {
       commit_confirm: true,
     });
     await expect(
-      page.getByRole("heading", { name: "Workflow Details" })
+      page.getByRole("heading", { name: "Workflow details" })
     ).toBeVisible({
       timeout: WORKFLOW_DETAILS_TIMEOUT,
     });
@@ -198,19 +198,19 @@ test.describe("/workflows/new/<form_id>", () => {
     const forms = [
       {
         name: "IBPKeyCreationWorkflow",
-        title: "New InfiniBand PKey Creation Workflow",
+        title: "New InfiniBand PKey Creation workflow",
         labels: ["UFM Host", "PKey (optional)"],
         submit: "Create PKey", // ui:submitButtonOptions.submitText
       },
       {
         name: "SiteCableValidationWorkflow",
-        title: "New Site Cable Validation Workflow",
+        title: "New Site Cable Validation workflow",
         labels: ["Site", "Roles", "Device Status", "Tenant"],
         submit: "Submit",
       },
       {
         name: "SpXOverlayDeletionWorkflow",
-        title: "New SpX Overlay Deletion Workflow",
+        title: "New SpX Overlay Deletion workflow",
         labels: ["Site", "Overlay ID", "Namespace Tag"],
         submit: "Submit",
       },
@@ -257,7 +257,7 @@ test.describe("/workflows/new/<form_id>", () => {
 
     await expect(
       page.getByRole("heading", {
-        name: "New InfiniBand PKey Member Update Workflow",
+        name: "New InfiniBand PKey Member Update workflow",
       })
     ).toBeVisible();
     await expect(

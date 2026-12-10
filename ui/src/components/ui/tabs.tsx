@@ -113,5 +113,16 @@ const TabsContent = React.forwardRef<
 });
 TabsContent.displayName = "TabsContent";
 
-export { Tabs, TabsList, TabsTrigger, TabsContent };
+const segmentedTabsListClassName = "h-10 items-center rounded-md bg-background-subtle p-1";
+const segmentedTabTriggerClassName =
+  "h-auto rounded-sm px-3 py-1.5 text-sm font-medium shadow-none transition-all aria-selected:bg-surface-base aria-selected:shadow-sm";
+
+export {
+  Tabs,
+  TabsList,
+  TabsTrigger,
+  TabsContent,
+  segmentedTabsListClassName,
+  segmentedTabTriggerClassName,
+};
 

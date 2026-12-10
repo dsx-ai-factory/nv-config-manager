@@ -52,7 +52,7 @@ import {
 } from "./shared/workflowFormTests";
 
 const PATH = formPath("MultiDeployWorkflow");
-const TITLE = "New Multi-Configuration Deploy Workflow";
+const TITLE = "New Multi-Configuration Deploy workflow";
 const ENDPOINT = "/v1/workflow/ngc/multi_deploy";
 const batchSize = (page: Page) =>
   page.getByRole("spinbutton", { name: "Max Batch Size" });

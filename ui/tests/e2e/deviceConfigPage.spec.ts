@@ -15,12 +15,16 @@
  * limitations under the License.
  */
 import { expect } from "@playwright/test";
+import { HISTORY_URL, mockDisclosureHistory } from "./shared/disclosureFixtures";
 import { test, TEST_TIMEOUT } from "./shared/utils";
+
+const devicePath = "/device/device-uuid-1";
+const filePath = `${devicePath}/running-config.txt?file_type=intended`;
 
 test.describe("Config File Page", () => {
   test.beforeEach(async ({ page }) => {
     // Navigate directly to config file page
-    await page.goto("/device/device-uuid-1/running-config.txt?file_type=intended");
+    await page.goto(filePath);
   });
 
   test("renders config file page with Download button", async ({ page }) => {
@@ -47,3 +51,38 @@ test.describe("Config File Page", () => {
     expect(download.suggestedFilename()).toBe("spine-001_running-config.txt");
   });
 });
+
+for (const { path, title, panelTitle } of [
+  { path: `${devicePath}?file_type=intended`, title: "spine-001", panelTitle: "Configuration Files" },
+  { path: filePath, title: "running-config.txt", panelTitle: "File Content" },
+  { path: HISTORY_URL, title: "Version history: running-config.txt", panelTitle: "All Versions" },
+]) {
+  test(`${title} matches the app layout on phones and wide screens`, async ({ page }) => {
+    await mockDisclosureHistory(page);
+    await page.setViewportSize({ width: 390, height: 900 });
+    await page.goto(path);
+    const main = page.getByRole("main");
+    const heading = main.getByRole("heading", { name: title, exact: true, level: 1 });
+    const panel = main.locator(".nv-card-root").filter({
+      has: page.getByRole("heading", { name: panelTitle, exact: true }),
+    });
+    const brand = page.getByRole("banner").getByRole("link", { name: "NVIDIA Config Manager", exact: true });
+    await expect(heading).toBeVisible();
+    await expect(panel).toBeVisible();
+    await expect(heading).toHaveCSS("font-size", "36px");
+
+    for (const [width, gutter] of [[390, 16], [767, 16], [768, 24], [991, 24], [992, 32], [1024, 32], [1400, 32], [1920, 32], [2560, 32], [4000, 32]]) {
+      await test.step(`${width}px viewport`, async () => {
+        await page.setViewportSize({ width, height: 900 });
+        const viewportWidth = await page.evaluate(() => document.documentElement.clientWidth);
+        // One fluid frame: no maximum width, so content spans the viewport between the gutters.
+        const contentWidth = viewportWidth - gutter * 2;
+        await expect.poll(async () => (await heading.boundingBox())?.x).toBeCloseTo(gutter, 1);
+        expect((await brand.boundingBox())?.x).toBeCloseTo(gutter, 1);
+        expect((await panel.boundingBox())?.x).toBeCloseTo(gutter, 1);
+        expect((await panel.boundingBox())?.width).toBeCloseTo(contentWidth, 1);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(viewportWidth);
+      });
+    }
+  });
+}

@@ -51,17 +51,25 @@ async function expectHeight(control: Locator, height: number) {
   await expect.poll(async () => (await control.boundingBox())?.height ?? 0).toBe(height);
 }
 
-test("fills the workflow page while growing only descriptive columns", async ({ browser, baseURL }) => {
+test("fills the fluid workflow list while growing only descriptive columns", async ({ browser, baseURL }) => {
   await withWorkflowPage(browser, baseURL, async (page) => {
     await page.goto("/workflows");
     await expect(table(page).locator("tbody tr").first().locator("td").first()).not.toBeEmpty();
     const widths = new Map<number, number[]>();
-    for (const [width, gutter] of [[390, 16], [820, 24], [1440, 32], [1920, 32], [2560, 32]]) {
+    for (const [width, gutter] of [[390, 16], [820, 24], [1440, 32], [1920, 32], [2560, 32], [4000, 32], [5120, 32]]) {
       await page.setViewportSize({ width, height: 1000 });
       await expect.poll(async () => {
+        const viewportWidth = await page.evaluate(() => document.documentElement.clientWidth);
+        const contentWidth = viewportWidth - gutter * 2;
+        const contentLeft = gutter;
         const bounds = await page.getByTestId("workflow-table-card").boundingBox();
-        return Boolean(bounds && Math.abs(bounds.x - gutter) <= 1 && Math.abs(bounds.width - (width - gutter * 2)) <= 1);
+        return Boolean(bounds && Math.abs(bounds.x - contentLeft) <= 1 && Math.abs(bounds.width - contentWidth) <= 1);
       }).toBe(true);
+      expect((await page.getByRole("heading", { name: "Workflows", exact: true }).boundingBox())?.x).toBeCloseTo(gutter, 1);
+      const brand = page.getByRole("banner").getByRole("link", { name: "NVIDIA Config Manager", exact: true });
+      expect((await brand.boundingBox())?.x).toBeCloseTo(gutter, 1);
+      const footer = page.getByRole("contentinfo").getByText("NVIDIA Config Manager", { exact: true });
+      expect((await footer.boundingBox())?.x).toBeCloseTo(gutter, 1);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
       const cells = await table(page).locator("thead th").evaluateAll((elements) => elements.map((element) => element.getBoundingClientRect().width));
       widths.set(width, cells);
@@ -70,16 +78,61 @@ test("fills the workflow page while growing only descriptive columns", async ({ 
       }
     }
     const narrow = widths.get(1440)!;
-    const wide = widths.get(2560)!;
+    const wide = widths.get(5120)!;
     expect(narrow[0]).toBeGreaterThanOrEqual(288);
     expect(wide[0] - wide[1]).toBeCloseTo(128, 0);
-    for (const index of [0, 1, 5]) expect(wide[index]).toBeGreaterThan(narrow[index] + 300);
-    for (const index of [2, 3, 4, 6, 7]) expect(wide[index]).toBeCloseTo(narrow[index], 0);
+    for (const index of [0, 1, 5]) {
+      let previous = narrow[index];
+      for (const viewport of [1920, 2560, 4000, 5120]) {
+        const current = widths.get(viewport)![index];
+        expect(current).toBeGreaterThan(previous + 5);
+        previous = current;
+      }
+    }
+    for (const [viewport, columns] of widths) {
+      if (viewport < 1440) continue;
+      for (const index of [2, 3, 4, 6, 7]) expect(columns[index]).toBeCloseTo(narrow[index], 0);
+    }
     await page.setViewportSize({ width: 820, height: 1000 });
     const scroller = page.getByTestId("workflow-table-scroll");
     await scroller.evaluate((element) => { element.scrollLeft = element.scrollWidth; });
     expect(await scroller.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
     expect(await page.evaluate(() => window.scrollX)).toBe(0);
+  });
+});
+
+test("workflow list loading and errors retain the fluid frame", async ({ browser, baseURL }) => {
+  await withWorkflowPage(browser, baseURL, async (page) => {
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    await page.route("**/v1/workflow/metadata?include=form", async (route) => {
+      await pending;
+      await route.fulfill({ status: 500, json: { detail: "Synthetic catalog failure" } });
+    });
+    try {
+      await page.goto("/workflows");
+      const loading = page.getByRole("main", { name: "Loading workflows" });
+      await expect(loading).toHaveAttribute("aria-busy", "true");
+      for (const [width, gutter] of [[390, 16], [1440, 32], [4000, 32]]) {
+        await page.setViewportSize({ width, height: 1000 });
+        const viewportWidth = await page.evaluate(() => document.documentElement.clientWidth);
+        expect((await loading.boundingBox())?.width).toBeCloseTo(viewportWidth, 1);
+        expect((await loading.getByRole("heading", { level: 1 }).boundingBox())?.x).toBeCloseTo(gutter, 1);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewportWidth);
+      }
+      release();
+      await expect(page.getByRole("button", { name: "Try Again", exact: true })).toBeVisible();
+      const error = page.getByRole("main");
+      for (const [width, gutter] of [[390, 16], [4000, 32]]) {
+        await page.setViewportSize({ width, height: 1000 });
+        const viewportWidth = await page.evaluate(() => document.documentElement.clientWidth);
+        expect((await error.boundingBox())?.width).toBeCloseTo(viewportWidth, 1);
+        expect((await error.getByRole("heading", { level: 1 }).boundingBox())?.x).toBeCloseTo(gutter, 1);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewportWidth);
+      }
+    } finally {
+      release();
+    }
   });
 });
 
@@ -236,7 +289,7 @@ test("keeps bookmarked Completed and Hide completed filters editable without a c
   });
 });
 
-test("keeps toolbar, column headers and filters aligned while page-scrolling fifty rows", async ({ browser, baseURL }) => {
+test("scrolls the toolbar and column headers with the page and keeps filters aligned across fifty rows", async ({ browser, baseURL }) => {
   await withWorkflowPage(browser, baseURL, async (page) => {
     const workflows = Array.from({ length: 80 }, (_, index) => ({
       id: `layout-workflow-${String(index + 1).padStart(3, "0")}`,
@@ -290,19 +343,13 @@ test("keeps toolbar, column headers and filters aligned while page-scrolling fif
 
     await page.evaluate(() => window.scrollTo({ top: 900, behavior: "instant" }));
     await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(800);
-    await expect.poll(async () => {
-      const banner = await page.getByRole("banner").boundingBox();
-      const bar = await toolbar.boundingBox();
-      return Boolean(banner && bar && Math.abs(bar.y - banner.y - banner.height) <= 2);
-    }).toBe(true);
-    await expect.poll(async () => {
-      const bar = await toolbar.boundingBox();
-      const headers = await table(page).locator("thead th").first().boundingBox();
-      return Boolean(bar && headers && Math.abs(headers.y - bar.y - bar.height) <= 2);
-    }).toBe(true);
-    await expect(table(page).locator("thead").getByRole("textbox").first()).toBeInViewport();
-    await expect(toolbar.getByRole("checkbox", { name: "Hide completed workflows", exact: true })).toBeInViewport();
+    // The toolbar and column headers scroll away with the page instead of sticking below the site header.
+    await expect(toolbar.getByRole("checkbox", { name: "Hide completed workflows", exact: true })).not.toBeInViewport();
+    await expect(table(page).locator("thead th").first()).not.toBeInViewport();
+    expect(await toolbar.evaluate((element) => getComputedStyle(element).position)).not.toBe("sticky");
+    expect(await table(page).locator("thead th").first().evaluate((element) => getComputedStyle(element).position)).not.toBe("sticky");
     await page.screenshot({ path: test.info().outputPath("workflow-table-scrolled.png"), animations: "disabled" });
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
 
     const status = table(page).locator("thead").getByRole("combobox", { name: "Filter by Status", exact: true });
     if (await status.evaluate((element) => element.tagName) !== "SELECT") {
@@ -344,7 +391,7 @@ test("keeps toolbar, column headers and filters aligned while page-scrolling fif
     await table(page).getByRole("button", { name: "Filter End Time", exact: true }).click();
     const panel = page.getByTestId("nv-date-picker-content").filter({ visible: true });
     await expect(panel).toBeVisible();
-    await test.info().attach("sticky-time-panel-position.json", {
+    await test.info().attach("time-panel-position.json", {
       body: JSON.stringify({
         trigger: await table(page).getByRole("button", { name: "Filter End Time", exact: true }).boundingBox(),
         panel: await panel.boundingBox(),

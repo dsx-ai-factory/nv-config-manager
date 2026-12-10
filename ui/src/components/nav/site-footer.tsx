@@ -18,7 +18,7 @@
 
 import { useRuntimeConfig } from "@/config/runtime";
 import { siteConfig } from "@/config/site";
-import { fluidPageGutters } from "@/components/layout/page-container";
+import { pageFrameClassName } from "@/components/layout/page-container";
 import { cn } from "@/lib/utils";
 
 export function SiteFooter() {
@@ -29,7 +29,7 @@ export function SiteFooter() {
     <footer className="border-t py-4 border-base">
       <div className={cn(
         "flex h-10 w-full items-center justify-between text-body-regular-md leading-5 text-secondary",
-        fluidPageGutters,
+        pageFrameClassName,
       )}>
         <span>{siteConfig.name}</span>
         {version && <span>v{version}</span>}

@@ -27,6 +27,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import {
+  ArrowRight,
   ExternalLink,
   Loader2,
   Workflow,
@@ -64,18 +65,21 @@ function ServiceCard({ service }: Readonly<ServiceCardProps>) {
       : "bg-brand/10 text-brand";
 
   const cardContent = (
-    <Card className="h-full cursor-pointer rounded-lg shadow-sm transition-all hover:shadow-lg hover:border-brand">
-      <CardHeader className="p-6">
-        <div className="flex items-center gap-3">
-          <div className={`rounded-lg p-2 ${iconBgClass}`}>{service.icon}</div>
-          <div className="flex-1">
-            <div className="flex items-center gap-2">
-              <CardTitle className="text-body-semibold-xl font-[600] leading-none tracking-[-0.025em]">{service.name}</CardTitle>
-              {isExternal && (
-                <ExternalLink className="h-4 w-4 text-secondary" />
-              )}
-            </div>
-          </div>
+    <Card
+      className="h-full min-w-0 cursor-pointer rounded-lg shadow-sm transition-all hover:shadow-lg hover:border-brand"
+      style={{
+        "--font-sans": 'ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji"',
+      } as React.CSSProperties}
+    >
+      <CardHeader className="p-6 pb-3">
+        <div className="flex min-w-0 items-center gap-3">
+          <div className={`shrink-0 rounded-lg p-2 ${iconBgClass}`}>{service.icon}</div>
+          <CardTitle className="min-w-0 flex-1 whitespace-normal text-body-semibold-xl font-[600] leading-none tracking-[-0.025em] [overflow-wrap:anywhere]">{service.name}</CardTitle>
+          {isExternal ? (
+            <ExternalLink className="h-4 w-4 shrink-0 text-secondary" aria-hidden="true" />
+          ) : (
+            <ArrowRight className="h-4 w-4 shrink-0 text-secondary" aria-hidden="true" />
+          )}
         </div>
       </CardHeader>
       <CardContent className="px-6 pb-6">
@@ -92,7 +96,7 @@ function ServiceCard({ service }: Readonly<ServiceCardProps>) {
         href={service.url}
         target="_blank"
         rel="noopener noreferrer"
-        className="card-link border-b-2 border-transparent"
+        className="card-link min-w-0 border-b-2 border-transparent"
       >
         {cardContent}
       </a>
@@ -100,7 +104,7 @@ function ServiceCard({ service }: Readonly<ServiceCardProps>) {
   }
 
   return (
-    <Link href={service.url} className="card-link border-b-2 border-transparent">
+    <Link href={service.url} className="card-link min-w-0 border-b-2 border-transparent">
       {cardContent}
     </Link>
   );
@@ -115,9 +119,9 @@ function ServiceSection({ title, services }: Readonly<ServiceSectionProps>) {
   if (services.length === 0) return null;
 
   return (
-    <section className="flex flex-col gap-4">
+    <section className="flex min-w-0 flex-col gap-4">
       <h2 className="text-title-md font-[600] leading-8 tracking-[-0.025em]">{title}</h2>
-      <div className="grid gap-4 md:grid-cols-2 min-[64rem]:grid-cols-3 min-[120rem]:grid-cols-4 min-[160rem]:grid-cols-5">
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,300px),1fr))] gap-4">
         {services.map((service) => (
           <ServiceCard key={service.name} service={service} />
         ))}
@@ -132,8 +136,12 @@ export default function HomePage() {
 
   if (isLoading || !config) {
     return (
-      <PageContainer className="py-6 text-body-regular-lg">
-        <div className="flex items-center justify-center min-h-[60vh]">
+      <PageContainer as="main" className="flex flex-col gap-8">
+        <PageHeader
+          title="Explore"
+          description="Network automation and configuration management platform"
+        />
+        <div className="flex min-h-64 items-center justify-center">
           <Loader2 className="h-8 w-8 animate-spin" />
           <p className="ml-2">Loading services...</p>
         </div>
@@ -238,17 +246,16 @@ export default function HomePage() {
   const apiServices = services.filter((s) => s.type === "api");
 
   return (
-    <PageContainer>
+    <PageContainer as="main">
       <div className="flex flex-col gap-8">
         <PageHeader
-          title="NVIDIA Config Manager"
+          title="Explore"
           description="Network automation and configuration management platform"
-          descriptionClassName="text-body-regular-xl text-(length:--text-20) leading-7"
         />
 
-        <ServiceSection title="User Interfaces" services={internalServices} />
-        <ServiceSection title="External Services" services={externalServices} />
-        <ServiceSection title="API Documentation" services={apiServices} />
+        <ServiceSection title="User interfaces" services={internalServices} />
+        <ServiceSection title="External services" services={externalServices} />
+        <ServiceSection title="API documentation" services={apiServices} />
       </div>
     </PageContainer>
   );

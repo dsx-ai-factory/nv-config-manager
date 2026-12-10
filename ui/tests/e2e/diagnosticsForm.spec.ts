@@ -36,7 +36,7 @@ import {
 } from "./shared/workflowFormTests";
 
 const PATH = formPath("DiagnosticsWorkflow");
-const TITLE = "New Device Diagnostics Workflow";
+const TITLE = "New Device Diagnostics workflow";
 const ENDPOINT = "/v1/workflow/ngc/diagnostics";
 const [DEVICE, , SECOND_DEVICE] = DEVICES_LIST.PDX01;
 const THIRD_DEVICE = DEVICES_LIST.PDX01.find(

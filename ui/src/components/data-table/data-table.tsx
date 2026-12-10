@@ -47,7 +47,6 @@ import {
   WorkflowFilterSummary,
   type WorkflowFilterSummaryItem,
 } from "@/components/data-table/workflow-filter-summary";
-import { useStickyTableHeader } from "@/hooks/useStickyTableHeader";
 import { usePopoverPosition } from "@/hooks/usePopoverPosition";
 import { NativeSelect } from "@/components/ui/native-select";
 import { fetcher } from "@/lib/fetcher";
@@ -397,12 +396,7 @@ export function DataTable<TData, TValue>({
     pageIndex: 0,
     pageSize: getStoredWorkflowPageSize(),
   });
-  const cardRef = React.useRef<HTMLDivElement>(null);
-  const toolbarRef = React.useRef<HTMLDivElement>(null);
-  const tableRef = React.useRef<HTMLTableElement>(null);
-  const headRef = React.useRef<HTMLTableSectionElement>(null);
   const hideCompletedRef = React.useRef<HTMLInputElement>(null);
-  useStickyTableHeader({ cardRef, toolbarRef, tableRef, headRef });
   const apiFilterString = React.useMemo(() => {
     const params = new URLSearchParams(getWorkflowApiFilterString(columnFilters));
     const startTime = getIsoFromDateTimeParts(
@@ -794,15 +788,12 @@ export function DataTable<TData, TValue>({
   return (
     <PortalProvider>
       <div
-        ref={cardRef}
         data-testid="workflow-table-card"
         className="relative mt-2 rounded-md border border-base bg-surface-raised shadow-sm"
       >
         <TableToolbar
-          ref={toolbarRef}
           aria-label="Workflow filters"
-          style={{ top: "var(--workflow-table-site-offset, 65px)" }}
-          className="sticky z-30 h-auto min-h-14 rounded-t-md border-b border-base bg-surface-raised px-3 py-2 [&>.nv-table-toolbar-content]:h-auto [&>.nv-table-toolbar-content]:[translate:none]"
+          className="h-auto min-h-14 rounded-t-md border-b border-base bg-surface-raised px-3 py-2 [&>.nv-table-toolbar-content]:h-auto [&>.nv-table-toolbar-content]:[translate:none]"
         >
           <Flex className="w-full flex-wrap items-center justify-between gap-2">
             <Flex align="center" className="flex-wrap gap-2">
@@ -815,8 +806,6 @@ export function DataTable<TData, TValue>({
                 slotLabel="Hide completed"
               />
               <WorkflowFilterSummary filters={filters} fallbackFocusRef={hideCompletedRef} />
-            </Flex>
-            <Flex align="center" className="ml-auto gap-2">
               <Button
                 aria-label="Clear filters"
                 disabled={filters.length === 0}
@@ -826,6 +815,8 @@ export function DataTable<TData, TValue>({
               >
                 Clear filters
               </Button>
+            </Flex>
+            <Flex align="center" className="ml-auto gap-2">
               <Button
                 aria-label="Refresh workflows"
                 className="gap-2"
@@ -848,7 +839,6 @@ export function DataTable<TData, TValue>({
           style={{ tableLayout: "fixed", minWidth: minimumTableWidth }}
           density="compact"
           cellHeight="dense"
-          ref={tableRef}
           aria-label="Workflow executions"
           containerProps={{
             "data-testid": "workflow-table-scroll",
@@ -867,7 +857,7 @@ export function DataTable<TData, TValue>({
               />
             ))}
           </colgroup>
-          <TableHeader ref={headRef} className="relative z-20 bg-background-subtle">
+          <TableHeader className="relative z-20 bg-background-subtle">
             {table.getHeaderGroups().map((headerGroup) => (
               <TableRow
                 className="border-base hover:bg-transparent"
@@ -892,7 +882,7 @@ export function DataTable<TData, TValue>({
                             )}
                         </div>
                         {header.column.getCanFilter() && (
-                          <div>
+                          <div className="max-w-sm">
                             <ColumnFilter column={header.column} />
                           </div>
                         )}
@@ -985,7 +975,7 @@ export function DataTable<TData, TValue>({
         </Table>
         <div
           data-testid="workflow-table-pagination"
-          className="flex w-full flex-wrap items-center justify-between gap-3 rounded-b-md border-t border-base bg-background-subtle p-4"
+          className="flex w-full flex-wrap items-center justify-between gap-3 rounded-b-md border-t border-base bg-background-subtle p-4 sm:grid sm:grid-cols-[1fr_auto_1fr]"
         >
           <div className="flex items-center gap-2">
             <NativeSelect
@@ -1002,32 +992,34 @@ export function DataTable<TData, TValue>({
             />
           </div>
 
-          <div className="order-last flex w-full grow flex-col items-center text-center sm:order-none sm:w-auto">
-            <div className="text-body-regular-md">
-              {pageLabel}
+          <div className="contents">
+            <div className="order-last flex w-full flex-col items-center text-center sm:order-none sm:w-auto">
+              <div className="text-body-regular-md">
+                {pageLabel}
+              </div>
+              <div className="text-body-regular-sm text-secondary">
+                {workflowCountLabel}
+              </div>
             </div>
-            <div className="text-body-regular-sm text-secondary">
-              {workflowCountLabel}
-            </div>
-          </div>
 
-          <div className="flex items-center gap-2">
-            <Button
-              kind="secondary"
-              size="small"
-              onClick={() => table.previousPage()}
-              disabled={!table.getCanPreviousPage()}
-            >
-              Previous
-            </Button>
-            <Button
-              kind="secondary"
-              size="small"
-              onClick={handleNextPage}
-              disabled={isFetchingNextPage || !hasNextPage}
-            >
-              {isFetchingNextPage ? "Loading..." : "Next"}
-            </Button>
+            <div className="flex items-center gap-2 sm:justify-self-end">
+              <Button
+                kind="secondary"
+                size="small"
+                onClick={() => table.previousPage()}
+                disabled={!table.getCanPreviousPage()}
+              >
+                Previous
+              </Button>
+              <Button
+                kind="secondary"
+                size="small"
+                onClick={handleNextPage}
+                disabled={isFetchingNextPage || !hasNextPage}
+              >
+                {isFetchingNextPage ? "Loading..." : "Next"}
+              </Button>
+            </div>
           </div>
         </div>
       </div>

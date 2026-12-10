@@ -141,7 +141,7 @@ test.describe("Workflow Detail Page", () => {
 
     const summary = page.getByRole("group", { name: "Workflow stages", exact: true });
     const details = page.getByRole("group", { name: "Stage details", exact: true });
-    await expect(summary.getByRole("heading", { name: "ConfigDiffWorkflow", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "ConfigDiffWorkflow", exact: true, level: 2 })).toBeVisible();
     await expect(summary.getByText("COMPLETED", { exact: true })).toBeVisible();
     await expect(summary.getByRole("term").filter({ hasText: /^Device$/ })).toBeVisible();
     await expect(summary.getByRole("definition").filter({ hasText: "LEAF2-GP1-CIN2-PDX01" })).toBeVisible();
@@ -216,7 +216,7 @@ test.describe("Workflow Detail Page", () => {
     await page.goto(`/workflows/${DEPLOY_PENDING_APPROVAL_WORKFLOW.id}`);
 
     await expect(
-      page.getByRole("heading", { name: "Workflow Details" })
+      page.getByRole("heading", { name: "Workflow details" })
     ).toBeVisible();
     await expect(page.getByText("RUNNING", { exact: true })).toBeVisible();
     await expect(page.getByRole("term").filter({ hasText: /^Device$/ })).toBeVisible();
@@ -249,7 +249,7 @@ test.describe("Workflow Detail Page", () => {
 
     // Check for the main heading
     await expect(
-      page.getByRole("heading", { name: "Workflow Details" })
+      page.getByRole("heading", { name: "Workflow details" })
     ).toBeVisible();
 
     // Check for the Stages section by text content
@@ -290,9 +290,9 @@ test.describe("Workflow Detail Page", () => {
   }) => {
     await page.goto(`/workflows/${FORBIDDEN_WORKFLOW_ID}`);
 
-    // Check for error heading in the card
+    // The error title is the page heading inside the shared page frame
     await expect(
-      page.getByRole("heading", { name: "Access Denied", level: 3 })
+      page.getByRole("heading", { name: "Access Denied", level: 1 })
     ).toBeVisible();
 
     // Check for alert section with error content
@@ -325,7 +325,7 @@ test.describe("Workflow Detail Page", () => {
     // Click try again and verify we're still on error page (since it's forbidden)
     await tryAgainButton.click();
     await expect(
-      page.getByRole("heading", { name: "Access Denied", level: 3 })
+      page.getByRole("heading", { name: "Access Denied", level: 1 })
     ).toBeVisible();
   });
 

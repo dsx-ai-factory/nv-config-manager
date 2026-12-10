@@ -1,0 +1,99 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import { setupServer } from "msw/node";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { mockApiURL } from "@/config/mockApiUrl";
+import { DEVELOPMENT_WORKFLOWS } from "@/mocks/data/workflows/developmentWorkflows";
+import {
+  STATE_EXAMPLE_DETAILS,
+  STATE_EXAMPLE_SUMMARIES,
+} from "@/mocks/data/workflows/stateExamples";
+import { workflowFetchingHandlers } from "@/mocks/handlers/workflowHandlers";
+import type { Workflow } from "@/types/data-table.types";
+
+const server = setupServer(...workflowFetchingHandlers);
+beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
+afterAll(() => server.close());
+
+const bySlug = (slug: string) =>
+  STATE_EXAMPLE_DETAILS.find(({ id }) => id === `state-example-${slug}`)!;
+const approvalStage = (workflow: Workflow) =>
+  workflow.stages.find((stage) => stage.requires_approval)!;
+
+describe("workflow state examples", () => {
+  it("covers every workflow status and stage state the UI renders", () => {
+    expect(new Set(STATE_EXAMPLE_DETAILS.map(({ status }) => status))).toEqual(
+      new Set(["RUNNING", "FAILED", "TERMINATED", "NOT_STARTED", "COMPLETED"]),
+    );
+    expect(
+      new Set(STATE_EXAMPLE_DETAILS.flatMap(({ stages }) => stages.map(({ state }) => state))),
+    ).toEqual(
+      new Set([
+        "NOT_STARTED", "IN_PROGRESS", "PENDING_APPROVAL", "COMPLETE",
+        "APPROVED", "REJECTED", "UNREACHABLE",
+      ]),
+    );
+  });
+
+  it("lists each example once and keeps summaries consistent with their details", () => {
+    const listed = DEVELOPMENT_WORKFLOWS.filter(({ id }) => id.startsWith("state-example-"));
+    expect(listed).toEqual(STATE_EXAMPLE_SUMMARIES);
+    expect(new Set(listed.map(({ id }) => id)).size).toBe(STATE_EXAMPLE_SUMMARIES.length);
+    for (const detail of STATE_EXAMPLE_DETAILS) {
+      const { stages, result, ...summary } = detail;
+      void stages;
+      void result;
+      expect(STATE_EXAMPLE_SUMMARIES).toContainEqual(summary);
+      expect(detail.search_attributes.PendingApproval).toEqual([detail.pending_approval]);
+      expect(detail.search_attributes.FailedStage).toEqual([detail.failed_stage]);
+      for (const stage of detail.stages) {
+        expect(stage.state_history[stage.state_history.length - 1].state).toBe(stage.state);
+        if (stage.state === "NOT_STARTED") expect(stage.output).toBeNull();
+      }
+    }
+  });
+
+  it("models the approval lifecycle with reviewers and thresholds", () => {
+    const pending = approvalStage(bySlug("pending-approval"));
+    expect(pending).toMatchObject({ state: "PENDING_APPROVAL", approvers: [], rejecters: [], approval_threshold: 2 });
+    expect(bySlug("pending-approval").pending_approval).toBe(true);
+
+    const partial = approvalStage(bySlug("pending-approval-partial"));
+    expect(partial.state).toBe("PENDING_APPROVAL");
+    expect(partial.approvers).toHaveLength(1);
+    expect(partial.approvers.length).toBeLessThan(partial.approval_threshold);
+
+    const approved = approvalStage(bySlug("approved"));
+    expect(approved.state).toBe("APPROVED");
+    expect(approved.approvers.length).toBeGreaterThanOrEqual(approved.approval_threshold);
+    expect(bySlug("approved").pending_approval).toBe(false);
+
+    const rejected = bySlug("rejected");
+    expect(approvalStage(rejected)).toMatchObject({ state: "REJECTED" });
+    expect(approvalStage(rejected).rejecters).toHaveLength(1);
+    expect(rejected).toMatchObject({ status: "FAILED", failed_stage: true });
+    expect(rejected.stages.slice(2).every(({ state }) => state === "NOT_STARTED")).toBe(true);
+  });
+
+  it("stops mid-flight for terminated workflows and marks unreachable stages", () => {
+    const terminated = bySlug("terminated");
+    expect(terminated.close_time).not.toBeNull();
+    expect(terminated.stages.map(({ state }) => state)).toEqual([
+      "COMPLETE", "COMPLETE", "IN_PROGRESS", "NOT_STARTED",
+    ]);
+    expect(bySlug("unreachable-stage").stages.at(-1)?.state).toBe("UNREACHABLE");
+    expect(bySlug("not-started").close_time).toBeNull();
+  });
+
+  it("serves every example by id through the detail endpoint", async () => {
+    for (const example of STATE_EXAMPLE_DETAILS) {
+      const response = await fetch(`${mockApiURL}/v1/workflow/${example.id}`);
+      expect(response.ok).toBe(true);
+      expect(await response.json()).toEqual(example);
+    }
+  }, 30_000);
+});

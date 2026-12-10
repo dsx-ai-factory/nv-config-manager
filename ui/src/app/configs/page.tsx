@@ -23,7 +23,14 @@ import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+  segmentedTabsListClassName,
+  segmentedTabTriggerClassName,
+} from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
@@ -161,7 +168,11 @@ export default function ConfigsPage() {
 
   if (configLoading) {
     return (
-      <PageContainer>
+      <PageContainer as="main" className="flex flex-col gap-8">
+        <PageHeader
+          title="Device configurations"
+          description="Search and browse device configuration files"
+        />
         <div className="flex items-center justify-center">
           <Loader2 className="h-6 w-6 animate-spin" />
           <p className="ml-2">Loading configuration...</p>
@@ -171,26 +182,26 @@ export default function ConfigsPage() {
   }
 
   return (
-    <PageContainer>
+    <PageContainer as="main">
       <div className="flex flex-col gap-8">
         <PageHeader
-          title="Device Configurations"
+          title="Device configurations"
           description="Search and browse device configuration files"
         />
 
         {/* File Type Tabs */}
         <Tabs value={fileType} onValueChange={(value) => setFileType(value as "intended" | "backup")}>
-          <TabsList className="grid w-full max-w-md grid-cols-2">
-            <TabsTrigger value="intended">Intended Configs</TabsTrigger>
-            <TabsTrigger value="backup">Backup Configs</TabsTrigger>
+          <TabsList className={`grid w-full max-w-md grid-cols-2 ${segmentedTabsListClassName}`}>
+            <TabsTrigger value="intended" className={segmentedTabTriggerClassName}>Intended Configs</TabsTrigger>
+            <TabsTrigger value="backup" className={segmentedTabTriggerClassName}>Backup Configs</TabsTrigger>
           </TabsList>
 
           <TabsContent value={fileType} className="mt-4 flex flex-col gap-8">
             {/* Search Bar */}
             <Card>
               <CardHeader>
-                <div className="flex items-start justify-between gap-4">
-                  <div>
+                <div className="flex flex-wrap items-start justify-between gap-4">
+                  <div className="min-w-0">
                     <CardTitle>Search Devices</CardTitle>
                     <CardDescription>
                       Search by device name for {fileType} configs
@@ -209,7 +220,7 @@ export default function ConfigsPage() {
                 </div>
               </CardHeader>
               <CardContent>
-                <div className="relative">
+                <div className="relative w-full max-w-xl">
                   <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-secondary" />
                   <Input
                     placeholder="Start typing to search devices..."
@@ -234,8 +245,8 @@ export default function ConfigsPage() {
         {/* Devices Table */}
         <Card>
           <CardHeader>
-            <div className="flex items-start justify-between gap-4">
-              <div>
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div className="min-w-0">
                 <CardTitle>
                   {searchQuery ? `Search Results (${filteredDevices.length})` : `All Devices (${devices.length})`}
                 </CardTitle>

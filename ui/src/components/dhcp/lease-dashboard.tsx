@@ -70,7 +70,14 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+  segmentedTabsListClassName,
+  segmentedTabTriggerClassName,
+} from "@/components/ui/tabs";
 import {
   Tooltip,
   TooltipContent,
@@ -194,7 +201,7 @@ function Metric({
             </TooltipProvider>
           )}
         </div>
-        <div className="rounded-md bg-background-subtle p-2 text-primary">{icon}</div>
+        <div className="rounded-lg bg-brand/10 p-2 text-brand">{icon}</div>
       </div>
       <p
         className={cn(
@@ -410,7 +417,7 @@ function DashboardError({
 
   return (
     <Card className="border-dashed" data-testid="dhcp-dashboard-error">
-      <CardHeader className="flex-row items-start justify-between gap-density-xl">
+      <CardHeader className="flex-row flex-wrap items-start gap-density-xl">
         <div className="flex flex-col gap-density-sm">
           <CardTitle className="flex items-center gap-2 text-title-md">
             Unable to load DHCP data
@@ -442,7 +449,7 @@ function DashboardHeader({
 
   return (
     <CardHeader className="border-b bg-surface-raised border-base">
-      <div className="flex w-full flex-wrap justify-end gap-2">
+      <div className="flex w-full flex-wrap gap-2 sm:justify-end">
         {grafanaUrl && (
           <Button variant="outline" size="sm" asChild>
             <a href={grafanaUrl} target="_blank" rel="noreferrer">
@@ -943,10 +950,10 @@ export function LeaseDashboard({ dhcpUrl, grafanaUrl }: LeaseDashboardProps) {
           />
         </div>
         <Tabs value={activeTab} onValueChange={setActiveTab}>
-          <TabsList className="grid w-full grid-cols-3 sm:w-auto">
-            <TabsTrigger value="leases">Active leases</TabsTrigger>
-            <TabsTrigger value="reservations">Reservations</TabsTrigger>
-            <TabsTrigger value="pools">Pools</TabsTrigger>
+          <TabsList className={`grid w-full grid-cols-3 sm:w-auto ${segmentedTabsListClassName}`}>
+            <TabsTrigger value="leases" className={segmentedTabTriggerClassName}>Active leases</TabsTrigger>
+            <TabsTrigger value="reservations" className={segmentedTabTriggerClassName}>Reservations</TabsTrigger>
+            <TabsTrigger value="pools" className={segmentedTabTriggerClassName}>Pools</TabsTrigger>
           </TabsList>
 
           <LeasesTab

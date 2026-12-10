@@ -197,7 +197,10 @@ const entry = (name: string): WorkflowCatalogEntry =>
   ({
     name,
     display_name: name,
+    description: `Runs ${name}.`,
     endpoint: `/${name.toLowerCase()}`,
+    read_roles: ["all"],
+    execute_roles: ["all"],
   } as WorkflowCatalogEntry);
 
 const renderForm = async (
@@ -268,10 +271,7 @@ describe("initial state and RJSF agreement", () => {
   it("renders with schema defaults and passes the shared default-state behavior", async () => {
     await renderForm(WORKFLOW_FORM_FIXTURES.DeployWorkflow);
 
-    const card = screen.getByRole("heading").parentElement?.parentElement;
-    expect(card?.classList).toContain("h-full");
-    expect(card?.classList).toContain("justify-center");
-    expect(card?.classList).toContain("max-w-3xl");
+    expect(screen.getByRole("main").contains(screen.getByRole("heading", { level: 1 }))).toBe(true);
     expect(rendered.props[0].formData).toEqual({ commit_confirm: true });
     expect(formData()).toEqual({ commit_confirm: true });
     for (const props of rendered.props) {
@@ -1409,7 +1409,7 @@ describe("launcher load errors", () => {
   it("shows an unavailable plugin form's generic diagnostic with Return to Workflows and no Try again", () => {
     render(
       <FormUnavailable
-        title="New Acme Workflow"
+        title="New Acme workflow"
         error={{
           kind: "unavailable",
           message: "The form failed validation.",
@@ -1431,7 +1431,7 @@ describe("launcher load errors", () => {
   it("offers Try again only for transient failures", () => {
     render(
       <FormUnavailable
-        title="New Acme Workflow"
+        title="New Acme workflow"
         error={{ kind: "http_error", status: 500, message: "HTTP 500" }}
         onRetry={() => {}}
       />
@@ -1441,7 +1441,7 @@ describe("launcher load errors", () => {
 
     render(
       <FormUnavailable
-        title="New Acme Workflow"
+        title="New Acme workflow"
         error={{ kind: "unsupported", message: "Upgrade the UI." }}
         onRetry={() => {}}
       />

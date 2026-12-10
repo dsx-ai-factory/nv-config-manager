@@ -98,7 +98,7 @@ export const submit = (page: Page, text = "Submit") =>
   page.getByRole("button", { name: text }).click();
 
 export const expectWorkflowDetails = (page: Page) =>
-  expect(page.getByRole("heading", { name: "Workflow Details" })).toBeVisible({
+  expect(page.getByRole("heading", { name: "Workflow details" })).toBeVisible({
     timeout: WORKFLOW_DETAILS_TIMEOUT,
   });
 

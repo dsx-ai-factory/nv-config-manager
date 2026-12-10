@@ -307,37 +307,37 @@ const WORKFLOW_SCREENSHOTS: WorkflowScreenshot[] = [
     fileName: "backupworkflow-form.png",
     path: "/workflows/backupworkflow/form",
     query: AIR_DEVICE_QUERY,
-    title: "New Configuration Backup Workflow",
+    title: "New Configuration Backup workflow",
   },
   {
     fileName: "configdiffworkflow-form.png",
     path: "/workflows/configdiffworkflow/form",
     query: AIR_DEVICE_QUERY,
-    title: "New Configuration Diff Workflow",
+    title: "New Configuration Diff workflow",
   },
   {
     fileName: "connectedhostmetadataworkflow-form.png",
     path: "/workflows/connectedhostmetadataworkflow/form",
     query: AIR_DEVICE_QUERY,
-    title: "New Connected Host Metadata Workflow",
+    title: "New Connected Host Metadata workflow",
   },
   {
     fileName: "cumulushardwarevalidationworkflow-form.png",
     path: "/workflows/cumulushardwarevalidationworkflow/form",
     query: SITE_SCOPE_QUERY,
-    title: "New Cumulus Hardware Validation Workflow",
+    title: "New Cumulus Hardware Validation workflow",
   },
   {
     fileName: "deployworkflow-form.png",
     path: "/workflows/deployworkflow/form",
     query: AIR_DEVICE_QUERY,
-    title: "New Configuration Deploy Workflow",
+    title: "New Configuration Deploy workflow",
   },
   {
     fileName: "devicecablevalidationworkflow-form.png",
     path: "/workflows/devicecablevalidationworkflow/form",
     query: AIR_DEVICE_QUERY,
-    title: "New Device Cable Validation Workflow",
+    title: "New Device Cable Validation workflow",
   },
   {
     fileName: "devicepasswordrotationworkflow-form.png",
@@ -347,7 +347,7 @@ const WORKFLOW_SCREENSHOTS: WorkflowScreenshot[] = [
       selected_secret: "cumulus",
       site: AIR_SITE,
     },
-    title: "New Device Password Rotation Workflow",
+    title: "New Device Password Rotation workflow",
   },
   {
     fileName: "ibpkeycreationworkflow-form.png",
@@ -356,7 +356,7 @@ const WORKFLOW_SCREENSHOTS: WorkflowScreenshot[] = [
       host: "ufm.example.com",
       pkey: "0x8001",
     },
-    title: "New InfiniBand PKey Creation Workflow",
+    title: "New InfiniBand PKey Creation workflow",
   },
   {
     fileName: "ibpkeymemberaddworkflow-form.png",
@@ -365,7 +365,7 @@ const WORKFLOW_SCREENSHOTS: WorkflowScreenshot[] = [
       host: "ufm.example.com",
       pkey: "0x8001",
     },
-    title: "New InfiniBand PKey Member Add Workflow",
+    title: "New InfiniBand PKey Member Add workflow",
   },
   {
     fileName: "ibpkeymemberdeleteworkflow-form.png",
@@ -374,7 +374,7 @@ const WORKFLOW_SCREENSHOTS: WorkflowScreenshot[] = [
       host: "ufm.example.com",
       pkey: "0x8001",
     },
-    title: "New InfiniBand PKey Member Delete Workflow",
+    title: "New InfiniBand PKey Member Delete workflow",
   },
   {
     fileName: "ibpkeymemberupdateworkflow-form.png",
@@ -383,17 +383,17 @@ const WORKFLOW_SCREENSHOTS: WorkflowScreenshot[] = [
       host: "ufm.example.com",
       pkey: "0x8001",
     },
-    title: "New InfiniBand PKey Member Update Workflow",
+    title: "New InfiniBand PKey Member Update workflow",
   },
   {
     fileName: "diagnosticsworkflow-form.png",
     path: "/workflows/diagnosticsworkflow/form",
-    title: "New Device Diagnostics Workflow",
+    title: "New Device Diagnostics workflow",
   },
   {
     fileName: "ibportguiddiscoveryworkflow-form.png",
     path: "/workflows/ibportguiddiscoveryworkflow/form",
-    title: "New InfiniBand Port GUID Discovery Workflow",
+    title: "New InfiniBand Port GUID Discovery workflow",
   },
   {
     fileName: "infinibandcablevalidationworkflow-form.png",
@@ -408,7 +408,7 @@ const WORKFLOW_SCREENSHOTS: WorkflowScreenshot[] = [
       { field: "Device", value: "ufm-01" },
       { field: "Device IDs", value: "infiniband-switch1" },
     ],
-    title: "New InfiniBand Cable Validation Workflow",
+    title: "New InfiniBand Cable Validation workflow",
   },
   {
     fileName: "infinibandgetunhealthyportsworkflow-form.png",
@@ -418,13 +418,13 @@ const WORKFLOW_SCREENSHOTS: WorkflowScreenshot[] = [
       { field: "Site", value: PDX_SITE },
       { field: "Device", value: "ufm-01" },
     ],
-    title: "New InfiniBand Get Unhealthy Ports Workflow",
+    title: "New InfiniBand Get Unhealthy Ports workflow",
   },
   {
     fileName: "infinibandmlnxosupgradeworkflow-form.png",
     path: "/workflows/infinibandmlnxosupgradeworkflow/form",
     query: PDX_MLNX_QUERY,
-    title: "New InfiniBand MLNX-OS Upgrade Workflow",
+    title: "New InfiniBand MLNX-OS Upgrade workflow",
   },
   {
     fileName: "multideployworkflow-form.png",
@@ -435,30 +435,30 @@ const WORKFLOW_SCREENSHOTS: WorkflowScreenshot[] = [
       role: "TAN-HLEAF",
       status: "Provisioned",
     },
-    title: "New Multi-Configuration Deploy Workflow",
+    title: "New Multi-Configuration Deploy workflow",
   },
   {
     fileName: "portlldpinfoworkflow-form.png",
     path: "/workflows/portlldpinfoworkflow/form",
-    title: "New Port LLDP Info Workflow",
+    title: "New Port LLDP Info workflow",
   },
   {
     fileName: "reprovisionworkflow-form.png",
     path: "/workflows/reprovisionworkflow/form",
     query: AIR_DEVICE_QUERY,
-    title: "New Reprovision Workflow",
+    title: "New Reprovision workflow",
   },
   {
     fileName: "sitecablevalidationworkflow-form.png",
     path: "/workflows/sitecablevalidationworkflow/form",
     query: SITE_SCOPE_QUERY,
-    title: "New Site Cable Validation Workflow",
+    title: "New Site Cable Validation workflow",
   },
   {
     fileName: "sitebackupworkflow-form.png",
     path: "/workflows/sitebackupworkflow/form",
     query: SITE_SCOPE_QUERY,
-    title: "New Site Configuration Backup Workflow",
+    title: "New Site Configuration Backup workflow",
   },
   {
     fileName: "sitepasswordrotationworkflow-form.png",
@@ -470,13 +470,13 @@ const WORKFLOW_SCREENSHOTS: WorkflowScreenshot[] = [
       status: "Provisioned",
       tenant: "NGC",
     },
-    title: "New Site Password Rotation Workflow",
+    title: "New Site Password Rotation workflow",
   },
   {
     fileName: "switchosupgradeworkflow-form.png",
     path: "/workflows/switchosupgradeworkflow/form",
     query: AIR_DEVICE_QUERY,
-    title: "New Switch OS Upgrade Workflow",
+    title: "New Switch OS Upgrade workflow",
   },
   {
     fileName: "spxoverlaycreationworkflow-form.png",
@@ -489,7 +489,7 @@ const WORKFLOW_SCREENSHOTS: WorkflowScreenshot[] = [
       site: AIR_SITE,
       tenant: "TenantB",
     },
-    title: "New SpX Overlay Creation Workflow",
+    title: "New SpX Overlay Creation workflow",
   },
   {
     fileName: "spxoverlaydeletionworkflow-form.png",
@@ -499,7 +499,7 @@ const WORKFLOW_SCREENSHOTS: WorkflowScreenshot[] = [
       namespace: "spectrumx",
       site: AIR_SITE,
     },
-    title: "New SpX Overlay Deletion Workflow",
+    title: "New SpX Overlay Deletion workflow",
   },
   {
     fileName: "spxoverlaytenantchangeworkflow-form.png",
@@ -519,7 +519,7 @@ const WORKFLOW_SCREENSHOTS: WorkflowScreenshot[] = [
       { field: "Device", value: "tan-leaf-01" },
       { field: "Ports", value: "swp1, swp2" },
     ],
-    title: "New SpX Overlay Tenant Change Workflow",
+    title: "New SpX Overlay Tenant Change workflow",
   },
 ];
 
@@ -613,7 +613,7 @@ test.describe("workflow page docs screenshots", () => {
       await page.goto(`/workflows/${DEPLOY_PENDING_APPROVAL_WORKFLOW.id}`);
 
       await expect(
-        page.getByRole("heading", { name: "Workflow Details" })
+        page.getByRole("heading", { name: "Workflow details" })
       ).toBeVisible();
       await page
         .getByRole("button", {

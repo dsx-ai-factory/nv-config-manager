@@ -34,7 +34,7 @@ const ENDPOINT = "/v1/workflow/ngc/backup";
 runWorkflowFormTests({
   workflow: "BackupWorkflow",
   legacySlug: "backupworkflow",
-  formTitle: "New Configuration Backup Workflow",
+  formTitle: "New Configuration Backup workflow",
   endpoint: ENDPOINT,
   extraPayload: { trigger: "API" },
   forbiddenFilter: (devices) => devices.find((device) => device.id === FORBIDDEN_DEVICE_IDS.ARISTA)!,

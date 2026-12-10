@@ -35,7 +35,7 @@ export function WorkflowDetailFrame({ children }: { children: ReactNode }) {
   return (
     <PageContainer
       as="main"
-      className="min-h-64"
+      className="flex min-h-64 flex-col gap-8"
       style={{ height: `calc(100dvh - ${chromeHeight}px)` }}
     >
       {children}

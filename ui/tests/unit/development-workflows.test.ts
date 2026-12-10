@@ -11,6 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { mockApiURL } from "@/config/mockApiUrl";
 import { ALL_WORKFLOW_DATA } from "@/mocks/data/workflows";
 import { DEVELOPMENT_WORKFLOWS } from "@/mocks/data/workflows/developmentWorkflows";
+import { STATE_EXAMPLE_SUMMARIES } from "@/mocks/data/workflows/stateExamples";
 import { workflowFetchingHandlers } from "@/mocks/handlers/workflowHandlers";
 import type { WorkflowListResponse } from "@/types/data-table.types";
 
@@ -40,11 +41,11 @@ describe("development workflow table data", () => {
 
   it("covers varied workflows and coherent synthetic execution states", () => {
     const generated = DEVELOPMENT_WORKFLOWS.filter(({ id }) => id.startsWith("dev-table-workflow-"));
-    expect(generated).toHaveLength(161);
+    expect(generated).toHaveLength(200 - 39 - STATE_EXAMPLE_SUMMARIES.length);
     expect(new Set(generated.map(({ workflow_type }) => workflow_type)).size).toBeGreaterThan(20);
     expect(new Set(generated.map(({ search_attributes }) => search_attributes.Site[0])).size).toBeGreaterThan(1);
     expect(new Set(generated.map(({ started_by }) => started_by)).size).toBeGreaterThan(1);
-    expect(new Set(generated.map(({ search_attributes }) => search_attributes.DeviceID[0])).size).toBe(161);
+    expect(new Set(generated.map(({ search_attributes }) => search_attributes.DeviceID[0])).size).toBe(200 - 39 - STATE_EXAMPLE_SUMMARIES.length);
     expect(new Set(generated.map(({ status }) => status))).toEqual(new Set([
       "COMPLETED", "RUNNING", "FAILED", "TERMINATED", "NOT_STARTED",
     ]));

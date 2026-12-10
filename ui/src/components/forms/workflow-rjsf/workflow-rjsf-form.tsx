@@ -26,6 +26,7 @@
  * an RJSF change is never rolled back.
  */
 import * as React from "react";
+import Link from "next/link";
 import Form, { type IChangeEvent } from "@rjsf/core";
 import {
   getSubmitButtonOptions,
@@ -34,7 +35,9 @@ import {
 } from "@rjsf/utils";
 
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { PageContainer } from "@/components/layout/page-container";
+import { PageHeader } from "@/components/layout/page-header";
+import { Card, CardContent } from "@/components/ui/card";
 import { useToast } from "@/components/ui/use-toast";
 import { getErrorMessage, startWorkflow } from "@/lib/utils";
 import type {
@@ -66,6 +69,12 @@ export interface WorkflowRjsfFormProps {
   form: WorkflowFormResponse;
   /** Query parameters for prefill, e.g. `useSearchParams()`. Read once, on mount. */
   searchParams: SearchParamsLike | null;
+  /** Notices shown between the page title and the form, such as permission warnings. */
+  children?: React.ReactNode;
+  /** Disables every control and the submit button, for example when the user lacks permission. */
+  disabled?: boolean;
+  /** Id of the element that explains why the form is disabled. */
+  "aria-describedby"?: string;
 }
 
 const statusOf = (error: unknown): number | undefined => {
@@ -187,24 +196,45 @@ const RjsfForm = ({ entry, form, searchParams }: WorkflowRjsfFormProps) => {
       onError={() => setSubmitAttempted(true)}
       onSubmit={() => void submit()}
     >
-      <Button type="submit" disabled={submitting || state.pending.size > 0}>
-        {submitting ? "Submitting..." : submitText}
-      </Button>
+      <div className="flex justify-end gap-2 border-t border-base pt-4">
+        <Button asChild variant="outline">
+          <Link href="/workflows">Cancel</Link>
+        </Button>
+        <Button type="submit" disabled={submitting || state.pending.size > 0}>
+          {submitting ? "Submitting..." : submitText}
+        </Button>
+      </div>
     </Form>
   );
 };
 
-/** Card chrome shared with the launcher's other states. */
-export const WorkflowRjsfForm = (props: WorkflowRjsfFormProps) => (
-  <div className="flex items-center justify-center p-6">
-    <Card className="h-full w-full max-w-3xl border-2 shadow-md justify-center border-base">
-      <CardHeader>
-        <CardTitle>{`New ${props.entry.display_name} Workflow`}</CardTitle>
-      </CardHeader>
-      <CardContent>
-        {/* A different workflow starts from fresh state. */}
-        <RjsfForm key={props.entry.name} {...props} />
-      </CardContent>
-    </Card>
-  </div>
+/** Page frame shared with the launcher's other states: title, notices, then the form card. */
+export const WorkflowRjsfForm = ({
+  children,
+  disabled,
+  "aria-describedby": ariaDescribedBy,
+  ...props
+}: WorkflowRjsfFormProps) => (
+  <PageContainer as="main" className="flex flex-col gap-8">
+    <PageHeader
+      title={`New ${props.entry.display_name} workflow`}
+      description="Fill in the inputs, review, and start the run."
+    />
+    <div className="flex w-full max-w-5xl flex-col gap-6">
+      {children}
+      {/* A disabled fieldset disables every control and the submit button inside it. */}
+      <fieldset
+        disabled={disabled}
+        aria-describedby={ariaDescribedBy}
+        className="min-w-0"
+      >
+        <Card className="w-full border-base">
+          <CardContent className="pt-density-xl">
+            {/* A different workflow starts from fresh state. */}
+            <RjsfForm key={props.entry.name} {...props} />
+          </CardContent>
+        </Card>
+      </fieldset>
+    </div>
+  </PageContainer>
 );

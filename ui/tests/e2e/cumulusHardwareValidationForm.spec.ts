@@ -51,7 +51,7 @@ import {
 } from "./shared/workflowFormTests";
 
 const PATH = formPath("ValidateHardwareWorkflow");
-const TITLE = "New Cumulus Hardware Validation Workflow";
+const TITLE = "New Cumulus Hardware Validation workflow";
 const ENDPOINT = "/v1/workflow/ngc/cumulus_hardware_validation";
 const DEFAULT_STATUSES = `${STATUS_LIST.active}, ${STATUS_LIST.provisioned}`;
 

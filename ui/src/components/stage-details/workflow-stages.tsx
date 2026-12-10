@@ -18,6 +18,7 @@
 
 import { useEffect, useState, useMemo } from "react";
 import { StagesList } from "@/components/stage-details";
+import { PageHeader } from "@/components/layout/page-header";
 import { Badge } from "@/components/ui/badge";
 import {
   Accordion,
@@ -333,7 +334,7 @@ export const WorkflowClientComponent: React.FC<
       return (
         <div className="flex flex-wrap gap-density-xl">
           <Button
-            className="w-32"
+            className="w-32 text-white"
             variant="approval"
             disabled={isLoading || isReviewed}
             onClick={() => handleApprove()}
@@ -369,7 +370,14 @@ export const WorkflowClientComponent: React.FC<
 
   return (
     <WorkflowDetailFrame>
-      <ResizablePanelGroup className="h-full" orientation="horizontal">
+      <PageHeader
+        title="Workflow details"
+        descriptionAs="div"
+        description={workflow.workflow_type ? (
+          <h2 className="text-body-regular-md [overflow-wrap:anywhere]">{workflow.workflow_type}</h2>
+        ) : undefined}
+      />
+      <ResizablePanelGroup className="min-h-0 flex-1" orientation="horizontal">
         <ResizablePanel
           value="stages"
           aria-label="Workflow stages"
@@ -377,17 +385,9 @@ export const WorkflowClientComponent: React.FC<
           minSize="200px"
         >
           <div className="mb-density-lg flex min-w-0 shrink-0 flex-col items-start px-density-xs sm:px-density-xl">
-            <h1 className="max-w-full text-title-xs leading-8 [overflow-wrap:anywhere] sm:text-title-sm sm:leading-8 lg:text-title-md lg:leading-8">
-              Workflow Details
-            </h1>
-            {workflow.workflow_type && (
-              <h2 className="max-w-full text-body-regular-sm leading-7 text-secondary [overflow-wrap:anywhere] sm:text-body-regular-xl sm:leading-7">
-                {workflow.workflow_type}
-              </h2>
-            )}
             <Badge
               className={cn(
-                "mt-density-lg max-w-full whitespace-normal [overflow-wrap:anywhere]",
+                "max-w-full whitespace-normal [overflow-wrap:anywhere]",
                 handleBadgeClassName(workflowStatusBadgeState)
               )}
             >

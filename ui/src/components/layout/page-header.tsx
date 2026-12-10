@@ -27,6 +27,7 @@ type PageHeaderProps = Omit<HTMLAttributes<HTMLDivElement>, "title" | "children"
   description?: ReactNode;
   actions?: ReactNode;
   headingAs?: "h1" | "h3";
+  descriptionAs?: "p" | "div";
   headingClassName?: string;
   descriptionClassName?: string;
 };
@@ -36,6 +37,7 @@ export function PageHeader({
   description,
   actions,
   headingAs: Heading = "h1",
+  descriptionAs: Description = "p",
   headingClassName,
   descriptionClassName,
   ...props
@@ -45,12 +47,16 @@ export function PageHeader({
       {...props}
       kind="flat"
       slotHeading={
-        <Heading className={cn("text-title-2xl leading-10 tracking-[-0.025em]", headingClassName)}>{title}</Heading>
+        <Heading className={cn("min-w-0 text-title-2xl leading-10 tracking-[-0.025em] [overflow-wrap:anywhere]", headingClassName)}>{title}</Heading>
       }
       slotDescription={description ? (
-        <p className={cn("text-body-regular-md text-secondary", descriptionClassName)}>
+        <Description className={cn(
+          "min-w-0 text-body-regular-md text-secondary [overflow-wrap:anywhere]",
+          Description === "p" && "max-w-[65ch]",
+          descriptionClassName,
+        )}>
           {description}
-        </p>
+        </Description>
       ) : undefined}
       slotActions={actions}
     />

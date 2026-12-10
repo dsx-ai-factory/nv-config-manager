@@ -4,6 +4,7 @@
  */
 
 import { ALL_WORKFLOW_DATA } from "./index";
+import { STATE_EXAMPLE_SUMMARIES } from "./stateExamples";
 import { WORKFLOW_DETAIL_EXAMPLES } from "./workflowDetails";
 
 type WorkflowSummary = (typeof ALL_WORKFLOW_DATA.workflows)[number];
@@ -33,7 +34,9 @@ const additionalWorkflows = Array.from(
   {
     length: Math.max(
       0,
-      developmentWorkflowCount - ALL_WORKFLOW_DATA.workflows.length,
+      developmentWorkflowCount -
+        ALL_WORKFLOW_DATA.workflows.length -
+        STATE_EXAMPLE_SUMMARIES.length,
     ),
   },
   (_, index): WorkflowSummary => {
@@ -91,4 +94,6 @@ const additionalWorkflows = Array.from(
 export const DEVELOPMENT_WORKFLOWS: WorkflowSummary[] = [
   ...ALL_WORKFLOW_DATA.workflows,
   ...additionalWorkflows,
+  // Named workflows covering every approval and execution state.
+  ...STATE_EXAMPLE_SUMMARIES,
 ];

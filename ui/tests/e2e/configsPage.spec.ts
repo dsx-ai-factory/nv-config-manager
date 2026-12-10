@@ -17,14 +17,14 @@
 import { expect } from "@playwright/test";
 import { test, TEST_TIMEOUT } from "./shared/utils";
 
-test.describe("Device Configurations Page", () => {
+test.describe("Device configurations Page", () => {
   test.beforeEach(async ({ page }) => {
     await page.goto("/configs");
   });
 
   test("renders the configs page with correct title", async ({ page }) => {
     await expect(
-      page.getByRole("heading", { name: "Device Configurations", level: 1 })
+      page.getByRole("heading", { name: "Device configurations", level: 1 })
     ).toBeVisible({ timeout: TEST_TIMEOUT });
 
     await expect(

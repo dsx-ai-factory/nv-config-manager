@@ -40,7 +40,7 @@ import {
 } from "./shared/workflowFormTests";
 
 const PATH = formPath("IBPortGuidDiscoveryWorkflow");
-const TITLE = "New InfiniBand Port GUID Discovery Workflow";
+const TITLE = "New InfiniBand Port GUID Discovery workflow";
 const ENDPOINT = "/v1/workflow/ngc/ib_port_guid_discovery";
 const SELECT_UFM = "Select a UFM Device...";
 const SELECT_SWITCHES = "Select Switch Devices...";

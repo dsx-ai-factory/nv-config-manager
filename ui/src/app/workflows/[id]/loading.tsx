@@ -39,6 +39,7 @@ import {
   ResizablePanelGroup,
 } from "@/components/ui/resizable";
 import { Skeleton } from "@/components/ui/skeleton";
+import { PageHeader } from "@/components/layout/page-header";
 import {
   WorkflowDetailFrame,
   workflowStagesDefaultSize,
@@ -65,8 +66,9 @@ const SkeletonDataTable = () => {
 const WorkflowLoadingPage = () => {
   return (
     <WorkflowDetailFrame>
+      <PageHeader title="Workflow details" description={<Skeleton className="h-5 w-48 max-w-full" />} descriptionAs="div" />
       {/* The route fallback and page loading tree must share panel identities during hydration. */}
-      <ResizablePanelGroup id="workflow-loading-panels" className="h-full" orientation="horizontal">
+      <ResizablePanelGroup id="workflow-loading-panels" className="min-h-0 flex-1" orientation="horizontal">
         <ResizablePanel id="workflow-loading-stages" value="stages" aria-label="Workflow stages" defaultSize={workflowStagesDefaultSize} minSize="200px">
           <h2 className="mb-2 px-density-xs text-body-bold-lg sm:px-density-xl">Stages</h2>
           <SkeletonDataTable />

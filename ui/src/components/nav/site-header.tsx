@@ -18,7 +18,7 @@
 import Link from "next/link";
 
 import { siteConfig } from "@/config/site";
-import { fluidPageGutters } from "@/components/layout/page-container";
+import { pageFrameClassName } from "@/components/layout/page-container";
 import { MainNav } from "@/components/nav";
 import { ThemeToggle } from "@/components/theme";
 import { Fragment, useId, useMemo, useState } from "react";
@@ -236,7 +236,8 @@ export function SiteHeader() {
     <header className="bg-surface-navigation sticky top-0 z-40 w-full border-b border-base">
       <div className={cn(
         "grid min-h-16 w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 py-2 lg:flex lg:h-16 lg:justify-between lg:gap-0 lg:py-0",
-        fluidPageGutters,
+        pageFrameClassName,
+        "max-w-none",
       )}>
         <MainNav items={siteConfig.mainNav} />
         <div className="col-start-2 row-start-1 flex shrink-0 items-center justify-end">

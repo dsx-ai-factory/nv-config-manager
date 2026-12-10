@@ -24,17 +24,12 @@ import {
 } from "@/components/ui/table";
 import { Skeleton } from "@/components/ui/skeleton";
 import { PageContainer } from "@/components/layout/page-container";
+import { PageHeader } from "@/components/layout/page-header";
 
 const WorkflowsListSkeleton = () => {
   return (
-    <PageContainer>
-      <div className="mb-8 flex flex-row items-center justify-between">
-        <div className="flex flex-col gap-density-xl">
-          <Skeleton className="h-8 w-36" />
-          <Skeleton className="h-5 w-48" />
-        </div>
-        <Skeleton className="h-10 w-32" />
-      </div>
+    <PageContainer as="main" aria-busy="true" aria-label="Loading workflows">
+      <PageHeader title="Workflows" className="mb-8" />
       <div className="mb-4 mt-2 rounded-md border border-base bg-surface-raised p-2 shadow-sm">
         <div className="flex flex-wrap items-center justify-end gap-1.5">
           <Skeleton className="h-9 w-36" />

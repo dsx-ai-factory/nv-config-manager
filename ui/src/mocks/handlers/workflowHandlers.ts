@@ -19,6 +19,7 @@ import { sanitizeUrl } from "@/lib/utils";
 import { mockApiURL as apiURL } from "@/config/mockApiUrl";
 import { FORBIDDEN_WORKFLOW_ID } from "@/mocks/data/formData";
 import { DEVELOPMENT_WORKFLOWS } from "@/mocks/data/workflows/developmentWorkflows";
+import { findStateExampleDetail } from "@/mocks/data/workflows/stateExamples";
 import { findWorkflowDetail } from "@/mocks/data/workflows/workflowDetails";
 import { createGenericWorkflow } from "@/mocks/data/workflows/genericWorkflow";
 import { getWorkflowFormFixture } from "@/mocks/data/workflowForms";
@@ -387,7 +388,9 @@ export const workflowFetchingHandlers = [
 
     await delay(2500);
 
-    const detail = findWorkflowDetail(String(id), DEVELOPMENT_WORKFLOWS);
+    const detail =
+      findStateExampleDetail(String(id)) ??
+      findWorkflowDetail(String(id), DEVELOPMENT_WORKFLOWS);
     if (detail) {
       return HttpResponse.json(detail);
     }

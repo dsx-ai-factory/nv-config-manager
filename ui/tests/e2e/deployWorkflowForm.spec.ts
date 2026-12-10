@@ -34,7 +34,7 @@ import { mockServerCatalogAndUser } from "./shared/apiMocks";
 import { test, TEST_TIMEOUT, WORKFLOW_DETAILS_TIMEOUT } from "./shared/utils";
 
 const FORM_PATH = "/workflows/new/deploy";
-const FORM_TITLE = "New Configuration Deploy Workflow";
+const FORM_TITLE = "New Configuration Deploy workflow";
 const ENDPOINT = "/v1/workflow/ngc/deploy";
 
 const escapeRegExp = (text: string) =>
@@ -137,7 +137,7 @@ test.describe(`${FORM_TITLE} Form`, () => {
 
     await page.waitForURL("**/workflows/**");
     await expect(
-      page.getByRole("heading", { name: "Workflow Details" })
+      page.getByRole("heading", { name: "Workflow details" })
     ).toBeVisible({ timeout: WORKFLOW_DETAILS_TIMEOUT });
   });
 
@@ -236,7 +236,7 @@ test.describe(`${FORM_TITLE} Form`, () => {
 
     await page.waitForURL("**/workflows/**");
     await expect(
-      page.getByRole("heading", { name: "Workflow Details" })
+      page.getByRole("heading", { name: "Workflow details" })
     ).toBeVisible({ timeout: WORKFLOW_DETAILS_TIMEOUT });
   });
 
@@ -366,7 +366,7 @@ test.describe("Deploy Config Form - Additional Tests", () => {
     });
 
     await expect(
-      page.getByRole("heading", { name: "Workflow Details" })
+      page.getByRole("heading", { name: "Workflow details" })
     ).toBeVisible({ timeout: WORKFLOW_DETAILS_TIMEOUT });
   });
 
@@ -414,7 +414,7 @@ test.describe("Deploy Config Form - Additional Tests", () => {
     });
 
     await expect(
-      page.getByRole("heading", { name: "Workflow Details" })
+      page.getByRole("heading", { name: "Workflow details" })
     ).toBeVisible({ timeout: WORKFLOW_DETAILS_TIMEOUT });
   });
 
@@ -447,7 +447,7 @@ test.describe("Deploy Config Form - Additional Tests", () => {
     });
 
     await expect(
-      page.getByRole("heading", { name: "Workflow Details" })
+      page.getByRole("heading", { name: "Workflow details" })
     ).toBeVisible({ timeout: WORKFLOW_DETAILS_TIMEOUT });
   });
 });

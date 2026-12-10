@@ -44,7 +44,7 @@ import {
 } from "./shared/workflowFormTests";
 
 const PATH = formPath("SpXOverlayCreationWorkflow");
-const TITLE = "New SpX Overlay Creation Workflow";
+const TITLE = "New SpX Overlay Creation workflow";
 const ENDPOINT = "/v1/workflow/ngc/spx_overlay_creation";
 const SELECT_TENANT = "Select a Tenant...";
 const rdMin = (page: Page) => page.getByRole("spinbutton", { name: "RD Min" });
@@ -69,7 +69,7 @@ test.beforeEach(async ({ page }) => {
   await mockTypedLocationsEndpoint(page);
 });
 
-test.describe("New SpX Overlay Creation Workflow", () => {
+test.describe("New SpX Overlay Creation workflow", () => {
   test.beforeEach(async ({ page }) => {
     await page.goto(PATH);
     await expect(page.getByRole("heading", { name: TITLE })).toBeVisible({

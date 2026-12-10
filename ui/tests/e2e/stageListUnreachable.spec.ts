@@ -206,7 +206,7 @@ test.describe("Stage List - UNREACHABLE State Filtering", () => {
 
     // Wait for the page to load
     await expect(
-      page.getByRole("heading", { name: "Workflow Details" })
+      page.getByRole("heading", { name: "Workflow details" })
     ).toBeVisible();
 
     // Check that visible stages are displayed
@@ -264,7 +264,7 @@ test.describe("Stage List - UNREACHABLE State Filtering", () => {
 
     // Wait for the page to load
     await expect(
-      page.getByRole("heading", { name: "Workflow Details" })
+      page.getByRole("heading", { name: "Workflow details" })
     ).toBeVisible();
 
     // Check that "No Stages" message is displayed in the left panel
@@ -292,7 +292,7 @@ test.describe("Stage List - UNREACHABLE State Filtering", () => {
 
     // Wait for the page to load
     await expect(
-      page.getByRole("heading", { name: "Workflow Details" })
+      page.getByRole("heading", { name: "Workflow details" })
     ).toBeVisible();
 
     // Wait for initial selection to be applied (should be IN_PROGRESS stage based on getInitialStage priority)
@@ -351,7 +351,7 @@ test.describe("Stage List - UNREACHABLE State Filtering", () => {
 
     // Wait for the page to load
     await expect(
-      page.getByRole("heading", { name: "Workflow Details" })
+      page.getByRole("heading", { name: "Workflow details" })
     ).toBeVisible();
 
     // Count the number of stage rows (should be 3, not 5)
@@ -376,7 +376,7 @@ test.describe("Stage List - UNREACHABLE State Filtering", () => {
 
     // Wait for the page to load
     await expect(
-      page.getByRole("heading", { name: "Workflow Details" })
+      page.getByRole("heading", { name: "Workflow details" })
     ).toBeVisible();
 
     const rightPanel = page.getByRole("group", { name: "Stage details", exact: true });

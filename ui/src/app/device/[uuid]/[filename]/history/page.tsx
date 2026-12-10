@@ -23,6 +23,8 @@ import { useRuntimeConfig } from "@/config/runtime";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { PageContainer } from "@/components/layout/page-container";
+import { PageHeader } from "@/components/layout/page-header";
 import {
   Tooltip,
   TooltipContent,
@@ -30,7 +32,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent, TabsList, TabsTrigger, segmentedTabsListClassName, segmentedTabTriggerClassName } from "@/components/ui/tabs";
 import { formatDate, formatRelativeTime } from "@/lib/utils";
 import { ArrowLeft, GitCompare, Info } from "lucide-react";
 import Link from "next/link";
@@ -64,7 +66,7 @@ function DiffViewer({
   }
 
   return (
-    <div className={`max-w-full overflow-x-auto rounded-md border border-base bg-surface-sunken text-mono-sm ${currentTheme === "dark" ? "diff-dark" : "diff-light"}`}>
+    <div className={`min-w-0 max-w-full overflow-x-auto rounded-md border border-base bg-surface-sunken text-mono-sm ${currentTheme === "dark" ? "diff-dark" : "diff-light"}`}>
       {files.map((file) => (
         <div key={`${file.oldPath ?? ""}-${file.newPath ?? ""}-${file.type}`}>
           <Diff
@@ -109,23 +111,25 @@ export default function ConfigHistoryPage({
   // Keep one loading view until data exists so focused tabs are not remounted.
   if (!error && !configError && (isLoading || !versions)) {
     return (
-      <div className="container py-6">
+      <PageContainer as="main" className="flex flex-col gap-8">
+        <PageHeader title={`Version history: ${decodedFilename}`} headingClassName="[overflow-wrap:anywhere]" />
         <div className="flex items-center justify-center">
           <p>Loading version history...</p>
         </div>
-      </div>
+      </PageContainer>
     );
   }
 
   if (error || configError) {
     return (
-      <div className="container py-6">
+      <PageContainer as="main" className="flex flex-col gap-8">
+        <PageHeader title={`Version history: ${decodedFilename}`} headingClassName="[overflow-wrap:anywhere]" />
         <Card className="border-feedback-danger">
           <CardHeader>
             <CardTitle className="text-feedback-danger">Error Loading History</CardTitle>
           </CardHeader>
         </Card>
-      </div>
+      </PageContainer>
     );
   }
 
@@ -162,10 +166,10 @@ export default function ConfigHistoryPage({
   const device = versions?.device;
 
   return (
-    <div className="container py-6">
-      <div className="flex flex-col gap-6">
-        <div>
-          <div className="flex items-center gap-4 mb-2">
+    <PageContainer as="main">
+      <div className="flex min-w-0 flex-col gap-8">
+        <div className="min-w-0">
+          <div className="mb-2 flex items-center gap-4">
             <Button variant="ghost" size="sm" asChild>
               <Link
                 href={`/device/${uuid}/${filename}?file_type=${fileType}`}
@@ -176,21 +180,20 @@ export default function ConfigHistoryPage({
               </Link>
             </Button>
           </div>
-          <h1 className="text-display-lg">
-            Version History: {decodedFilename}
-          </h1>
-          {device && (
-            <p className="text-secondary mt-2">
-              {device.name} - {device.site}
-            </p>
-          )}
+          <PageHeader
+            title={`Version history: ${decodedFilename}`}
+            className="min-w-0"
+            headingClassName="[overflow-wrap:anywhere]"
+            description={device ? `${device.name} - ${device.site}` : undefined}
+            descriptionClassName="[overflow-wrap:anywhere]"
+          />
         </div>
 
         <TooltipProvider>
           <Tooltip>
             <TooltipTrigger asChild>
-              <span className="inline-flex w-fit cursor-help items-center gap-1.5 text-body-regular-md text-secondary">
-                <Info className="h-4 w-4" />
+              <span className="inline-flex w-fit max-w-full cursor-help items-center gap-1.5 text-body-regular-md text-secondary">
+                <Info className="h-4 w-4 shrink-0" />
                 Stored versions, not a live device diff
               </span>
             </TooltipTrigger>
@@ -202,16 +205,16 @@ export default function ConfigHistoryPage({
           </Tooltip>
         </TooltipProvider>
 
-        <Tabs defaultValue="history" className="w-full">
-          <TabsList>
-            <TabsTrigger value="history">Version History</TabsTrigger>
-            <TabsTrigger value="diff" disabled={!diffData}>
+        <Tabs defaultValue="history" className="min-w-0 w-full">
+          <TabsList className={`grid w-full max-w-md grid-cols-2 ${segmentedTabsListClassName}`}>
+            <TabsTrigger value="history" className={segmentedTabTriggerClassName}>Version History</TabsTrigger>
+            <TabsTrigger value="diff" disabled={!diffData} className={segmentedTabTriggerClassName}>
               {diffData ? `Compare v${fromVersion} → v${toVersion}` : "Select 2 Versions to Compare"}
             </TabsTrigger>
           </TabsList>
 
-          <TabsContent value="history" className="mt-4">
-            <Card>
+          <TabsContent value="history" className="mt-4 min-w-0">
+            <Card className="min-w-0">
               <CardHeader>
                 <CardTitle>All Versions</CardTitle>
                 {selectedVersions[0] !== null && selectedVersions[1] === null && (
@@ -228,7 +231,7 @@ export default function ConfigHistoryPage({
                   </p>
                 )}
               </CardHeader>
-              <CardContent>
+              <CardContent className="min-w-0">
                 {versions && versions.versions.length > 0 ? (
                   <Table>
                     <TableHeader>
@@ -304,15 +307,15 @@ export default function ConfigHistoryPage({
             </Card>
           </TabsContent>
 
-          <TabsContent value="diff" className="mt-4">
+          <TabsContent value="diff" className="mt-4 min-w-0">
             {diffData && (
-              <div className="flex flex-col gap-density-xl">
-                <Card>
+              <div className="flex min-w-0 flex-col gap-density-xl">
+                <Card className="min-w-0">
                   <CardHeader>
                     <CardTitle>Diff Statistics</CardTitle>
                   </CardHeader>
                   <CardContent>
-                    <div className="grid grid-cols-4 gap-4 text-center">
+                    <div className="grid grid-cols-2 gap-4 text-center sm:grid-cols-4">
                       <div>
                         <div className="text-body-bold-2xl">{diffData.diff_stats.from_lines}</div>
                         <div className="text-body-regular-md text-secondary">Old Lines</div>
@@ -337,11 +340,11 @@ export default function ConfigHistoryPage({
                   </CardContent>
                 </Card>
 
-                <Card>
+                <Card className="min-w-0">
                   <CardHeader>
                     <CardTitle>Side-by-Side Comparison</CardTitle>
                   </CardHeader>
-                  <CardContent>
+                  <CardContent className="min-w-0">
                     <DiffViewer 
                       diffText={diffData.diff} 
                     />
@@ -352,6 +355,6 @@ export default function ConfigHistoryPage({
           </TabsContent>
         </Tabs>
       </div>
-    </div>
+    </PageContainer>
   );
 }

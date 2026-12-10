@@ -38,7 +38,7 @@ const WorkflowTable: React.FC<WorkflowTableProps> = ({
   );
 
   return (
-    <PageContainer key={title}>
+    <PageContainer key={title} as="main">
       <PageHeader title={title} className="mb-8" headingClassName="mr-4" />
       <DataTable columns={workflowColumns} />
     </PageContainer>

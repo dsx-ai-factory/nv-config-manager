@@ -103,26 +103,24 @@ const WorkflowPermissionWarning = ({
 }) => {
   if (!isUnavailable) return null;
   return (
-    <div className="flex justify-center px-6 pt-6">
-      <Alert className="w-full max-w-3xl" variant="destructive">
-        <AlertTitle>Permissions could not be verified</AlertTitle>
-        <AlertDescription>
-          <p>
-            The workflow form remains available. The server will verify your
-            permission when you submit it.
-          </p>
-          <Button
-            className="mt-3"
-            disabled={isRetrying}
-            onClick={onRetry}
-            type="button"
-            variant="outline"
-          >
-            {isRetrying ? "Retrying..." : "Retry permission check"}
-          </Button>
-        </AlertDescription>
-      </Alert>
-    </div>
+    <Alert variant="destructive">
+      <AlertTitle>Permissions could not be verified</AlertTitle>
+      <AlertDescription>
+        <p>
+          The workflow form remains available. The server will verify your
+          permission when you submit it.
+        </p>
+        <Button
+          className="mt-3"
+          disabled={isRetrying}
+          onClick={onRetry}
+          type="button"
+          variant="outline"
+        >
+          {isRetrying ? "Retrying..." : "Retry permission check"}
+        </Button>
+      </AlertDescription>
+    </Alert>
   );
 };
 
@@ -164,7 +162,7 @@ export default function NewWorkflowPage({ params }: NewWorkflowPageProps) {
   if (result.kind !== "ok") {
     return (
       <FormUnavailable
-        title={`New ${entry.display_name} Workflow`}
+        title={`New ${entry.display_name} workflow`}
         error={result}
         onRetry={() => void reload()}
       />
@@ -179,34 +177,26 @@ export default function NewWorkflowPage({ params }: NewWorkflowPageProps) {
     ? { allowed: true as const }
     : getWorkflowExecutePermission(entry, userRoles, isUnauthorized);
   return (
-    <>
+    <WorkflowRjsfForm
+      entry={entry}
+      form={result.form}
+      searchParams={searchParams}
+      disabled={!permission.allowed}
+      aria-describedby={permission.allowed ? undefined : reasonId}
+    >
       <WorkflowPermissionWarning
         isUnavailable={whoamiUnavailable}
         isRetrying={whoamiRetrying}
         onRetry={reloadWhoami}
       />
       {permission.allowed ? null : (
-        <div className="flex justify-center px-6 pt-6">
-          <Alert className="w-full max-w-3xl">
-            <AlertTitle>You cannot start this workflow</AlertTitle>
-            <AlertDescription id={reasonId}>
-              {permission.reason}
-            </AlertDescription>
-          </Alert>
-        </div>
+        <Alert>
+          <AlertTitle>You cannot start this workflow</AlertTitle>
+          <AlertDescription id={reasonId}>
+            {permission.reason}
+          </AlertDescription>
+        </Alert>
       )}
-      {/* A disabled fieldset disables every control and the submit button inside it. */}
-      <fieldset
-        disabled={!permission.allowed}
-        aria-describedby={permission.allowed ? undefined : reasonId}
-        className="min-w-0"
-      >
-        <WorkflowRjsfForm
-          entry={entry}
-          form={result.form}
-          searchParams={searchParams}
-        />
-      </fieldset>
-    </>
+    </WorkflowRjsfForm>
   );
 }

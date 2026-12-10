@@ -46,7 +46,7 @@ import {
 } from "./shared/workflowFormTests";
 
 const PATH = formPath("InfinibandCableValidationWorkflow");
-const TITLE = "New InfiniBand Cable Validation Workflow";
+const TITLE = "New InfiniBand Cable Validation workflow";
 const ENDPOINT = "/v1/workflow/ngc/infiniband_cable_validation";
 const SELECT_SWITCHES = "Select Device IDs...";
 const SITE = SITES_LIST.pdx01;
