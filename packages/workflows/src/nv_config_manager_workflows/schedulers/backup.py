@@ -199,7 +199,25 @@ class BackupScheduler:
             if schedule.id in self._legacy_managed_ids:
                 managed_ids.add(schedule.id)
                 continue
-            description = await temporal_client.get_schedule_handle(schedule.id).describe()
+            try:
+                description = await temporal_client.get_schedule_handle(schedule.id).describe()
+            except RPCError as error:
+                if error.status is RPCStatusCode.NOT_FOUND:
+                    self.logger.info(
+                        "Backup schedule %s disappeared during ownership inventory.",
+                        schedule.id,
+                    )
+                    continue
+                if error.status in _TRANSIENT_RPC_STATUSES:
+                    self.logger.warning(
+                        "Temporal error describing backup schedule %s during ownership "
+                        "inventory; leaving it unchanged this cycle: %s",
+                        schedule.id,
+                        error,
+                    )
+                    occupied_ids.add(schedule.id)
+                    continue
+                raise
             ownership = await self._description_ownership(description, temporal_client)
             if ownership is _Ownership.MANAGED_LEGACY:
                 managed_ids.add(schedule.id)
@@ -439,7 +457,13 @@ class BackupScheduler:
         self.logger.info("Removing backup schedule for %s", device_uuid)
         schedule_id = f"{BACKUP_SCHEDULE_PREFIX}{device_uuid}"
         handle = temporal_client.get_schedule_handle(schedule_id)
-        description = await handle.describe()
+        try:
+            description = await handle.describe()
+        except RPCError as error:
+            if error.status is RPCStatusCode.NOT_FOUND:
+                self.logger.info("Backup schedule %s was already deleted.", schedule_id)
+                return
+            raise
         ownership = await self._description_ownership(description, temporal_client)
         if ownership is _Ownership.OCCUPIED:
             self.logger.warning(

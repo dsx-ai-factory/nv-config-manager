@@ -851,6 +851,53 @@ async def test_schedule_inventory_uses_markers_and_strict_legacy_adoption(
 
 
 @pytest.mark.asyncio
+async def test_schedule_inventory_treats_not_found_as_absent(
+    caplog: pytest.LogCaptureFixture,
+    configured_runtimes: None,
+    client: Mock,
+) -> None:
+    schedule_id = "backup-deleted-user-schedule"
+    client.list_schedules = AsyncMock(
+        return_value=async_schedule_entries(schedule_listing_entry(schedule_id, {}))
+    )
+    fake = FakeSchedules(client, {schedule_id: legacy_schedule()}, memos={})
+    fake.errors[schedule_id] = RPCStatusCode.NOT_FOUND
+
+    with caplog.at_level(logging.INFO, logger=backup_module.__name__):
+        inventory = await BackupScheduler().schedule_inventory(client)
+
+    assert inventory == ScheduleInventory(managed_ids=set(), occupied_ids=set())
+    assert fake.described == [schedule_id]
+    assert [record.getMessage() for record in caplog.records] == [
+        f"Backup schedule {schedule_id} disappeared during ownership inventory."
+    ]
+
+
+@pytest.mark.asyncio
+async def test_schedule_inventory_skips_transient_describe_errors_safely(
+    caplog: pytest.LogCaptureFixture,
+    configured_runtimes: None,
+    client: Mock,
+) -> None:
+    schedule_id = "backup-temporarily-unavailable"
+    client.list_schedules = AsyncMock(
+        return_value=async_schedule_entries(schedule_listing_entry(schedule_id, {}))
+    )
+    fake = FakeSchedules(client, {schedule_id: legacy_schedule()}, memos={})
+    fake.errors[schedule_id] = RPCStatusCode.UNAVAILABLE
+
+    with caplog.at_level(logging.WARNING, logger=backup_module.__name__):
+        inventory = await BackupScheduler().schedule_inventory(client)
+
+    assert inventory == ScheduleInventory(managed_ids=set(), occupied_ids={schedule_id})
+    assert fake.described == [schedule_id]
+    assert [record.getMessage() for record in caplog.records] == [
+        f"Temporal error describing backup schedule {schedule_id} during ownership "
+        "inventory; leaving it unchanged this cycle: rpc failed"
+    ]
+
+
+@pytest.mark.asyncio
 async def test_desired_occupied_schedule_is_not_described_or_created(
     caplog: pytest.LogCaptureFixture,
     scheduler_runtime: SchedulerMocks,
@@ -938,6 +985,27 @@ async def test_delete_reverifies_ownership_from_the_latest_description(
 
     assert fake.described == ["backup-device-1"]
     assert fake.deleted == []
+
+
+@pytest.mark.asyncio
+async def test_unschedule_treats_not_found_ownership_description_as_already_deleted(
+    caplog: pytest.LogCaptureFixture,
+    configured_runtimes: None,
+    client: Mock,
+) -> None:
+    schedule_id = "backup-device-1"
+    fake = FakeSchedules(client, {schedule_id: legacy_schedule()})
+    fake.errors[schedule_id] = RPCStatusCode.NOT_FOUND
+
+    with caplog.at_level(logging.INFO, logger=backup_module.__name__):
+        await BackupScheduler().unschedule_device("device-1", client)
+
+    assert fake.described == [schedule_id]
+    assert fake.deleted == []
+    assert [record.getMessage() for record in caplog.records] == [
+        "Removing backup schedule for device-1",
+        f"Backup schedule {schedule_id} was already deleted.",
+    ]
 
 
 @pytest.mark.asyncio
