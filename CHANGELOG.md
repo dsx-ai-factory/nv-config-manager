@@ -66,6 +66,18 @@ The promotion workflow extracts GitHub release notes from that commit.
   and keeps explicitly templated ports outside address brackets. ZTP device
   request metrics now increment their counter for each eligible request.
 
+- Local Kind profiles now require host IPv6 support and dual-stack pod networking.
+  Existing IPv4-only local clusters must be recreated with `make kind-down`
+  followed by the target that created them: `make kind-up`, `make kind-up-sec`,
+  or `make kind-up-sec-kgateway`; deleting the cluster removes its local data.
+  Pass the original `KIND_CLUSTER_NAME` and profile overrides to both commands
+  when using a custom cluster, so the same cluster is deleted and recreated.
+  For a custom `KIND_CONFIG`, set `networking.ipFamily: dual` in that file
+  before recreating the cluster and pass its path to the creation target.
+  Update explicit `podSubnet` and `serviceSubnet` values to include both IP
+  families, or remove those overrides to use Kind's dual-stack defaults.
+  The guard requires both IPv4 and IPv6 pod CIDRs on every node.
+
 - Air lab setup preserves device/relay source IPs by removing the legacy
   destination masquerade rule and admitting only OOB device ports to the Kind
   load-balancer pool through Docker bridge isolation.
