@@ -176,7 +176,7 @@ stored SSA CI variables. Configure the Vault variables as protected, and grant
 the JWT role only `read` on `<mount>/issue/creds`, bound to the mirror project
 and protected refs. Remove the old SSA variables after a Vault-backed scan succeeds.
 
-## Non-Production Promote Pipeline (test / test01 / kiwi-qa)
+## Non-Production Promote Pipeline
 
 The GitOps promote flow (`pr-build.yml` + `promote-test-envs.yml`) builds a PR
 once into immutable artifacts (a versioned OCI Helm chart plus images referenced
@@ -250,7 +250,12 @@ Runbooks:
 - **Deploy a PR**: a vetted `pull-request/<n>` mirror sync automatically starts
   the no-secrets build and a protected `main` request pipeline named for the
   PR. Select **promote-to-test**, **promote-to-test01**, or
-  **promote-to-kiwi-qa**; there is no separate
+  **promote-to-demo01** (shown only when `NVCM_DEMO_PROMOTION_READY=true`).
+  PR builds cannot target `kiwi-qa`, which stays locked to main and RC builds
+  during QA cycles. A request pipeline runs the configuration of the commit it
+  was created on, so request pipelines from before that change keep a working
+  **promote-to-kiwi-qa** button; cancel them to close the gap sooner than
+  their artifacts expire (3 days). There is no separate
   **Run pipeline** step and no variables to enter. The runnerless button creates
   a same-project child pipeline, which waits for the build if necessary. The
   request validator does not occupy a runner while the PR build runs, and the
@@ -343,7 +348,9 @@ Every target needs a protected environment with the existing operator ACL,
 a protected `NVCM_TEST_ENV_TARGETS` record, and a seeded env branch in the values
 repository. Demo uses target `demo01`; adopt its ApplicationSet into the state
 flow and configure its demo-scoped ArgoCD connection before setting the protected
-`NVCM_DEMO_PROMOTION_READY=true` variable to expose its button. Main promotions preserve overrides and use the
+`NVCM_DEMO_PROMOTION_READY=true` variable to expose its button. Scope the flag to
+all environments (`*`): the request, build and validation jobs that read it have
+no GitLab environment, so a `demo01`-scoped flag never reaches them. Main promotions preserve overrides and use the
 same rendering, hold, rollback, and ArgoCD convergence checks as PR promotions.
 CI configuration changes also rebuild artifacts so their pipeline can offer the
 buttons. Documentation-only commits continue to skip artifact builds.
