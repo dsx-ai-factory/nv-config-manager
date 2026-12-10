@@ -30,8 +30,6 @@ const SCREENSHOT_DIR = path.resolve(
   process.cwd(),
   "../docs/assets/images/workflows"
 );
-const CARD_SELECTOR =
-  "xpath=ancestor::div[contains(concat(' ', normalize-space(@class), ' '), ' rounded-lg ')][1]";
 const AIR_SITE = "TRIAL01 - demo";
 const AIR_TAN_LEAF_01_ID = "air-trial-tan-leaf-01";
 const PDX_SITE = "PDX01";
@@ -580,7 +578,7 @@ test.describe("workflow form docs screenshots", () => {
       await expect(heading).toBeVisible();
       await expectPrefillsSettled(page, workflow);
       await settleFonts(page);
-      await screenshotWorkflowCard(page, workflow);
+      await screenshotWorkflowForm(page, workflow);
     });
   }
 });
@@ -1023,20 +1021,24 @@ async function expectPrefillsSettled(
   ).toBeEnabled();
 }
 
-async function screenshotWorkflowCard(
+async function screenshotWorkflowForm(
   page: Page,
   workflow: WorkflowScreenshot
 ): Promise<void> {
   const outputPath = path.join(SCREENSHOT_DIR, workflow.fileName);
+  const formPage = page
+    .getByRole("main")
+    .filter({
+      has: page.getByRole("heading", { name: workflow.title, exact: true }),
+    })
+    .filter({ has: page.locator("form") });
 
   for (let attempt = 1; attempt <= 3; attempt += 1) {
-    const heading = page.getByRole("heading", { name: workflow.title });
-    const card = heading.locator(CARD_SELECTOR);
-    await expect(card).toBeVisible();
+    await expect(formPage).toBeVisible();
     await page.waitForTimeout(250);
 
     try {
-      await card.screenshot({ animations: "disabled", path: outputPath });
+      await formPage.screenshot({ animations: "disabled", path: outputPath });
       return;
     } catch (error) {
       if (attempt === 3) {
