@@ -199,7 +199,9 @@ run_source_validator
 TEST_AMBIGUOUS_BUILD_REFS=true run_source_validator
 TEST_REF=main run_source_validator
 run_final_validator
-TEST_PROMOTE_ENV=kiwi-qa TEST_BRIDGE_NAME=promote-to-kiwi-qa run_final_validator
+TEST_PROMOTE_ENV=kiwi-qa TEST_BRIDGE_NAME=promote-to-kiwi-qa assert_final_rejected "unsupported target environment 'kiwi-qa'"
+NVCM_DEMO_PROMOTION_READY=true TEST_PROMOTE_ENV=demo01 TEST_BRIDGE_NAME=promote-to-demo01 run_final_validator
+NVCM_DEMO_PROMOTION_READY=false TEST_PROMOTE_ENV=demo01 TEST_BRIDGE_NAME=promote-to-demo01 assert_final_rejected "demo01 promotion is not enabled"
 TEST_ARTIFACT_DIRECT=true run_final_validator
 TEST_CI_API_V4_URL=http://gitlab.example/api/v4 assert_source_rejected "CI_API_V4_URL must use HTTPS"
 TEST_CURRENT_SOURCE=web assert_source_rejected "pipeline source 'web' is not a push webhook trigger"
