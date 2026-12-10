@@ -38,7 +38,12 @@ from nv_config_manager.dcim import (
     RenderDataRequest,
     dcim_client_session,
 )
-from nv_config_manager.render.exceptions import RenderException, RenderScopeMismatch
+from nv_config_manager.render.exceptions import (
+    RenderException,
+    RenderNotEnabled,
+    RenderScopeMismatch,
+    is_transient_dependency_error,
+)
 
 logger = get_logger(__name__, category=LogCategory.RENDER)
 
@@ -138,8 +143,10 @@ async def _persist_rendered_files(
                     config_store_ui_url(),
                     latest.commit,
                     [candidate],
-                    user,
-                    commit_message,
+                    # The stored version's own author and message: this request
+                    # did not produce it, and may be a retry of one that did.
+                    latest.author.rsplit("@", 1)[0] if latest.author else user,
+                    commit_message if latest.commit_message is None else latest.commit_message,
                     updated_at=latest.created_at,
                 )
                 return []
@@ -150,7 +157,9 @@ async def _persist_rendered_files(
         return []
 
 
-async def execute_render(device_uuid: str, commit_message: str, user: str) -> list[FileCommit]:
+async def execute_render(
+    device_uuid: str, commit_message: str, user: str, *, require_enabled: bool = False
+) -> list[FileCommit]:
     """Execute a render for a device."""
     logger.info(
         "Rendering configuration for %s with commit message '%s'",
@@ -168,14 +177,16 @@ async def execute_render(device_uuid: str, commit_message: str, user: str) -> li
                 f"Device {device_uuid} is outside this deployment's render scope; "
                 f"only {scope} devices can render here."
             )
-        try:
-            renderer = Renderer()
-            render_data = await dcim_client.get_render_data(
-                RenderDataRequest(
-                    device_id=device_uuid,
-                    plugin_data_requirements=renderer.plugin_data_requirements,
-                )
+        if require_enabled and not status.render_enabled:
+            raise RenderNotEnabled(f"Device {device_uuid} is not enabled for configuration renders")
+        renderer = Renderer()
+        render_data = await dcim_client.get_render_data(
+            RenderDataRequest(
+                device_id=device_uuid,
+                plugin_data_requirements=renderer.plugin_data_requirements,
             )
+        )
+        try:
             files = await asyncio.to_thread(
                 renderer.render_entrypoints,
                 render_data=render_data,
@@ -198,6 +209,7 @@ async def execute_render(device_uuid: str, commit_message: str, user: str) -> li
                 user,
                 user_domain,
             )
-        except Exception:
-            logger.exception("Failed to persist or synchronize render for %s", device_uuid)
+        except Exception as exc:
+            if not is_transient_dependency_error(exc):
+                logger.exception("Failed to persist or synchronize render for %s", device_uuid)
             raise

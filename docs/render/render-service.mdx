@@ -141,7 +141,7 @@ Clients specify their stream explicitly and do not request `STREAM.INFO` for ext
 
 An administrator-provisioned consumer should use the configured stream and filter subject with the fixed durable name, `deliver_policy=new`, `ack_policy=explicit`, `ack_wait=360s`, and `max_deliver=20`. The application validates operational settings but does not change an existing consumer or require its delivery policy to match; the owner can retain the delivery policy chosen for a migration boundary.
 
-The render consumers follow the `max_deliver` of the durable they find and recheck it about every 15 seconds, so an edited limit takes effect without a restart. If handling still fails or the device lock is still unavailable on the final delivery, a consumer logs that it is giving up and terminates the message. A lower limit shortens how long a render keeps retrying, and `max_deliver=-1` retries indefinitely. A limit below 9 cannot outlast another render's 180-second device lock, so it can discard a render that was only waiting for that lock; keep the default unless you have a reason to lower it. A message whose handler raises, for example because Redis or NATS is unavailable, is redelivered after a delay that doubles from 1 second up to 60 seconds, so the default limit rides out about 14 minutes of such failures. DCIM and Config Store errors are not retried: the dispatcher logs and counts them, and the message is acknowledged. A render that waits on another render's device lock is retried after a delay that doubles from 5 seconds up to 30 seconds. Those retries count toward the same limit, and the default limit waits about 8 minutes, longer than a device lock can be held. A render that gives up because its data is bad is not lost for good: correcting the data triggers a new render.
+The render consumers follow the `max_deliver` of the durable they find and recheck it about every 15 seconds, so an edited limit takes effect without a restart. If handling still fails or the device lock is still unavailable on the final delivery, a consumer logs that it is giving up and terminates the message. A lower limit shortens how long a render keeps retrying, and `max_deliver=-1` retries indefinitely. A limit below 9 cannot outlast another render's 180-second device lock, so it can discard a render that was only waiting for that lock; keep the default unless you have a reason to lower it. A message whose handler raises, for example because Redis or NATS is unavailable, is redelivered after a delay that doubles from 1 second up to 60 seconds, so the default limit rides out about 14 minutes of such failures. Transient DCIM and Config Store failures follow the same retry policy; permanent data and authorization errors are logged, counted, and acknowledged. A render that waits on another render's device lock is retried after a delay that doubles from 5 seconds up to 30 seconds. Those retries count toward the same limit, and the default limit waits about 8 minutes, longer than a device lock can be held. A render acknowledged because its data is bad is not lost for good: correcting the data triggers a new render.
 
 A render consumer whose fetch loop keeps failing exits, and Kubernetes
 restarts its container. The consumer exits when a fetch cycle fails and no
@@ -231,19 +231,106 @@ The chart exposes it to these workloads as `NV_CONFIG_MANAGER_DOMAIN`.
 
 ## Error handling
 
+### Eligibility and dependency failures
+
+Before fanout, a DCIM change affecting up to two distinct devices uses sequential
+individual status lookups, avoiding a full-inventory query for device and pair
+events. A change affecting more than two devices uses the existing scoped list
+of render-enabled IDs and intersects it with the affected IDs. Missing devices are
+omitted without blocking surviving devices. Eligibility is resolved before any
+commit-message group is published, and enqueueing does not repeat those lookups.
+
+Transient DCIM and Config Store failures are retried: connection errors,
+timeouts, truncated responses, HTTP 429/5xx responses, and cancelled DCIM reads.
+Existing client wrappers retain their causes, which the classifier follows.
+Permanent data, missing-object, authorization, certificate, and template errors
+are logged and acknowledged. Unknown errors still reach the retry path rather
+than silently dropping work. This includes ambiguous GraphQL errors without an
+HTTP status or typed cause: malformed queries reported that way can exhaust
+the retry budget until the provider supplies a precise error classification.
+
+Partial enqueue failures retry the parent event, and the retry runs the whole
+fanout again. A device is skipped only while its queued flag is still set, so
+the retry queues again every device whose render has already started or whose
+60-second flag has expired. On a large fanout a retry can therefore repeat most
+of the batch. Device locks still serialize those renders, and a repeat that
+finds no configuration change stores nothing new.
+
+Queued renders recheck whether a device is enabled after acquiring its lock.
+Unmanaged, disabled, and out-of-scope devices are intentionally skipped. Manual
+renders retain their existing behavior. Each failed delivery increments the
+appropriate failed-attempt counter; only a final failed delivery increments the
+give-up counter after termination. These DCIM event failures now use the same
+delivery budget as other retryable consumer failures.
+
+### Queue publication claims and upgrades
+
+New publishers atomically create the existing `<device>_queued` boolean flag
+and a companion `<device>_queue_claim` containing a pending state and ownership
+token. Both expire after 60 seconds. After NATS acknowledges publication, the
+publisher confirms only its own claim, preserving the remaining TTL. Each new
+render message carries the token; after acquiring its device lock, the consumer
+clears only that matching claim and its legacy flag before rendering. Tokenless
+legacy messages can retire legacy-only flags and confirmed claims, which can
+allow an extra render; they never clear pending or unknown companion claims.
+They still clear the legacy hint when a pending/unknown companion exists, so a
+delayed confirmation cannot mistake an old producer's recreated flag for its own.
+
+Only confirmed claims with a legacy flag suppress duplicate publications.
+Pending, unknown, and legacy-only flags cause retry without refreshing their
+TTL. This prevents failed publication plus failed Redis cleanup from being
+silently acknowledged on redelivery. If an old consumer cleared only the legacy
+flag of a confirmed claim, a new publisher can create a follow-up claim. Pending
+companion claims without a legacy flag remain uncertain until confirmation,
+token-aware cleanup, or expiry. Redis confirmation failure after a successful
+NATS acknowledgment is logged but does not turn known publication into failure.
+
+<Warning>
+When upgrading from a version older than **1.5.0**, DCIM changes made while old
+and new render-service instances overlap can miss required renders if message
+publication or queue cleanup fails. Where practical, avoid bulk DCIM edits
+during the rollout. Monitor render-event failures and give-ups, and requeue
+affected renders if failures occur.
+</Warning>
+
+An unusually low delivery limit can exhaust retries before an uncertain claim
+expires; that outcome is counted as a failed give-up rather than acknowledged
+as a duplicate.
+
+### Metrics for an external render-success SLO
+
+Use completed device renders from
+`nv_config_manager_nautobot_change_messages_processed_total` as good outcomes.
+Use `nv_config_manager_nats_consumer_messages_given_up_total{reason="failed"}`
+filtered to the device-render consumer as bad outcomes. Aggregate both counters
+over the same deployment and time window. Recovered retries count one eventual
+success; repeated failed attempts do not independently count as bad outcomes.
+Permanent input, authorization, and certificate failures and intentional skips
+enter neither outcome counter. Alert on failed-attempt counters separately for
+credential and certificate outages.
+
+The failed-attempt counter retains the concrete transient exception class,
+including through client wrappers, and is diagnostic rather than the SLO bad
+count. The render SLI covers work that reached the device-render queue. Monitor
+DCIM event failures and give-ups separately for discovery or fanout failures.
+The proposed SLI excludes lock-contention give-ups (`reason="lock"`); monitor
+those separately because they can also discard pending work.
+External SLO definitions and burn-rate alerts are not configured by this change.
+
 **Exception types**:
 
-- `DCIMError` - DCIM provider API errors, logged, ACK (not retried). An error from the event handler's own lookups increments the event failed counter. An error while checking one device's render status during enqueue only skips that device: it is logged and the event still counts as processed, so the failed counter does not show it
+- `DCIMError` - Provider errors. Transient causes are counted and retried; permanent data or authorization errors are logged, counted, and acknowledged. Event discovery and eligibility errors increment the event failed counter; device execution errors increment the render failed-attempt counter
 - `RenderException` - Template rendering failures, ACK (do not retry)
 - `FilterException` - Missing or invalid template inputs, HTTP 422 for manual renders and ACK for queued renders
 - `DeviceNotEnabledError` - Device not enabled for rendering, ACK
 - `EventParseError` - Malformed event data, fail counter incremented
-- `ConfigStoreException` - Config store persistence errors, logged and counted, ACK (not retried)
+- `ConfigStoreException` - Persistence errors. Transient underlying causes are counted and retried; permanent errors are logged, counted, and acknowledged
+- `RenderEnqueueError` - One or more eligible device requests failed to enqueue; retry the parent DCIM event
 
 **Consumer behavior**:
 
-- **ACK**: Successful processing, render exceptions (will not succeed on retry), DCIM and Config Store errors, disabled devices
-- **NAK**: Handler failures other than DCIM and Config Store errors, with a delay that doubles from 1s up to 60s; lock acquisition failures, with a delay that doubles from 5s up to 30s
+- **ACK**: Successful processing, intentional skips, permanent template/input and dependency errors
+- **NAK**: Transient dependency, enqueue, and unknown handler failures, with a delay that doubles from 1s up to 60s; lock contention, with a delay that doubles from 5s up to 30s
 - **TERM**: The final delivery the durable's `max_deliver` allows, when the render still failed or never acquired the device lock
 - **Consumer recreation**: Any fetch/heartbeat failure triggers automatic consumer rebuild
 

@@ -1,5 +1,5 @@
 ---
-tags: ["deployment"]
+tags: ["deployment", "dcim", "rendering"]
 ---
 
 ## Unreleased
@@ -19,6 +19,24 @@ tags: ["deployment"]
   [Kata enablement guide](../../install/index.mdx#optional-kata-runtime).
   The guide also links the proxy setup required to expose SPIRE's host
   Workload API socket inside Kata guests.
+
+### Changed
+
+- DCIM event processing resolves the render-enabled, in-scope subset of affected
+  devices before publishing any render requests. Events affecting up to two
+  distinct devices use individual status checks, avoiding full-inventory queries
+  for device and pair events. Larger fanouts use one all-enabled-device lookup
+  and intersect its result with the
+  affected IDs. Deleted IDs are omitted without blocking surviving devices.
+- Existing SDK and external-provider contracts
+  are unchanged. Eligibility failures remain visible for retry, and the enqueue
+  loop does not repeat the resolved per-device eligibility checks.
+- Existing provider method signatures, Redis queued-flag format and TTL, render
+  locking, manual-render behavior, NATS subjects, and autoscaling configuration
+  remain unchanged.
+- A companion Redis claim records pending or confirmed publication and a token
+  carried by new render messages. The legacy boolean key is still written for
+  older clients. New consumers use the token to avoid clearing newer claims.
 
 ### Fixed
 
@@ -47,3 +65,45 @@ tags: ["deployment"]
   - **Template updater:** it still runs after the migration under Argo CD and
     `helm upgrade --wait`. A plain `helm upgrade` without `--wait` does not
     guarantee that order.
+
+- A failed publish whose Redis cleanup also fails can no longer be mistaken for
+  a successfully queued duplicate by a new producer. Pending, unknown, and
+  legacy-only flags retry without extending their 60-second lifetime. Once NATS
+  acknowledges a publish, failed Redis confirmation does not report the render
+  as unpublished; its consumer can clear the pending claim normally.
+- Transient DCIM discovery and eligibility failures and enqueue failures now reach the consumer's
+  retry path. A partial fanout cannot be acknowledged as successful merely
+  because its failures were logged, including when NATS recovers before the
+  parent acknowledgment. Every eligible commit-message group is attempted
+  before reported enqueue failures trigger redelivery. A failed group does not
+  block attempts for later groups. A redelivered event may enqueue a previously rendered
+  device again; occasional extra renders are accepted while existing Redis
+  coalescing limits duplicate work.
+- Queued renders retry temporary DCIM and Config Store failures with the
+  consumer's existing backoff and delivery limit. This includes transport errors,
+  timeouts, truncated responses, HTTP 429/5xx responses, and cancelled DCIM reads.
+  Permanent data, authorization, and template errors are acknowledged rather
+  than retried. Queued devices that are now disabled are skipped; manual renders
+  retain their behavior.
+- Failure metrics count each attempt with its concrete transient exception class.
+  The existing give-up counter counts a failed device message once after its
+  final delivery is terminated. Intentional skips and permanent input errors do
+  not enter that counter, allowing external render-success SLOs to distinguish
+  failed service outcomes from user input errors and recovered retries. DCIM
+  event give-ups use a separate consumer label and must not be mixed into the
+  device-render SLI.
+- A render that finds no configuration change re-syncs the DCIM with the stored
+  version's own author and commit message. Previously it used the current
+  request's, so a redelivered render could attribute a newer version to an
+  older request.
+
+<Warning>
+When upgrading from a version older than **1.5.0**, DCIM changes made while old
+and new render-service instances overlap can miss required renders if message
+publication or queue cleanup fails. Avoid bulk DCIM edits during rollout where
+practical, and requeue affected renders if failures occur. See the
+[render service upgrade guidance](../../render/render-service.mdx#queue-publication-claims-and-upgrades).
+</Warning>
+
+These changes are not yet part of a stable release. External SLO definitions,
+alerting configuration, and lock-lease recovery are outside this change.

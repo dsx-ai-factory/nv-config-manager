@@ -911,7 +911,7 @@ class PullDeviceChangeConsumer(PullConsumer):
             return
         try:
             # Clear the queued flag only after successfully acquiring the lock
-            await clear_queued(device_id)
+            await clear_queued(device_id, token=data.get("queue_claim_token"))
             # Dispatch is now async, so we can await it directly
             await self.dispatcher.nautobot_change_dispatch(data)
             await self.ack(msg)

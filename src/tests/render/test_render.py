@@ -14,6 +14,7 @@
 # limitations under the License.
 """Tests for provider-backed render execution."""
 
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -22,8 +23,15 @@ from nv_config_manager_templates.models import DeviceRenderData, LocationRenderD
 
 from nv_config_manager.common.client.config_store import ConfigFile, ConfigFileMetadata
 from nv_config_manager.common.client.render import FileCommit
-from nv_config_manager.dcim import IntendedConfigurationUpdate, RenderDeviceIdentity, RenderLocation
-from nv_config_manager.render.exceptions import RenderScopeMismatch
+from nv_config_manager.dcim import (
+    DCIMConnectivityError,
+    DCIMInvalidDataError,
+    IntendedConfigurationUpdate,
+    RenderDeviceIdentity,
+    RenderDeviceStatus,
+    RenderLocation,
+)
+from nv_config_manager.render.exceptions import RenderNotEnabled, RenderScopeMismatch
 from nv_config_manager.render.render import execute_render
 
 TEMPLATE_VERSION = "engine=nv-config-manager-templates:0.0.1;plugins=none"
@@ -83,6 +91,62 @@ async def test_render_accepts_devices_owned_by_environment(aggregate):
         renderer.return_value.render_entrypoints.return_value = {}
         assert await execute_render("device-id", "message", "user") == []
     client.get_render_data.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("require_enabled", [False, True])
+async def test_disabled_device_is_skipped_only_for_queued_renders(require_enabled):
+    """Queued eligibility is rechecked; explicit manual renders retain their behavior."""
+    client = AsyncMock()
+    client.get_render_device_status.return_value = RenderDeviceStatus(
+        render_enabled=False, is_aggregate_managed=False
+    )
+
+    @asynccontextmanager
+    async def session():
+        yield client
+
+    with (
+        patch("nv_config_manager.render.render.dcim_client_session", session),
+        patch("nv_config_manager.render.render.Renderer") as renderer,
+    ):
+        renderer.return_value.render_entrypoints.return_value = {}
+        renderer.return_value.plugin_data_requirements = {}
+        if require_enabled:
+            with pytest.raises(RenderNotEnabled):
+                await execute_render("device", "message", "user", require_enabled=True)
+            client.get_render_data.assert_not_awaited()
+        else:
+            assert await execute_render("device", "message", "user") == []
+            client.get_render_data.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "error_type", [DCIMConnectivityError, DCIMInvalidDataError, TimeoutError, RuntimeError]
+)
+async def test_render_data_errors_retain_their_classification(error_type):
+    """A DCIM outage must not become a terminal template RenderException."""
+    client = AsyncMock()
+    client.get_render_device_status.return_value = RenderDeviceStatus(
+        render_enabled=True, is_aggregate_managed=False
+    )
+    failure = error_type("lookup failed")
+    client.get_render_data.side_effect = failure
+
+    @asynccontextmanager
+    async def session():
+        yield client
+
+    with (
+        patch("nv_config_manager.render.render.dcim_client_session", session),
+        patch("nv_config_manager.render.render.Renderer") as renderer,
+        pytest.raises(error_type) as caught,
+    ):
+        renderer.return_value.plugin_data_requirements = {}
+        await execute_render("device", "message", "user")
+
+    assert caught.value is failure
 
 
 def _render_data() -> RenderData:
@@ -239,16 +303,24 @@ async def test_execute_render_updates_template_version_without_deployable_file(
 @patch(
     "nv_config_manager.render.render.config_store_ui_url", return_value="https://config-manager/"
 )
+@pytest.mark.parametrize("stored_message", ["alice's change", ""])
 async def test_execute_render_resyncs_unchanged_deployable_file(
-    mock_config_store_ui_url, mock_template_version_key, mock_renderer, mock_config_store
-):
-    """No-diff renders retain the existing Config Store re-sync behavior."""
+    mock_config_store_ui_url: MagicMock,
+    mock_template_version_key: MagicMock,
+    mock_renderer: MagicMock,
+    mock_config_store: MagicMock,
+    stored_message: str,
+) -> None:
+    """A no-diff render re-syncs the stored version under that version's own attribution.
+
+    An empty stored message is still the stored version's message.
+    """
     dcim_client = AsyncMock()
     dcim_client.get_render_device_status.return_value = MagicMock(is_aggregate_managed=False)
     dcim_client.get_render_data.return_value = _render_data()
 
     @asynccontextmanager
-    async def session():
+    async def session() -> AsyncIterator[AsyncMock]:
         yield dcim_client
 
     mock_renderer.return_value.render_entrypoints.return_value = {"startup.yaml": "test"}
@@ -261,6 +333,8 @@ async def test_execute_render_resyncs_unchanged_deployable_file(
         filename="startup.yaml",
         sha="abc123",
         created_at="2024-03-15T10:30:00.000000",
+        author="alice@example.com",
+        commit_message=stored_message,
     )
     config_store.__aenter__.return_value = config_store
     mock_config_store.return_value = config_store
@@ -269,4 +343,44 @@ async def test_execute_render_resyncs_unchanged_deployable_file(
         assert await execute_render("device-id", "message", "user") == []
 
     dcim_client.upsert_intended_configuration.assert_awaited_once()
-    assert dcim_client.upsert_intended_configuration.await_args.args[0].commit_id == "42"
+    update = dcim_client.upsert_intended_configuration.await_args.args[0]
+    assert update.commit_id == "42"
+    assert update.updated == "2024-03-15T10:30:00.000000"
+    assert (update.updated_by, update.commit_message) == ("alice", stored_message)
+
+
+@pytest.mark.asyncio
+@patch("nv_config_manager.render.render.config_store_client")
+@patch("nv_config_manager.render.render.Renderer")
+@patch("nv_config_manager.render.render.template_version_key", return_value=TEMPLATE_VERSION)
+@patch("nv_config_manager.render.render.config_store_ui_url", return_value="https://config-store/")
+async def test_execute_render_resync_falls_back_to_request_attribution(
+    mock_config_store_ui_url: MagicMock,
+    mock_template_version_key: MagicMock,
+    mock_renderer: MagicMock,
+    mock_config_store: MagicMock,
+) -> None:
+    """A stored version without attribution keeps the request's author and message."""
+    dcim_client = AsyncMock()
+    dcim_client.get_render_device_status.return_value = MagicMock(is_aggregate_managed=False)
+    dcim_client.get_render_data.return_value = _render_data()
+
+    @asynccontextmanager
+    async def session() -> AsyncIterator[AsyncMock]:
+        yield dcim_client
+
+    mock_renderer.return_value.render_entrypoints.return_value = {"startup.yaml": "test"}
+    mock_renderer.return_value.plugin_data_requirements = {}
+    config_store = AsyncMock()
+    config_store.persist_files.return_value = None
+    config_store.load_file.return_value = ConfigFile(
+        content="test", commit="42", filename="startup.yaml", sha="abc123"
+    )
+    config_store.__aenter__.return_value = config_store
+    mock_config_store.return_value = config_store
+
+    with patch("nv_config_manager.render.render.dcim_client_session", session):
+        assert await execute_render("device-id", "message", "user") == []
+
+    update = dcim_client.upsert_intended_configuration.await_args.args[0]
+    assert (update.updated_by, update.commit_message) == ("user", "message")
