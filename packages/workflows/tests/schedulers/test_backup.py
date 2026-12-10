@@ -99,7 +99,6 @@ def reset_scheduler_runtimes(monkeypatch: pytest.MonkeyPatch) -> None:
 def client() -> Mock:
     temporal_client = Mock()
     temporal_client.create_schedule = AsyncMock()
-    temporal_client.get_schedule_handle.return_value.delete = AsyncMock()
     return temporal_client
 
 
@@ -647,6 +646,12 @@ async def test_unschedule_device_deletes_the_stable_schedule_id(
     await BackupScheduler().unschedule_device("device-1", client)
 
     client.get_schedule_handle.assert_called_once_with("backup-device-1")
+    client.workflow_service.delete_schedule.assert_awaited_once_with(
+        workflowservice_pb.DeleteScheduleRequest(
+            namespace="default", schedule_id="backup-device-1", identity="scheduler@test"
+        ),
+        retry=False,
+    )
     assert fake.deleted == ["backup-device-1"]
 
 
@@ -754,6 +759,8 @@ class FakeSchedules:
         self.described: list[str] = []
         self.deleted: list[str] = []
         self.errors: dict[str, RPCStatusCode] = {}
+        self.update_errors: dict[str, RPCStatusCode] = {}
+        self.delete_errors: dict[str, RPCStatusCode] = {}
         # Updates Temporal drops, as when an operator changed the schedule in between.
         self.conflicting: set[str] = set()
         self.in_flight = 0
@@ -763,6 +770,7 @@ class FakeSchedules:
         client.data_converter = get_data_converter()
         client.get_schedule_handle.side_effect = self.handle_for
         client.workflow_service.update_schedule = AsyncMock(side_effect=self.update_schedule)
+        client.workflow_service.delete_schedule = AsyncMock(side_effect=self.delete_schedule)
 
     @property
     def updated_ids(self) -> list[str]:
@@ -800,17 +808,25 @@ class FakeSchedules:
 
         handle = Mock()
         handle.describe = AsyncMock(side_effect=describe)
-        handle.delete = AsyncMock(side_effect=lambda: self.deleted.append(schedule_id))
         return handle
 
     async def update_schedule(
         self, request: workflowservice_pb.UpdateScheduleRequest, retry: bool = False
     ) -> None:
         self.requests.append(request)
+        if request.schedule_id in self.update_errors:
+            raise RPCError("update failed", self.update_errors[request.schedule_id], b"")
         if request.schedule_id not in self.conflicting:
             self.schedules[request.schedule_id] = request.schedule
             if request.HasField("memo"):
                 self.memos[request.schedule_id] = request.memo
+
+    async def delete_schedule(
+        self, request: workflowservice_pb.DeleteScheduleRequest, retry: bool = False
+    ) -> None:
+        if request.schedule_id in self.delete_errors:
+            raise RPCError("delete failed", self.delete_errors[request.schedule_id], b"")
+        self.deleted.append(request.schedule_id)
 
 
 @pytest.mark.asyncio
@@ -869,6 +885,48 @@ async def test_schedule_inventory_uses_markers_and_strict_legacy_adoption(
         wrong_task_queue,
         missing_scheduler_user,
     ]
+
+
+@pytest.mark.asyncio
+async def test_inventory_accepts_the_live_marker_when_an_unmarked_listing_is_stale(
+    configured_runtimes: None,
+    client: Mock,
+) -> None:
+    schedule_id = "backup-device-1"
+    client.list_schedules = AsyncMock(
+        return_value=async_schedule_entries(schedule_listing_entry(schedule_id, {}))
+    )
+    FakeSchedules(client, {schedule_id: legacy_schedule(scheduler_user=None)})
+
+    inventory = await BackupScheduler().schedule_inventory(client)
+
+    assert inventory == ScheduleInventory(managed_ids={schedule_id}, occupied_ids=set())
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("loss", ["missing-from-list", "deleted"])
+async def test_inventory_rechecks_unmarked_id_after_loss_of_a_cached_legacy_schedule(
+    configured_runtimes: None,
+    client: Mock,
+    loss: str,
+) -> None:
+    schedule_id = "backup-device-1"
+    unmarked_listing = async_schedule_entries(schedule_listing_entry(schedule_id, {}))
+    client.list_schedules = AsyncMock(return_value=unmarked_listing)
+    fake = FakeSchedules(client, {schedule_id: legacy_schedule()}, memos={})
+    scheduler = BackupScheduler()
+    assert (await scheduler.schedule_inventory(client)).managed_ids == {schedule_id}
+
+    if loss == "missing-from-list":
+        client.list_schedules.return_value = async_schedule_entries()
+        assert (await scheduler.schedule_inventory(client)).managed_ids == set()
+        client.list_schedules.return_value = unmarked_listing
+    else:
+        await scheduler.unschedule_device("device-1", client)
+        assert fake.deleted == [schedule_id]
+
+    fake.schedules[schedule_id] = legacy_schedule(scheduler_user=None)
+    assert (await scheduler.schedule_inventory(client)).occupied_ids == {schedule_id}
 
 
 @pytest.mark.asyncio
@@ -1128,16 +1186,12 @@ async def test_unschedule_treats_not_found_delete_as_already_deleted(
 ) -> None:
     schedule_id = "backup-device-1"
     fake = FakeSchedules(client, {schedule_id: legacy_schedule()})
-    handle = fake.handle_for(schedule_id)
-    handle.delete.side_effect = RPCError("rpc failed", RPCStatusCode.NOT_FOUND, b"")
-    client.get_schedule_handle.side_effect = None
-    client.get_schedule_handle.return_value = handle
+    fake.delete_errors[schedule_id] = RPCStatusCode.NOT_FOUND
 
     with caplog.at_level(logging.INFO, logger=backup_module.__name__):
         await BackupScheduler().unschedule_device("device-1", client)
 
-    handle.describe.assert_awaited_once_with()
-    handle.delete.assert_awaited_once_with()
+    assert fake.described == [schedule_id]
     assert [record.getMessage() for record in caplog.records] == [
         "Removing backup schedule for device-1",
         f"Backup schedule {schedule_id} was already deleted.",
@@ -1151,18 +1205,51 @@ async def test_unschedule_propagates_other_delete_errors(
 ) -> None:
     schedule_id = "backup-device-1"
     fake = FakeSchedules(client, {schedule_id: legacy_schedule()})
-    handle = fake.handle_for(schedule_id)
-    error = RPCError("rpc failed", RPCStatusCode.UNAVAILABLE, b"")
-    handle.delete.side_effect = error
-    client.get_schedule_handle.side_effect = None
-    client.get_schedule_handle.return_value = handle
+    fake.delete_errors[schedule_id] = RPCStatusCode.PERMISSION_DENIED
 
     with pytest.raises(RPCError) as raised:
         await BackupScheduler().unschedule_device("device-1", client)
 
-    assert raised.value is error
-    handle.describe.assert_awaited_once_with()
-    handle.delete.assert_awaited_once_with()
+    assert raised.value.status is RPCStatusCode.PERMISSION_DENIED
+    assert fake.described == [schedule_id]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure_stage", ["describe", "delete"])
+@pytest.mark.parametrize("still_owned", [True, False], ids=["retained", "replaced"])
+async def test_transient_removal_error_does_not_stop_the_pass_and_rechecks_ownership(
+    scheduler_runtime: SchedulerMocks,
+    builtin_runtime: BackupMocks,
+    client: Mock,
+    failure_stage: str,
+    still_owned: bool,
+) -> None:
+    failing_id = "backup-device-2"
+    builtin_runtime.desired_backup_devices.return_value = {"device-1"}
+    client.list_schedules = listing("device-1", "device-2", "device-3")
+    fake = FakeSchedules(
+        client, {f"backup-device-{index}": legacy_schedule() for index in range(1, 4)}
+    )
+    errors = fake.errors if failure_stage == "describe" else fake.delete_errors
+    errors[failing_id] = RPCStatusCode.UNAVAILABLE
+    scheduler = BackupScheduler()
+
+    await scheduler.reconcile_schedules()
+
+    assert fake.deleted == ["backup-device-3"]
+    assert fake.updated_ids == ["backup-device-1"]
+    assert fake.described.count(failing_id) == 1
+    del errors[failing_id]
+    client.list_schedules = listing("device-1", "device-2")
+    if not still_owned:
+        # A stale list marker must not authorize retrying an ambiguous delete.
+        fake.schedules[failing_id] = legacy_schedule(scheduler_user=None)
+        del fake.memos[failing_id]
+
+    await scheduler.reconcile_schedules()
+
+    assert fake.described.count(failing_id) == 2
+    assert fake.deleted == (["backup-device-3", failing_id] if still_owned else ["backup-device-3"])
 
 
 @pytest.mark.asyncio
@@ -1268,8 +1355,8 @@ async def test_first_reconciliation_moves_kept_schedules_to_their_device_offset(
     # The describe's conflict token makes Temporal drop the update if an
     # operator changed the schedule, such as pausing it, in between.
     assert request.conflict_token == b"token-backup-device-1"
-    # Like ScheduleHandle.update, the update retries transient service errors.
-    assert client.workflow_service.update_schedule.await_args.kwargs == {"retry": True}
+    # Any later attempt must obtain its own ownership proof and conflict token.
+    assert client.workflow_service.update_schedule.await_args.kwargs == {"retry": False}
     assert MessageToDict(request.schedule.spec) == REALIGNED_DEVICE_1_SPEC
     assert_unchanged_outside_spec(request.schedule, legacy_schedule())
     client.create_schedule.assert_awaited_once()
@@ -1384,6 +1471,81 @@ async def test_realignment_confirms_each_update_once_and_then_stops(
     # Temporal applied it, and later cycles leave it alone.
     assert fake.updated_ids == ["backup-device-1"]
     assert fake.described == ["backup-device-1", "backup-device-1"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("replacement", ["missing", "unowned"])
+async def test_ownership_loss_at_final_describe_resets_update_budget_for_same_id(
+    monkeypatch: pytest.MonkeyPatch,
+    scheduler_runtime: SchedulerMocks,
+    builtin_runtime: BackupMocks,
+    client: Mock,
+    replacement: str,
+) -> None:
+    schedule_id = "backup-device-1"
+    builtin_runtime.desired_backup_devices.return_value = {"device-1"}
+    client.list_schedules = AsyncMock(
+        return_value=async_schedule_entries(schedule_listing_entry(schedule_id, {}))
+    )
+    fake = FakeSchedules(client, {schedule_id: legacy_schedule()}, memos={})
+    monkeypatch.setattr(BackupScheduler, "MAX_REALIGNMENT_UPDATES", 1)
+    scheduler = BackupScheduler()
+    await scheduler.reconcile_schedules()
+    assert fake.updated_ids == [schedule_id]
+    fake.described.clear()
+
+    if replacement == "missing":
+        fake.errors[schedule_id] = RPCStatusCode.NOT_FOUND
+    else:
+        fake.schedules[schedule_id] = legacy_schedule(scheduler_user=None)
+    await scheduler.reconcile_schedules()
+    assert fake.updated_ids == [schedule_id]
+    assert fake.described == [schedule_id]
+
+    # A new, unmarked managed schedule reuses the ID before the next listing.
+    fake.errors.clear()
+    fake.schedules[schedule_id] = legacy_schedule()
+    fake.described.clear()
+    await scheduler.reconcile_schedules()
+
+    # Prove the legacy cache was invalidated: inventory has to verify it again.
+    assert fake.described == [schedule_id, schedule_id]
+    assert fake.updated_ids == [schedule_id, schedule_id]
+    assert MessageToDict(fake.schedules[schedule_id].spec) == REALIGNED_DEVICE_1_SPEC
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [RPCStatusCode.NOT_FOUND, RPCStatusCode.DEADLINE_EXCEEDED])
+async def test_update_error_recovers_only_after_fresh_ownership_describe(
+    scheduler_runtime: SchedulerMocks,
+    builtin_runtime: BackupMocks,
+    client: Mock,
+    status: RPCStatusCode,
+) -> None:
+    schedule_id = "backup-device-1"
+    builtin_runtime.desired_backup_devices.return_value = {"device-1"}
+    client.list_schedules = listing("device-1")
+    fake = FakeSchedules(client, {schedule_id: legacy_schedule()})
+    fake.update_errors[schedule_id] = status
+    scheduler = BackupScheduler()
+
+    await scheduler.reconcile_schedules()
+    assert fake.updated_ids == [schedule_id]
+    assert fake.described == [schedule_id]
+
+    del fake.update_errors[schedule_id]
+    fake.schedules[schedule_id] = legacy_schedule(scheduler_user=None)
+    del fake.memos[schedule_id]
+    await scheduler.reconcile_schedules()
+    assert fake.described == [schedule_id, schedule_id]
+    assert fake.updated_ids == [schedule_id]
+
+    fake.schedules[schedule_id] = legacy_schedule()
+    fake.memos[schedule_id] = ownership_memo()
+    await scheduler.reconcile_schedules()
+    assert fake.described == [schedule_id, schedule_id, schedule_id]
+    assert fake.updated_ids == [schedule_id, schedule_id]
+    assert MessageToDict(fake.schedules[schedule_id].spec) == REALIGNED_DEVICE_1_SPEC
 
 
 @pytest.mark.asyncio

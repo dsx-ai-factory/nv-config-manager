@@ -48,27 +48,34 @@ The promotion workflow extracts GitHub release notes from that commit.
   `temporal.scheduler.schedulers.builtin.backup.distributeSchedules: true`.
   The default is `false` and preserves the previous 12-hour epoch cadence with
   one-hour jitter. When enabled, each device's `backup-<device-id>` schedule is
-  offset by up to 10.5 hours, derived from a hash of its device ID, so a backup
-  that Temporal starts on time finishes before the next 00:00 or 12:00 UTC
-  boundary. Changing the value rolls the scheduler Deployment; startup
-  reconciliation moves owned schedules in place in either direction while
-  preserving pause, notes, operator-owned action fields, end time, calendars,
-  other cadence intervals, and memo. New schedules carry the
+  offset by up to 10.5 hours, derived from a hash of its device ID, so an
+  interval-driven backup that starts on time finishes before the next 00:00
+  or 12:00 UTC boundary. Calendar times do not shift, but still receive the
+  schedule-wide jitter. When the value changes, Kubernetes replaces the
+  scheduler pod without overlapping revisions. Startup reconciliation moves
+  owned schedules in place in either direction while preserving pause, notes,
+  operator-owned action fields, end time, calendars, other cadence intervals,
+  and memo. New schedules carry the
   `nv_config_manager_scheduler=builtin.backup` ownership memo. Strictly
   matching unmarked legacy schedules are adopted but remain unmarked because
   Temporal rejects memo updates for workflow-backed schedules. Prefix-only
   and other unowned `backup-*` schedules are left unchanged and desired-ID
   collisions block managed creation until resolved. Ownership is described
-  and verified again before update or deletion. Temporal Server has no
+  and verified again before each update or deletion attempt. Temporal Server has no
   incarnation-bound mutation precondition, leaving a small residual race if a
   schedule is deleted and re-created under that ID after verification.
   - **Transition impact:** turning `distributeSchedules` on or off realigns
     each device's schedule to its new phase. The next scheduled backup can
     be delayed by up to roughly one additional 12-hour interval, once, after
     which the managed cadence returns to 12 hours; actual starts can vary
-    within the configured one-hour jitter window. In a cell with N
-    backup-enabled devices, each fresh scheduler process describes N
-    schedules, up to 10 at a time, and updates those that differ.
+    within the configured one-hour jitter window. On startup, inventory
+    describes uncached unmarked `backup-*` schedules for ownership. Retained
+    managed schedules are then described for realignment, up to 10 at a time;
+    an adopted legacy schedule can be described in both steps. Updates are
+    checked again on the next reconciliation.
+  - **Server-side apply upgrades:** the chart opts the scheduler Deployment
+    out of server-side apply in Argo CD. Other server-side apply clients
+    must first [migrate its Deployment strategy](docs/temporal/temporal-deployment.mdx#backup-schedule-distribution).
 - Updated the bundled Temporal server, bootstrap, and admin tools from 1.31.5
   to 1.31.6. This patch release rebuilds Temporal with Apache Thrift 0.25.0,
   klauspost/compress 1.20.2 or later, and golang.org/x/net 0.62.0, and keeps the

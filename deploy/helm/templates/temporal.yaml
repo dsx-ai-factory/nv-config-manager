@@ -670,6 +670,9 @@ kind: Deployment
 metadata:
   name: {{ $temporalName }}-scheduler
   namespace: {{ .Values.global.namespace }}
+  annotations:
+    # Server-side apply can retain the live rollingUpdate field and reject Recreate.
+    argocd.argoproj.io/sync-options: ServerSideApply=false
   labels:
     app: {{ $temporalName }}
     component: scheduler
@@ -680,7 +683,10 @@ spec:
     matchLabels:
       app: {{ $temporalName }}
       component: scheduler
-  {{- include "nv-config-manager.deploymentStrategy" (dict "root" .) | nindent 2 }}
+  strategy:
+    # Stop the old scheduler before starting a revision with a different mode.
+    type: Recreate
+    rollingUpdate: null
   template:
     metadata:
       labels:

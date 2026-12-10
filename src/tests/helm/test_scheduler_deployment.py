@@ -172,11 +172,14 @@ def _environment(container: dict[str, Any]) -> dict[str, Any]:
 def _selected_schedulers(deployment: dict[str, Any] | None) -> str:
     """Return the scheduler selection Helm passes to the host."""
     assert deployment is not None, "scheduler Deployment was not rendered"
-    return _environment(_scheduler_container(deployment))["NVCM_ENABLED_SCHEDULERS"]
+    selected = _environment(_scheduler_container(deployment))["NVCM_ENABLED_SCHEDULERS"]
+    assert isinstance(selected, str)
+    return selected
 
 
-def _init_container_names(deployment: dict[str, Any]) -> set[str]:
+def _init_container_names(deployment: dict[str, Any] | None) -> set[str]:
     """Return the scheduler pod init container names."""
+    assert deployment is not None, "scheduler Deployment was not rendered"
     return {
         container["name"]
         for container in deployment["spec"]["template"]["spec"].get("initContainers", [])
@@ -316,7 +319,9 @@ def test_worker_limit_change_rolls_the_worker_pods(secret_method: str, override:
             if document.get("kind") == "Deployment"
             and document["metadata"]["name"].endswith("-nv-config-manager-worker")
         ]
-        return worker["spec"]["template"]["metadata"]["annotations"]["checksum/worker-limits"]
+        result = worker["spec"]["template"]["metadata"]["annotations"]["checksum/worker-limits"]
+        assert isinstance(result, str)
+        return result
 
     assert checksum() != checksum(override)
 
@@ -434,20 +439,32 @@ def test_set_retry_window_rejects_more_than_365_days(
     assert _TOO_LARGE in result.stderr
 
 
-def test_scheduler_keeps_the_shared_deployment_strategy() -> None:
-    # Changing a live Deployment from the server-defaulted strategy to Recreate is
-    # rejected under server-side apply, so the scheduler must follow the chart-wide
-    # strategy rather than hard-coding its own.
-    assert "strategy" not in _scheduler_deployment(_render())["spec"]
-
-    deployment = _scheduler_deployment(
-        _render(
-            "global.deploymentStrategy.type=RollingUpdate",
-            "global.deploymentStrategy.rollingUpdate.maxSurge=1",
-        )
+@pytest.mark.parametrize("distribute", ["false", "true"])
+def test_scheduler_serializes_revisions_without_changing_other_deployment_strategies(
+    distribute: str,
+) -> None:
+    rendered = _render(
+        f"{_BACKUP_DISTRIBUTE}={distribute}",
+        "global.deploymentStrategy.type=RollingUpdate",
+        "global.deploymentStrategy.rollingUpdate.maxSurge=1",
     )
-    assert deployment["spec"]["strategy"]["type"] == "RollingUpdate"
-    assert deployment["spec"]["strategy"]["rollingUpdate"]["maxSurge"] == 1
+    deployment = _scheduler_deployment(rendered)
+    assert deployment is not None
+    assert deployment["spec"]["strategy"] == {"type": "Recreate", "rollingUpdate": None}
+    assert deployment["metadata"]["annotations"]["argocd.argoproj.io/sync-options"] == (
+        "ServerSideApply=false"
+    )
+    (worker,) = [
+        document
+        for document in _documents(rendered)
+        if document.get("kind") == "Deployment"
+        and document["metadata"]["name"].endswith("-nv-config-manager-worker")
+    ]
+    assert worker["spec"]["strategy"] == {
+        "type": "RollingUpdate",
+        "rollingUpdate": {"maxSurge": 1, "maxUnavailable": 0},
+    }
+    assert "argocd.argoproj.io/sync-options" not in worker["metadata"].get("annotations", {})
 
 
 def test_scheduler_deployment_can_be_disabled() -> None:

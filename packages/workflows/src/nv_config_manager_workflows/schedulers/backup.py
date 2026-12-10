@@ -78,6 +78,8 @@ _TRANSIENT_RPC_STATUSES = frozenset(
 class _Realignment(Enum):
     ALIGNED = auto()
     UPDATED = auto()
+    DIFFERS = auto()
+    OWNERSHIP_LOST = auto()
     RETRY = auto()
     DROPPED = auto()
 
@@ -127,7 +129,7 @@ class BackupScheduler:
         """Return the device's backup cadence in the selected distribution mode.
 
         Offsets leave room for the full jitter and execution timeout, so every
-        backup starts and finishes inside its 12-hour UTC window.
+        interval-driven backup that starts on time finishes inside its 12-hour UTC window.
         """
         offset = timedelta()
         if distribute:
@@ -227,11 +229,13 @@ class BackupScheduler:
                     continue
                 raise
             ownership = await self._description_ownership(description)
-            if ownership is _Ownership.MANAGED_LEGACY:
-                managed_ids.add(schedule.id)
-                self._legacy_managed_ids.add(schedule.id)
-            else:
+            if ownership is _Ownership.OCCUPIED:
                 occupied_ids.add(schedule.id)
+            else:
+                managed_ids.add(schedule.id)
+                if ownership is _Ownership.MANAGED_LEGACY:
+                    self._legacy_managed_ids.add(schedule.id)
+        self._legacy_managed_ids.intersection_update(managed_ids)
         return ScheduleInventory(managed_ids=managed_ids, occupied_ids=occupied_ids)
 
     async def scheduled_devices(self, temporal_client: Client) -> set[str]:
@@ -348,6 +352,13 @@ class BackupScheduler:
             changed = True
         return realigned if changed else None
 
+    def _forget_schedule(self, schedule_id: str) -> None:
+        """Discard assumptions about an ID that was lost, replaced, or deleted."""
+        self._legacy_managed_ids.discard(schedule_id)
+        device = schedule_id.removeprefix(BACKUP_SCHEDULE_PREFIX)
+        self._realignment_updates.pop(device, None)
+        self._known_kept_devices.discard(device)
+
     async def realign_device(
         self, device_uuid: str, temporal_client: Client, *, update: bool = True
     ) -> bool:
@@ -358,53 +369,59 @@ class BackupScheduler:
         ``EXECUTION_TIMEOUT``. Returns whether the schedule differed, and updates
         it only when ``update`` is true.
         """
+        outcome = await self._realign_device(device_uuid, temporal_client, update=update)
+        return outcome in (_Realignment.DIFFERS, _Realignment.UPDATED)
+
+    async def _realign_device(
+        self, device_uuid: str, temporal_client: Client, *, update: bool
+    ) -> _Realignment:
         schedule_id = f"{BACKUP_SCHEDULE_PREFIX}{device_uuid}"
         try:
             description = await temporal_client.get_schedule_handle(schedule_id).describe()
+            ownership = await self._description_ownership(description)
+            if ownership is _Ownership.OCCUPIED:
+                self.logger.warning(
+                    "Backup schedule %s is no longer scheduler-owned; leaving it unchanged.",
+                    schedule_id,
+                )
+                self._forget_schedule(schedule_id)
+                return _Realignment.OWNERSHIP_LOST
+            schedule = self.realigned_schedule(
+                device_uuid,
+                description.raw_description.schedule,
+                distribute=get_builtin_scheduler_runtime().distribute_backup_schedules,
+            )
+            if schedule is None:
+                return _Realignment.ALIGNED
+            if not update:
+                return _Realignment.DIFFERS
+            # ScheduleHandle.update does not send the conflict token that protects
+            # concurrent operator edits. A transport retry could also resend this
+            # update to a replacement without rechecking ownership.
+            await temporal_client.workflow_service.update_schedule(
+                workflowservice_pb.UpdateScheduleRequest(
+                    namespace=temporal_client.namespace,
+                    schedule_id=schedule_id,
+                    schedule=schedule,
+                    conflict_token=description.raw_description.conflict_token,
+                    identity=temporal_client.identity,
+                    request_id=str(uuid4()),
+                ),
+                retry=False,
+            )
         except RPCError as error:
             if error.status is RPCStatusCode.NOT_FOUND:
-                self.logger.info("Backup schedule %s disappeared before realignment.", schedule_id)
-                return False
+                self.logger.info("Backup schedule %s disappeared during realignment.", schedule_id)
+                self._forget_schedule(schedule_id)
+                return _Realignment.OWNERSHIP_LOST
             raise
-        ownership = await self._description_ownership(description)
-        if ownership is _Ownership.OCCUPIED:
-            self.logger.warning(
-                "Backup schedule %s is no longer scheduler-owned; leaving it unchanged.",
-                schedule_id,
-            )
-            return False
-        schedule = self.realigned_schedule(
-            device_uuid,
-            description.raw_description.schedule,
-            distribute=get_builtin_scheduler_runtime().distribute_backup_schedules,
-        )
-        if schedule is None:
-            return False
-        if not update:
-            return True
-        # ScheduleHandle.update sends no conflict token, so it would overwrite a
-        # pause or other change accepted after the describe. With the token,
-        # Temporal drops a conflicting update. Calling the service directly skips
-        # the client's interceptors: the update is not traced, and the copied
-        # action keeps the retry-timeout header added when it was created.
-        await temporal_client.workflow_service.update_schedule(
-            workflowservice_pb.UpdateScheduleRequest(
-                namespace=temporal_client.namespace,
-                schedule_id=schedule_id,
-                schedule=schedule,
-                conflict_token=description.raw_description.conflict_token,
-                identity=temporal_client.identity,
-                request_id=str(uuid4()),
-            ),
-            retry=True,
-        )
-        return True
+        return _Realignment.UPDATED
 
     async def _realign_once(self, device: str, temporal_client: Client) -> _Realignment:
         updates = self._realignment_updates.get(device, 0)
         can_update = updates < self.MAX_REALIGNMENT_UPDATES
         try:
-            differs = await self.realign_device(device, temporal_client, update=can_update)
+            outcome = await self._realign_device(device, temporal_client, update=can_update)
         except RPCError as error:
             if error.status in _TRANSIENT_RPC_STATUSES:
                 self.logger.warning(
@@ -417,12 +434,12 @@ class BackupScheduler:
             self.logger.exception("Failed to realign the backup schedule for %s", device)
             self._realignment_updates.pop(device, None)
             return _Realignment.DROPPED
-        if not differs:
+        if outcome is _Realignment.ALIGNED:
             self._realignment_updates.pop(device, None)
-            return _Realignment.ALIGNED
-        if can_update:
+        if outcome is _Realignment.UPDATED:
             self._realignment_updates[device] = updates + 1
-            return _Realignment.UPDATED
+        if outcome is not _Realignment.DIFFERS:
+            return outcome
         self.logger.warning(
             "The backup schedule for %s still differs after %s realignment updates, "
             "leaving it until the scheduler restarts.",
@@ -471,28 +488,40 @@ class BackupScheduler:
         """Delete the scheduler-owned backup schedule for one device."""
         self.logger.info("Removing backup schedule for %s", device_uuid)
         schedule_id = f"{BACKUP_SCHEDULE_PREFIX}{device_uuid}"
-        handle = temporal_client.get_schedule_handle(schedule_id)
         try:
-            description = await handle.describe()
-        except RPCError as error:
-            if error.status is RPCStatusCode.NOT_FOUND:
-                self.logger.info("Backup schedule %s was already deleted.", schedule_id)
+            description = await temporal_client.get_schedule_handle(schedule_id).describe()
+            ownership = await self._description_ownership(description)
+            if ownership is _Ownership.OCCUPIED:
+                self.logger.warning(
+                    "Backup schedule %s is no longer scheduler-owned; leaving it unchanged.",
+                    schedule_id,
+                )
+                self._forget_schedule(schedule_id)
                 return
-            raise
-        ownership = await self._description_ownership(description)
-        if ownership is _Ownership.OCCUPIED:
-            self.logger.warning(
-                "Backup schedule %s is no longer scheduler-owned; leaving it unchanged.",
-                schedule_id,
+            # The SDK handle retries deletes; a fresh ownership check must
+            # precede any later attempt, because DeleteSchedule is ID-only.
+            await temporal_client.workflow_service.delete_schedule(
+                workflowservice_pb.DeleteScheduleRequest(
+                    namespace=temporal_client.namespace,
+                    schedule_id=schedule_id,
+                    identity=temporal_client.identity,
+                ),
+                retry=False,
             )
-            return
-        try:
-            await handle.delete()
         except RPCError as error:
             if error.status is RPCStatusCode.NOT_FOUND:
                 self.logger.info("Backup schedule %s was already deleted.", schedule_id)
+            elif error.status in _TRANSIENT_RPC_STATUSES:
+                self.logger.warning(
+                    "Temporal error removing backup schedule %s; leaving it for the next "
+                    "reconciliation: %s",
+                    schedule_id,
+                    error,
+                )
                 return
-            raise
+            else:
+                raise
+        self._forget_schedule(schedule_id)
 
     async def reconcile_schedules(self) -> None:
         """Reconcile scheduled device backups against the desired device set."""
@@ -538,6 +567,8 @@ class BackupScheduler:
         }
         newly_kept_devices = kept_devices - self._known_kept_devices
         self._known_kept_devices = kept_devices | created_devices
+        for device in self._realignment_updates.keys() - kept_devices:
+            del self._realignment_updates[device]
         if self._pending_realignment is None:
             self._pending_realignment = set()
         self._pending_realignment |= newly_kept_devices

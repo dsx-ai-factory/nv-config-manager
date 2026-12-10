@@ -29,21 +29,22 @@ tags: ["deployment", "workflows"]
   interval plus one-hour jitter. When enabled, each device's backup schedule
   is offset by up to 10.5 hours, derived from a hash of its device ID. That
   leaves room for the one-hour jitter and the 30-minute execution timeout, so
-  a backup that Temporal starts on time finishes inside its window.
+  an interval-driven backup that starts on time finishes inside its window.
+  Calendar times do not shift, but still receive the schedule-wide jitter.
   - **Existing schedules:** on its first successful reconciliation after
     startup, the backup scheduler moves owned `backup-<device-id>` schedules
     in place to the selected mode and corrects their jitter and execution
-    timeout. Changing the value rolls the scheduler Deployment, so both
-    enabling and disabling it trigger reconciliation. Paused state, notes,
-    operator-owned action fields, end time, calendars, intervals with another
-    cadence, and memo are kept. New schedules carry the
+    timeout. Changing the value replaces the scheduler pod without overlapping
+    revisions, so both enabling and disabling it trigger reconciliation.
+    Paused state, notes, operator-owned action fields, end time, calendars,
+    intervals with another cadence, and memo are kept. New schedules carry the
     `nv_config_manager_scheduler=builtin.backup` ownership memo. Unmarked
     legacy schedules are adopted only when their full built-in action
     signature matches and remain unmarked because Temporal rejects memo
     updates for workflow-backed schedules. Prefix-only and other unowned
     `backup-*` schedules remain untouched, and a desired-ID collision blocks
     managed creation until the operator resolves it. Ownership is described
-    and verified again before an update or deletion. Temporal Server has no
+    and verified again before each update or deletion attempt. Temporal Server has no
     incarnation-bound mutation precondition, leaving a small residual race if
     a schedule is deleted and re-created under that ID after verification. See
     [Workflow schedulers](../../temporal/temporal-deployment.mdx#workflow-schedulers) for how
@@ -52,7 +53,14 @@ tags: ["deployment", "workflows"]
     each device's schedule to its new phase. The next scheduled backup can
     be delayed by up to roughly one additional 12-hour interval, once. After
     that, the managed cadence returns to 12 hours; actual starts can vary
-    within the configured one-hour jitter window.
+    within the configured one-hour jitter window. On startup, inventory
+    describes uncached unmarked `backup-*` schedules for ownership. Retained
+    managed schedules are then described for realignment, up to 10 at a time;
+    an adopted legacy schedule can be described in both steps. Updates are
+    checked again on the next reconciliation.
+  - **Server-side apply upgrades:** the chart opts the scheduler Deployment
+    out of server-side apply in Argo CD. Other server-side apply clients
+    must first [migrate its Deployment strategy](../../temporal/temporal-deployment.mdx#backup-schedule-distribution).
 
 ### Fixed
 

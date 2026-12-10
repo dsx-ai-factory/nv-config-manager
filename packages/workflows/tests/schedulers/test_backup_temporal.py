@@ -31,6 +31,7 @@ from temporalio.client import (
     ScheduleState,
 )
 from temporalio.common import SearchAttributeKey, SearchAttributePair, TypedSearchAttributes
+from temporalio.service import RPCError, RPCStatusCode
 from temporalio.testing import WorkflowEnvironment
 
 from nv_config_manager_workflows.converter import get_data_converter
@@ -296,6 +297,23 @@ async def test_user_owned_collision_is_not_updated_or_deleted(
     after = await handle.describe()
     assert after.schedule == before.schedule
     assert await after.memo() == {SCHEDULER_MEMO_KEY: "user.scheduler"}
+
+
+@pytest.mark.asyncio
+async def test_unschedule_deletes_an_owned_schedule_over_the_raw_rpc(client: Client) -> None:
+    device = "retired-device"
+    handle = await create_schedule(
+        client,
+        device,
+        [ScheduleIntervalSpec(every=timedelta(hours=12))],
+        memo={SCHEDULER_MEMO_KEY: "builtin.backup"},
+    )
+
+    await BackupScheduler().unschedule_device(device, client)
+
+    with pytest.raises(RPCError) as error:
+        await handle.describe()
+    assert error.value.status is RPCStatusCode.NOT_FOUND
 
 
 @pytest.mark.asyncio
