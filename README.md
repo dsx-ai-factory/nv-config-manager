@@ -156,6 +156,10 @@ If you used a custom `KIND_CLUSTER_NAME`, pass that same value to both commands,
 for example `make kind-down KIND_CLUSTER_NAME=lab` followed by
 `make kind-up-sec KIND_CLUSTER_NAME=lab`. Preserve your original profile and
 other creation overrides; deleting a cluster removes its local data.
+If you supplied a custom `KIND_CONFIG`, set `networking.ipFamily: dual` in that
+file before recreating the cluster, then pass the same `KIND_CONFIG` path to
+the creation target. Reusing an unchanged IPv4-only config creates another
+IPv4-only cluster that the pod CIDR guard will reject.
 
 The default `make kind-up` target creates the Kind cluster if needed, builds local images, loads them into Kind, installs required operators, and deploys using `deploy/configs/local-superpod.yaml`.
 
