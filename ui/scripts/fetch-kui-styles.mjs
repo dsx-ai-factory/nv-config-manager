@@ -14,7 +14,12 @@ const require = createRequire(import.meta.url);
 const OUTPUT_DIRECTORY = fileURLToPath(new URL("../src/generated/", import.meta.url));
 const STYLESHEETS = ["base-external.css", "components.css"];
 const PACKAGE_NOTICES = ["LICENSE.md", "LICENSES.txt", "NOTICE.md"];
-const FONT_LICENSE_URL = "https://raw.githubusercontent.com/JetBrains/JetBrainsMono/61cf0cedc2d9d29efcab968e97707d6899133e68/OFL.txt";
+// Committed copy of https://github.com/JetBrains/JetBrainsMono/blob/61cf0cedc2d9d29efcab968e97707d6899133e68/OFL.txt
+// Kept in the repository so builds need no network access to GitHub.
+const FONT_LICENSE_PATH = fileURLToPath(new URL("./JetBrainsMono-OFL.txt", import.meta.url));
+const LOCK_PATH = fileURLToPath(new URL("./kui-assets.lock.json", import.meta.url));
+const LOCK_COMMAND = "npm run kui:update-lock";
+const FONT_LICENSE_SOURCE = "ui/scripts/JetBrainsMono-OFL.txt";
 const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
 /** Read CSS URL tokens without treating quoted content or comments as resources. */
@@ -72,6 +77,32 @@ async function download(url, fetchImpl, timeoutMs) {
   }
 }
 
+async function readLock(lockPath) {
+  try {
+    return JSON.parse(await readFile(lockPath, "utf8"));
+  } catch (error) {
+    if (error.code === "ENOENT") return {};
+    throw new Error(`Unable to read ${lockPath}: ${error.message}`, { cause: error });
+  }
+}
+
+/** Compare CDN downloads with the committed hashes; report every difference. */
+function lockMismatches(expected, actual) {
+  const problems = [];
+  for (const [group, label] of [["stylesheets", "stylesheet"], ["assets", "asset"]]) {
+    const wanted = expected?.[group] ?? {};
+    const found = actual[group];
+    for (const [key, hash] of Object.entries(found)) {
+      if (!(key in wanted)) problems.push(`unlocked ${label} ${key}`);
+      else if (wanted[key] !== hash) problems.push(`${label} ${key} changed (expected ${wanted[key]}, received ${hash})`);
+    }
+    for (const key of Object.keys(wanted)) {
+      if (!(key in found)) problems.push(`locked ${label} ${key} was not referenced`);
+    }
+  }
+  return problems;
+}
+
 /**
  * Publish the installed Foundations version's CSS only after every local asset is
  * complete. Older content-addressed assets remain valid for already-served CSS.
@@ -80,6 +111,9 @@ async function download(url, fetchImpl, timeoutMs) {
 export async function generateFoundationsStyles({
   packageJsonPath = require.resolve("@nvidia/foundations-react-core/package.json"),
   outputDirectory = OUTPUT_DIRECTORY,
+  fontLicensePath = FONT_LICENSE_PATH,
+  lockPath = LOCK_PATH,
+  updateLock = false,
   fetchImpl = globalThis.fetch,
   timeoutMs = 30_000,
 } = {}) {
@@ -92,7 +126,7 @@ export async function generateFoundationsStyles({
   const notices = await Promise.all(PACKAGE_NOTICES.map(async (filename) => ({
     filename, bytes: await readFile(path.join(path.dirname(packageJsonPath), filename)),
   })));
-  const [stylesheets, { bytes: fontLicense }] = await Promise.all([
+  const [stylesheets, fontLicense] = await Promise.all([
     Promise.all(STYLESHEETS.map(async (filename) => {
       const url = `${cdn}/${filename}`;
       const { bytes } = await download(url, fetchImpl, timeoutMs);
@@ -106,12 +140,12 @@ export async function generateFoundationsStyles({
       });
       return { filename, url, bytes, root, fields: [] };
     })),
-    download(FONT_LICENSE_URL, fetchImpl, timeoutMs),
+    readFile(fontLicensePath),
   ]);
   const licenseText = fontLicense.toString("utf8");
   if (!licenseText.includes("Copyright 2020 The JetBrains Mono Project Authors") ||
     !licenseText.includes("SIL OPEN FONT LICENSE Version 1.1")) {
-    throw new Error(`Expected the JetBrains Mono copyright and OFL license from ${FONT_LICENSE_URL}`);
+    throw new Error(`Expected the JetBrains Mono copyright and OFL license in ${fontLicensePath}`);
   }
   notices.push({ filename: "JetBrainsMono-OFL.txt", bytes: fontLicense });
 
@@ -147,6 +181,23 @@ export async function generateFoundationsStyles({
     Object.assign(asset, { bytes, contentType, sha256: digest(bytes) });
   }));
 
+  // CDN bytes must match the committed hashes before anything is published, so a
+  // changed upstream file cannot silently alter the shipped CSS or fonts.
+  const actualLock = {
+    stylesheets: Object.fromEntries(stylesheets.map(({ filename, bytes }) => [filename, digest(bytes)])),
+    assets: Object.fromEntries([...assets.values()].map(({ url, sha256 }) => [url, sha256])),
+  };
+  const lock = await readLock(lockPath);
+  if (!updateLock) {
+    if (!lock[version]) {
+      throw new Error(`No locked hashes for Foundations ${version} in ${lockPath}. Review the new CDN files, then run \`${LOCK_COMMAND}\``);
+    }
+    const problems = lockMismatches(lock[version], actualLock);
+    if (problems.length) {
+      throw new Error(`Foundations ${version} CDN files do not match ${lockPath}:\n  ${problems.join("\n  ")}\nIf this change is expected, review it and run \`${LOCK_COMMAND}\``);
+    }
+  }
+
   const metadata = {
     package: name, version,
     stylesheets: stylesheets.map(({ filename, url, bytes }) => ({ filename, url, sha256: digest(bytes), bytes: bytes.length })),
@@ -155,7 +206,7 @@ export async function generateFoundationsStyles({
     })),
     licenses: notices.map(({ filename, bytes }) => ({
       filename, sha256: digest(bytes),
-      source: filename === "JetBrainsMono-OFL.txt" ? FONT_LICENSE_URL : `${name}@${version}/${filename}`,
+      source: filename === "JetBrainsMono-OFL.txt" ? FONT_LICENSE_SOURCE : `${name}@${version}/${filename}`,
     })),
   };
   const assetDirectoryName = `${version}-${digest(JSON.stringify(metadata)).slice(0, 16)}`;
@@ -207,13 +258,20 @@ export async function generateFoundationsStyles({
     const stagedCss = path.join(staging, "kui-styles.css");
     await writeFile(stagedCss, css);
     await rename(stagedCss, path.join(outputDirectory, "kui-styles.css"));
+    // Only the installed version is tracked; older entries would never be checked.
+    if (updateLock) await writeFile(lockPath, JSON.stringify({ [version]: actualLock }, null, 2) + "\n");
     return { version, stylesheets: STYLESHEETS, assets: assets.size, assetDirectory: destination,
       stylesheet: path.join(outputDirectory, "kui-styles.css") };
   } finally { await rm(staging, { recursive: true, force: true }); }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
-  generateFoundationsStyles().then((result) => {
+  const updateLock = process.argv.includes("--update-lock");
+  if (updateLock && process.env.CI) {
+    console.error("Refusing to update scripts/kui-assets.lock.json in CI; update it locally and commit the reviewed change");
+    process.exit(1);
+  }
+  generateFoundationsStyles({ updateLock }).then((result) => {
     console.log(`Generated Foundations ${result.version}: ${result.stylesheets.length} stylesheets, ${result.assets} local assets`);
   }).catch((error) => {
     console.error(`Foundations stylesheet generation failed: ${error.message}`);
