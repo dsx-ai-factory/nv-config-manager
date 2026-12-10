@@ -20,6 +20,12 @@ The promotion workflow extracts GitHub release notes from that commit.
   The installation guide includes suggested budgets and links the proxy
   requirements for SPIRE-backed Kata workloads. Runtime installation and
   operator-managed dependencies are configured separately.
+- The Temporal API container now has readiness and startup probes on
+  `GET /healthcheck` on port 9000. The Service sends traffic to a pod after
+  its readiness probe succeeds. The startup probe gives the API time to
+  start before liveness checks begin. The liveness probe keeps its previous
+  defaults. Configure all three probes through
+  [`temporal.api.probes`](docs/temporal/temporal-deployment.mdx#api-container-probes).
 
 ### Changed
 
@@ -44,6 +50,10 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ### Fixed
 
+- The workflow detail page no longer leaves Approve and Reject disabled for
+  later approval stages. After you reviewed one stage, the buttons stayed
+  disabled for every other stage until the page was reloaded. They now lock
+  only the stage you just reviewed, until it leaves pending approval.
 - Restored the `nautobot_firewall_models` app in the bundled Nautobot image
   and its enabled apps. 1.4.3 removed the app, which was an incompatible
   change for a patch release. The image again bundles Firewall Models 2.4.0,
