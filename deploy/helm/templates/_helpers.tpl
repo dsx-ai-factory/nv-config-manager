@@ -1876,6 +1876,18 @@ true
 {{- end }}
 
 {{/*
+Renders "true" when KEDA autoscales the NVIDIA Config Manager Temporal worker,
+and nothing otherwise. Read with dig: values reused from a chart without the
+autoscaling block (helm upgrade --reuse-values) have no map to index.
+Usage: {{- if include "nv-config-manager.temporalWorkerAutoscalingEnabled" . }}
+*/}}
+{{- define "nv-config-manager.temporalWorkerAutoscalingEnabled" -}}
+{{- if and .Values.temporal.enabled (dig "autoscaling" "enabled" false .Values.temporal.configManagerWorker) -}}
+true
+{{- end -}}
+{{- end }}
+
+{{/*
 Self-signed CA certificate environment variables for Python/Node.js
 Usage: {{ include "nv-config-manager.selfSignedCA.env" . }}
 */}}

@@ -344,7 +344,9 @@ metadata:
     app: {{ $temporalName }}
     component: worker
 spec:
+  {{- if not (include "nv-config-manager.temporalWorkerAutoscalingEnabled" .) }}
   replicas: {{ .Values.temporal.configManagerWorker.replicas }}
+  {{- end }}
   selector:
     matchLabels:
       app: {{ $temporalName }}

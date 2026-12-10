@@ -1,0 +1,122 @@
+# Copyright (c) 2026, NVIDIA CORPORATION.  All rights reserved.
+# =============================================================================
+# KEDA ScaledObject for the NVIDIA Config Manager Temporal Worker
+# =============================================================================
+# Scales the worker on its task-queue backlog using KEDA's temporal scaler,
+# which calls DescribeTaskQueue on the frontend directly.
+# =============================================================================
+{{- if include "nv-config-manager.temporalWorkerAutoscalingEnabled" . }}
+{{- $namespace := .Values.global.namespace }}
+{{- $workerName := include "nv-config-manager.temporalWorkerName" . }}
+{{- $autoscaling := .Values.temporal.configManagerWorker.autoscaling }}
+{{- $tls := .Values.temporal.client.tls }}
+{{- $queueTypes := list }}
+{{- range $queueType := splitList "," ($autoscaling.queueTypes | default "workflow,activity") }}
+{{- $queueType = trim $queueType }}
+{{- if not (has $queueType (list "workflow" "activity")) }}
+{{- fail (printf "temporal.configManagerWorker.autoscaling.queueTypes may contain only workflow and activity, got %q" $queueType) }}
+{{- end }}
+{{- $queueTypes = append $queueTypes $queueType }}
+{{- end }}
+{{- /* Not `default`: sprig treats 0 as empty, which would turn an explicit 0 into the default instead of rejecting it. */}}
+{{- $minReplicas := 1 }}
+{{- if hasKey $autoscaling "minReplicas" }}
+{{- $minReplicas = int $autoscaling.minReplicas }}
+{{- end }}
+{{- if lt $minReplicas 1 }}
+{{- fail "temporal.configManagerWorker.autoscaling.minReplicas must be at least 1: the task-queue backlog does not count running activities, so scaling to zero could stop a worker mid-activity" }}
+{{- end }}
+{{- $behavior := $autoscaling.behavior | default dict }}
+{{- $scaleUp := $behavior.scaleUp | default dict }}
+{{- $scaleUpPolicies := $scaleUp.policies | default dict }}
+{{- $scaleDown := $behavior.scaleDown | default dict }}
+{{- $scaleDownPolicies := $scaleDown.policies | default dict }}
+{{- /* A zero stabilization window is valid, so these use hasKey rather than `default`. */}}
+{{- $windows := dict "scaleUp" 0 "scaleDown" 300 }}
+{{- range $direction, $settings := dict "scaleUp" $scaleUp "scaleDown" $scaleDown }}
+{{- if hasKey $settings "stabilizationWindowSeconds" }}
+{{- $window := $settings.stabilizationWindowSeconds }}
+{{- if not (regexMatch "^[0-9]+$" (toString $window)) }}
+{{- fail (printf "temporal.configManagerWorker.autoscaling.behavior.%s.stabilizationWindowSeconds must be a whole number of seconds, got %q" $direction (toString $window)) }}
+{{- end }}
+{{- $_ := set $windows $direction (int $window) }}
+{{- end }}
+{{- end }}
+{{- $scaleUpWindow := $windows.scaleUp }}
+{{- $scaleDownWindow := $windows.scaleDown }}
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: {{ $workerName }}
+  namespace: {{ $namespace }}
+  labels:
+    app.kubernetes.io/name: nv-config-manager
+    app.kubernetes.io/component: temporal-worker-autoscaling
+spec:
+  scaleTargetRef:
+    name: {{ $workerName }}
+  minReplicaCount: {{ $minReplicas }}
+  maxReplicaCount: {{ $autoscaling.maxReplicas | default 12 }}
+  triggers:
+    - type: temporal
+      {{- if $tls.enabled }}
+      authenticationRef:
+        name: {{ $workerName }}-temporal-auth
+      {{- end }}
+      metadata:
+        endpoint: {{ include "nv-config-manager.temporalGrpcAddress" $ | quote }}
+        namespace: {{ $.Values.temporal.client.namespace | default "default" | quote }}
+        # Must match the task queue the worker polls (temporal/worker/main.py).
+        taskQueue: "default-task-queue"
+        queueTypes: {{ join "," $queueTypes | quote }}
+        targetQueueSize: {{ $autoscaling.targetQueueSize | default 10 | quote }}
+        {{- with (include "nv-config-manager.temporalTLSServerName" $) }}
+        tlsServerName: {{ . | quote }}
+        {{- end }}
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleUp:
+          stabilizationWindowSeconds: {{ $scaleUpWindow }}
+          policies:
+            - type: Percent
+              value: {{ $scaleUpPolicies.percent | default 100 }}
+              periodSeconds: {{ $scaleUpPolicies.periodSeconds | default 30 }}
+            - type: Pods
+              value: {{ $scaleUpPolicies.pods | default 4 }}
+              periodSeconds: {{ $scaleUpPolicies.periodSeconds | default 30 }}
+          selectPolicy: Max
+        scaleDown:
+          stabilizationWindowSeconds: {{ $scaleDownWindow }}
+          policies:
+            - type: Percent
+              value: {{ $scaleDownPolicies.percent | default 25 }}
+              periodSeconds: {{ $scaleDownPolicies.periodSeconds | default 60 }}
+            - type: Pods
+              value: {{ $scaleDownPolicies.pods | default 2 }}
+              periodSeconds: {{ $scaleDownPolicies.periodSeconds | default 60 }}
+          selectPolicy: Min
+{{- if $tls.enabled }}
+---
+apiVersion: keda.sh/v1alpha1
+kind: TriggerAuthentication
+metadata:
+  name: {{ $workerName }}-temporal-auth
+  namespace: {{ $namespace }}
+  labels:
+    app.kubernetes.io/name: nv-config-manager
+    app.kubernetes.io/component: temporal-worker-autoscaling
+spec:
+  secretTargetRef:
+    - parameter: ca
+      name: {{ required "temporal.client.tls.secretName is required when TLS is enabled" $tls.secretName }}
+      key: ca.crt
+    - parameter: cert
+      name: {{ $tls.secretName }}
+      key: tls.crt
+    - parameter: key
+      name: {{ $tls.secretName }}
+      key: tls.key
+{{- end }}
+{{- end }}
