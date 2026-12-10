@@ -32,8 +32,14 @@ export function createDhcpHandlers() {
       (now - 600 + index * 60 + lease.valid_lft) * 1000,
     ).toISOString(),
   }));
-  const activeLeases = () =>
-    leases.filter((lease) => !cleared.has(lease.ip_address));
+  const activeLeases = () => {
+    const currentTime = Date.now();
+    return leases.filter(
+      (lease) =>
+        !cleared.has(lease.ip_address) &&
+        Date.parse(lease.expires_at) > currentTime,
+    );
+  };
 
   function collection<T extends object>(
     request: Request,

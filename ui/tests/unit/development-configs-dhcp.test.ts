@@ -15,7 +15,7 @@
  * limitations under the License.
  */
 import { setupServer } from "msw/node";
-import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { createConfigStoreHandlers } from "@/mocks/handlers/configStoreHandlers";
 import { createDhcpHandlers } from "@/mocks/handlers/dhcpHandlers";
 
@@ -112,4 +112,31 @@ it("serves searchable DHCP collections and updates summary and pagination after 
   expect(await (await fetch("http://localhost:9000/metrics")).text()).toContain(
     'ip_version="4"',
   );
+});
+
+it("excludes expired DHCP leases on subsequent requests", async () => {
+  const { leases } = await get("/lease");
+  const [first, second] = leases;
+  const expiresAt = Date.parse(first.expires_at);
+  const now = vi.spyOn(Date, "now");
+  try {
+    now.mockReturnValue(expiresAt - 1);
+    expect((await get("/lease")).leases).toEqual(leases);
+
+    now.mockReturnValue(expiresAt);
+    expect(await get("/lease")).toMatchObject({
+      leases: [second],
+      total_count: 1,
+    });
+    expect((await get("/summary")).active_lease_count).toBe(1);
+    expect(
+      (
+        await fetch(`http://localhost:9000/lease/${first.ip_address}`, {
+          method: "DELETE",
+        })
+      ).status,
+    ).toBe(404);
+  } finally {
+    now.mockRestore();
+  }
 });
