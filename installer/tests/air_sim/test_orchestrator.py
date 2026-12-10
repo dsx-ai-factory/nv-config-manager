@@ -531,7 +531,9 @@ def test_staging_failure_marks_upload_step_failed(
 
 
 @pytest.mark.parametrize("failure_stage", ["wait-setup", "post-deploy"])
-def test_failed_setup_cannot_report_success(monkeypatch, failure_stage):
+def test_failed_setup_cannot_report_success(
+    monkeypatch: pytest.MonkeyPatch, failure_stage: str
+) -> None:
     cfg = SimConfig(topology_path="fabric.yaml", no_aggressive_dhcp=True)
     callback = Mock(spec=_Callback)
     orchestrator = SimOrchestrator(cfg, callback)

@@ -34,6 +34,13 @@ already in progress. The legacy saved settings `no_aggressive_dhcp` and
 `no_reset_before_dhcp` are accepted as compatibility no-ops, deprecated for
 removal in 2.0.
 
+This behavior was validated with the demo's Cumulus VX 5.16.1 image: the native
+management DHCP client retried beyond five minutes, and all six trial switches
+provisioned automatically after an installation lasting more than 15 minutes.
+The old tuning sent `SIGHUP` to DHCP clients, which terminated the management
+client on that image. No replacement client or ZTP reset is needed for this
+validated image.
+
 ## Prerequisites
 
 Before running the Config Manager DSX Air simulation, review the public NVIDIA DSX Air documentation:
