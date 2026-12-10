@@ -745,6 +745,7 @@ class FakeSchedules:
         schedules: dict[str, schedule_pb.Schedule],
         memos: dict[str, common_pb.Memo] | None = None,
     ) -> None:
+        self.client = client
         self.schedules = schedules
         self.memos = (
             {schedule_id: ownership_memo() for schedule_id in schedules} if memos is None else memos
@@ -776,12 +777,23 @@ class FakeSchedules:
                 await asyncio.sleep(0)
                 if schedule_id in self.errors:
                     raise RPCError("rpc failed", self.errors[schedule_id], b"")
-                return SimpleNamespace(
-                    raw_description=workflowservice_pb.DescribeScheduleResponse(
-                        schedule=self.schedules[schedule_id],
-                        memo=self.memos.get(schedule_id, common_pb.Memo()),
-                        conflict_token=f"token-{schedule_id}".encode(),
+                raw_description = workflowservice_pb.DescribeScheduleResponse(
+                    schedule=self.schedules[schedule_id],
+                    memo=self.memos.get(schedule_id, common_pb.Memo()),
+                    conflict_token=f"token-{schedule_id}".encode(),
+                )
+
+                async def memo_value(key: str, default: object) -> object:
+                    return await self.client.data_converter._decode_memo_field(
+                        raw_description.memo,
+                        key,
+                        default,
+                        None,
                     )
+
+                return SimpleNamespace(
+                    raw_description=raw_description,
+                    memo_value=AsyncMock(side_effect=memo_value),
                 )
             finally:
                 self.in_flight -= 1

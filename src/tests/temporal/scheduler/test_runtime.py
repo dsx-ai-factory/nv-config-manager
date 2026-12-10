@@ -92,10 +92,7 @@ def test_builtin_scheduler_runtime_rejects_invalid_distribution_flag(
 
     with pytest.raises(
         ValueError,
-        match=(
-            "NVCM_DISTRIBUTE_BACKUP_SCHEDULES must be "
-            "'true' or 'false'"
-        ),
+        match=("NVCM_DISTRIBUTE_BACKUP_SCHEDULES must be 'true' or 'false'"),
     ):
         runtime.build_builtin_scheduler_runtime()
 

@@ -33,6 +33,7 @@ from temporalio.client import (
     Schedule,
     ScheduleActionStartWorkflow,
     ScheduleAlreadyRunningError,
+    ScheduleDescription,
     ScheduleIntervalSpec,
     ScheduleSpec,
 )
@@ -169,24 +170,17 @@ class BackupScheduler:
 
     async def _description_ownership(
         self,
-        description: object,
-        temporal_client: Client,
+        description: ScheduleDescription,
     ) -> _Ownership:
-        raw_description = description.raw_description  # type: ignore[attr-defined]
         try:
-            owner = await temporal_client.data_converter._decode_memo_field(
-                raw_description.memo,
-                SCHEDULER_MEMO_KEY,
-                _MISSING_OWNER,
-                None,
-            )
+            owner = await description.memo_value(SCHEDULER_MEMO_KEY, _MISSING_OWNER)
         except Exception:  # noqa: BLE001 - unknown codecs must fail closed
             return _Ownership.OCCUPIED
         if owner is not _MISSING_OWNER:
             if owner == self.scheduler_identity:
                 return _Ownership.MANAGED_MARKED
             return _Ownership.OCCUPIED
-        if self._legacy_action_is_managed(raw_description.schedule):
+        if self._legacy_action_is_managed(description.raw_description.schedule):
             return _Ownership.MANAGED_LEGACY
         return _Ownership.OCCUPIED
 
@@ -232,7 +226,7 @@ class BackupScheduler:
                     occupied_ids.add(schedule.id)
                     continue
                 raise
-            ownership = await self._description_ownership(description, temporal_client)
+            ownership = await self._description_ownership(description)
             if ownership is _Ownership.MANAGED_LEGACY:
                 managed_ids.add(schedule.id)
                 self._legacy_managed_ids.add(schedule.id)
@@ -372,7 +366,7 @@ class BackupScheduler:
                 self.logger.info("Backup schedule %s disappeared before realignment.", schedule_id)
                 return False
             raise
-        ownership = await self._description_ownership(description, temporal_client)
+        ownership = await self._description_ownership(description)
         if ownership is _Ownership.OCCUPIED:
             self.logger.warning(
                 "Backup schedule %s is no longer scheduler-owned; leaving it unchanged.",
@@ -485,7 +479,7 @@ class BackupScheduler:
                 self.logger.info("Backup schedule %s was already deleted.", schedule_id)
                 return
             raise
-        ownership = await self._description_ownership(description, temporal_client)
+        ownership = await self._description_ownership(description)
         if ownership is _Ownership.OCCUPIED:
             self.logger.warning(
                 "Backup schedule %s is no longer scheduler-owned; leaving it unchanged.",

@@ -268,9 +268,7 @@ def _distribute_backup_schedules() -> bool:
         return True
     if value == "false":
         return False
-    raise ValueError(
-        "NVCM_DISTRIBUTE_BACKUP_SCHEDULES must be 'true' or 'false'"
-    )
+    raise ValueError("NVCM_DISTRIBUTE_BACKUP_SCHEDULES must be 'true' or 'false'")
 
 
 def _scheduler_workflow_roles(workflow_class_name: str) -> SchedulerWorkflowRoles | None:

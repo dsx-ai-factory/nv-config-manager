@@ -217,8 +217,7 @@ def test_backup_schedule_distribution_must_be_boolean() -> None:
     stderr = _render_failure(set_string_args=(f"{_BACKUP_DISTRIBUTE}=true",))
 
     assert (
-        "temporal.scheduler.schedulers.builtin.backup.distributeSchedules "
-        "must be true or false"
+        "temporal.scheduler.schedulers.builtin.backup.distributeSchedules must be true or false"
     ) in stderr
 
 
