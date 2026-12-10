@@ -2054,6 +2054,34 @@ temporal:
         memory: 512Mi
     nodeSelector: null
     affinity: null
+    # Container probes on GET /healthcheck, port 9000. Each entry takes the same
+    # keys as each networkDhcp.probes.<container> entry: enabled, any Kubernetes
+    # probe field (null drops a default), or an httpGet / tcpSocket / exec / grpc
+    # handler override. Startup allows 150s (30 x 5s) before kubelet restarts a
+    # container that never answers; liveness only starts once startup has
+    # succeeded. The template repeats these defaults and fills them into the
+    # map that helm upgrade --reuse-values from an older chart leaves missing or
+    # holding only overrides; keep both in sync.
+    probes:
+      # Marks this map as the chart's own, so the template fills defaults only
+      # into entries that are missing. Leave it set.
+      chartDefaults: true
+      liveness:
+        enabled: true
+        initialDelaySeconds: 30
+        periodSeconds: 30
+        timeoutSeconds: 5
+        failureThreshold: 3
+      readiness:
+        enabled: true
+        periodSeconds: 10
+        timeoutSeconds: 5
+        failureThreshold: 3
+      startup:
+        enabled: true
+        periodSeconds: 5
+        timeoutSeconds: 5
+        failureThreshold: 30
   # NVIDIA Config Manager Temporal Worker
   configManagerWorker:
     # Optional resource name controls for migrations. By default the worker
