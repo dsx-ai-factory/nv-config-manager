@@ -74,6 +74,8 @@ The promotion workflow extracts GitHub release notes from that commit.
   when using a custom cluster, so the same cluster is deleted and recreated.
   For a custom `KIND_CONFIG`, set `networking.ipFamily: dual` in that file
   before recreating the cluster and pass its path to the creation target.
+  Update explicit `podSubnet` and `serviceSubnet` values to include both IP
+  families, or remove those overrides to use Kind's dual-stack defaults.
   The guard requires both IPv4 and IPv6 pod CIDRs on every node.
 
 - Air lab setup preserves device/relay source IPs by removing the legacy

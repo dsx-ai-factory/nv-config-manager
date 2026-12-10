@@ -160,6 +160,10 @@ If you supplied a custom `KIND_CONFIG`, set `networking.ipFamily: dual` in that
 file before recreating the cluster, then pass the same `KIND_CONFIG` path to
 the creation target. Reusing an unchanged IPv4-only config creates another
 IPv4-only cluster that the pod CIDR guard will reject.
+Also update any explicit `networking.podSubnet` and `networking.serviceSubnet`
+to comma-separated IPv4 and IPv6 CIDRs, or remove those overrides to use
+Kind's dual-stack defaults. Changing `ipFamily` does not replace explicit
+IPv4-only subnet values.
 
 The default `make kind-up` target creates the Kind cluster if needed, builds local images, loads them into Kind, installs required operators, and deploys using `deploy/configs/local-superpod.yaml`.
 
