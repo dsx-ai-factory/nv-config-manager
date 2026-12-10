@@ -16,7 +16,9 @@
 
 # pylint: disable=too-many-arguments
 import asyncio
+import copy
 import hashlib
+import ipaddress
 import json
 import math
 import os
@@ -25,6 +27,7 @@ import signal
 import sys
 import time
 from collections.abc import Awaitable, Coroutine
+from pathlib import Path
 from traceback import format_tb
 from types import TracebackType
 from typing import Any
@@ -90,6 +93,7 @@ logger = get_logger(__name__, category=LogCategory.DHCP)
 # and the Prometheus ingress allow-list in network-policy.yaml;
 # test_confgen_metrics_port_is_scrapeable fails if they drift apart.
 CONFGEN_METRICS_PORT = 9091
+CONFGEN_METRICS_PORT_V6 = 9092
 
 # Bounded timeouts for the reconcile loop's dependency calls so a hung Redis or
 # Kea request can never suspend the event loop indefinitely (which would freeze
@@ -290,23 +294,24 @@ def _mark_verified_sync(
     return True
 
 
-def _start_metrics_server(process: str) -> None:
+def _start_metrics_server(process: str, ip_version: int = 4) -> None:
     """Expose this process's registry so the PodMonitor can reach its metrics.
 
-    ``process`` only labels the failure log; both confgen commands bind the same
-    port because they run in separate pods.
+    Refresh and sync use separate pods; IPv4 and IPv6 in each pod need
+    distinct ports for their process-local metric registries.
     """
+    port = CONFGEN_METRICS_PORT if ip_version == 4 else CONFGEN_METRICS_PORT_V6
     try:
-        start_http_server(CONFGEN_METRICS_PORT)
+        start_http_server(port)
     except OSError as exc:
         # A bind failure must not prevent reconciliation, so this is logged and
         # swallowed rather than raised. A second process sharing this port in one
-        # pod would otherwise CrashLoop it. IPv6 would need its own chart port,
-        # not a silent offset here.
+        # pod would otherwise CrashLoop it. Family ports are explicit in the
+        # chart, PodMonitors and NetworkPolicy.
         logger.error(
             "Could not start the DHCP %s metrics server; continuing without metrics export",
             process,
-            extra={"port": CONFGEN_METRICS_PORT, "error": escape_log_newlines(exc)},
+            extra={"port": port, "error": escape_log_newlines(exc)},
         )
 
 
@@ -601,7 +606,7 @@ def refresh_kea_configuration(
     # that exits long before any scrape.
     if not check:
         initialize_refresh_metrics(ip_version)
-        _start_metrics_server("refresh")
+        _start_metrics_server("refresh", ip_version)
 
     if refresh_interval:
         restart_on_config_change()
@@ -619,6 +624,42 @@ async def _load_kea_config_with_timeout(
         redis_client.load_kea_config(ip_version),
         timeout=float(sync_setting(load_config(), "redis_timeout", str(REDIS_OP_TIMEOUT_SECONDS))),
     )
+
+
+def _with_pod_unicast_listener(config: dict[str, Any], ip_version: int) -> dict[str, Any]:
+    """Bind Kea6 to this pod's IPv6 address without modifying shared Redis state.
+
+    Kea6's bare interface name listens only for multicast/link-local traffic.
+    Relays address the LoadBalancer by unicast; Kubernetes forwards that to the
+    pod IPv6 address. It must therefore be added to the receiving interface.
+    Refresh validates the shared, pod-independent payload before publication;
+    sync adds the local address only when applying it to its attached server.
+    """
+    pod_ips = os.environ.get("NV_CONFIG_MANAGER_POD_IPS")
+    if ip_version != 6 or not pod_ips:
+        return config
+    addresses = [ipaddress.ip_address(value.strip()) for value in pod_ips.split(",")]
+    ipv6 = next((address for address in addresses if address.version == 6), None)
+    if ipv6 is None:
+        raise KeaException("DHCPv6 requires an IPv6 pod address; use a dual-stack cluster")
+    interface = load_config().get("dhcp.kea", "interface", fallback="eth0")
+    try:
+        owned = any(
+            fields[-1] == interface and ipaddress.IPv6Address(int(fields[0], 16)) == ipv6
+            for line in Path("/proc/net/if_inet6").read_text().splitlines()
+            if len(fields := line.split()) == 6
+        )
+    except OSError as exc:
+        raise KeaException(
+            "Cannot verify DHCPv6 interface ownership from /proc/net/if_inet6"
+        ) from exc
+    if not owned:
+        raise KeaException(
+            f"DHCPv6 pod address {ipv6} is not assigned to configured interface {interface}"
+        )
+    local_config = copy.deepcopy(config)
+    local_config["Dhcp6"]["interfaces-config"]["interfaces"] = [f"{interface}/{ipv6}"]
+    return local_config
 
 
 async def _apply_and_verify_kea_config(
@@ -642,6 +683,7 @@ async def _apply_and_verify_kea_config(
     Both Kea calls are bounded so a hung control channel cannot freeze the
     heartbeat (and therefore the exec livenessProbe).
     """
+    config = _with_pod_unicast_listener(config, ip_version)
     applied_hash = await _track_sync_operation(
         SyncOperation.CONFIG_SET,
         ip_version,
@@ -1090,7 +1132,7 @@ def sync_kea_configuration(
         sys.excepthook = _exception_handler
 
     initialize_sync_metrics(ip_version)
-    _start_metrics_server("sync")
+    _start_metrics_server("sync", ip_version)
 
     if refresh_interval:
         restart_on_config_change()

@@ -11,6 +11,13 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ### Added
 
+- Opt-in DHCPv6 serving, configuration synchronization, and dual-stack DHCP/ZTP
+  load balancers. Configure IPv6 networking, addresses, allowed prefixes, and
+  firewall rules before enabling `networkDhcp.dhcp6.enabled`. Cumulus ZTP over
+  DHCP remains IPv4-only as of Cumulus 5.19; DHCPv6 address allocation outside
+  bringup is supported through the NVUE client. Device DHCPv6 option templates
+  use `dhcp.options.ipv6`, independently of legacy IPv4 options.
+
 - Added opt-in RuntimeClass selection for chart-owned application Deployments
   and hook Jobs through `global.runtimeClassName` and per-component
   `global.runtimeClassOverrides`, including support for pre-installed Kata
@@ -29,11 +36,47 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ### Changed
 
-- DHCP bootstrap endpoints, reconciliation timing, and runtime state paths
-  use the shared INI. Released Kea endpoint and `CONFIG_SYNC_*` environment
-  inputs remain compatibility fallbacks when the INI option is absent, with
-  removal planned for 2.0. New charts configure the INI; explicit CLI options
-  retain precedence. AGENTS.md discourages new application environment inputs.
+- Chart ZTP listeners must use a wildcard address so localhost SFTP probes
+  remain reachable. `networkZtp.listenHost` accepts empty (automatic),
+  `0.0.0.0`, or `::`; IPv6 requires automatic or `::`.
+
+- External load-balancer health-check source CIDRs can be admitted separately
+  with `networkPolicy.loadBalancerHealthCheckPrefixes.dhcp` and `.ztp`, limited
+  to their health ports. NLB deployments with NetworkPolicy must configure
+  these sources as well as device prefixes. The SFTP function and CLI both
+  default to port 2222.
+
+- DHCPv6 bootstrap and sync reject an interface that does not own the supplied
+  pod IPv6 address. Installer cache refresh names now follow chart naming for
+  custom releases as well as the default release.
+
+- DHCPv4 and DHCPv6 now use separate serving and refresh Deployments,
+  family-specific control endpoints, and independent readiness/liveness checks.
+  Enabling IPv6 adds a second set of pods using the configured replica/resource
+  settings. Kea interfaces use `[dhcp.kea] interface` (Helm
+  `networkDhcp.kea.interface`, default `eth0`) consistently at bootstrap and sync.
+- IPv6 boot URL substitution preserves other addresses with the same prefix
+  and keeps explicitly templated ports outside address brackets. ZTP device
+  request metrics now increment their counter for each eligible request.
+
+- DHCP and ZTP use separate IPv4 and optional IPv6 external Services across
+  AWS NLB, Cilium, and MetalLB. Existing IPv4 Service names are retained; IPv6
+  adds `-v6`. Configure `networkDhcp.dhcp6.ingress` and
+  `networkZtp.ipv6.ingress` separately, with family-matched VIPs and source
+  ranges; installer IPv6 VIPs reject interface scope identifiers, and source
+  prefixes are normalized to network addresses. Local traffic
+  routing and same-family targets preserve client IPs;
+  publish A records from IPv4 and AAAA records from IPv6. IPv6 NLB hostname
+  automation requires explicit confirmation of DNS alias-family support in
+  chart values; manually managed DNS remains supported. Backend security-group
+  rule management remains an explicit per-ingress choice.
+
+- DHCPv6 startup, DHCP/ZTP listeners, bootstrap Kea endpoints, reconciliation
+  timing, and family-specific state paths use the shared INI. Released Kea
+  endpoint and `CONFIG_SYNC_*` environment inputs remain compatibility fallbacks
+  for container-only upgrades when the corresponding INI option is absent.
+  These variables are deprecated for removal in the next major release (2.0).
+  New charts emit configuration through the INI; pod IPs remain runtime metadata.
 
 - DHCP sync validates a positive, finite `heartbeat_max_age` before starting.
   Heartbeat CLI help describes INI-first settings and legacy environment

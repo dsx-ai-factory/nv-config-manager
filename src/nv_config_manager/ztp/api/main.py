@@ -17,12 +17,14 @@
 from __future__ import annotations
 
 import argparse
+import socket
 
 import uvicorn
 from fastapi import FastAPI
 from prometheus_fastapi_instrumentator import Instrumentator, metrics
 
 from nv_config_manager.common.auth import install_identity_probe
+from nv_config_manager.common.config.loader import load_config
 from nv_config_manager.common.config_watch import (
     SERVICE_DRAIN_SECONDS,
     restart_on_config_change,
@@ -43,17 +45,27 @@ setup_tracing("ztp")
 def main() -> None:
     """CLI entrypoint for ZTP API."""
     parser = argparse.ArgumentParser(description="ZTP API Server")
-    parser.add_argument(
-        "--host", type=str, default="0.0.0.0", help="Host to bind to (default: 0.0.0.0)"
-    )
-    parser.add_argument("--port", type=int, default=9000, help="Port to listen on (default: 9000)")
+    parser.add_argument("--host", type=str, default=None, help="Override the INI listen host")
+    parser.add_argument("--port", type=int, default=None, help="Override the INI listen port")
+    parser.add_argument("--device", action="store_true", help="Run the device-facing listener")
     args = parser.parse_args()
+    ini = load_config()
+    host = args.host if args.host is not None else ini.get("ztp", "listen_host", fallback="0.0.0.0")
+    port = (
+        args.port
+        if args.port is not None
+        else ini.getint(
+            "ztp",
+            "device_port" if args.device else "api_port",
+            fallback=8000 if args.device else 9000,
+        )
+    )
 
     restart_on_config_change()
-    uvicorn.run(
+    config = uvicorn.Config(
         "nv_config_manager.ztp.api.main:app",
-        host=args.host,
-        port=args.port,
+        host=host,
+        port=port,
         proxy_headers=True,
         log_config=None,
         timeout_keep_alive=75,
@@ -62,6 +74,14 @@ def main() -> None:
         loop="asyncio",
         timeout_graceful_shutdown=SERVICE_DRAIN_SECONDS,
     )
+    server = uvicorn.Server(config)
+    if host == "::":
+        with socket.create_server(
+            (host, port), family=socket.AF_INET6, dualstack_ipv6=True
+        ) as listener:
+            server.run(sockets=[listener])
+    else:
+        server.run()
 
 
 app = FastAPI()

@@ -30,6 +30,28 @@ def _kea_config(server: str = "dhcp-internal", port: str = "8000") -> ConfigPars
     return config
 
 
+@pytest.mark.parametrize("bootstrap", [False, True])
+async def test_family_commands_reach_independent_control_agents(bootstrap):
+    config = _kea_config()
+    config["dhcp.kea"].update(
+        server_v6="dhcp-v6-internal",
+        bootstrap_server="dhcp-bootstrap",
+        bootstrap_server_v6="dhcp-v6-bootstrap",
+    )
+    prefix = "bootstrap" if bootstrap else "internal"
+    host4 = "dhcp-bootstrap" if bootstrap else "dhcp-internal"
+    host6 = f"dhcp-v6-{prefix}"
+    with aioresponses() as mocked:
+        for family, host in ((4, host4), (6, host6)):
+            mocked.post(
+                f"http://{host}:8000/", payload=[{"result": 0, "arguments": {f"Dhcp{family}": {}}}]
+            )
+        async with KeaClient.from_config(config, bootstrap=bootstrap) as client:
+            for family in (4, 6):
+                response = await client.get_config(family)
+                assert f"Dhcp{family}" in response[0]["arguments"]
+
+
 def test_from_config_uses_ini_endpoint_by_default(monkeypatch) -> None:
     monkeypatch.setenv("NV_CONFIG_MANAGER_KEA_SERVER", "ignored-env")
     client = KeaClient.from_config(_kea_config("dhcp-internal", "8000"))

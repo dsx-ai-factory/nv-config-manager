@@ -19,6 +19,7 @@ from __future__ import annotations
 import ipaddress
 import os
 import random
+import re
 import time as _time
 from configparser import ConfigParser
 from typing import Any, cast
@@ -73,7 +74,9 @@ def _check_duplicate_identifier(
     reservation_ids: set[str],
 ) -> None:
     """Raise if reservation's identifier is already in use."""
-    reservation_id = reservation.get("hw-address") or reservation.get("client-id")
+    reservation_id = (
+        reservation.get("hw-address") or reservation.get("client-id") or reservation.get("duid")
+    )
     if not reservation_id:
         return
     normalized = _normalize_reservation_id(reservation_id)
@@ -99,7 +102,9 @@ def _add_auto_reservations(
     for reservation in auto_subnet_reservations:
         _check_duplicate_identifier(reservation, reservation_ids)
         reservations.append(reservation)
-        ip_to_reservation[reservation["ip-address"]] = reservation
+        for address in reservation.get("ip-addresses", [reservation.get("ip-address")]):
+            if address:
+                ip_to_reservation[str(ipaddress.ip_address(address))] = reservation
 
 
 def _is_ip_conflict(
@@ -107,8 +112,10 @@ def _is_ip_conflict(
     ip_to_reservation: dict[str, dict[str, Any]],
 ) -> bool:
     """True if reservation's IP already exists in ip_to_reservation."""
-    ip_address = reservation.get("ip-address")
-    return bool(ip_address and ip_address in ip_to_reservation)
+    addresses = reservation.get("ip-addresses", [reservation.get("ip-address")])
+    return any(
+        str(ipaddress.ip_address(address)) in ip_to_reservation for address in addresses if address
+    )
 
 
 def _add_or_skip_static_reservation(
@@ -117,7 +124,9 @@ def _add_or_skip_static_reservation(
     reservation_ids: set[str],
 ) -> bool:
     """Add static reservation if no duplicate identifier. Returns True if added."""
-    reservation_id = reservation.get("hw-address") or reservation.get("client-id")
+    reservation_id = (
+        reservation.get("hw-address") or reservation.get("client-id") or reservation.get("duid")
+    )
     if reservation_id and _normalize_reservation_id(reservation_id) in reservation_ids:
         logger.warning(
             "Static reservation for %s is being overwritten by a generated reservation",
@@ -134,7 +143,9 @@ def _log_reservation_conflicts(conflicts: list[dict[str, Any]]) -> None:
     """Log all IP address conflicts."""
     for conflict in conflicts:
         auto_res = conflict["conflicting_reservation"]
-        auto_res_id = auto_res.get("hw-address") or auto_res.get("client-id")
+        auto_res_id = (
+            auto_res.get("hw-address") or auto_res.get("client-id") or auto_res.get("duid")
+        )
         logger.warning(
             "IP address conflict: automatic reservation for %s (%s) "
             "has the same IP %s as %s reservation for %s. "
@@ -171,14 +182,22 @@ def _generate_reservations(
 
         for reservation in config_context[dhcp_key].get("reservations", []):
             if _is_ip_conflict(reservation, ip_to_reservation):
+                address = next(
+                    address
+                    for address in reservation.get("ip-addresses", [reservation.get("ip-address")])
+                    if str(ipaddress.ip_address(address)) in ip_to_reservation
+                )
                 conflicts.append(
                     {
                         "type": "static",
-                        "conflicting_reservation": ip_to_reservation[reservation["ip-address"]],
+                        "conflicting_reservation": ip_to_reservation[
+                            str(ipaddress.ip_address(address))
+                        ],
                         "conflicted_reservation": reservation,
-                        "ip_address": reservation["ip-address"],
+                        "ip_address": address,
                         "reservation_id": reservation.get(
-                            "hw-address", reservation.get("client-id", "unknown")
+                            "hw-address",
+                            reservation.get("client-id", reservation.get("duid", "unknown")),
                         ),
                     }
                 )
@@ -254,7 +273,11 @@ def _process_subnet_reservations(
             conflicts,
         )
         reservation_data = {
-            "ip-address": str(reservation["address"]),
+            ("ip-address" if reservation["address"].version == 4 else "ip-addresses"): (
+                str(reservation["address"])
+                if reservation["address"].version == 4
+                else [str(reservation["address"])]
+            ),
             "hostname": reservation["device_name"],
             "option-data": _format_options_for_kea(reservation_options, site_option_codes),
         }
@@ -311,9 +334,10 @@ def _build_subnet_config(
     """Build subnet config with option-data, pools, and optional reservations."""
     prefix = subnet_data["prefix"]
     gateway_ip = subnet_data["gateway"]
-    options["routers"] = str(gateway_ip)
-    option_data = _format_options_for_kea(dict(options), site_option_codes)
     pools = _generate_dhcp_pool_ranges(subnet_data["pool_ips"], gateway_ip)
+    if prefix.version == 4:
+        options["routers"] = str(gateway_ip)
+    option_data = _format_options_for_kea(dict(options), site_option_codes)
 
     subnet_config: dict[str, Any] = {
         "subnet": str(prefix),
@@ -375,6 +399,12 @@ async def _generate_automatic_dhcp_subnets_and_reservations(
     return subnet_configs, reservations
 
 
+def _device_dhcp_options(device_context: dict[str, Any], ip_version: int) -> dict[str, Any]:
+    """Keep legacy IPv4 options separate from explicitly configured IPv6 options."""
+    options = device_context.get("dhcp", {}).get("options", {})
+    return cast(dict[str, Any], options if ip_version == 4 else options.get("ipv6", {}))
+
+
 def _get_client_id(reservation: dict[str, Any], device_context: dict[str, Any]) -> str:
     """Get the client ID for a reservation using Jinja2 template from context."""
     serial = reservation.get("serial")
@@ -386,7 +416,9 @@ def _get_client_id(reservation: dict[str, Any], device_context: dict[str, Any]) 
             f"{reservation['device_name']}"
         )
 
-    client_id_template = device_context.get("dhcp", {}).get("options", {}).get("client_id_template")
+    client_id_template = _device_dhcp_options(
+        device_context, getattr(reservation.get("address"), "version", 4)
+    ).get("client_id_template")
 
     if client_id_template:
         env = SandboxedEnvironment(loader=BaseLoader(), autoescape=True)
@@ -479,13 +511,27 @@ def _add_reservation_identifier(
     candidate: dict[str, Any],
     dhcp_contexts: dict[str, dict[str, Any]],
 ) -> None:
-    """Add hw-address or client-id to reservation entry."""
-    if candidate.get("mac_address"):
+    """Use DUID templates or MACs for IPv6; raw serial client IDs are IPv4-only."""
+    device_context = dhcp_contexts.get(candidate.get("device_id") or "", {})
+    if (
+        candidate["address"].version == 6
+        and candidate.get("serial")
+        and _device_dhcp_options(device_context, 6).get("client_id_template")
+    ):
+        entry["duid"] = _get_client_id(candidate, device_context)
+    elif candidate.get("mac_address"):
         entry["hw-address"] = candidate["mac_address"]
     elif candidate.get("serial"):
         device_id: str | None = candidate.get("device_id")
         device_context = dhcp_contexts.get(device_id or "", {})
-        entry["client-id"] = _get_client_id(candidate, device_context)
+        key = "client-id" if candidate["address"].version == 4 else "duid"
+        if key == "duid" and not _device_dhcp_options(device_context, 6).get("client_id_template"):
+            # A raw serial is an IPv4 client-id, not an encoded DHCPv6 DUID.
+            # Failing here prevents publishing a reservation that Kea6 rejects.
+            raise DhcpConfigGenerationError(
+                "DHCPv6 serial reservations require a DUID client_id_template"
+            )
+        entry[key] = _get_client_id(candidate, device_context)
     else:
         raise DhcpConfigGenerationError(
             f"Reservation for {candidate['device_name']} on interface "
@@ -520,15 +566,15 @@ def _get_subnet_options(
         return subnet_options, reservation_options, subnet_config
 
     device_context = dhcp_contexts.get(device_id, {})
-    dhcp_section = device_context.get("dhcp", {})
-    if not dhcp_section.get("options"):
+    family_options = _device_dhcp_options(device_context, reservation["address"].version)
+    if not family_options:
         return subnet_options, reservation_options, subnet_config
 
     subnet_options_role, reservation_options_role, subnet_config_role = _get_options(
-        dhcp_section["options"].get("interface_roles", {}).get(reservation["interface_role"], {})
+        family_options.get("interface_roles", {}).get(reservation["interface_role"], {})
     )
     subnet_options_name, reservation_options_name, subnet_config_name = _get_options(
-        dhcp_section["options"].get("interface_names", {}).get(reservation["interface_name"], {})
+        family_options.get("interface_names", {}).get(reservation["interface_name"], {})
     )
 
     combined_subnet = _combine_options(subnet_options_role, subnet_options_name, conflicts)
@@ -590,11 +636,22 @@ def _get_options(
     )
 
 
+def _uri_host(value: Any) -> str:
+    """Bracket an evaluated IPv6 host without changing DNS or IPv4 results."""
+    text = str(value)
+    try:
+        address = ipaddress.ip_address(text)
+    except ValueError:
+        return text
+    return f"[{text}]" if address.version == 6 else text
+
+
 def _substitute_options(
     options: dict[str, str], device_context: dict[str, Any], reservation: dict[str, Any]
 ) -> dict[str, str]:
     """Substitute variables in DHCP options using Jinja2 templating."""
     env = SandboxedEnvironment(loader=BaseLoader(), autoescape=True)
+    env.filters["_nvcm_uri_host"] = _uri_host
 
     if reservation["address"].version == 4:
         ztp_servers = device_context.get("ztp", {}).get("ipv4", [])
@@ -618,8 +675,37 @@ def _substitute_options(
     result = {}
     for opt, value in options.items():
         try:
+            if ztp_server and ":" in ztp_server and not ztp_server.startswith("["):
+                # Bracket a templated URL host before rendering so an explicit
+                # port stays outside the IPv6 address. Leave other literals alone.
+                value = re.sub(
+                    r"(://)\{\{(?P<left>-?)\s*(?P<expression>ztp_server\b[^{}]*?)(?P<right>-?)\}\}",
+                    lambda match: (
+                        match[1]
+                        + "{{"
+                        + match["left"]
+                        + " ("
+                        + match["expression"].strip()
+                        + ") | _nvcm_uri_host "
+                        + match["right"]
+                        + "}}"
+                    ),
+                    value,
+                )
             template = env.from_string(value)
-            result[opt] = template.render(context)
+            rendered = template.render(context)
+            if (
+                ztp_server
+                and reservation["address"].version == 6
+                and ":" in ztp_server
+                and not ztp_server.startswith("[")
+            ):
+                rendered = re.sub(
+                    re.escape(f"://{ztp_server}") + r"(?=[/?#\s]|$)",
+                    f"://[{ztp_server}]",
+                    rendered,
+                )
+            result[opt] = rendered
         except SecurityError as e:
             DHCP_CONFIG_GENERATION_ERRORS.labels(
                 error_type="template_security", ip_version=""
@@ -806,7 +892,7 @@ async def generate_config(
     dhcp_config = {
         dhcp_key: {
             "interfaces-config": {
-                "interfaces": ["eth0"],
+                "interfaces": [config.get("dhcp.kea", "interface", fallback="eth0")],
                 "service-sockets-max-retries": 5,
                 "service-sockets-require-all": True,
             },
