@@ -2108,6 +2108,7 @@ temporal:
       builtin.backup:
         enabled: true
         requiresDcimProvider: nautobot-2x
+        distributeSchedules: false
     resources:
       requests:
         cpu: 200m

@@ -627,6 +627,7 @@ so the pod waits for Nautobot only when one of them is selected on nautobot-2x.
 {{- $dcimProvider := .Values.dcim.provider | default "nautobot-2x" }}
 {{- $selectedSchedulerIdentities := list }}
 {{- $waitForNautobot := false }}
+{{- $distributeBackupSchedules := false }}
 {{- range $identity, $settings := .Values.temporal.scheduler.schedulers }}
 {{- if not (kindIs "map" $settings) }}
 {{- fail (printf "temporal.scheduler.schedulers.%s must be a map with an enabled flag" $identity) }}
@@ -638,6 +639,16 @@ so the pod waits for Nautobot only when one of them is selected on nautobot-2x.
 {{- $hasRequirement := not (kindIs "invalid" $requiredProvider) }}
 {{- if and $hasRequirement (or (not (kindIs "string" $requiredProvider)) (empty $requiredProvider)) }}
 {{- fail (printf "temporal.scheduler.schedulers.%s.requiresDcimProvider must be a non-empty string or null" $identity) }}
+{{- end }}
+{{- if eq $identity "builtin.backup" }}
+{{- $configuredDistribution := index $settings "distributeSchedules" }}
+{{- $hasConfiguredDistribution := not (kindIs "invalid" $configuredDistribution) }}
+{{- if and $hasConfiguredDistribution (not (kindIs "bool" $configuredDistribution)) }}
+{{- fail "temporal.scheduler.schedulers.builtin.backup.distributeSchedules must be true or false" }}
+{{- end }}
+{{- if $hasConfiguredDistribution }}
+{{- $distributeBackupSchedules = $configuredDistribution }}
+{{- end }}
 {{- end }}
 {{- if and $settings.enabled (or (not $hasRequirement) (eq $requiredProvider $dcimProvider)) }}
 {{- $selectedSchedulerIdentities = append $selectedSchedulerIdentities $identity }}
@@ -723,6 +734,8 @@ spec:
           value: {{ .Values.global.environment }}
         - name: NVCM_ENABLED_SCHEDULERS
           value: {{ join "," $selectedSchedulerIdentities | quote }}
+        - name: NVCM_DISTRIBUTE_BACKUP_SCHEDULES
+          value: {{ ternary "true" "false" $distributeBackupSchedules | quote }}
         {{- include "nv-config-manager.workflowPythonPath" . | nindent 8 }}
         {{- if .Values.observability.enabled }}
         {{- include "nv-config-manager.otelAppEnv" (dict "root" . "serviceName" "nv-config-manager-temporal-scheduler") | nindent 8 }}

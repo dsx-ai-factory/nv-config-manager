@@ -50,6 +50,7 @@ _NON_NAUTOBOT = (
 _SCHEDULERS = "temporal.scheduler.schedulers"
 _BACKUP_ENABLED = r"temporal.scheduler.schedulers.builtin\.backup.enabled"
 _BACKUP_REQUIREMENT = r"temporal.scheduler.schedulers.builtin\.backup.requiresDcimProvider"
+_BACKUP_DISTRIBUTE = r"temporal.scheduler.schedulers.builtin\.backup.distributeSchedules"
 _FIXTURE_ENABLED = r"temporal.scheduler.schedulers.fixture\.cleanup.enabled"
 _FIXTURE_REQUIREMENT = r"temporal.scheduler.schedulers.fixture\.cleanup.requiresDcimProvider"
 _REQUIREMENT_ERROR = (
@@ -192,6 +193,46 @@ def test_nautobot_renders_backup_scheduler_deployment() -> None:
     scheduler = _scheduler_container(deployment)
     assert scheduler["command"] == ["nv-config-manager-temporal-scheduler"]
     assert _environment(scheduler)["NVCM_ENABLED_SCHEDULERS"] == "builtin.backup"
+    assert _environment(scheduler)["NVCM_DISTRIBUTE_BACKUP_SCHEDULES"] == "false"
+
+
+def test_backup_schedule_distribution_can_be_enabled() -> None:
+    deployment = _scheduler_deployment(_render(f"{_BACKUP_DISTRIBUTE}=true"))
+
+    assert deployment is not None
+    scheduler = _scheduler_container(deployment)
+    assert _environment(scheduler)["NVCM_DISTRIBUTE_BACKUP_SCHEDULES"] == "true"
+
+
+def test_backup_schedule_distribution_change_rolls_scheduler_pod() -> None:
+    default = _scheduler_deployment(_render())
+    distributed = _scheduler_deployment(_render(f"{_BACKUP_DISTRIBUTE}=true"))
+
+    assert default is not None
+    assert distributed is not None
+    assert default["spec"]["template"] != distributed["spec"]["template"]
+
+
+def test_backup_schedule_distribution_must_be_boolean() -> None:
+    stderr = _render_failure(set_string_args=(f"{_BACKUP_DISTRIBUTE}=true",))
+
+    assert (
+        "temporal.scheduler.schedulers.builtin.backup.distributeSchedules "
+        "must be true or false"
+    ) in stderr
+
+
+def test_plugin_scheduler_distribution_setting_is_not_validated() -> None:
+    rendered = _render(
+        f"{_FIXTURE_ENABLED}=true",
+        set_string_args=(
+            r"temporal.scheduler.schedulers.fixture\.cleanup.distributeSchedules=plugin",
+        ),
+    )
+
+    assert _selected_schedulers(_scheduler_deployment(rendered)) == (
+        "builtin.backup,fixture.cleanup"
+    )
 
 
 def test_default_user_domain_is_shared_by_attribution_workloads() -> None:

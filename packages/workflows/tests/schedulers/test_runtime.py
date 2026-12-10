@@ -47,7 +47,10 @@ def scheduler_runtime() -> SchedulerRuntime:
 
 
 def builtin_runtime() -> BuiltinSchedulerRuntime:
-    return BuiltinSchedulerRuntime(desired_backup_devices=AsyncMock())
+    return BuiltinSchedulerRuntime(
+        desired_backup_devices=AsyncMock(),
+        distribute_backup_schedules=False,
+    )
 
 
 def test_scheduler_runtime_requires_explicit_startup_configuration() -> None:
@@ -96,5 +99,7 @@ def test_runtime_and_role_records_are_immutable() -> None:
         shared.sleep = AsyncMock()  # type: ignore[misc]  # ty: ignore[invalid-assignment]
     with pytest.raises(dataclasses.FrozenInstanceError):
         backup.desired_backup_devices = AsyncMock()  # type: ignore[misc]  # ty: ignore[invalid-assignment]
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        backup.distribute_backup_schedules = True  # type: ignore[misc]  # ty: ignore[invalid-assignment]
     with pytest.raises(dataclasses.FrozenInstanceError):
         roles.read_roles = frozenset()  # type: ignore[misc]  # ty: ignore[invalid-assignment]

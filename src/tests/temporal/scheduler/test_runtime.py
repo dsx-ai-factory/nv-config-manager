@@ -49,10 +49,55 @@ def test_scheduler_runtime_contains_service_adapters_without_io() -> None:
 
 
 @pytest.mark.usefixtures("forbid_scheduler_io")
-def test_builtin_scheduler_runtime_contains_service_adapters_without_io() -> None:
+def test_builtin_scheduler_runtime_defaults_distribution_off_without_io(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("NVCM_DISTRIBUTE_BACKUP_SCHEDULES", raising=False)
+
     builtin_runtime = runtime.build_builtin_scheduler_runtime()
 
     assert builtin_runtime.desired_backup_devices is runtime._desired_backup_devices
+    assert builtin_runtime.distribute_backup_schedules is False
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("true", True),
+        ("TRUE", True),
+        ("TrUe", True),
+        ("false", False),
+        ("FALSE", False),
+        ("FaLsE", False),
+    ],
+)
+def test_builtin_scheduler_runtime_parses_distribution_flag(
+    monkeypatch: pytest.MonkeyPatch,
+    value: str,
+    expected: bool,
+) -> None:
+    monkeypatch.setenv("NVCM_DISTRIBUTE_BACKUP_SCHEDULES", value)
+
+    builtin_runtime = runtime.build_builtin_scheduler_runtime()
+
+    assert builtin_runtime.distribute_backup_schedules is expected
+
+
+@pytest.mark.parametrize("value", ["", "1", "yes", " true "])
+def test_builtin_scheduler_runtime_rejects_invalid_distribution_flag(
+    monkeypatch: pytest.MonkeyPatch,
+    value: str,
+) -> None:
+    monkeypatch.setenv("NVCM_DISTRIBUTE_BACKUP_SCHEDULES", value)
+
+    with pytest.raises(
+        ValueError,
+        match=(
+            "NVCM_DISTRIBUTE_BACKUP_SCHEDULES must be "
+            "'true' or 'false'"
+        ),
+    ):
+        runtime.build_builtin_scheduler_runtime()
 
 
 @pytest.mark.parametrize(

@@ -59,6 +59,7 @@ class BuiltinSchedulerRuntime:
     """Immutable capabilities used only by schedulers from the built-in plugin."""
 
     desired_backup_devices: DesiredBackupDevicesProvider
+    distribute_backup_schedules: bool
 
 
 class SchedulerRuntimeNotConfiguredError(RuntimeError):

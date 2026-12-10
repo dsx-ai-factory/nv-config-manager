@@ -122,7 +122,10 @@ def scheduler_runtime(client: Mock) -> SchedulerMocks:
 def builtin_runtime() -> BackupMocks:
     mocks = BackupMocks(desired_backup_devices=AsyncMock(return_value=set()))
     configure_builtin_scheduler_runtime(
-        BuiltinSchedulerRuntime(desired_backup_devices=mocks.desired_backup_devices)
+        BuiltinSchedulerRuntime(
+            desired_backup_devices=mocks.desired_backup_devices,
+            distribute_backup_schedules=False,
+        )
     )
     return mocks
 
