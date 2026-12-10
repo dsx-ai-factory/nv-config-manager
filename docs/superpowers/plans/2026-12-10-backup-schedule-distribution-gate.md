@@ -25,13 +25,14 @@
 - A user-owned schedule colliding with a desired device ID blocks managed creation without causing repeated create failures.
 - Invalid environment values fail scheduler startup instead of silently enabling distribution.
 - An existing distributed schedule returns to a zero phase after the value changes to `false`.
-- Existing legacy NVCM schedules are adopted and marked without losing schedule-level memo fields.
+- Existing legacy NVCM schedules are adopted without changing schedule-level memo fields.
 
 ---
 
 ### Task 1: Helm and runtime feature gate
 
 **Files:**
+
 - Modify: `deploy/helm/values.yaml`
 - Modify: `deploy/helm/templates/temporal.yaml`
 - Modify: `src/nv_config_manager/temporal/runtime.py`
@@ -41,9 +42,9 @@
 - Test: `packages/workflows/tests/schedulers/test_runtime.py`
 
 **Interfaces:**
+
 - Produces: `BuiltinSchedulerRuntime.distribute_backup_schedules: bool`
 - Produces: `NVCM_DISTRIBUTE_BACKUP_SCHEDULES` with rendered values `"true"` or `"false"`
-
 - [ ] **Step 1: Add failing Helm tests**
 
   Assert the default scheduler environment contains
@@ -85,16 +86,17 @@
 ### Task 2: Desired schedule mode and ownership
 
 **Files:**
+
 - Modify: `packages/workflows/src/nv_config_manager_workflows/schedulers/backup.py`
 - Modify: `packages/workflows/tests/schedulers/test_backup.py`
 - Modify: `packages/workflows/tests/schedulers/test_backup_temporal.py`
 
 **Interfaces:**
+
 - Consumes: `BuiltinSchedulerRuntime.distribute_backup_schedules`
 - Produces: `BackupScheduler.spec_for(device_uuid: str, *, distribute: bool) -> ScheduleSpec`
 - Produces: a schedule inventory separating managed and occupied `backup-*` IDs
 - Produces: schedule memo key `nv_config_manager_scheduler` with value `builtin.backup`
-
 - [ ] **Step 1: Add failing spec-mode tests**
 
   Assert `distribute=False` returns one 12-hour interval with no offset and
@@ -121,11 +123,12 @@
   and `USER_SEARCH_ATTRIBUTE == SCHEDULER_USER`. Reconciliation computes add,
   remove, kept, and collision sets from managed and occupied IDs.
 
-- [ ] **Step 5: Preserve and add the ownership memo during raw updates**
+- [ ] **Step 5: Mark new schedules and preserve legacy ownership safely**
 
-  Copy all existing schedule memo fields into `UpdateScheduleRequest.memo`,
-  add the ownership payload, and include a missing marker as a realignment
-  difference so adopted legacy schedules become cheap to classify later.
+  Add the ownership memo to new schedules. Raw updates omit memo so Temporal
+  preserves the existing memo unchanged. Temporal 1.32 does not permit adding
+  memo to existing workflow-backed schedules, so cache strict legacy ownership
+  per process and reverify it before every mutation.
 
 - [ ] **Step 6: Add real-Temporal toggle and ownership tests**
 
@@ -145,11 +148,13 @@
 ### Task 3: Documentation and release coverage
 
 **Files:**
+
 - Modify: `docs/temporal/temporal-deployment.mdx`
 - Modify: `CHANGELOG.md`
 - Modify: `docs/fern/changelog/2026-12-03.mdx`
 
 **Interfaces:**
+
 - Consumes: the exact Helm path and behavior from Tasks 1–2
 
 - [ ] **Step 1: Update operator documentation**
@@ -174,9 +179,11 @@
 ### Task 4: Full verification and PR handoff
 
 **Files:**
+
 - Verify all files changed by Tasks 1–3
 
 **Interfaces:**
+
 - Consumes: completed feature and tests
 
 - [ ] **Step 1: Run static checks**

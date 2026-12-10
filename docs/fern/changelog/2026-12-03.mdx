@@ -22,17 +22,24 @@ tags: ["deployment", "workflows"]
 
 ### Changed
 
-- Scheduled backups are now spread across each 12-hour UTC window instead of
-  all starting in the hour after 00:00 and 12:00 UTC, which caused twice-daily
-  load bursts on Temporal in large cells. Each device's backup schedule is
-  offset by up to 10.5 hours, derived from a hash of its device ID. That
+- Scheduled backups can now be spread across each 12-hour UTC window by
+  setting
+  `temporal.scheduler.schedulers.builtin.backup.distributeSchedules: true`.
+  The default is `false` and preserves the previous cadence: the 12-hour epoch
+  interval plus one-hour jitter. When enabled, each device's backup schedule
+  is offset by up to 10.5 hours, derived from a hash of its device ID. That
   leaves room for the one-hour jitter and the 30-minute execution timeout, so
   a backup that Temporal starts on time finishes inside its window.
   - **Existing schedules:** on its first successful reconciliation after
-    startup, the backup scheduler moves existing `backup-<device-id>`
-    schedules to their offset and corrects their jitter and execution
-    timeout. Paused state, notes, end times, calendars, and intervals with
-    another cadence are kept. See
+    startup, the backup scheduler moves owned `backup-<device-id>` schedules
+    in place to the selected mode and corrects their jitter and execution
+    timeout. Changing the value rolls the scheduler Deployment, so both
+    enabling and disabling it trigger reconciliation. Paused state, notes,
+    action, end time, calendars, intervals with another cadence, and memo are
+    kept. New schedules carry an ownership memo. Unmarked legacy schedules
+    are adopted only when their full built-in action signature matches;
+    user-owned `backup-*` schedules remain untouched, and a desired-ID
+    collision blocks managed creation until the operator resolves it. See
     [Workflow schedulers](../../temporal/temporal-deployment.mdx#workflow-schedulers) for how
     conflicts with operator changes and Temporal errors are handled.
   - **Upgrade impact:** each moved device can go up to about 12 extra hours

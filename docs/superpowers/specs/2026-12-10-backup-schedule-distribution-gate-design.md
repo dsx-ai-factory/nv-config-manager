@@ -62,10 +62,10 @@ than overwriting or deleting the user's schedule.
 1. **Scheduler-scoped desired-state flag (selected).** Keeps configuration next
    to `builtin.backup`, rolls the pod automatically, and makes both enabling
    and disabling deterministic.
-2. **Top-level feature flag.** Works technically but separates configuration
+1. **Top-level feature flag.** Works technically but separates configuration
    from the scheduler it controls and scales poorly as more scheduler settings
    are added.
-3. **Delete and recreate schedules when the flag changes.** Rejected because it
+1. **Delete and recreate schedules when the flag changes.** Rejected because it
    discards pauses, notes, calendars, extra intervals, and other operator
    changes. In-place reconciliation provides the requested result safely.
 
