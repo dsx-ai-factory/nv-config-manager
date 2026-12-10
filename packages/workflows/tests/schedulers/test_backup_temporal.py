@@ -16,6 +16,7 @@
 
 from collections.abc import AsyncGenerator
 from datetime import UTC, datetime, timedelta
+from unittest.mock import AsyncMock
 
 import pytest
 import pytest_asyncio
@@ -29,20 +30,47 @@ from temporalio.client import (
     ScheduleSpec,
     ScheduleState,
 )
+from temporalio.common import SearchAttributeKey, SearchAttributePair, TypedSearchAttributes
 from temporalio.testing import WorkflowEnvironment
 
 from nv_config_manager_workflows.converter import get_data_converter
-from nv_config_manager_workflows.schedulers.backup import BackupScheduler
+from nv_config_manager_workflows.schedulers.backup import (
+    SCHEDULER_MEMO_KEY,
+    SCHEDULER_USER,
+    BackupScheduler,
+)
+from nv_config_manager_workflows.schedulers.runtime import (
+    BuiltinSchedulerRuntime,
+    configure_builtin_scheduler_runtime,
+)
+from nv_config_manager_workflows.search_attributes import USER_SEARCH_ATTRIBUTE
 
 END_AT = datetime(2027, 1, 1, tzinfo=UTC)
 OPERATOR_INTERVAL = ScheduleIntervalSpec(every=timedelta(hours=6))
 
 
-@pytest_asyncio.fixture(scope="module")
+def configure_distribution(distribute: bool) -> None:
+    configure_builtin_scheduler_runtime(
+        BuiltinSchedulerRuntime(
+            desired_backup_devices=AsyncMock(return_value=set()),
+            distribute_backup_schedules=distribute,
+        )
+    )
+
+
+@pytest_asyncio.fixture
 async def client() -> AsyncGenerator[Client]:
-    environment = await WorkflowEnvironment.start_local(data_converter=get_data_converter())
+    environment = await WorkflowEnvironment.start_local(
+        data_converter=get_data_converter(),
+        search_attributes=[SearchAttributeKey.for_keyword(USER_SEARCH_ATTRIBUTE)],
+    )
     yield environment.client
     await environment.shutdown()
+
+
+@pytest.fixture(autouse=True)
+def distributed_mode() -> None:
+    configure_distribution(True)
 
 
 async def create_schedule(
@@ -50,26 +78,45 @@ async def create_schedule(
     device: str,
     intervals: list[ScheduleIntervalSpec],
     execution_timeout: timedelta = BackupScheduler.EXECUTION_TIMEOUT,
+    *,
+    workflow: str = "BackupWorkflow",
+    scheduler_user: str | None = SCHEDULER_USER,
+    memo: dict[str, str] | None = None,
 ) -> ScheduleHandle:
+    typed_search_attributes = TypedSearchAttributes(())
+    if scheduler_user is not None:
+        typed_search_attributes = TypedSearchAttributes(
+            (
+                SearchAttributePair(
+                    SearchAttributeKey.for_keyword(USER_SEARCH_ATTRIBUTE),
+                    scheduler_user,
+                ),
+            )
+        )
     return await client.create_schedule(
         f"backup-{device}",
         Schedule(
             action=ScheduleActionStartWorkflow(
-                "BackupWorkflow",
+                workflow,
                 device,
                 id=f"backup-workflow-{device}",
-                task_queue="unused",
+                task_queue="default-task-queue",
                 execution_timeout=execution_timeout,
+                typed_search_attributes=typed_search_attributes,
             ),
             spec=ScheduleSpec(intervals=intervals, jitter=BackupScheduler.JITTER, end_at=END_AT),
             state=ScheduleState(paused=True, note="operator pause"),
         ),
+        memo=memo,
     )
 
 
 def assert_realigned(description: ScheduleDescription, device: str) -> None:
     spec = description.schedule.spec
-    assert spec.intervals == [*BackupScheduler.spec_for(device).intervals, OPERATOR_INTERVAL]
+    assert spec.intervals == [
+        *BackupScheduler.spec_for(device, distribute=True).intervals,
+        OPERATOR_INTERVAL,
+    ]
     assert spec.jitter == BackupScheduler.JITTER
     assert spec.end_at == END_AT
     action = description.schedule.action
@@ -87,6 +134,7 @@ async def test_a_legacy_schedule_is_realigned_once_and_keeps_operator_changes(
         device,
         [ScheduleIntervalSpec(every=timedelta(hours=12)), OPERATOR_INTERVAL],
         execution_timeout=timedelta(hours=2),
+        memo={"operator": "keep-me"},
     )
     scheduler = BackupScheduler()
 
@@ -99,6 +147,9 @@ async def test_a_legacy_schedule_is_realigned_once_and_keeps_operator_changes(
     action = description.schedule.action
     assert isinstance(action, ScheduleActionStartWorkflow)
     assert await get_data_converter().decode(action.args) == [device]
+    assert await description.memo() == {
+        "operator": "keep-me",
+    }
     # Temporal returns the realigned schedule in a form that compares equal,
     # so later startups do not rewrite it.
     assert not await scheduler.realign_device(device, client)
@@ -113,10 +164,17 @@ async def test_a_schedule_with_a_zero_offset_is_not_rewritten(
         jitter=BackupScheduler.JITTER,
     )
     monkeypatch.setattr(
-        BackupScheduler, "spec_for", classmethod(lambda cls, device_uuid: zero_offset)
+        BackupScheduler,
+        "spec_for",
+        classmethod(lambda cls, device_uuid, *, distribute: zero_offset),
     )
     device = "zero-offset-device"
-    await create_schedule(client, device, list(zero_offset.intervals))
+    await create_schedule(
+        client,
+        device,
+        list(zero_offset.intervals),
+        memo={SCHEDULER_MEMO_KEY: "builtin.backup"},
+    )
 
     assert not await BackupScheduler().realign_device(device, client)
 
@@ -127,7 +185,10 @@ async def test_an_update_dropped_for_a_concurrent_pause_is_reapplied_next_cycle(
 ) -> None:
     device = "paused-meanwhile-device"
     handle = await create_schedule(
-        client, device, [ScheduleIntervalSpec(every=timedelta(hours=12)), OPERATOR_INTERVAL]
+        client,
+        device,
+        [ScheduleIntervalSpec(every=timedelta(hours=12)), OPERATOR_INTERVAL],
+        memo={SCHEDULER_MEMO_KEY: "builtin.backup"},
     )
     await handle.unpause()
 
@@ -156,3 +217,173 @@ async def test_an_update_dropped_for_a_concurrent_pause_is_reapplied_next_cycle(
     assert_realigned(description, device)
     assert description.schedule.state.paused
     assert description.schedule.state.note == "paused during realignment"
+
+
+@pytest.mark.asyncio
+async def test_distribution_toggle_preserves_operator_controlled_fields(
+    client: Client,
+) -> None:
+    device = "toggle-device"
+    handle = await create_schedule(
+        client,
+        device,
+        [ScheduleIntervalSpec(every=timedelta(hours=12)), OPERATOR_INTERVAL],
+        execution_timeout=timedelta(hours=2),
+        memo={
+            "operator": "keep-me",
+            SCHEDULER_MEMO_KEY: "builtin.backup",
+        },
+    )
+
+    configure_distribution(False)
+    assert await BackupScheduler().realign_device(device, client)
+    description = await handle.describe()
+    assert description.schedule.spec.intervals[0].every == timedelta(hours=12)
+    assert description.schedule.spec.intervals[0].offset in (None, timedelta())
+    assert description.schedule.spec.intervals[1] == OPERATOR_INTERVAL
+    assert await description.memo() == {
+        "operator": "keep-me",
+        SCHEDULER_MEMO_KEY: "builtin.backup",
+    }
+
+    configure_distribution(True)
+    assert await BackupScheduler().realign_device(device, client)
+    assert_realigned(await handle.describe(), device)
+
+    configure_distribution(False)
+    assert await BackupScheduler().realign_device(device, client)
+    description = await handle.describe()
+    assert description.schedule.spec.intervals[0].every == timedelta(hours=12)
+    assert description.schedule.spec.intervals[0].offset in (None, timedelta())
+    assert description.schedule.spec.intervals[1] == OPERATOR_INTERVAL
+    assert description.schedule.spec.jitter == BackupScheduler.JITTER
+    assert description.schedule.spec.end_at == END_AT
+    assert description.schedule.state.paused
+    assert description.schedule.state.note == "operator pause"
+    action = description.schedule.action
+    assert isinstance(action, ScheduleActionStartWorkflow)
+    assert action.execution_timeout == BackupScheduler.EXECUTION_TIMEOUT
+    assert await get_data_converter().decode(action.args) == [device]
+    assert await description.memo() == {
+        "operator": "keep-me",
+        SCHEDULER_MEMO_KEY: "builtin.backup",
+    }
+
+
+@pytest.mark.asyncio
+async def test_user_owned_collision_is_not_updated_or_deleted(
+    monkeypatch: pytest.MonkeyPatch,
+    client: Client,
+) -> None:
+    device = "user-collision-device"
+    handle = await create_schedule(
+        client,
+        device,
+        [ScheduleIntervalSpec(every=timedelta(hours=12))],
+        memo={SCHEDULER_MEMO_KEY: "user.scheduler"},
+    )
+    before = await handle.describe()
+    scheduler = BackupScheduler()
+    monkeypatch.setattr(scheduler, "temporal_client", AsyncMock(return_value=client))
+    monkeypatch.setattr(
+        scheduler,
+        "devices_to_schedule",
+        AsyncMock(return_value={device}),
+    )
+
+    await scheduler.reconcile_schedules()
+
+    after = await handle.describe()
+    assert after.schedule == before.schedule
+    assert await after.memo() == {SCHEDULER_MEMO_KEY: "user.scheduler"}
+
+
+@pytest.mark.asyncio
+async def test_distribution_mode_realigns_false_to_true_to_false_in_place(
+    client: Client,
+) -> None:
+    device = "distribution-toggle-device"
+    handle = await create_schedule(
+        client,
+        device,
+        [ScheduleIntervalSpec(every=timedelta(hours=12)), OPERATOR_INTERVAL],
+        memo={
+            "operator": "keep-me",
+            SCHEDULER_MEMO_KEY: "builtin.backup",
+        },
+    )
+
+    configure_builtin_scheduler_runtime(
+        BuiltinSchedulerRuntime(
+            desired_backup_devices=AsyncMock(return_value={device}),
+            distribute_backup_schedules=False,
+        )
+    )
+    assert not await BackupScheduler().realign_device(device, client)
+    description = await handle.describe()
+    assert description.schedule.spec.intervals[0].offset is None
+
+    configure_builtin_scheduler_runtime(
+        BuiltinSchedulerRuntime(
+            desired_backup_devices=AsyncMock(return_value={device}),
+            distribute_backup_schedules=True,
+        )
+    )
+    assert await BackupScheduler().realign_device(device, client)
+    description = await handle.describe()
+    assert (
+        description.schedule.spec.intervals[0].offset
+        == BackupScheduler.spec_for(device, distribute=True).intervals[0].offset
+    )
+
+    configure_builtin_scheduler_runtime(
+        BuiltinSchedulerRuntime(
+            desired_backup_devices=AsyncMock(return_value={device}),
+            distribute_backup_schedules=False,
+        )
+    )
+    assert await BackupScheduler().realign_device(device, client)
+    description = await handle.describe()
+    assert description.schedule.spec.intervals[0].every == timedelta(hours=12)
+    assert description.schedule.spec.intervals[0].offset in (None, timedelta())
+    assert description.schedule.spec.intervals[1] == OPERATOR_INTERVAL
+    assert description.schedule.spec.end_at == END_AT
+    assert description.schedule.state.paused
+    assert description.schedule.state.note == "operator pause"
+    action = description.schedule.action
+    assert isinstance(action, ScheduleActionStartWorkflow)
+    assert await get_data_converter().decode(action.args) == [device]
+    assert await description.memo() == {
+        "operator": "keep-me",
+        "nv_config_manager_scheduler": "builtin.backup",
+    }
+
+
+@pytest.mark.asyncio
+async def test_startup_reconciliation_leaves_a_user_owned_collision_unchanged(
+    monkeypatch: pytest.MonkeyPatch,
+    client: Client,
+) -> None:
+    device = "user-collision-device"
+    handle = await create_schedule(
+        client,
+        device,
+        [ScheduleIntervalSpec(every=timedelta(hours=6))],
+        workflow="UserWorkflow",
+        scheduler_user=None,
+        memo={"operator": "user-owned"},
+    )
+    before = await handle.describe()
+    scheduler = BackupScheduler()
+    monkeypatch.setattr(scheduler, "temporal_client", AsyncMock(return_value=client))
+    monkeypatch.setattr(
+        scheduler,
+        "devices_to_schedule",
+        AsyncMock(return_value={device}),
+    )
+
+    await scheduler.reconcile_schedules()
+
+    after = await handle.describe()
+    assert after.schedule == before.schedule
+    assert await after.memo() == {"operator": "user-owned"}

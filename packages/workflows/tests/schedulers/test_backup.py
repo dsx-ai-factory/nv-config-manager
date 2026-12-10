@@ -33,6 +33,7 @@ from nv_config_manager_dcim import DCIMConnectivityError
 from temporalio.api.common import v1 as common_pb
 from temporalio.api.common.v1 import Payload
 from temporalio.api.schedule import v1 as schedule_pb
+from temporalio.api.taskqueue import v1 as taskqueue_pb
 from temporalio.api.workflow import v1 as workflow_pb
 from temporalio.api.workflowservice import v1 as workflowservice_pb
 from temporalio.client import (
@@ -49,7 +50,11 @@ from nv_config_manager_workflows.converter import get_data_converter
 from nv_config_manager_workflows.scheduler_identity import BACKUP_SCHEDULE_PREFIX
 from nv_config_manager_workflows.schedulers import backup as backup_module
 from nv_config_manager_workflows.schedulers import runtime as runtime_module
-from nv_config_manager_workflows.schedulers.backup import BackupScheduler
+from nv_config_manager_workflows.schedulers.backup import (
+    SCHEDULER_USER,
+    BackupScheduler,
+    ScheduleInventory,
+)
 from nv_config_manager_workflows.schedulers.runtime import (
     BuiltinSchedulerRuntime,
     BuiltinSchedulerRuntimeNotConfiguredError,
@@ -59,6 +64,7 @@ from nv_config_manager_workflows.schedulers.runtime import (
     configure_builtin_scheduler_runtime,
     configure_scheduler_runtime,
 )
+from nv_config_manager_workflows.search_attributes import USER_SEARCH_ATTRIBUTE
 from nv_config_manager_workflows.workflows.backup import (
     BackupInput,
     BackupWorkflow,
@@ -124,7 +130,7 @@ def builtin_runtime() -> BackupMocks:
     configure_builtin_scheduler_runtime(
         BuiltinSchedulerRuntime(
             desired_backup_devices=mocks.desired_backup_devices,
-            distribute_backup_schedules=False,
+            distribute_backup_schedules=True,
         )
     )
     return mocks
@@ -135,9 +141,23 @@ def configured_runtimes(scheduler_runtime: SchedulerMocks, builtin_runtime: Back
     """Configure both runtimes for tests that only need them to be present."""
 
 
+def schedule_listing_entry(
+    schedule_id: str, memo: dict[str, object] | None = None
+) -> SimpleNamespace:
+    if memo is None:
+        memo = {"nv_config_manager_scheduler": "builtin.backup"}
+    return SimpleNamespace(id=schedule_id, memo=AsyncMock(return_value=memo))
+
+
 def async_schedule_listing(*schedule_ids: str) -> AsyncMock:
     listing = AsyncMock()
-    listing.__aiter__.return_value = [SimpleNamespace(id=value) for value in schedule_ids]
+    listing.__aiter__.return_value = [schedule_listing_entry(value) for value in schedule_ids]
+    return listing
+
+
+def async_schedule_entries(*entries: SimpleNamespace) -> AsyncMock:
+    listing = AsyncMock()
+    listing.__aiter__.return_value = list(entries)
     return listing
 
 
@@ -150,8 +170,15 @@ def test_scheduler_preserves_backup_schedule_names_and_cadence() -> None:
     assert BackupScheduler.RECONCILIATION_INTERVAL_SECONDS == 600
 
 
+def test_device_spec_has_no_offset_when_distribution_is_disabled() -> None:
+    assert BackupScheduler.spec_for("device-1", distribute=False) == ScheduleSpec(
+        intervals=[ScheduleIntervalSpec(every=timedelta(hours=12))],
+        jitter=timedelta(hours=1),
+    )
+
+
 def test_device_spec_offsets_the_shared_cadence_by_a_stable_device_hash() -> None:
-    assert BackupScheduler.spec_for("device-1") == ScheduleSpec(
+    assert BackupScheduler.spec_for("device-1", distribute=True) == ScheduleSpec(
         intervals=[
             ScheduleIntervalSpec(every=timedelta(hours=12), offset=timedelta(seconds=12620))
         ],
@@ -162,7 +189,8 @@ def test_device_spec_offsets_the_shared_cadence_by_a_stable_device_hash() -> Non
 def test_device_offsets_keep_each_backup_inside_its_interval_window() -> None:
     devices = [str(UUID(int=index)) for index in range(1440)]
     offsets = [
-        BackupScheduler.spec_for(device).intervals[0].offset or timedelta(0) for device in devices
+        BackupScheduler.spec_for(device, distribute=True).intervals[0].offset or timedelta(0)
+        for device in devices
     ]
 
     # The latest start is offset plus the full jitter; the backup may then run
@@ -188,40 +216,27 @@ async def test_runtime_providers_supply_temporal_client_and_desired_devices(
 
 
 @pytest.mark.asyncio
-async def test_scheduled_devices_adopts_only_backup_prefixed_schedules(
+async def test_schedule_inventory_uses_the_ownership_memo_without_describing(
     configured_runtimes: None,
     client: Mock,
 ) -> None:
-    client.list_schedules = AsyncMock(
-        return_value=async_schedule_listing(
-            "backup-device-1",
-            "backup-device-2",
-            "inventory-device-3",
-        )
-    )
+    listing = AsyncMock()
+    listing.__aiter__.return_value = [
+        schedule_listing_entry(
+            "backup-device-1", {"nv_config_manager_scheduler": "builtin.backup"}
+        ),
+        schedule_listing_entry(
+            "backup-device-2", {"nv_config_manager_scheduler": "user.scheduler"}
+        ),
+        schedule_listing_entry("inventory-device-3"),
+    ]
+    client.list_schedules = AsyncMock(return_value=listing)
 
-    assert await BackupScheduler().scheduled_devices(client) == {"device-1", "device-2"}
+    inventory = await BackupScheduler().schedule_inventory(client)
 
-
-@pytest.mark.asyncio
-async def test_scheduled_devices_strips_only_the_leading_prefix(
-    configured_runtimes: None,
-    client: Mock,
-) -> None:
-    client.list_schedules = AsyncMock(
-        return_value=async_schedule_listing(
-            "backup-device-backup-1",
-            "inventory-backup-device-2",
-        )
-    )
-    scheduler = BackupScheduler()
-
-    devices = await scheduler.scheduled_devices(client)
-    assert devices == {"device-backup-1"}
-
-    # Unscheduling an adopted device must target the schedule that was listed.
-    await scheduler.unschedule_device(devices.pop(), client)
-    client.get_schedule_handle.assert_called_once_with("backup-device-backup-1")
+    assert inventory.managed_ids == {"backup-device-1"}
+    assert inventory.occupied_ids == {"backup-device-2"}
+    client.get_schedule_handle.assert_not_called()
 
 
 LEGACY_BACKUP_DEVICE = "11111111-1111-1111-1111-111111111111"
@@ -235,13 +250,24 @@ PLUGIN_SCHEDULE_LISTING = (
 
 
 @pytest.mark.asyncio
-async def test_scheduled_devices_ignores_plugin_schedule_ids(
+async def test_schedule_inventory_ignores_plugin_schedule_ids(
     configured_runtimes: None,
     client: Mock,
 ) -> None:
-    client.list_schedules = AsyncMock(return_value=async_schedule_listing(*PLUGIN_SCHEDULE_LISTING))
+    listing = AsyncMock()
+    listing.__aiter__.return_value = [
+        schedule_listing_entry(
+            f"backup-{LEGACY_BACKUP_DEVICE}",
+            {"nv_config_manager_scheduler": "builtin.backup"},
+        ),
+        *(schedule_listing_entry(schedule_id) for schedule_id in PLUGIN_SCHEDULE_LISTING[1:]),
+    ]
+    client.list_schedules = AsyncMock(return_value=listing)
 
-    assert await BackupScheduler().scheduled_devices(client) == {LEGACY_BACKUP_DEVICE}
+    inventory = await BackupScheduler().schedule_inventory(client)
+
+    assert inventory.managed_ids == {f"backup-{LEGACY_BACKUP_DEVICE}"}
+    assert inventory.occupied_ids == set()
 
 
 @pytest.mark.asyncio
@@ -250,7 +276,16 @@ async def test_reconciliation_never_deletes_plugin_schedule_ids(
     builtin_runtime: BackupMocks,
     client: Mock,
 ) -> None:
-    client.list_schedules = AsyncMock(return_value=async_schedule_listing(*PLUGIN_SCHEDULE_LISTING))
+    listing = AsyncMock()
+    listing.__aiter__.return_value = [
+        schedule_listing_entry(
+            f"backup-{LEGACY_BACKUP_DEVICE}",
+            {"nv_config_manager_scheduler": "builtin.backup"},
+        ),
+        *(schedule_listing_entry(schedule_id) for schedule_id in PLUGIN_SCHEDULE_LISTING[1:]),
+    ]
+    client.list_schedules = AsyncMock(return_value=listing)
+    FakeSchedules(client, {f"backup-{LEGACY_BACKUP_DEVICE}": legacy_schedule()})
     builtin_runtime.desired_backup_devices.return_value = set()
 
     await BackupScheduler().reconcile_schedules()
@@ -262,21 +297,28 @@ async def test_reconciliation_never_deletes_plugin_schedule_ids(
     client.create_schedule.assert_not_awaited()
 
 
-# Registry validation reserves the "backup-" plugin-name prefix, so every
-# "backup-" schedule ID is a backup schedule, even one that contains ":".
 DEVICE_IDS_WITH_SEPARATOR = ("site:dev1", "1abc.d:x", "tools.sync:device-2")
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("device_id", DEVICE_IDS_WITH_SEPARATOR)
-async def test_scheduled_devices_adopts_backup_ids_whose_device_id_contains_separator(
+async def test_schedule_inventory_preserves_device_ids_with_separators(
     configured_runtimes: None,
     client: Mock,
     device_id: str,
 ) -> None:
-    client.list_schedules = AsyncMock(return_value=async_schedule_listing(f"backup-{device_id}"))
+    listing = AsyncMock()
+    listing.__aiter__.return_value = [
+        schedule_listing_entry(
+            f"backup-{device_id}", {"nv_config_manager_scheduler": "builtin.backup"}
+        )
+    ]
+    client.list_schedules = AsyncMock(return_value=listing)
 
-    assert await BackupScheduler().scheduled_devices(client) == {device_id}
+    inventory = await BackupScheduler().schedule_inventory(client)
+
+    assert inventory.managed_ids == {f"backup-{device_id}"}
+    assert inventory.occupied_ids == set()
 
 
 @pytest.mark.asyncio
@@ -289,11 +331,20 @@ async def test_device_id_with_separator_is_created_once_across_reconciliations(
 ) -> None:
     created: list[str] = []
 
-    async def create_schedule(schedule_id: str, schedule: Schedule) -> None:
+    async def create_schedule(schedule_id: str, schedule: Schedule, **kwargs: object) -> None:
         created.append(schedule_id)
 
     client.create_schedule = AsyncMock(side_effect=create_schedule)
-    client.list_schedules = AsyncMock(side_effect=lambda: async_schedule_listing(*created))
+
+    async def list_schedules() -> AsyncMock:
+        listing = AsyncMock()
+        listing.__aiter__.return_value = [
+            schedule_listing_entry(schedule_id, {"nv_config_manager_scheduler": "builtin.backup"})
+            for schedule_id in created
+        ]
+        return listing
+
+    client.list_schedules = AsyncMock(side_effect=list_schedules)
     builtin_runtime.desired_backup_devices.return_value = {device_id, "device-1"}
     scheduler = BackupScheduler()
 
@@ -331,10 +382,24 @@ def readable_payload(payload: Payload) -> dict[str, object]:
     }
 
 
+def text_payload(value: str) -> Payload:
+    return Payload(metadata={"encoding": b"json/plain"}, data=json.dumps(value).encode())
+
+
+def ownership_memo(owner: str = "builtin.backup", **extra: Payload) -> common_pb.Memo:
+    return common_pb.Memo(
+        fields={
+            "nv_config_manager_scheduler": text_payload(owner),
+            **extra,
+        }
+    )
+
+
 @pytest.mark.asyncio
 async def test_schedule_device_creates_the_golden_temporal_schedule(
     fixed_workflow_id: str,
     scheduler_runtime: SchedulerMocks,
+    builtin_runtime: BackupMocks,
     client: Mock,
 ) -> None:
     """The whole Schedule must equal the one main's service-owned scheduler created.
@@ -351,6 +416,9 @@ async def test_schedule_device_creates_the_golden_temporal_schedule(
 
     scheduler_runtime.workflow_roles.assert_called_once_with("BackupWorkflow")
     assert schedule_id == "backup-device-1"
+    assert client.create_schedule.await_args.kwargs == {
+        "memo": {"nv_config_manager_scheduler": "builtin.backup"}
+    }
     assert schedule == Schedule(
         action=ScheduleActionStartWorkflow(
             BackupWorkflow.run,
@@ -397,6 +465,27 @@ async def test_schedule_device_creates_the_golden_temporal_schedule(
     assert schedule.action.workflow == "BackupWorkflow"
 
 
+@pytest.mark.asyncio
+async def test_schedule_device_uses_the_runtime_distribution_mode(
+    scheduler_runtime: SchedulerMocks,
+    builtin_runtime: BackupMocks,
+    client: Mock,
+) -> None:
+    configure_builtin_scheduler_runtime(
+        BuiltinSchedulerRuntime(
+            desired_backup_devices=builtin_runtime.desired_backup_devices,
+            distribute_backup_schedules=False,
+        )
+    )
+
+    _, schedule = await created_schedule(client, "device-1")
+
+    assert schedule.spec == ScheduleSpec(
+        intervals=[ScheduleIntervalSpec(every=timedelta(hours=12))],
+        jitter=timedelta(hours=1),
+    )
+
+
 # Temporal's default converter warns about serializing Pydantic models; the
 # payload it produces is what main sent and is asserted below.
 @pytest.mark.filterwarnings("ignore:If you're using Pydantic v2:UserWarning")
@@ -405,6 +494,7 @@ async def test_schedule_device_creates_the_golden_temporal_schedule(
 async def test_schedule_device_serializes_to_the_golden_temporal_schedule_proto(
     fixed_workflow_id: str,
     scheduler_runtime: SchedulerMocks,
+    builtin_runtime: BackupMocks,
     client: Mock,
 ) -> None:
     """The wire form Temporal receives matches main, including policy defaults and payloads.
@@ -480,6 +570,7 @@ async def test_schedule_device_serializes_to_the_golden_temporal_schedule_proto(
 async def test_missing_rbac_configuration_skips_schedule_creation(
     caplog: pytest.LogCaptureFixture,
     scheduler_runtime: SchedulerMocks,
+    builtin_runtime: BackupMocks,
     client: Mock,
 ) -> None:
     scheduler_runtime.workflow_roles.return_value = None
@@ -511,6 +602,7 @@ async def test_missing_rbac_configuration_skips_schedule_creation(
 @pytest.mark.asyncio
 async def test_configured_rbac_creates_schedule_with_sorted_role_lists(
     scheduler_runtime: SchedulerMocks,
+    builtin_runtime: BackupMocks,
     client: Mock,
     read_roles: set[str],
     execute_roles: set[str],
@@ -538,10 +630,15 @@ async def test_configured_rbac_creates_schedule_with_sorted_role_lists(
 async def test_unschedule_device_deletes_the_stable_schedule_id(
     configured_runtimes: None, client: Mock
 ) -> None:
+    fake = FakeSchedules(
+        client,
+        {"backup-device-1": legacy_schedule()},
+    )
+
     await BackupScheduler().unschedule_device("device-1", client)
 
     client.get_schedule_handle.assert_called_once_with("backup-device-1")
-    client.get_schedule_handle.return_value.delete.assert_awaited_once_with()
+    assert fake.deleted == ["backup-device-1"]
 
 
 @pytest.mark.asyncio
@@ -559,8 +656,13 @@ async def test_reconciliation_adds_and_removes_only_the_set_difference(
     )
     monkeypatch.setattr(
         scheduler,
-        "scheduled_devices",
-        AsyncMock(return_value={"device-2", "device-3"}),
+        "schedule_inventory",
+        AsyncMock(
+            return_value=ScheduleInventory(
+                managed_ids={"backup-device-2", "backup-device-3"},
+                occupied_ids=set(),
+            )
+        ),
     )
     schedule_device = AsyncMock()
     unschedule_device = AsyncMock()
@@ -583,10 +685,21 @@ def _hours(hours: float) -> Duration:
 def legacy_schedule(
     execution_timeout: timedelta = timedelta(minutes=30),
     interval: Sequence[schedule_pb.IntervalSpec] = (schedule_pb.IntervalSpec(interval=_hours(12)),),
+    workflow_name: str = "BackupWorkflow",
+    task_queue: str = "default-task-queue",
+    scheduler_user: str | None = SCHEDULER_USER,
 ) -> schedule_pb.Schedule:
     """Return a schedule created before the offset, paused by an operator with an end time."""
     timeout = Duration()
     timeout.FromTimedelta(execution_timeout)
+    search_attributes = common_pb.SearchAttributes()
+    if scheduler_user is not None:
+        search_attributes.indexed_fields[USER_SEARCH_ATTRIBUTE].CopyFrom(
+            Payload(
+                metadata={"encoding": b"json/plain", "type": b"Keyword"},
+                data=json.dumps(scheduler_user).encode(),
+            )
+        )
     return schedule_pb.Schedule(
         spec=schedule_pb.ScheduleSpec(
             interval=interval,
@@ -596,8 +709,10 @@ def legacy_schedule(
         action=schedule_pb.ScheduleAction(
             start_workflow=workflow_pb.NewWorkflowExecutionInfo(
                 workflow_id="wf",
-                workflow_type=common_pb.WorkflowType(name="BackupWorkflow"),
+                workflow_type=common_pb.WorkflowType(name=workflow_name),
+                task_queue=taskqueue_pb.TaskQueue(name=task_queue),
                 workflow_execution_timeout=timeout,
+                search_attributes=search_attributes,
             )
         ),
         state=schedule_pb.ScheduleState(paused=True, notes="operator pause"),
@@ -615,10 +730,19 @@ def device_1_schedule(execution_timeout: timedelta = timedelta(minutes=30)) -> s
 class FakeSchedules:
     """Describe raw schedules and apply UpdateSchedule requests the way Temporal does."""
 
-    def __init__(self, client: Mock, schedules: dict[str, schedule_pb.Schedule]) -> None:
+    def __init__(
+        self,
+        client: Mock,
+        schedules: dict[str, schedule_pb.Schedule],
+        memos: dict[str, common_pb.Memo] | None = None,
+    ) -> None:
         self.schedules = schedules
+        self.memos = (
+            {schedule_id: ownership_memo() for schedule_id in schedules} if memos is None else memos
+        )
         self.requests: list[workflowservice_pb.UpdateScheduleRequest] = []
         self.described: list[str] = []
+        self.deleted: list[str] = []
         self.errors: dict[str, RPCStatusCode] = {}
         # Updates Temporal drops, as when an operator changed the schedule in between.
         self.conflicting: set[str] = set()
@@ -626,6 +750,7 @@ class FakeSchedules:
         self.max_in_flight = 0
         client.namespace = "default"
         client.identity = "scheduler@test"
+        client.data_converter = get_data_converter()
         client.get_schedule_handle.side_effect = self.handle_for
         client.workflow_service.update_schedule = AsyncMock(side_effect=self.update_schedule)
 
@@ -645,6 +770,7 @@ class FakeSchedules:
                 return SimpleNamespace(
                     raw_description=workflowservice_pb.DescribeScheduleResponse(
                         schedule=self.schedules[schedule_id],
+                        memo=self.memos.get(schedule_id, common_pb.Memo()),
                         conflict_token=f"token-{schedule_id}".encode(),
                     )
                 )
@@ -653,7 +779,7 @@ class FakeSchedules:
 
         handle = Mock()
         handle.describe = AsyncMock(side_effect=describe)
-        handle.delete = AsyncMock()
+        handle.delete = AsyncMock(side_effect=lambda: self.deleted.append(schedule_id))
         return handle
 
     async def update_schedule(
@@ -662,6 +788,206 @@ class FakeSchedules:
         self.requests.append(request)
         if request.schedule_id not in self.conflicting:
             self.schedules[request.schedule_id] = request.schedule
+            if request.HasField("memo"):
+                self.memos[request.schedule_id] = request.memo
+
+
+@pytest.mark.asyncio
+async def test_schedule_inventory_uses_markers_and_strict_legacy_adoption(
+    configured_runtimes: None,
+    client: Mock,
+) -> None:
+    valid_legacy = "backup-valid-legacy"
+    unrelated_workflow = "backup-unrelated-workflow"
+    wrong_task_queue = "backup-wrong-task-queue"
+    missing_scheduler_user = "backup-missing-scheduler-user"
+    client.list_schedules = AsyncMock(
+        return_value=async_schedule_entries(
+            schedule_listing_entry(
+                "backup-marked", {"nv_config_manager_scheduler": "builtin.backup"}
+            ),
+            schedule_listing_entry(
+                "backup-other-owner", {"nv_config_manager_scheduler": "plugin.backup"}
+            ),
+            schedule_listing_entry(valid_legacy, {}),
+            schedule_listing_entry(unrelated_workflow, {}),
+            schedule_listing_entry(wrong_task_queue, {}),
+            schedule_listing_entry(missing_scheduler_user, {}),
+            schedule_listing_entry("inventory-device", {}),
+        )
+    )
+    fake = FakeSchedules(
+        client,
+        {
+            valid_legacy: legacy_schedule(),
+            unrelated_workflow: legacy_schedule(workflow_name="InventoryWorkflow"),
+            wrong_task_queue: legacy_schedule(task_queue="operator-task-queue"),
+            missing_scheduler_user: legacy_schedule(scheduler_user=None),
+        },
+        memos={},
+    )
+
+    scheduler = BackupScheduler()
+    inventory = await scheduler.schedule_inventory(client)
+    cached_inventory = await scheduler.schedule_inventory(client)
+
+    assert inventory.managed_ids == {"backup-marked", valid_legacy}
+    assert cached_inventory == inventory
+    assert inventory.occupied_ids == {
+        "backup-other-owner",
+        unrelated_workflow,
+        wrong_task_queue,
+        missing_scheduler_user,
+    }
+    assert fake.described == [
+        valid_legacy,
+        unrelated_workflow,
+        wrong_task_queue,
+        missing_scheduler_user,
+        unrelated_workflow,
+        wrong_task_queue,
+        missing_scheduler_user,
+    ]
+
+
+@pytest.mark.asyncio
+async def test_desired_occupied_schedule_is_not_described_or_created(
+    caplog: pytest.LogCaptureFixture,
+    scheduler_runtime: SchedulerMocks,
+    builtin_runtime: BackupMocks,
+    client: Mock,
+) -> None:
+    builtin_runtime.desired_backup_devices.return_value = {"device-1"}
+    client.list_schedules = AsyncMock(
+        return_value=async_schedule_entries(
+            schedule_listing_entry(
+                "backup-device-1", {"nv_config_manager_scheduler": "someone.else"}
+            )
+        )
+    )
+
+    with caplog.at_level(logging.WARNING, logger=backup_module.__name__):
+        await BackupScheduler().reconcile_schedules()
+
+    client.get_schedule_handle.assert_not_called()
+    client.create_schedule.assert_not_awaited()
+    assert "backup-device-1" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_only_managed_undesired_schedules_are_deleted(
+    scheduler_runtime: SchedulerMocks,
+    builtin_runtime: BackupMocks,
+    client: Mock,
+) -> None:
+    builtin_runtime.desired_backup_devices.return_value = set()
+    client.list_schedules = AsyncMock(
+        return_value=async_schedule_entries(
+            schedule_listing_entry(
+                "backup-managed", {"nv_config_manager_scheduler": "builtin.backup"}
+            ),
+            schedule_listing_entry(
+                "backup-user-owned", {"nv_config_manager_scheduler": "someone.else"}
+            ),
+        )
+    )
+    fake = FakeSchedules(client, {"backup-managed": legacy_schedule()})
+
+    await BackupScheduler().reconcile_schedules()
+
+    assert fake.described == ["backup-managed"]
+    assert fake.deleted == ["backup-managed"]
+    assert fake.requests == []
+
+
+@pytest.mark.asyncio
+async def test_update_reverifies_ownership_from_the_latest_description(
+    scheduler_runtime: SchedulerMocks,
+    builtin_runtime: BackupMocks,
+    client: Mock,
+) -> None:
+    builtin_runtime.desired_backup_devices.return_value = {"device-1"}
+    client.list_schedules = listing("device-1")
+    fake = FakeSchedules(
+        client,
+        {"backup-device-1": legacy_schedule(workflow_name="UserWorkflow")},
+        memos={},
+    )
+
+    await BackupScheduler().reconcile_schedules()
+
+    assert fake.described == ["backup-device-1"]
+    assert fake.requests == []
+
+
+@pytest.mark.asyncio
+async def test_delete_reverifies_ownership_from_the_latest_description(
+    scheduler_runtime: SchedulerMocks,
+    builtin_runtime: BackupMocks,
+    client: Mock,
+) -> None:
+    builtin_runtime.desired_backup_devices.return_value = set()
+    client.list_schedules = listing("device-1")
+    fake = FakeSchedules(
+        client,
+        {"backup-device-1": legacy_schedule(workflow_name="UserWorkflow")},
+        memos={},
+    )
+
+    await BackupScheduler().reconcile_schedules()
+
+    assert fake.described == ["backup-device-1"]
+    assert fake.deleted == []
+
+
+@pytest.mark.asyncio
+async def test_legacy_update_omits_memo_and_preserves_existing_memo(
+    scheduler_runtime: SchedulerMocks,
+    builtin_runtime: BackupMocks,
+    client: Mock,
+) -> None:
+    builtin_runtime.desired_backup_devices.return_value = {"device-1"}
+    client.list_schedules = AsyncMock(
+        return_value=async_schedule_entries(schedule_listing_entry("backup-device-1", {}))
+    )
+    fake = FakeSchedules(
+        client,
+        {"backup-device-1": legacy_schedule()},
+        memos={"backup-device-1": common_pb.Memo(fields={"operator": text_payload("keep-me")})},
+    )
+
+    await BackupScheduler().reconcile_schedules()
+
+    (request,) = fake.requests
+    assert not request.HasField("memo")
+    assert await client.data_converter._decode_memo(fake.memos["backup-device-1"]) == {
+        "operator": "keep-me"
+    }
+
+
+@pytest.mark.asyncio
+async def test_startup_realigns_distribution_in_both_directions(
+    scheduler_runtime: SchedulerMocks,
+    builtin_runtime: BackupMocks,
+    client: Mock,
+) -> None:
+    builtin_runtime.desired_backup_devices.return_value = {"device-1"}
+    client.list_schedules = listing("device-1")
+    fake = FakeSchedules(client, {"backup-device-1": legacy_schedule()})
+
+    await BackupScheduler().reconcile_schedules()
+    configure_builtin_scheduler_runtime(
+        BuiltinSchedulerRuntime(
+            desired_backup_devices=builtin_runtime.desired_backup_devices,
+            distribute_backup_schedules=False,
+        )
+    )
+    await BackupScheduler().reconcile_schedules()
+
+    assert [request.schedule.spec.interval[0].phase.ToTimedelta() for request in fake.requests] == [
+        timedelta(seconds=12620),
+        timedelta(),
+    ]
 
 
 # Realignment replaces only the managed interval and the jitter, so the
@@ -697,7 +1023,13 @@ async def test_first_reconciliation_moves_kept_schedules_to_their_device_offset(
 ) -> None:
     builtin_runtime.desired_backup_devices.return_value = {"device-1", "device-2"}
     client.list_schedules = listing("device-1", "device-3")
-    fake = FakeSchedules(client, {"backup-device-1": legacy_schedule()})
+    fake = FakeSchedules(
+        client,
+        {
+            "backup-device-1": legacy_schedule(),
+            "backup-device-3": legacy_schedule(),
+        },
+    )
 
     await BackupScheduler().reconcile_schedules()
 
@@ -766,7 +1098,7 @@ def test_a_zero_offset_matches_whether_or_not_temporal_omits_the_phase(
         BackupScheduler,
         "spec_for",
         classmethod(
-            lambda cls, device_uuid: ScheduleSpec(
+            lambda cls, device_uuid, *, distribute: ScheduleSpec(
                 intervals=[ScheduleIntervalSpec(every=timedelta(hours=12))],
                 jitter=timedelta(hours=1),
             )
@@ -776,7 +1108,7 @@ def test_a_zero_offset_matches_whether_or_not_temporal_omits_the_phase(
         interval=[schedule_pb.IntervalSpec(interval=_hours(12), phase=phase)]
     )
 
-    assert BackupScheduler.realigned_schedule("device-1", schedule) is None
+    assert BackupScheduler.realigned_schedule("device-1", schedule, distribute=False) is None
 
 
 def test_realignment_keeps_intervals_operators_added() -> None:
@@ -787,7 +1119,7 @@ def test_realignment_keeps_intervals_operators_added() -> None:
         ]
     )
 
-    realigned = BackupScheduler.realigned_schedule("device-1", schedule)
+    realigned = BackupScheduler.realigned_schedule("device-1", schedule, distribute=True)
 
     assert realigned is not None
     assert MessageToDict(realigned.spec)["interval"] == [
@@ -799,7 +1131,7 @@ def test_realignment_keeps_intervals_operators_added() -> None:
 def test_realignment_leaves_a_schedule_whose_cadence_an_operator_replaced() -> None:
     schedule = legacy_schedule(interval=[schedule_pb.IntervalSpec(interval=_hours(6))])
 
-    assert BackupScheduler.realigned_schedule("device-1", schedule) is None
+    assert BackupScheduler.realigned_schedule("device-1", schedule, distribute=True) is None
 
 
 @pytest.mark.asyncio
@@ -924,16 +1256,17 @@ async def test_pending_realignment_stops_once_the_schedule_is_no_longer_kept(
     builtin_runtime: BackupMocks,
     client: Mock,
 ) -> None:
-    builtin_runtime.desired_backup_devices.side_effect = [{"device-1"}, set(), set()]
+    builtin_runtime.desired_backup_devices.side_effect = [{"device-1"}, set()]
     client.list_schedules = listing("device-1")
     fake = FakeSchedules(client, {"backup-device-1": legacy_schedule()})
     fake.errors = {"backup-device-1": RPCStatusCode.UNAVAILABLE}
     scheduler = BackupScheduler()
 
-    for _ in range(3):
-        await scheduler.reconcile_schedules()
+    await scheduler.reconcile_schedules()
+    del fake.errors["backup-device-1"]
+    await scheduler.reconcile_schedules()
 
-    assert fake.described == ["backup-device-1"]
+    assert fake.described == ["backup-device-1", "backup-device-1"]
 
 
 @pytest.mark.asyncio
@@ -1077,7 +1410,7 @@ async def test_each_cycle_connects_once_before_querying_desired_devices(
         events.append("list-schedules")
         return async_schedule_listing()
 
-    async def create_schedule(*args: object) -> None:
+    async def create_schedule(*args: object, **kwargs: object) -> None:
         events.append("create-schedule")
 
     def workflow_roles(name: str) -> SchedulerWorkflowRoles:

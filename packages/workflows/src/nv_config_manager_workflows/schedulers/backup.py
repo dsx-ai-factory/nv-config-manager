@@ -18,6 +18,7 @@ import asyncio
 import hashlib
 from collections import Counter
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import timedelta
 from enum import Enum, auto
 from uuid import uuid4
@@ -39,6 +40,7 @@ from temporalio.common import (
     SearchAttributePair,
     TypedSearchAttributes,
 )
+from temporalio.converter import decode_typed_search_attributes
 from temporalio.service import RPCError, RPCStatusCode
 
 from nv_config_manager_workflows.scheduler_identity import BACKUP_SCHEDULE_PREFIX
@@ -60,6 +62,7 @@ from nv_config_manager_workflows.workflows.backup import (
 )
 
 SCHEDULER_USER = "nv-config-manager-temporal"
+SCHEDULER_MEMO_KEY = "nv_config_manager_scheduler"
 _TRANSIENT_RPC_STATUSES = frozenset(
     {
         RPCStatusCode.UNAVAILABLE,
@@ -74,6 +77,20 @@ class _Realignment(Enum):
     UPDATED = auto()
     RETRY = auto()
     DROPPED = auto()
+
+
+class _Ownership(Enum):
+    MANAGED_MARKED = auto()
+    MANAGED_LEGACY = auto()
+    OCCUPIED = auto()
+
+
+@dataclass(frozen=True, slots=True)
+class ScheduleInventory:
+    """Reserved backup device IDs classified by scheduler ownership."""
+
+    managed_ids: set[str]
+    occupied_ids: set[str]
 
 
 def _duration(value: timedelta) -> Duration:
@@ -99,20 +116,23 @@ class BackupScheduler:
         # None until the first successful reconciliation, then the devices to check again.
         self._pending_realignment: set[str] | None = None
         self._realignment_updates: dict[str, int] = {}
+        self._legacy_managed_ids: set[str] = set()
 
     @classmethod
-    def spec_for(cls, device_uuid: str) -> ScheduleSpec:
-        """Return the device's backup cadence, offset so devices do not all start together.
+    def spec_for(cls, device_uuid: str, *, distribute: bool) -> ScheduleSpec:
+        """Return the device's backup cadence in the selected distribution mode.
 
         Offsets leave room for the full jitter and execution timeout, so every
         backup starts and finishes inside its 12-hour UTC window.
         """
-        offset_range = cls.INTERVAL - cls.JITTER - cls.EXECUTION_TIMEOUT
-        # hashlib, not hash(): the offset must be identical in every process.
-        digest = hashlib.sha256(device_uuid.encode()).digest()
-        offset = timedelta(
-            seconds=int.from_bytes(digest[:8], "big") % int(offset_range.total_seconds())
-        )
+        offset = timedelta()
+        if distribute:
+            offset_range = cls.INTERVAL - cls.JITTER - cls.EXECUTION_TIMEOUT
+            # hashlib, not hash(): the offset must be identical in every process.
+            digest = hashlib.sha256(device_uuid.encode()).digest()
+            offset = timedelta(
+                seconds=int.from_bytes(digest[:8], "big") % int(offset_range.total_seconds())
+            )
         return ScheduleSpec(
             # Temporal omits a zero offset, so describing the schedule returns None.
             intervals=[ScheduleIntervalSpec(every=cls.INTERVAL, offset=offset or None)],
@@ -127,15 +147,73 @@ class BackupScheduler:
         """Retrieve the set of desired scheduled devices."""
         return await get_builtin_scheduler_runtime().desired_backup_devices()
 
-    async def scheduled_devices(self, temporal_client: Client) -> set[str]:
-        """Retrieve the set of currently scheduled devices."""
-        devices = set()
+    @classmethod
+    def _legacy_action_is_managed(cls, schedule: schedule_pb.Schedule) -> bool:
+        """Return whether an unmarked schedule has the exact legacy backup action."""
+        if not schedule.action.HasField("start_workflow"):
+            return False
+        start_workflow = schedule.action.start_workflow
+        if (
+            start_workflow.workflow_type.name != BackupWorkflow.__name__
+            or start_workflow.task_queue.name != "default-task-queue"
+        ):
+            return False
+        typed_search_attributes = decode_typed_search_attributes(start_workflow.search_attributes)
+        return any(
+            pair.key.name == USER_SEARCH_ATTRIBUTE and pair.value == SCHEDULER_USER
+            for pair in typed_search_attributes
+        )
+
+    async def _description_ownership(
+        self,
+        description: object,
+        temporal_client: Client,
+    ) -> _Ownership:
+        raw_description = description.raw_description  # type: ignore[attr-defined]
+        memo = await temporal_client.data_converter._decode_memo(raw_description.memo)
+        if SCHEDULER_MEMO_KEY in memo:
+            if memo[SCHEDULER_MEMO_KEY] == self.scheduler_identity:
+                return _Ownership.MANAGED_MARKED
+            return _Ownership.OCCUPIED
+        if self._legacy_action_is_managed(raw_description.schedule):
+            return _Ownership.MANAGED_LEGACY
+        return _Ownership.OCCUPIED
+
+    async def schedule_inventory(self, temporal_client: Client) -> ScheduleInventory:
+        """Classify reserved backup IDs as scheduler-managed or user-occupied."""
+        managed_ids: set[str] = set()
+        occupied_ids: set[str] = set()
         async for schedule in await temporal_client.list_schedules():
-            # Registry validation reserves the backup prefix for plugin names,
-            # so no plugin ``<identity>:<key>`` schedule ID can start with it.
-            if schedule.id.startswith(BACKUP_SCHEDULE_PREFIX):
-                devices.add(schedule.id.removeprefix(BACKUP_SCHEDULE_PREFIX))
-        return devices
+            if not schedule.id.startswith(BACKUP_SCHEDULE_PREFIX):
+                continue
+            memo = await schedule.memo()
+            if SCHEDULER_MEMO_KEY in memo:
+                self._legacy_managed_ids.discard(schedule.id)
+                target = (
+                    managed_ids
+                    if memo[SCHEDULER_MEMO_KEY] == self.scheduler_identity
+                    else occupied_ids
+                )
+                target.add(schedule.id)
+                continue
+            if schedule.id in self._legacy_managed_ids:
+                managed_ids.add(schedule.id)
+                continue
+            description = await temporal_client.get_schedule_handle(schedule.id).describe()
+            ownership = await self._description_ownership(description, temporal_client)
+            if ownership is _Ownership.MANAGED_LEGACY:
+                managed_ids.add(schedule.id)
+                self._legacy_managed_ids.add(schedule.id)
+            else:
+                occupied_ids.add(schedule.id)
+        return ScheduleInventory(managed_ids=managed_ids, occupied_ids=occupied_ids)
+
+    async def scheduled_devices(self, temporal_client: Client) -> set[str]:
+        """Return managed devices for compatibility with older scheduler callers."""
+        return {
+            schedule_id.removeprefix(BACKUP_SCHEDULE_PREFIX)
+            for schedule_id in (await self.schedule_inventory(temporal_client)).managed_ids
+        }
 
     async def schedule_device(
         self,
@@ -192,8 +270,12 @@ class BackupScheduler:
                     execution_timeout=self.EXECUTION_TIMEOUT,
                     typed_search_attributes=typed_search_attributes,
                 ),
-                spec=self.spec_for(device_uuid),
+                spec=self.spec_for(
+                    device_uuid,
+                    distribute=get_builtin_scheduler_runtime().distribute_backup_schedules,
+                ),
             ),
+            memo={SCHEDULER_MEMO_KEY: self.scheduler_identity},
         )
 
     @classmethod
@@ -210,14 +292,18 @@ class BackupScheduler:
 
     @classmethod
     def realigned_schedule(
-        cls, device_uuid: str, schedule: schedule_pb.Schedule
+        cls,
+        device_uuid: str,
+        schedule: schedule_pb.Schedule,
+        *,
+        distribute: bool,
     ) -> schedule_pb.Schedule | None:
         """Return a described schedule moved to the device's timing, or None if it matches.
 
         Only the managed interval, the jitter, and the execution timeout change, so
         the schedule's state, action, and other spec fields are kept.
         """
-        offset = cls.spec_for(device_uuid).intervals[0].offset or timedelta()
+        offset = cls.spec_for(device_uuid, distribute=distribute).intervals[0].offset or timedelta()
         realigned = schedule_pb.Schedule()
         realigned.CopyFrom(schedule)
         changed = False
@@ -247,7 +333,18 @@ class BackupScheduler:
         """
         schedule_id = f"{BACKUP_SCHEDULE_PREFIX}{device_uuid}"
         description = await temporal_client.get_schedule_handle(schedule_id).describe()
-        schedule = self.realigned_schedule(device_uuid, description.raw_description.schedule)
+        ownership = await self._description_ownership(description, temporal_client)
+        if ownership is _Ownership.OCCUPIED:
+            self.logger.warning(
+                "Backup schedule %s is no longer scheduler-owned; leaving it unchanged.",
+                schedule_id,
+            )
+            return False
+        schedule = self.realigned_schedule(
+            device_uuid,
+            description.raw_description.schedule,
+            distribute=get_builtin_scheduler_runtime().distribute_backup_schedules,
+        )
         if schedule is None:
             return False
         if not update:
@@ -340,30 +437,51 @@ class BackupScheduler:
     ) -> None:
         """Delete the scheduler-owned backup schedule for one device."""
         self.logger.info("Removing backup schedule for %s", device_uuid)
-        handle = temporal_client.get_schedule_handle(f"{BACKUP_SCHEDULE_PREFIX}{device_uuid}")
+        schedule_id = f"{BACKUP_SCHEDULE_PREFIX}{device_uuid}"
+        handle = temporal_client.get_schedule_handle(schedule_id)
+        description = await handle.describe()
+        ownership = await self._description_ownership(description, temporal_client)
+        if ownership is _Ownership.OCCUPIED:
+            self.logger.warning(
+                "Backup schedule %s is no longer scheduler-owned; leaving it unchanged.",
+                schedule_id,
+            )
+            return
         await handle.delete()
 
     async def reconcile_schedules(self) -> None:
         """Reconcile scheduled device backups against the desired device set."""
         temporal_client = await self.temporal_client()
         desired_devices = await self.devices_to_schedule()
-        scheduled_devices = await self.scheduled_devices(temporal_client)
+        inventory = await self.schedule_inventory(temporal_client)
 
-        schedules_to_add = desired_devices - scheduled_devices
-        schedules_to_remove = scheduled_devices - desired_devices
+        desired_ids = {f"{BACKUP_SCHEDULE_PREFIX}{device}" for device in desired_devices}
+        collisions = desired_ids & inventory.occupied_ids
+        schedules_to_add = desired_ids - inventory.managed_ids - inventory.occupied_ids
+        schedules_to_remove = inventory.managed_ids - desired_ids
+        for schedule_id in sorted(collisions):
+            self.logger.warning(
+                "Backup schedule ID %s is occupied by a user-owned schedule; leaving it unchanged.",
+                schedule_id,
+            )
         self.logger.info("Scheduling %s new device backups.", len(schedules_to_add))
         self.logger.info("Removing schedule for %s device backups.", len(schedules_to_remove))
 
-        for device in schedules_to_add:
+        for schedule_id in schedules_to_add:
+            device = schedule_id.removeprefix(BACKUP_SCHEDULE_PREFIX)
             await self.schedule_device(device, temporal_client)
 
-        for device in schedules_to_remove:
+        for schedule_id in schedules_to_remove:
+            device = schedule_id.removeprefix(BACKUP_SCHEDULE_PREFIX)
             await self.unschedule_device(device, temporal_client)
 
         # Reconciliation never updates kept schedules, so the first successful
         # cycle after startup moves any created with an older spec. Later cycles
         # check again only the pending schedules that are still kept.
-        kept_devices = scheduled_devices & desired_devices
+        kept_devices = {
+            schedule_id.removeprefix(BACKUP_SCHEDULE_PREFIX)
+            for schedule_id in inventory.managed_ids & desired_ids
+        }
         if self._pending_realignment is None:
             self._pending_realignment = kept_devices
         self._pending_realignment &= kept_devices
@@ -390,4 +508,9 @@ class BackupScheduler:
             await runtime.sleep(self.RECONCILIATION_INTERVAL_SECONDS)
 
 
-__all__ = ["BackupScheduler", "SCHEDULER_USER"]
+__all__ = [
+    "BackupScheduler",
+    "SCHEDULER_MEMO_KEY",
+    "SCHEDULER_USER",
+    "ScheduleInventory",
+]
