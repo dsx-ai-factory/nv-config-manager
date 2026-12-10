@@ -20,6 +20,12 @@ The promotion workflow extracts GitHub release notes from that commit.
   The installation guide includes suggested budgets and links the proxy
   requirements for SPIRE-backed Kata workloads. Runtime installation and
   operator-managed dependencies are configured separately.
+- The Temporal API container now has readiness and startup probes on
+  `GET /healthcheck` on port 9000. The Service sends traffic to a pod after
+  its readiness probe succeeds. The startup probe gives the API time to
+  start before liveness checks begin. The liveness probe keeps its previous
+  defaults. Configure all three probes through
+  [`temporal.api.probes`](docs/temporal/temporal-deployment.mdx#api-container-probes).
 
 ### Changed
 
@@ -55,9 +61,26 @@ The promotion workflow extracts GitHub release notes from that commit.
     without a scheduled backup once, until its new slot. In a cell with N
     backup-enabled devices, the first startup describes N schedules, up to 10
     at a time, and updates those that differ.
+- Updated the bundled Temporal server, bootstrap, and admin tools from 1.31.5
+  to 1.31.6. This patch release rebuilds Temporal with Apache Thrift 0.25.0,
+  klauspost/compress 1.20.2 or later, and golang.org/x/net 0.62.0, and keeps the
+  same PostgreSQL schema versions, so no database migration is needed.
 
 ### Fixed
 
+- The workflow detail page no longer leaves Approve and Reject disabled for
+  later approval stages. After you reviewed one stage, the buttons stayed
+  disabled for every other stage until the page was reloaded. They now lock
+  only the stage you just reviewed, until it leaves pending approval.
+- Restored the `nautobot_firewall_models` app in the bundled Nautobot image
+  and its enabled apps. 1.4.3 removed the app, which was an incompatible
+  change for a patch release. The image again bundles Firewall Models 2.4.0,
+  the same version as 1.4.2. The 1.4.3 upgrade did not drop firewall tables
+  or content types, so firewall data that was not explicitly deleted becomes
+  available again. If an operator ran
+  `nautobot-server migrate nautobot_firewall_models zero`, the upgrade
+  recreates empty tables; restore those records from the backup taken before
+  cleanup.
 - Config Store schema migrations now run in a `migrate` init container on each
   Config Store API pod, so a new API image never serves against the previous
   schema. The `config-store-db-init` Job, a `post-install,post-upgrade` hook,

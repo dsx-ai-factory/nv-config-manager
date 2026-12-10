@@ -6,10 +6,10 @@
 
 # Keep this source line aligned with the currently approved production server
 # version.  Changing it requires the Temporal database-upgrade procedure.
-ARG TEMPORAL_SERVER_VERSION=1.31.5@sha256:2796f5d67fb5632771afe1fd13ae14d8ad1dddb2e56c8dedc6bf128b85cd448d
+ARG TEMPORAL_SERVER_VERSION=1.31.6@sha256:360a1f7a00089b5fc724bf5d1351f192a258d584723d6afaf84a5f3166aaf4a9
 # The bootstrap-only admin-tools image supplies Temporal's schema files and
 # command-line tools.
-ARG TEMPORAL_ADMIN_TOOLS_VERSION=1.31.5@sha256:c48b48626c503660ef2b82811c702d24f17ba6f11a7d8e613ac7bcbfd9111fde
+ARG TEMPORAL_ADMIN_TOOLS_VERSION=1.31.6@sha256:10ccabb5c28048ea4b7c09c1a42e3a74e13d6a13984058fa017eadfe637ef983
 # The UI is independently deployable and does not change Temporal persistence.
 ARG TEMPORAL_UI_VERSION=2.58.1@sha256:ac3c13eddb4547d830991bb5eee93a5d97140134522b7297fdb2be1fe25ef925
 

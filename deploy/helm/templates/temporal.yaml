@@ -568,14 +568,19 @@ spec:
           readOnly: true
         {{- end }}
         {{- include "nv-config-manager.authVolumeMounts" . | nindent 8 }}
-        livenessProbe:
-          httpGet:
-            path: /healthcheck
-            port: 9000
-          initialDelaySeconds: 30
-          periodSeconds: 30
-          timeoutSeconds: 5
-          failureThreshold: 3
+        {{- /*
+        The defaults repeat temporal.api.probes in values.yaml. They cover entries that
+        helm upgrade --reuse-values from an older chart leaves missing or partial, which
+        would otherwise get Kubernetes' 1s timeout and 30s startup window.
+        */}}
+        {{- $apiProbes := .Values.temporal.api.probes }}
+        {{- $apiHealthcheck := dict "httpGet" (dict "path" "/healthcheck" "port" 9000) }}
+        {{- include "nv-config-manager.probe" (dict "kind" "liveness" "indent" 8 "probes" $apiProbes "handler" $apiHealthcheck
+              "defaults" (dict "initialDelaySeconds" 30 "periodSeconds" 30 "timeoutSeconds" 5 "failureThreshold" 3)) }}
+        {{- include "nv-config-manager.probe" (dict "kind" "readiness" "indent" 8 "probes" $apiProbes "handler" $apiHealthcheck
+              "defaults" (dict "periodSeconds" 10 "timeoutSeconds" 5 "failureThreshold" 3)) }}
+        {{- include "nv-config-manager.probe" (dict "kind" "startup" "indent" 8 "probes" $apiProbes "handler" $apiHealthcheck
+              "defaults" (dict "periodSeconds" 5 "timeoutSeconds" 5 "failureThreshold" 30)) }}
       {{- /* SPIFFE helper sidecar for outbound JWT-SVID */ -}}
       {{- include "nv-config-manager.authSidecar" (dict "root" . "serviceName" "nv-config-manager-temporal-api") | nindent 6 }}
       volumes:
