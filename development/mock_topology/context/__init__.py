@@ -46,7 +46,11 @@ def find_containing_aggregate(ip_prefix: str, aggregates: list[dict]) -> dict | 
     for agg in aggregates:
         try:
             agg_net = ipaddress.ip_network(agg["prefix"], strict=False)
-            if target.subnet_of(agg_net) and target != agg_net:
+            if (
+                target.version == agg_net.version
+                and target.subnet_of(agg_net)
+                and target != agg_net
+            ):
                 containing.append((agg_net.prefixlen, agg))
         except ValueError:
             continue
@@ -275,7 +279,11 @@ class BaseContext(Context):
                     mask_length = ip.get("mask_length", 32)
                     address = ip.get("address", "")
 
-                    if address and (is_mgmt or is_explicit_dhcp or (is_smn_device and is_uplink)):
+                    if (
+                        address
+                        and not ip.get("dhcp_disabled")
+                        and (is_mgmt or is_explicit_dhcp or (is_smn_device and is_uplink))
+                    ):
                         try:
                             dhcp_subnet_prefixes.add(
                                 str(ipaddress.ip_network(address, strict=False))
@@ -283,7 +291,7 @@ class BaseContext(Context):
                         except ValueError:
                             pass
 
-                    if mask_length == 31 and address:
+                    if mask_length in (31, 127) and address:
                         # Normalize to network address (both IPs in a /31 share the same network)
                         try:
                             network = ipaddress.ip_network(address, strict=False)
@@ -338,7 +346,7 @@ class BaseContext(Context):
 
                 for address_data in interface.get("ip_addresses", []):
                     address = address_data.get("address")
-                    if not address:
+                    if not address or address_data.get("dhcp_disabled"):
                         continue
 
                     try:

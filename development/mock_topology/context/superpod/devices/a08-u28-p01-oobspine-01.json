@@ -87,6 +87,21 @@
                 },
                 "evpn": {
                     "df-preference": 50000
+                },
+                "dhcp": {
+                    "options": {
+                        "ipv6": {
+                            "client_id_template": "00:03:00:01:54:9b:24:41:33:12",
+                            "interface_names": {
+                                "eth0": {
+                                    "subnet_config": {
+                                        "reservations-global": true,
+                                        "reservations-in-subnet": false
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             },
             "nvlink_domain": [],
@@ -1887,6 +1902,12 @@
                                     }
                                 }
                             }
+                        },
+                        {
+                            "address": "fd00:6e76:636d:1::125/64",
+                            "mask_length": 64,
+                            "ip_version": 6,
+                            "dhcp_reserve": true
                         }
                     ],
                     "connected_interface": {
@@ -2778,6 +2799,12 @@
                                     }
                                 }
                             }
+                        },
+                        {
+                            "address": "fd00:6e76:636d:1003::/127",
+                            "mask_length": 127,
+                            "ip_version": 6,
+                            "dhcp_disabled": true
                         }
                     ],
                     "connected_interface": {
@@ -2885,6 +2912,12 @@
                                     }
                                 }
                             }
+                        },
+                        {
+                            "address": "fd00:6e76:636d:1004::/127",
+                            "mask_length": 127,
+                            "ip_version": 6,
+                            "dhcp_disabled": true
                         }
                     ],
                     "connected_interface": {
@@ -3026,6 +3059,12 @@
                                     }
                                 }
                             }
+                        },
+                        {
+                            "address": "fd00:6e76:636d:1005::/127",
+                            "mask_length": 127,
+                            "ip_version": 6,
+                            "dhcp_disabled": true
                         }
                     ],
                     "connected_interface": {
@@ -3131,6 +3170,12 @@
                                     }
                                 }
                             }
+                        },
+                        {
+                            "address": "fd00:6e76:636d:1006::/127",
+                            "mask_length": 127,
+                            "ip_version": 6,
+                            "dhcp_disabled": true
                         }
                     ],
                     "connected_interface": {
@@ -3294,6 +3339,12 @@
                                     }
                                 }
                             }
+                        },
+                        {
+                            "address": "fd00:6e76:636d:1007::/127",
+                            "mask_length": 127,
+                            "ip_version": 6,
+                            "dhcp_disabled": true
                         }
                     ],
                     "connected_interface": {
@@ -3399,6 +3450,12 @@
                                     }
                                 }
                             }
+                        },
+                        {
+                            "address": "fd00:6e76:636d:1008::/127",
+                            "mask_length": 127,
+                            "ip_version": 6,
+                            "dhcp_disabled": true
                         }
                     ],
                     "connected_interface": {
@@ -3540,6 +3597,12 @@
                                     }
                                 }
                             }
+                        },
+                        {
+                            "address": "fd00:6e76:636d:1009::/127",
+                            "mask_length": 127,
+                            "ip_version": 6,
+                            "dhcp_disabled": true
                         }
                     ],
                     "connected_interface": {
@@ -3645,6 +3708,12 @@
                                     }
                                 }
                             }
+                        },
+                        {
+                            "address": "fd00:6e76:636d:100a::/127",
+                            "mask_length": 127,
+                            "ip_version": 6,
+                            "dhcp_disabled": true
                         }
                     ],
                     "connected_interface": {
@@ -3808,6 +3877,12 @@
                                     }
                                 }
                             }
+                        },
+                        {
+                            "address": "fd00:6e76:636d:100b::/127",
+                            "mask_length": 127,
+                            "ip_version": 6,
+                            "dhcp_disabled": true
                         }
                     ],
                     "connected_interface": {
@@ -3913,6 +3988,12 @@
                                     }
                                 }
                             }
+                        },
+                        {
+                            "address": "fd00:6e76:636d:100c::/127",
+                            "mask_length": 127,
+                            "ip_version": 6,
+                            "dhcp_disabled": true
                         }
                     ],
                     "connected_interface": {
@@ -4054,6 +4135,12 @@
                                     }
                                 }
                             }
+                        },
+                        {
+                            "address": "fd00:6e76:636d:100d::/127",
+                            "mask_length": 127,
+                            "ip_version": 6,
+                            "dhcp_disabled": true
                         }
                     ],
                     "connected_interface": {
@@ -4159,6 +4246,12 @@
                                     }
                                 }
                             }
+                        },
+                        {
+                            "address": "fd00:6e76:636d:100e::/127",
+                            "mask_length": 127,
+                            "ip_version": 6,
+                            "dhcp_disabled": true
                         }
                     ],
                     "connected_interface": {
@@ -4322,6 +4415,12 @@
                                     }
                                 }
                             }
+                        },
+                        {
+                            "address": "fd00:6e76:636d:100f::/127",
+                            "mask_length": 127,
+                            "ip_version": 6,
+                            "dhcp_disabled": true
                         }
                     ],
                     "connected_interface": {
@@ -4427,6 +4526,12 @@
                                     }
                                 }
                             }
+                        },
+                        {
+                            "address": "fd00:6e76:636d:1010::/127",
+                            "mask_length": 127,
+                            "ip_version": 6,
+                            "dhcp_disabled": true
                         }
                     ],
                     "connected_interface": {
@@ -4568,6 +4673,12 @@
                                     }
                                 }
                             }
+                        },
+                        {
+                            "address": "fd00:6e76:636d:1011::/127",
+                            "mask_length": 127,
+                            "ip_version": 6,
+                            "dhcp_disabled": true
                         }
                     ],
                     "connected_interface": {
@@ -4673,6 +4784,12 @@
                                     }
                                 }
                             }
+                        },
+                        {
+                            "address": "fd00:6e76:636d:1012::/127",
+                            "mask_length": 127,
+                            "ip_version": 6,
+                            "dhcp_disabled": true
                         }
                     ],
                     "connected_interface": {
@@ -4836,6 +4953,12 @@
                                     }
                                 }
                             }
+                        },
+                        {
+                            "address": "fd00:6e76:636d:1013::/127",
+                            "mask_length": 127,
+                            "ip_version": 6,
+                            "dhcp_disabled": true
                         }
                     ],
                     "connected_interface": {
@@ -4995,6 +5118,12 @@
                                     }
                                 }
                             }
+                        },
+                        {
+                            "address": "fd00:6e76:636d:1014::/127",
+                            "mask_length": 127,
+                            "ip_version": 6,
+                            "dhcp_disabled": true
                         }
                     ],
                     "connected_interface": {
@@ -5176,6 +5305,12 @@
                                     }
                                 }
                             }
+                        },
+                        {
+                            "address": "fd00:6e76:636d:1015::/127",
+                            "mask_length": 127,
+                            "ip_version": 6,
+                            "dhcp_disabled": true
                         }
                     ],
                     "connected_interface": {
@@ -5335,6 +5470,12 @@
                                     }
                                 }
                             }
+                        },
+                        {
+                            "address": "fd00:6e76:636d:1016::/127",
+                            "mask_length": 127,
+                            "ip_version": 6,
+                            "dhcp_disabled": true
                         }
                     ],
                     "connected_interface": {
@@ -5516,6 +5657,12 @@
                                 "prefix": "0.0.0.0/0",
                                 "parent": null
                             }
+                        },
+                        {
+                            "address": "fd00:6e76:636d:1000::1/127",
+                            "mask_length": 127,
+                            "ip_version": 6,
+                            "dhcp_disabled": true
                         }
                     ],
                     "connected_interface": {
@@ -5760,6 +5907,12 @@
                                     }
                                 }
                             }
+                        },
+                        {
+                            "address": "fd00:6e76:636d:1::1/64",
+                            "mask_length": 64,
+                            "ip_version": 6,
+                            "dhcp_disabled": true
                         }
                     ],
                     "connected_interface": null
@@ -5805,12 +5958,19 @@
                                     }
                                 }
                             }
+                        },
+                        {
+                            "address": "fd00:6e76:636d:1001::2/127",
+                            "mask_length": 127,
+                            "ip_version": 6,
+                            "dhcp_disabled": true
                         }
                     ],
                     "connected_interface": null
                 }
             ],
-            "console_server_ports": []
+            "console_server_ports": [],
+            "primary_ip6_interface": "eth0"
         },
         "vxlans": [
             {

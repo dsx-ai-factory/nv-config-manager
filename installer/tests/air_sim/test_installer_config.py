@@ -227,3 +227,15 @@ def test_internal_air_deploy_command_uses_default_numpy_wheel_path() -> None:
 
     assert "uv run --python 3.13" in command
     assert "NVCM_NUMPY_FROM_SOURCE" not in command
+
+
+def test_both_demo_presets_enable_ipv6_with_separate_service_addresses() -> None:
+    for name in ("air-trial", "superpod"):
+        cfg = load_prebuilt_config(name)
+        assert cfg.ipv6_enabled
+        data = generate_air_sim_install_config(cfg, "demo", ["10.0.0.0/8"])
+        assert data["services"]["dhcp6"] and data["services"]["ztp_ipv6"]
+        lb = data["infrastructure"]["load_balancer"]
+        assert lb["dhcp_lb_ipv6"] == "fd00:6e76:636d:18::ff02"
+        assert lb["ztp_lb_ipv6"] == "fd00:6e76:636d:18::ff01"
+        assert lb["allowed_ipv6_prefixes"] == ["fd00:6e76:636d::/48"]
