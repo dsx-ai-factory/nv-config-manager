@@ -1,6 +1,18 @@
 /*
- * SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+ * SPDX-FileCopyrightText: Copyright (c) 2024-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
  * SPDX-License-Identifier: Apache-2.0
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
  */
 import { expect, type Locator, type Page } from "@playwright/test";
 
@@ -62,14 +74,15 @@ test("configuration search stays bounded, with the inactive toggle and Download 
   for (const width of [320, 390, 1440, 2560, 4000]) {
     await page.setViewportSize({ width, height: 1200 });
     const inputBounds = await bounds(search);
-    const toggleBounds = await bounds(inactive);
     const downloadBounds = await bounds(download);
     expect(inputBounds.width).toBeLessThanOrEqual(576);
     if (width >= 1440) {
       // As before the page migration, both actions sit at the right edge of their card headers.
+      // The switch is followed by its label, so measure the label's right edge.
+      const toggleLabelBounds = await bounds(page.getByText("Show inactive devices", { exact: true }));
       const toggleCard = await bounds(inactive.locator('xpath=ancestor::*[contains(@class,"nv-card-root")][1]'));
       const downloadCard = await bounds(download.locator('xpath=ancestor::*[contains(@class,"nv-card-root")][1]'));
-      expect(toggleCard.x + toggleCard.width - (toggleBounds.x + toggleBounds.width)).toBeLessThanOrEqual(48);
+      expect(toggleCard.x + toggleCard.width - (toggleLabelBounds.x + toggleLabelBounds.width)).toBeLessThanOrEqual(48);
       expect(downloadCard.x + downloadCard.width - (downloadBounds.x + downloadBounds.width)).toBeLessThanOrEqual(48);
     }
     expect(downloadBounds.x + downloadBounds.width).toBeLessThanOrEqual(width);

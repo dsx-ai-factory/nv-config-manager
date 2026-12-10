@@ -95,7 +95,7 @@ test.describe("IB PKey Member Add Form", () => {
     await page.getByPlaceholder("device (e.g. hca01)").fill("hca01");
     await page.getByPlaceholder("interface (e.g. mlx5_0)").fill("mlx5_0");
 
-    await page.getByLabel("Membership Type for row 1").click();
+    await page.getByRole("combobox", { name: "Membership Type for row 1", exact: true }).click();
     await page.getByRole("option", { name: "full" }).click();
 
     await page.getByRole("button", { name: "Add Members" }).click();
@@ -128,12 +128,12 @@ test.describe("IB PKey Member Add Form", () => {
     await expect(page.getByPlaceholder("device (e.g. hca01)")).toHaveCount(0);
 
     await page.getByLabel("GUID 1").fill(GUID_A);
-    await page.getByLabel("Membership Type for row 1").click();
+    await page.getByRole("combobox", { name: "Membership Type for row 1", exact: true }).click();
     await page.getByRole("option", { name: "limited" }).click();
 
     await page.getByRole("button", { name: "Add Row" }).click();
     await page.getByLabel("GUID 2").fill(GUID_B);
-    await page.getByLabel("Membership Type for row 2").click();
+    await page.getByRole("combobox", { name: "Membership Type for row 2", exact: true }).click();
     await page.getByRole("option", { name: "full" }).click();
 
     await page.getByRole("button", { name: "Add Members" }).click();
@@ -192,14 +192,14 @@ test.describe("IB PKey Member Add Form", () => {
       .getByPlaceholder("interface (e.g. mlx5_0)")
       .boundingBox();
     const interfaceMembershipBox = await page
-      .getByLabel("Membership Type for row 1")
+      .getByRole("combobox", { name: "Membership Type for row 1", exact: true })
       .boundingBox();
 
     await page.getByLabel("By GUIDs").click();
 
     const guidBox = await page.getByLabel("GUID 1").boundingBox();
     const guidMembershipBox = await page
-      .getByLabel("Membership Type for row 1")
+      .getByRole("combobox", { name: "Membership Type for row 1", exact: true })
       .boundingBox();
 
     if (
@@ -231,22 +231,22 @@ test.describe("IB PKey Member Add Form", () => {
     await page.getByLabel("PKey").fill("0x8001");
     await page.getByPlaceholder("device (e.g. hca01)").fill("hca01");
     await page.getByPlaceholder("interface (e.g. mlx5_0)").fill("mlx5_0");
-    await page.getByLabel("Membership Type for row 1").click();
+    await page.getByRole("combobox", { name: "Membership Type for row 1", exact: true }).click();
     await page.getByRole("option", { name: "full" }).click();
 
     await page.getByLabel("By GUIDs").click();
     await page.getByLabel("GUID 1").fill(GUID_A);
-    await page.getByLabel("Membership Type for row 1").click();
+    await page.getByRole("combobox", { name: "Membership Type for row 1", exact: true }).click();
     await page.getByRole("option", { name: "limited" }).click();
 
     await page.getByLabel("By Interfaces").click();
     await expect(page.getByPlaceholder("device (e.g. hca01)")).toHaveValue("hca01");
     await expect(page.getByPlaceholder("interface (e.g. mlx5_0)")).toHaveValue("mlx5_0");
-    await expect(page.getByLabel("Membership Type for row 1")).toHaveText("full");
+    await expect(page.getByRole("combobox", { name: "Membership Type for row 1", exact: true })).toHaveText("full");
 
     await page.getByLabel("By GUIDs").click();
     await expect(page.getByLabel("GUID 1")).toHaveValue(GUID_A);
-    await expect(page.getByLabel("Membership Type for row 1")).toHaveText("limited");
+    await expect(page.getByRole("combobox", { name: "Membership Type for row 1", exact: true })).toHaveText("limited");
 
     const requestPromise = page.waitForRequest(
       (request) => request.method() === "POST" && request.url().includes(ENDPOINT),
