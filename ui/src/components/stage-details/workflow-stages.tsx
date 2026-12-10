@@ -221,7 +221,7 @@ export const WorkflowClientComponent: React.FC<
   const [terminateOutcome, setTerminateOutcome] = useState<
     "success" | "failed" | null
   >(null);
-  const [isReviewed, setIsReviewed] = useState<boolean>(false);
+  const [reviewedStage, setReviewedStage] = useState<string | null>(null);
   const { toast } = useToast();
 
   const canShowTerminate = true;
@@ -249,6 +249,20 @@ export const WorkflowClientComponent: React.FC<
   useEffect(() => {
     setTerminateOutcome(null);
   }, [workflow.id]);
+
+  // Re-arm the buttons once the reviewed stage has left PENDING_APPROVAL, so a
+  // later approval stage in the same workflow can be reviewed.
+  useEffect(() => {
+    if (reviewedStage === null) {
+      return;
+    }
+    const reviewed = workflow.stages.find(
+      (workflowStage) => workflowStage.name === reviewedStage
+    );
+    if (reviewed?.state !== "PENDING_APPROVAL") {
+      setReviewedStage(null);
+    }
+  }, [workflow.stages, reviewedStage]);
 
   async function handleClosedWorkflow(error: unknown, action: string) {
     if (!isClosedWorkflowError(error)) {
@@ -294,7 +308,7 @@ export const WorkflowClientComponent: React.FC<
         title: "Approval: Success",
         description: "Approving Stage",
       });
-      setIsReviewed(true);
+      setReviewedStage(stageName);
     } catch (error) {
       console.error(error);
       if (await handleClosedWorkflow(error, "Approval")) {
@@ -318,7 +332,7 @@ export const WorkflowClientComponent: React.FC<
         title: "Rejection: Success",
         description: "Rejecting Stage.",
       });
-      setIsReviewed(true);
+      setReviewedStage(stageName);
     } catch (error) {
       console.error(error);
       if (await handleClosedWorkflow(error, "Rejection")) {
@@ -363,6 +377,7 @@ export const WorkflowClientComponent: React.FC<
     state: StateHistory["state"]
   ): React.ReactNode => {
     if (state == "PENDING_APPROVAL") {
+      const isReviewed = reviewedStage === stage?.name;
       return (
         <div className="space-x-4">
           <Button

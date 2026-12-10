@@ -56,6 +56,10 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ### Fixed
 
+- The workflow detail page no longer leaves Approve and Reject disabled for
+  later approval stages. After you reviewed one stage, the buttons stayed
+  disabled for every other stage until the page was reloaded. They now lock
+  only the stage you just reviewed, until it leaves pending approval.
 - Restored the `nautobot_firewall_models` app in the bundled Nautobot image
   and its enabled apps. 1.4.3 removed the app, which was an incompatible
   change for a patch release. The image again bundles Firewall Models 2.4.0,
