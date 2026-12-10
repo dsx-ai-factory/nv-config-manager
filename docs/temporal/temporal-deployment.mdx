@@ -181,6 +181,45 @@ Custom workflow plugins should follow the
 to share deterministic dependencies with the worker instead of re-importing
 them in every cached sandbox.
 
+## API Container Probes
+
+The Temporal API container has liveness, readiness, and startup probes on
+`GET /healthcheck` on port 9000. The Service sends traffic to a pod after its
+readiness probe succeeds. The startup probe gives the API about 150 seconds
+(30 checks every 5 seconds) to respond before the kubelet restarts the
+container. Kubernetes runs readiness and liveness checks after the startup
+probe succeeds.
+
+Set `temporal.api.probes` in a Helm values override to tune them. The installer
+configuration does not expose these settings, so layer the override after
+`values-generated.yaml` in your Helm or GitOps workflow. The following
+override requires six consecutive readiness failures before Kubernetes marks
+the pod unready.
+
+```yaml
+temporal:
+  api:
+    probes:
+      readiness:
+        failureThreshold: 6
+```
+
+Each of `liveness`, `readiness`, and `startup` accepts the same settings as a
+[DHCP container probe](../dhcp/index.mdx#configure-container-probes): `enabled:
+false` omits the probe, Kubernetes probe fields override the chart defaults,
+`null` removes an inherited default, and a custom handler replaces or merges
+with the default `httpGet`. Setting a whole entry such as `readiness` to `null`
+keeps that probe with the chart defaults; use `enabled: false` to omit it. The
+liveness defaults match the probe that earlier chart versions hardcoded.
+
+After `helm upgrade --reuse-values` from a release that predates these
+settings, `temporal.api.probes` is unset or contains only the probe overrides
+you supply in a values file (`-f`) or with `--set`. The chart fills each
+probe's missing fields, including when you set only `enabled`, preserving
+defaults such as the 5-second probe timeout. The chart recognizes its own
+values by the `temporal.api.probes.chartDefaults` marker, so do not override
+that key.
+
 ## Server Dynamic Configuration
 
 For the managed Temporal server, `temporal.dynamicConfig` uses Temporal's
@@ -239,6 +278,11 @@ The chart's role mappings therefore need no change. Operators of external
 Temporal servers with authorization enabled must review their caller roles.
 See the
 [Temporal 1.31.5 release notes](https://github.com/temporalio/temporal/releases/tag/v1.31.5).
+
+Temporal 1.31.6 is a patch release on the same schema versions. It updates
+Apache Thrift to 0.25.0, klauspost/compress to 1.20.2 or later, and
+golang.org/x/net to 0.62.0. See the
+[Temporal 1.31.6 release notes](https://github.com/temporalio/temporal/releases/tag/v1.31.6).
 
 The container build checks the copied server and admin-tool binaries' Go build
 metadata. It accepts patched Go 1.26 and 1.27 releases, including experiment

@@ -444,8 +444,8 @@ and the protected promotion process.
 - Release notes are tracked in [CHANGELOG.md](CHANGELOG.md).
 - Stable releases are published from release tags through protected workflows
   in `.github/workflows/`. Release candidates remain available as Git tags.
-- Roadmap and planning details are tracked through project issues and maintainer
-  planning until a public roadmap is published.
+- Planned features, target timeframes, and release status are published in
+  [ROADMAP.md](ROADMAP.md). Project issues track implementation details and progress.
 
 ## Authentication
 

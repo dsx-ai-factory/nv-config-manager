@@ -23,6 +23,7 @@ The Config Manager Nautobot image enables the following Nautobot apps in `nautob
 | :----------- | :---------- |
 | `nv_config_manager` | Config Manager-specific models, jobs, and integration points |
 | `nautobot_fsus` | Field-serviceable unit tracking |
+| [`nautobot_firewall_models`](https://github.com/nautobot/nautobot-app-firewall-models) | Firewall and security policy data models |
 | [`nautobot_design_builder`](https://github.com/nautobot/nautobot-app-design-builder) | Design and job framework used by bootstrap and custom data-loading flows |
 | `nautobot_nvdatamodels` | NVIDIA-specific data models |
 | [`nautobot_bgp_models`](https://github.com/nautobot/nautobot-app-bgp-models) | BGP data models |
@@ -30,39 +31,30 @@ The Config Manager Nautobot image enables the following Nautobot apps in `nautob
 
 The image also includes the `nautobot-broker-nats` package for Nautobot event broker integration. That package is not listed in `PLUGINS`; it is registered by the Nautobot configuration when NATS is configured.
 
-### Firewall-App Removal in 1.4.3
+### Firewall Models in 1.4.3 and 1.4.4
 
-Config Manager 1.4.3 removes `nautobot_firewall_models` from the bundled image
-and its enabled apps. Config Manager 1.4.2 bundled Firewall Models 2.4.0.
-This change does not migrate firewall objects to a replacement model. It
-does not uninstall the app from an externally managed Nautobot instance.
+Config Manager 1.4.3 removed `nautobot_firewall_models` from the bundled
+image and its enabled apps. That removal was an incompatible change for a
+patch release, so Config Manager 1.4.4 restores the app. The 1.4.4 image
+bundles Firewall Models 2.4.0, the same version as 1.4.2, and enables it again.
+
+Removing the app in 1.4.3 did not drop its database tables. Nautobot's
+`post_upgrade` command does not remove content types that belong to apps
+that are no longer installed. Firewall data is still present after a 1.4.3
+upgrade unless an operator deleted it explicitly. Upgrade actions depend on
+the version you are upgrading from:
+
+| Upgrading from | Action |
+| :------------- | :----- |
+| 1.4.2 or earlier | Upgrade directly to 1.4.4. No firewall-app action is required. Do not run the firewall cleanup described in the 1.4.3 release notes. |
+| 1.4.3, without firewall cleanup | Upgrade to 1.4.4. The Nautobot migration job re-enables the app, and existing firewall objects become available again. Verify firewall records and any dependent jobs, templates, or integrations after the upgrade. |
+| 1.4.3, after `nautobot-server migrate nautobot_firewall_models zero` | Upgrade to 1.4.4. The migration job recreates empty firewall tables. To recover the earlier firewall records, restore them from the backup taken before cleanup. |
 
 <Warning>
-Rolling the app's migrations back to zero deletes its database schema and
-data. Keep a verified backup and obtain the data owner's approval before
-cleanup. Do not use this command as a way to preserve firewall records or
-wait until the app has disappeared from the image to run it.
+Do not run `nautobot-server migrate nautobot_firewall_models zero` as part of
+an upgrade to 1.4.4. Rolling the app's migrations back to zero deletes its
+database schema and data.
 </Warning>
-
-Before replacing the bundled Nautobot image:
-
-1. Check whether firewall objects, custom jobs, templates, or integrations
-   depend on the app. If the app must remain operational, resolve that
-   dependency before upgrading the bundled instance.
-1. Agree on data retention with the data owner. Take a recoverable backup of
-   the Nautobot database and retain the old image and configuration. Export
-   any firewall records needed outside that backup. Verify recovery and
-   dependent integrations in an isolated restore.
-1. If retiring the app, perform its database cleanup while the old image
-   still contains and enables it. The upstream
-   [Firewall Models 2.4.0 uninstall guide](https://github.com/nautobot/nautobot-app-firewall-models/blob/v2.4.0/docs/admin/uninstall.md)
-   specifies `nautobot-server migrate nautobot_firewall_models zero` before
-   removing the app configuration. Rehearse that rollback on the restored
-   database and inspect its effects before scheduling production cleanup.
-1. Deploy the new Config Manager image after the retention and cleanup steps
-   are complete. The image already removes the app configuration and Python
-   package; do not run `pip uninstall` inside the new container. Verify core
-   inventory, jobs, and Config Manager integrations after deployment.
 
 ## NATS Event Streaming
 
