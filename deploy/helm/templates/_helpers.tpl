@@ -2546,7 +2546,8 @@ Context: (dict "root" . "name" "clientTimeoutSeconds|configSyncTimeoutSeconds" "
 Render one container probe (livenessProbe / readinessProbe / startupProbe) from
 a chart-provided default handler plus operator-supplied values.
 
-  Context: (dict "kind" "liveness" "handler" <dict> "probes" <values map> "indent" <int>)
+  Context: (dict "kind" "liveness" "handler" <dict> "probes" <values map> "indent" <int>
+                 ["defaults" <dict>])
 
   kind     liveness | readiness | startup; rendered as "<kind>Probe:".
   handler  The probe's default action as a dict, e.g.
@@ -2555,8 +2556,18 @@ a chart-provided default handler plus operator-supplied values.
   probes   The container's values map holding the liveness / readiness / startup
            entries (e.g. .Values.networkDhcp.probes.api); the entry named by
            `kind` is used. May be nil/empty (the probe is then rendered with the
-           default handler and no timing fields).
+           default handler and no timing fields, unless `defaults` is given).
   indent   Spaces to indent the rendered block (it starts on a new line).
+  defaults Optional. The entry's values.yaml defaults, e.g.
+           (dict "periodSeconds" 10 "timeoutSeconds" 5). Callers that pass this
+           must set `chartDefaults: true` on the probes map in values.yaml. A map
+           without it did not come from those defaults: helm upgrade
+           --reuse-values from an older chart renders with that chart's values,
+           so the map is missing or holds only what the upgrade passed with
+           -f / --set. Each entry of such a map gets every default field it
+           lacks, whatever its `enabled`. In a marked map only a missing or
+           null entry gets the defaults (--reuse-values can keep a stored
+           null), so a field set to null in an override stays removed.
 
 Entry in the probes map:
   enabled  false omits the probe entirely (default true when the key is absent).
@@ -2574,7 +2585,16 @@ Renders nothing when the probe is disabled.
 */}}
 {{- define "nv-config-manager.probe" -}}
 {{- $handlerKeys := list "httpGet" "tcpSocket" "exec" "grpc" -}}
-{{- $user := deepCopy (get (.probes | default dict) .kind | default dict) -}}
+{{- $probes := .probes | default dict -}}
+{{- $user := deepCopy (get $probes .kind | default dict) -}}
+{{- $defaults := get . "defaults" -}}
+{{- if and $defaults (or (not (get $probes "chartDefaults")) (not (hasKey $probes .kind)) (kindIs "invalid" (get $probes .kind))) -}}
+{{- range $k, $v := $defaults -}}
+{{- if not (hasKey $user $k) -}}
+{{- $_ := set $user $k $v -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
 {{- $enabled := true -}}
 {{- if hasKey $user "enabled" -}}
 {{- $enabled = $user.enabled -}}
