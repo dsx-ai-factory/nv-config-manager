@@ -972,7 +972,9 @@ async def test_schedule_inventory_treats_an_undecodable_owner_as_occupied(
 
     inventory = await BackupScheduler().schedule_inventory(client)
 
-    assert inventory == ScheduleInventory(managed_ids=set(), occupied_ids={schedule_id})
+    assert inventory == ScheduleInventory(
+        managed_ids=set(), occupied_ids={schedule_id}, unclassified_ids={schedule_id}
+    )
     client.get_schedule_handle.assert_not_called()
 
 
@@ -1015,12 +1017,118 @@ async def test_schedule_inventory_skips_transient_describe_errors_safely(
     with caplog.at_level(logging.WARNING, logger=backup_module.__name__):
         inventory = await BackupScheduler().schedule_inventory(client)
 
-    assert inventory == ScheduleInventory(managed_ids=set(), occupied_ids={schedule_id})
+    assert inventory == ScheduleInventory(
+        managed_ids=set(), occupied_ids={schedule_id}, unclassified_ids={schedule_id}
+    )
     assert fake.described == [schedule_id]
     assert [record.getMessage() for record in caplog.records] == [
         f"Temporal error describing backup schedule {schedule_id} during ownership "
         "inventory; leaving it unchanged this cycle: rpc failed"
     ]
+
+
+@pytest.mark.asyncio
+async def test_schedule_inventory_fails_closed_on_non_transient_describe_errors(
+    caplog: pytest.LogCaptureFixture,
+    configured_runtimes: None,
+    client: Mock,
+) -> None:
+    denied_id = "backup-denied"
+    managed_id = "backup-managed"
+    client.list_schedules = AsyncMock(
+        return_value=async_schedule_entries(
+            schedule_listing_entry(denied_id, {}),
+            schedule_listing_entry(managed_id),
+        )
+    )
+    fake = FakeSchedules(client, {denied_id: legacy_schedule()}, memos={})
+    fake.errors[denied_id] = RPCStatusCode.PERMISSION_DENIED
+
+    with caplog.at_level(logging.ERROR, logger=backup_module.__name__):
+        inventory = await BackupScheduler().schedule_inventory(client)
+
+    assert inventory == ScheduleInventory(
+        managed_ids={managed_id}, occupied_ids={denied_id}, unclassified_ids={denied_id}
+    )
+    assert fake.described == [denied_id]
+    assert [record.getMessage() for record in caplog.records] == [
+        f"Failed to describe backup schedule {denied_id} during ownership inventory; "
+        "leaving it unchanged this cycle"
+    ]
+
+
+@pytest.mark.asyncio
+async def test_inventory_prunes_legacy_ownership_cache_on_every_listing(
+    configured_runtimes: None,
+    client: Mock,
+) -> None:
+    kept_id = "backup-kept"
+    marked_id = "backup-marked"
+    gone_id = "backup-gone"
+    unmarked = async_schedule_entries(
+        schedule_listing_entry(kept_id, {}),
+        schedule_listing_entry(marked_id, {}),
+        schedule_listing_entry(gone_id, {}),
+    )
+    client.list_schedules = AsyncMock(return_value=unmarked)
+    FakeSchedules(
+        client,
+        {schedule_id: legacy_schedule() for schedule_id in (kept_id, marked_id, gone_id)},
+        memos={},
+    )
+    scheduler = BackupScheduler()
+    await scheduler.schedule_inventory(client)
+    assert scheduler._legacy_managed_ids == {kept_id, marked_id, gone_id}
+
+    client.list_schedules.return_value = async_schedule_entries(
+        schedule_listing_entry(kept_id, {}),
+        schedule_listing_entry(marked_id),
+    )
+    inventory = await scheduler.schedule_inventory(client)
+
+    assert inventory.managed_ids == {kept_id, marked_id}
+    assert scheduler._legacy_managed_ids == {kept_id}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("memo", "expected"),
+    [
+        (
+            {"nv_config_manager_scheduler": "someone.else"},
+            "is occupied by a schedule this scheduler does not own",
+        ),
+        ({}, "could not be classified as scheduler-owned"),
+    ],
+    ids=["known-unowned", "unclassified"],
+)
+async def test_collision_warning_does_not_call_unclassified_ids_user_owned(
+    caplog: pytest.LogCaptureFixture,
+    scheduler_runtime: SchedulerMocks,
+    builtin_runtime: BackupMocks,
+    client: Mock,
+    memo: dict[str, object],
+    expected: str,
+) -> None:
+    schedule_id = "backup-device-1"
+    builtin_runtime.desired_backup_devices.return_value = {"device-1"}
+    client.list_schedules = AsyncMock(
+        side_effect=lambda: async_schedule_entries(schedule_listing_entry(schedule_id, memo))
+    )
+    fake = FakeSchedules(client, {schedule_id: legacy_schedule()}, memos={})
+    fake.errors[schedule_id] = RPCStatusCode.UNAVAILABLE
+
+    with caplog.at_level(logging.WARNING, logger=backup_module.__name__):
+        await BackupScheduler().reconcile_schedules()
+
+    collision = [
+        record.getMessage() for record in caplog.records if schedule_id in record.getMessage()
+    ]
+    assert any(expected in message for message in collision)
+    assert not any("user-owned" in message for message in collision)
+    client.create_schedule.assert_not_awaited()
+    assert fake.requests == []
+    assert fake.deleted == []
 
 
 @pytest.mark.asyncio
@@ -1199,19 +1307,60 @@ async def test_unschedule_treats_not_found_delete_as_already_deleted(
 
 
 @pytest.mark.asyncio
-async def test_unschedule_propagates_other_delete_errors(
+async def test_unschedule_logs_and_retains_other_delete_errors(
+    caplog: pytest.LogCaptureFixture,
     configured_runtimes: None,
     client: Mock,
 ) -> None:
     schedule_id = "backup-device-1"
+    scheduler = BackupScheduler()
+    scheduler._legacy_managed_ids.add(schedule_id)
     fake = FakeSchedules(client, {schedule_id: legacy_schedule()})
     fake.delete_errors[schedule_id] = RPCStatusCode.PERMISSION_DENIED
 
-    with pytest.raises(RPCError) as raised:
-        await BackupScheduler().unschedule_device("device-1", client)
+    with caplog.at_level(logging.ERROR, logger=backup_module.__name__):
+        await scheduler.unschedule_device("device-1", client)
 
-    assert raised.value.status is RPCStatusCode.PERMISSION_DENIED
     assert fake.described == [schedule_id]
+    assert fake.deleted == []
+    assert [record.getMessage() for record in caplog.records] == [
+        f"Failed to remove backup schedule {schedule_id}; leaving it for the next reconciliation"
+    ]
+    # The failure keeps the ID, so a later pass describes it again before deleting.
+    assert schedule_id in scheduler._legacy_managed_ids
+
+
+@pytest.mark.asyncio
+async def test_unschedule_disables_sdk_retries_for_delete(
+    configured_runtimes: None,
+    client: Mock,
+) -> None:
+    fake = FakeSchedules(client, {"backup-device-1": legacy_schedule()})
+
+    await BackupScheduler().unschedule_device("device-1", client)
+
+    assert fake.deleted == ["backup-device-1"]
+    (call,) = client.workflow_service.delete_schedule.await_args_list
+    assert call.kwargs["retry"] is False
+
+
+@pytest.mark.asyncio
+async def test_non_transient_removal_error_does_not_stop_the_pass(
+    scheduler_runtime: SchedulerMocks,
+    builtin_runtime: BackupMocks,
+    client: Mock,
+) -> None:
+    builtin_runtime.desired_backup_devices.return_value = {"device-1"}
+    client.list_schedules = listing("device-1", "device-2", "device-3")
+    fake = FakeSchedules(
+        client, {f"backup-device-{index}": legacy_schedule() for index in range(1, 4)}
+    )
+    fake.delete_errors["backup-device-2"] = RPCStatusCode.PERMISSION_DENIED
+
+    await BackupScheduler().reconcile_schedules()
+
+    assert fake.deleted == ["backup-device-3"]
+    assert fake.updated_ids == ["backup-device-1"]
 
 
 @pytest.mark.asyncio
@@ -1250,6 +1399,7 @@ async def test_transient_removal_error_does_not_stop_the_pass_and_rechecks_owner
 
     assert fake.described.count(failing_id) == 2
     assert fake.deleted == (["backup-device-3", failing_id] if still_owned else ["backup-device-3"])
+    assert fake.updated_ids == ["backup-device-1"]
 
 
 @pytest.mark.asyncio
@@ -1653,7 +1803,11 @@ async def test_pending_realignment_stops_once_the_schedule_is_no_longer_kept(
     del fake.errors["backup-device-1"]
     await scheduler.reconcile_schedules()
 
+    # The pending realignment is dropped: the second pass only describes the
+    # schedule to verify ownership for removal, never to update it.
     assert fake.described == ["backup-device-1", "backup-device-1"]
+    assert fake.updated_ids == []
+    assert fake.deleted == ["backup-device-1"]
 
 
 @pytest.mark.asyncio

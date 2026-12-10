@@ -439,32 +439,50 @@ def test_set_retry_window_rejects_more_than_365_days(
     assert _TOO_LARGE in result.stderr
 
 
+_SERIALIZED_SCHEDULER_STRATEGY = {
+    "type": "RollingUpdate",
+    "rollingUpdate": {"maxSurge": 0, "maxUnavailable": 1},
+}
+
+
 @pytest.mark.parametrize("distribute", ["false", "true"])
+@pytest.mark.parametrize(
+    "global_strategy",
+    [
+        (),
+        (
+            "global.deploymentStrategy.type=RollingUpdate",
+            "global.deploymentStrategy.rollingUpdate.maxSurge=1",
+        ),
+        ("global.deploymentStrategy.type=Recreate",),
+    ],
+    ids=["unset", "rolling-surge", "recreate"],
+)
 def test_scheduler_serializes_revisions_without_changing_other_deployment_strategies(
     distribute: str,
+    global_strategy: tuple[str, ...],
 ) -> None:
-    rendered = _render(
-        f"{_BACKUP_DISTRIBUTE}={distribute}",
-        "global.deploymentStrategy.type=RollingUpdate",
-        "global.deploymentStrategy.rollingUpdate.maxSurge=1",
-    )
+    rendered = _render(f"{_BACKUP_DISTRIBUTE}={distribute}", *global_strategy)
     deployment = _scheduler_deployment(rendered)
     assert deployment is not None
-    assert deployment["spec"]["strategy"] == {"type": "Recreate", "rollingUpdate": None}
-    assert deployment["metadata"]["annotations"]["argocd.argoproj.io/sync-options"] == (
-        "ServerSideApply=false"
-    )
+    # An explicit RollingUpdate keeps the API-default strategy type, so server-side
+    # apply never has to drop the live rollingUpdate field. maxSurge 0 prevents a
+    # second scheduler pod from starting beside the old one.
+    assert deployment["spec"]["strategy"] == _SERIALIZED_SCHEDULER_STRATEGY
+    assert "annotations" not in deployment["metadata"]
     (worker,) = [
         document
         for document in _documents(rendered)
         if document.get("kind") == "Deployment"
         and document["metadata"]["name"].endswith("-nv-config-manager-worker")
     ]
-    assert worker["spec"]["strategy"] == {
-        "type": "RollingUpdate",
-        "rollingUpdate": {"maxSurge": 1, "maxUnavailable": 0},
-    }
+    assert worker["spec"].get("strategy") != _SERIALIZED_SCHEDULER_STRATEGY
     assert "argocd.argoproj.io/sync-options" not in worker["metadata"].get("annotations", {})
+    if global_strategy and "RollingUpdate" in global_strategy[0]:
+        assert worker["spec"]["strategy"] == {
+            "type": "RollingUpdate",
+            "rollingUpdate": {"maxSurge": 1, "maxUnavailable": 0},
+        }
 
 
 def test_scheduler_deployment_can_be_disabled() -> None:

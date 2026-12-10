@@ -52,10 +52,11 @@ The promotion workflow extracts GitHub release notes from that commit.
   interval-driven backup that starts on time finishes before the next 00:00
   or 12:00 UTC boundary. Calendar times do not shift, but still receive the
   schedule-wide jitter. When the value changes, Kubernetes replaces the
-  scheduler pod without overlapping revisions. Startup reconciliation moves
-  owned schedules in place in either direction while preserving pause, notes,
-  operator-owned action fields, end time, calendars, other cadence intervals,
-  and memo. New schedules carry the
+  scheduler pod. Startup reconciliation moves owned schedules in place in
+  either direction while preserving pause, notes, operator-owned action fields,
+  end time, calendars, other cadence intervals, and memo. It runs in the default
+  `false` mode too, where it can restore a managed schedule's phase, jitter, and
+  30-minute execution timeout to the default values. New schedules carry the
   `nv_config_manager_scheduler=builtin.backup` ownership memo. Strictly
   matching unmarked legacy schedules are adopted but remain unmarked because
   Temporal rejects memo updates for workflow-backed schedules. Prefix-only
@@ -68,14 +69,22 @@ The promotion workflow extracts GitHub release notes from that commit.
     each device's schedule to its new phase. The next scheduled backup can
     be delayed by up to roughly one additional 12-hour interval, once, after
     which the managed cadence returns to 12 hours; actual starts can vary
-    within the configured one-hour jitter window. On startup, inventory
-    describes uncached unmarked `backup-*` schedules for ownership. Retained
-    managed schedules are then described for realignment, up to 10 at a time;
-    an adopted legacy schedule can be described in both steps. Updates are
-    checked again on the next reconciliation.
-  - **Server-side apply upgrades:** the chart opts the scheduler Deployment
-    out of server-side apply in Argo CD. Other server-side apply clients
-    must first [migrate its Deployment strategy](docs/temporal/temporal-deployment.mdx#backup-schedule-distribution).
+    within the configured one-hour jitter window. Marked schedules need no
+    describe for inventory. Unmarked `backup-*` IDs that are not cached as
+    adopted legacy schedules, including user-owned ones, are described one at a
+    time on every reconciliation. At startup, each kept schedule is also
+    described for realignment, up to 10 at a time, so an adopted legacy
+    schedule costs up to two describes at startup and a marked schedule one.
+    Updates are checked again on the next reconciliation.
+  - **Scheduler rollout:** the scheduler Deployment now sets an explicit
+    `RollingUpdate` strategy with `maxSurge: 0` and `maxUnavailable: 1`, so the
+    old scheduler ReplicaSet is scaled down before its replacement is scaled
+    up, with no overlapping surge pod. The old pod can still be shutting down.
+    The strategy type does not change, so Argo CD server-side apply needs no
+    opt-out. Other Deployments keep their strategies.
+  - **Downgrade:** before rolling back to a release without this setting, set
+    `distributeSchedules: false`, let the new scheduler finish reconciling, and
+    only then roll back. An older scheduler does not undo existing offsets.
 - Updated the bundled Temporal server, bootstrap, and admin tools from 1.31.5
   to 1.31.6. This patch release rebuilds Temporal with Apache Thrift 0.25.0,
   klauspost/compress 1.20.2 or later, and golang.org/x/net 0.62.0, and keeps the

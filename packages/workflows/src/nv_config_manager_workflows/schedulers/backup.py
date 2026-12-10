@@ -18,7 +18,7 @@ import asyncio
 import hashlib
 from collections import Counter
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import timedelta
 from enum import Enum, auto
 from uuid import uuid4
@@ -88,14 +88,26 @@ class _Ownership(Enum):
     MANAGED_MARKED = auto()
     MANAGED_LEGACY = auto()
     OCCUPIED = auto()
+    UNCLASSIFIED = auto()
+
+    @property
+    def is_managed(self) -> bool:
+        """Return whether the scheduler may mutate a schedule with this ownership."""
+        return self in (_Ownership.MANAGED_MARKED, _Ownership.MANAGED_LEGACY)
 
 
 @dataclass(frozen=True, slots=True)
 class ScheduleInventory:
-    """Reserved backup device IDs classified by scheduler ownership."""
+    """Reserved backup device IDs classified by scheduler ownership.
+
+    ``occupied_ids`` blocks creation and mutation. ``unclassified_ids`` is the subset
+    whose owner could not be determined this cycle (transient or permanent describe
+    failures, undecodable memos), as opposed to schedules known not to be owned.
+    """
 
     managed_ids: set[str]
     occupied_ids: set[str]
+    unclassified_ids: set[str] = field(default_factory=set)
 
 
 def _duration(value: timedelta) -> Duration:
@@ -177,7 +189,7 @@ class BackupScheduler:
         try:
             owner = await description.memo_value(SCHEDULER_MEMO_KEY, _MISSING_OWNER)
         except Exception:  # noqa: BLE001 - unknown codecs must fail closed
-            return _Ownership.OCCUPIED
+            return _Ownership.UNCLASSIFIED
         if owner is not _MISSING_OWNER:
             if owner == self.scheduler_identity:
                 return _Ownership.MANAGED_MARKED
@@ -187,20 +199,25 @@ class BackupScheduler:
         return _Ownership.OCCUPIED
 
     async def schedule_inventory(self, temporal_client: Client) -> ScheduleInventory:
-        """Classify reserved backup IDs as scheduler-managed or user-occupied."""
+        """Classify reserved backup IDs as scheduler-managed or occupied.
+
+        An ID whose owner cannot be determined fails closed: it is occupied, and
+        also reported as unclassified so it is not described as user-owned.
+        """
         managed_ids: set[str] = set()
         occupied_ids: set[str] = set()
+        unclassified_ids: set[str] = set()
+        legacy_ids: set[str] = set()
         async for schedule in await temporal_client.list_schedules():
             if not schedule.id.startswith(BACKUP_SCHEDULE_PREFIX):
                 continue
             try:
                 owner = await schedule.memo_value(SCHEDULER_MEMO_KEY, _MISSING_OWNER)
             except Exception:  # noqa: BLE001 - unknown codecs must fail closed
-                self._legacy_managed_ids.discard(schedule.id)
                 occupied_ids.add(schedule.id)
+                unclassified_ids.add(schedule.id)
                 continue
             if owner is not _MISSING_OWNER:
-                self._legacy_managed_ids.discard(schedule.id)
                 if owner == self.scheduler_identity:
                     managed_ids.add(schedule.id)
                 else:
@@ -208,6 +225,7 @@ class BackupScheduler:
                 continue
             if schedule.id in self._legacy_managed_ids:
                 managed_ids.add(schedule.id)
+                legacy_ids.add(schedule.id)
                 continue
             try:
                 description = await temporal_client.get_schedule_handle(schedule.id).describe()
@@ -225,18 +243,33 @@ class BackupScheduler:
                         schedule.id,
                         error,
                     )
-                    occupied_ids.add(schedule.id)
-                    continue
-                raise
-            ownership = await self._description_ownership(description)
-            if ownership is _Ownership.OCCUPIED:
+                else:
+                    self.logger.exception(
+                        "Failed to describe backup schedule %s during ownership inventory; "
+                        "leaving it unchanged this cycle",
+                        schedule.id,
+                    )
                 occupied_ids.add(schedule.id)
-            else:
+                unclassified_ids.add(schedule.id)
+                continue
+            ownership = await self._description_ownership(description)
+            if ownership is _Ownership.MANAGED_LEGACY:
                 managed_ids.add(schedule.id)
-                if ownership is _Ownership.MANAGED_LEGACY:
-                    self._legacy_managed_ids.add(schedule.id)
-        self._legacy_managed_ids.intersection_update(managed_ids)
-        return ScheduleInventory(managed_ids=managed_ids, occupied_ids=occupied_ids)
+                legacy_ids.add(schedule.id)
+            elif ownership is _Ownership.MANAGED_MARKED:
+                managed_ids.add(schedule.id)
+            else:
+                occupied_ids.add(schedule.id)
+                if ownership is _Ownership.UNCLASSIFIED:
+                    unclassified_ids.add(schedule.id)
+        # Keep only adoptions confirmed in this listing, so deleted, marked,
+        # replaced, or unclassifiable IDs lose their cached legacy classification.
+        self._legacy_managed_ids = legacy_ids
+        return ScheduleInventory(
+            managed_ids=managed_ids,
+            occupied_ids=occupied_ids,
+            unclassified_ids=unclassified_ids,
+        )
 
     async def scheduled_devices(self, temporal_client: Client) -> set[str]:
         """Return managed devices for compatibility with older scheduler callers."""
@@ -379,7 +412,7 @@ class BackupScheduler:
         try:
             description = await temporal_client.get_schedule_handle(schedule_id).describe()
             ownership = await self._description_ownership(description)
-            if ownership is _Ownership.OCCUPIED:
+            if not ownership.is_managed:
                 self.logger.warning(
                     "Backup schedule %s is no longer scheduler-owned; leaving it unchanged.",
                     schedule_id,
@@ -491,7 +524,7 @@ class BackupScheduler:
         try:
             description = await temporal_client.get_schedule_handle(schedule_id).describe()
             ownership = await self._description_ownership(description)
-            if ownership is _Ownership.OCCUPIED:
+            if not ownership.is_managed:
                 self.logger.warning(
                     "Backup schedule %s is no longer scheduler-owned; leaving it unchanged.",
                     schedule_id,
@@ -520,7 +553,11 @@ class BackupScheduler:
                 )
                 return
             else:
-                raise
+                self.logger.exception(
+                    "Failed to remove backup schedule %s; leaving it for the next reconciliation",
+                    schedule_id,
+                )
+                return
         self._forget_schedule(schedule_id)
 
     async def reconcile_schedules(self) -> None:
@@ -534,10 +571,18 @@ class BackupScheduler:
         schedules_to_add = desired_ids - inventory.managed_ids - inventory.occupied_ids
         schedules_to_remove = inventory.managed_ids - desired_ids
         for schedule_id in sorted(collisions):
-            self.logger.warning(
-                "Backup schedule ID %s is occupied by a user-owned schedule; leaving it unchanged.",
-                schedule_id,
-            )
+            if schedule_id in inventory.unclassified_ids:
+                self.logger.warning(
+                    "Backup schedule ID %s could not be classified as scheduler-owned; "
+                    "leaving it unchanged.",
+                    schedule_id,
+                )
+            else:
+                self.logger.warning(
+                    "Backup schedule ID %s is occupied by a schedule this scheduler does not "
+                    "own; leaving it unchanged.",
+                    schedule_id,
+                )
         self.logger.info("Scheduling %s new device backups.", len(schedules_to_add))
         self.logger.info("Removing schedule for %s device backups.", len(schedules_to_remove))
 

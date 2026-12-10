@@ -16,7 +16,7 @@
 
 from collections.abc import AsyncGenerator
 from datetime import UTC, datetime, timedelta
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 import pytest_asyncio
@@ -42,9 +42,18 @@ from nv_config_manager_workflows.schedulers.backup import (
 )
 from nv_config_manager_workflows.schedulers.runtime import (
     BuiltinSchedulerRuntime,
+    SchedulerRuntime,
+    SchedulerWorkflowRoles,
     configure_builtin_scheduler_runtime,
+    configure_scheduler_runtime,
 )
-from nv_config_manager_workflows.search_attributes import USER_SEARCH_ATTRIBUTE
+from nv_config_manager_workflows.search_attributes import (
+    EXECUTE_ROLES_SEARCH_ATTRIBUTE,
+    FAILED_STAGE_SEARCH_ATTRIBUTE,
+    PENDING_APPROVAL_SEARCH_ATTRIBUTE,
+    READ_ROLES_SEARCH_ATTRIBUTE,
+    USER_SEARCH_ATTRIBUTE,
+)
 
 END_AT = datetime(2027, 1, 1, tzinfo=UTC)
 OPERATOR_INTERVAL = ScheduleIntervalSpec(every=timedelta(hours=6))
@@ -63,7 +72,13 @@ def configure_distribution(distribute: bool) -> None:
 async def client() -> AsyncGenerator[Client]:
     environment = await WorkflowEnvironment.start_local(
         data_converter=get_data_converter(),
-        search_attributes=[SearchAttributeKey.for_keyword(USER_SEARCH_ATTRIBUTE)],
+        search_attributes=[
+            SearchAttributeKey.for_keyword(USER_SEARCH_ATTRIBUTE),
+            SearchAttributeKey.for_keyword_list(READ_ROLES_SEARCH_ATTRIBUTE),
+            SearchAttributeKey.for_keyword_list(EXECUTE_ROLES_SEARCH_ATTRIBUTE),
+            SearchAttributeKey.for_bool(PENDING_APPROVAL_SEARCH_ATTRIBUTE),
+            SearchAttributeKey.for_bool(FAILED_STAGE_SEARCH_ATTRIBUTE),
+        ],
     )
     yield environment.client
     await environment.shutdown()
@@ -449,3 +464,49 @@ async def test_startup_reconciliation_leaves_a_user_owned_collision_unchanged(
     after = await handle.describe()
     assert after.schedule == before.schedule
     assert await after.memo() == {"operator": "user-owned"}
+
+
+@pytest.mark.asyncio
+async def test_a_new_memo_marked_schedule_is_reconciled_in_place_in_both_directions(
+    client: Client,
+) -> None:
+    device = "new-marked-device"
+    schedule_id = f"backup-{device}"
+    configure_scheduler_runtime(
+        SchedulerRuntime(
+            temporal_client=AsyncMock(return_value=client),
+            workflow_roles=Mock(
+                return_value=SchedulerWorkflowRoles(
+                    read_roles=frozenset({"reader"}), execute_roles=frozenset({"executor"})
+                )
+            ),
+            sleep=AsyncMock(),
+        )
+    )
+    handle = client.get_schedule_handle(schedule_id)
+
+    for step, distribute in enumerate((False, True, False)):
+        configure_builtin_scheduler_runtime(
+            BuiltinSchedulerRuntime(
+                desired_backup_devices=AsyncMock(return_value={device}),
+                distribute_backup_schedules=distribute,
+            )
+        )
+        await BackupScheduler().reconcile_schedules()
+        if step == 0:
+            # An operator pause set after creation must survive both transitions.
+            await handle.pause(note="operator pause")
+            await BackupScheduler().reconcile_schedules()
+
+        description = await handle.describe()
+        interval = description.schedule.spec.intervals[0]
+        expected = BackupScheduler.spec_for(device, distribute=distribute).intervals[0].offset
+        assert interval.every == BackupScheduler.INTERVAL
+        assert interval.offset in (expected, timedelta() if expected is None else expected)
+        assert description.schedule.spec.jitter == BackupScheduler.JITTER
+        assert description.schedule.state.paused
+        assert description.schedule.state.note == "operator pause"
+        assert await description.memo() == {SCHEDULER_MEMO_KEY: "builtin.backup"}
+        action = description.schedule.action
+        assert isinstance(action, ScheduleActionStartWorkflow)
+        assert action.execution_timeout == BackupScheduler.EXECUTION_TIMEOUT

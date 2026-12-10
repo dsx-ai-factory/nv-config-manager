@@ -670,9 +670,6 @@ kind: Deployment
 metadata:
   name: {{ $temporalName }}-scheduler
   namespace: {{ .Values.global.namespace }}
-  annotations:
-    # Server-side apply can retain the live rollingUpdate field and reject Recreate.
-    argocd.argoproj.io/sync-options: ServerSideApply=false
   labels:
     app: {{ $temporalName }}
     component: scheduler
@@ -683,10 +680,17 @@ spec:
     matchLabels:
       app: {{ $temporalName }}
       component: scheduler
+  # The singleton scheduler must not run beside a revision with a different
+  # distribution mode. Keeping RollingUpdate (the API default) avoids changing the
+  # strategy type, which server-side apply can reject. With maxSurge 0 and
+  # maxUnavailable 1 the Deployment controller scales the old ReplicaSet to zero
+  # before it scales up the replacement, so no second pod is surged. The old pod
+  # can still be terminating; the scheduler cancels reconciliation on SIGTERM.
   strategy:
-    # Stop the old scheduler before starting a revision with a different mode.
-    type: Recreate
-    rollingUpdate: null
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
   template:
     metadata:
       labels:

@@ -425,7 +425,8 @@ The exact Helm value
 `temporal.scheduler.schedulers.builtin.backup.distributeSchedules` controls
 the built-in backup schedule cadence. It defaults to `false`, which preserves
 the original 12-hour epoch cadence with one hour of jitter: on-time interval
-runs start between 00:00-01:00 and 12:00-13:00 UTC. Enable stable per-device offsets with:
+runs start between 00:00-01:00 and 12:00-13:00 UTC. Enable stable per-device
+offsets with:
 
 ```yaml
 temporal:
@@ -436,29 +437,52 @@ temporal:
 ```
 
 When enabled, each device receives a stable offset within each 12-hour UTC
-window. Changing the value changes the scheduler pod template. The scheduler
-Deployment uses `Recreate` so the previous scheduler pod stops before its
-replacement starts, regardless of `global.deploymentStrategy`. Existing Temporal
-schedules continue to fire while the scheduler host is being replaced.
-On startup, reconciliation changes managed
-schedules in place in either direction: enabling the value adds the
-per-device offset, and disabling it returns the managed interval to the
-original zero offset. It also corrects the schedule-wide jitter to one hour
-and the workflow execution timeout to 30 minutes. Because either change
-realigns each device's schedule to its new phase, the next scheduled backup
-can be delayed by up to roughly one additional 12-hour interval, once, after
-either transition.
+window. Changing the value changes the scheduler pod template, so Kubernetes
+replaces the scheduler pod. The scheduler Deployment sets an explicit
+`RollingUpdate` strategy with `maxSurge: 0` and `maxUnavailable: 1`,
+regardless of `global.deploymentStrategy`. For the single scheduler replica,
+the Deployment controller scales the old ReplicaSet down before it scales up
+the new one, so no second scheduler pod is surged beside the old revision. The
+old pod can still be shutting down when the replacement is created; it
+cancels reconciliation when it receives `SIGTERM`. The worker, API, and other
+Deployments keep their own strategies. The strategy type stays `RollingUpdate`
+(the Kubernetes default), so upgrades do not require disabling Argo CD
+server-side apply. Existing Temporal schedules continue to fire while the
+scheduler host is being replaced.
 
-When upgrading an existing scheduler, the chart makes Argo CD use
-client-side apply for this Deployment only. Kubernetes can reject a direct
-server-side apply of `Recreate` because it retains the old `rollingUpdate`
-field. If you use another server-side apply client, migrate the live
-scheduler Deployment's strategy before syncing this chart revision:
+On startup, reconciliation changes managed schedules in place in either
+direction: enabling the value adds the per-device offset, and disabling it
+returns the managed interval to the original zero offset. It also corrects the
+schedule-wide jitter to one hour and the workflow execution timeout to 30
+minutes. This happens in the default `false` mode too: a managed schedule whose
+phase, jitter, or timeout differs, for example one that still has a per-device
+phase or that an operator edited, is restored to the default phase, one-hour
+jitter, and 30-minute timeout on startup. Because a phase change realigns each device's schedule, the next
+scheduled backup can be delayed by up to roughly one additional 12-hour
+interval, once, after either transition.
+
+To change the value on an existing release, use the escaped map key. Identities
+contain dots, so a plain `builtin.backup` key in `--set` is split into nested
+maps:
 
 ```bash
-kubectl -n "$NAMESPACE" patch deployment "$SCHEDULER_DEPLOYMENT" --type=merge \
-  -p '{"spec":{"strategy":{"type":"Recreate","rollingUpdate":null}}}'
+helm upgrade <release> <chart> --reuse-values \
+  --set 'temporal.scheduler.schedulers.builtin\.backup.distributeSchedules=true'
 ```
+
+The chart accepts only a YAML Boolean for this value and renders it into the
+scheduler pod as `NVCM_DISTRIBUTE_BACKUP_SCHEDULES="true"` or `"false"`. The
+scheduler host accepts `true` or `false` in any letter case and fails to start
+on any other value. Defining that environment variable directly,
+outside the chart, therefore has the same effect as the chart value; leaving it
+unset means `false`.
+
+Before rolling back to a chart or image that predates this setting, set the
+value to `false` and wait until the new scheduler has reconciled (the log
+reports `Backup scheduling updates complete.`, and pending realignments finish
+within a few 10-minute reconciliations). An older scheduler does not manage
+the setting: it leaves the current phases in place, and without this step
+schedules that were distributed would stay distributed.
 
 The scheduler owns only the first 12-hour interval's phase, the one-hour
 jitter, and the workflow execution timeout. Its in-place update preserves the
@@ -482,6 +506,9 @@ A `backup-*` prefix alone never establishes ownership. Prefix-only and other
 user-owned schedules are not updated or deleted. If one occupies the desired
 `backup-<device-id>` ID, it blocks creation of the managed schedule and the
 scheduler logs the collision on reconciliation until an operator resolves it.
+A schedule whose owner cannot be determined, for example after a Temporal error
+or with an undecodable memo, is treated the same way for that pass and is
+logged as unclassified rather than as user-owned.
 Immediately before every update or deletion, the scheduler describes the
 schedule again and verifies ownership. Mutations do not retry automatically:
 any later attempt uses a fresh description. This protects an operator replacement
@@ -493,7 +520,7 @@ otherwise ownership-checked reconciliation.
 
 Selection rules:
 
-- `builtin.backup` keeps a Temporal schedule `backup-<device-id>` for every backup-enabled device and reconciles the device set every 10 minutes. With distribution enabled, the offset is at most 10.5 hours, which leaves room for the hour of jitter and the backup's 30-minute execution timeout, so an interval-driven backup that Temporal starts on time finishes inside its 00:00–12:00 or 12:00–24:00 UTC window. Inventory describes uncached unmarked `backup-*` IDs one at a time to establish ownership. Retained managed schedules are then described for realignment, up to 10 at a time, so an adopted legacy schedule can be described in both steps. The scheduler checks each moved schedule again on the next reconciliation. If an operator changed the schedule while it was being moved, Temporal keeps the operator's change and drops the move, so that check moves it again on top of the change. After three moves that do not take, the scheduler logs a warning and leaves the schedule until it next starts. Transient Temporal errors (unavailable, deadline exceeded, or resource exhausted) defer realignment or removal of the affected ID to a later pass. Its default entry declares `requiresDcimProvider: nautobot-2x`, so by default Helm deploys it only on Nautobot. The scheduler host does not check the DCIM provider. If you set `requiresDcimProvider: null` on this entry, Helm deploys the backup scheduler and it runs against the configured DCIM provider, which must list backup-enabled devices. Listing backup-enabled devices is part of the required DCIM client interface.
+- `builtin.backup` keeps a Temporal schedule `backup-<device-id>` for every backup-enabled device and reconciles the device set every 10 minutes. With distribution enabled, the offset is at most 10.5 hours, which leaves room for the hour of jitter and the backup's 30-minute execution timeout, so an interval-driven backup that Temporal starts on time finishes inside its 00:00–12:00 or 12:00–24:00 UTC window. Marked schedules need no describe for inventory. Each unmarked `backup-*` ID that is not already cached as an adopted legacy schedule is described, one at a time, on every reconciliation; unmarked IDs that fail adoption (such as user-owned schedules) are never cached and are described each pass. At startup every kept schedule is also described for realignment, up to 10 at a time, so an adopted legacy schedule costs up to two describes at startup and none in later passes, while a marked schedule costs one. The scheduler checks each moved schedule again on the next reconciliation. If an operator changed the schedule while it was being moved, Temporal keeps the operator's change and drops the move, so that check moves it again on top of the change. After three moves that do not take, the scheduler logs a warning and leaves the schedule until it next starts. Transient Temporal errors (unavailable, deadline exceeded, or resource exhausted) defer realignment or removal of the affected ID to a later pass. Other Temporal errors are logged without stopping the scheduler: inventory and removal leave the affected ID unchanged and try it again on the next pass, and a realignment error leaves that schedule until the scheduler next starts. Its default entry declares `requiresDcimProvider: nautobot-2x`, so by default Helm deploys it only on Nautobot. The scheduler host does not check the DCIM provider. If you set `requiresDcimProvider: null` on this entry, Helm deploys the backup scheduler and it runs against the configured DCIM provider, which must list backup-enabled devices. Listing backup-enabled devices is part of the required DCIM client interface.
 - Each entry must be a map with a boolean `enabled` flag. The optional `requiresDcimProvider` must be a non-empty string; otherwise rendering fails. Set `requiresDcimProvider: null` to remove a requirement inherited from the chart defaults, which makes the entry run on any provider; it does not turn the scheduler off. Use `enabled: false` for that.
 - Helm selects an entry when `enabled` is `true` and its `requiresDcimProvider`, if set, matches `dcim.provider`.
 - The Deployment is rendered only when at least one scheduler is selected. Installs on a DCIM provider other than `nautobot-2x` that enable no plugin schedulers have no scheduler pod.
