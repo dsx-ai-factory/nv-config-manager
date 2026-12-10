@@ -1109,6 +1109,51 @@ async def test_unschedule_treats_not_found_ownership_description_as_already_dele
 
 
 @pytest.mark.asyncio
+async def test_unschedule_treats_not_found_delete_as_already_deleted(
+    caplog: pytest.LogCaptureFixture,
+    configured_runtimes: None,
+    client: Mock,
+) -> None:
+    schedule_id = "backup-device-1"
+    fake = FakeSchedules(client, {schedule_id: legacy_schedule()})
+    handle = fake.handle_for(schedule_id)
+    handle.delete.side_effect = RPCError("rpc failed", RPCStatusCode.NOT_FOUND, b"")
+    client.get_schedule_handle.side_effect = None
+    client.get_schedule_handle.return_value = handle
+
+    with caplog.at_level(logging.INFO, logger=backup_module.__name__):
+        await BackupScheduler().unschedule_device("device-1", client)
+
+    handle.describe.assert_awaited_once_with()
+    handle.delete.assert_awaited_once_with()
+    assert [record.getMessage() for record in caplog.records] == [
+        "Removing backup schedule for device-1",
+        f"Backup schedule {schedule_id} was already deleted.",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_unschedule_propagates_other_delete_errors(
+    configured_runtimes: None,
+    client: Mock,
+) -> None:
+    schedule_id = "backup-device-1"
+    fake = FakeSchedules(client, {schedule_id: legacy_schedule()})
+    handle = fake.handle_for(schedule_id)
+    error = RPCError("rpc failed", RPCStatusCode.UNAVAILABLE, b"")
+    handle.delete.side_effect = error
+    client.get_schedule_handle.side_effect = None
+    client.get_schedule_handle.return_value = handle
+
+    with pytest.raises(RPCError) as raised:
+        await BackupScheduler().unschedule_device("device-1", client)
+
+    assert raised.value is error
+    handle.describe.assert_awaited_once_with()
+    handle.delete.assert_awaited_once_with()
+
+
+@pytest.mark.asyncio
 async def test_legacy_update_omits_memo_and_preserves_existing_memo(
     scheduler_runtime: SchedulerMocks,
     builtin_runtime: BackupMocks,

@@ -492,7 +492,13 @@ class BackupScheduler:
                 schedule_id,
             )
             return
-        await handle.delete()
+        try:
+            await handle.delete()
+        except RPCError as error:
+            if error.status is RPCStatusCode.NOT_FOUND:
+                self.logger.info("Backup schedule %s was already deleted.", schedule_id)
+                return
+            raise
 
     async def reconcile_schedules(self) -> None:
         """Reconcile scheduled device backups against the desired device set."""
