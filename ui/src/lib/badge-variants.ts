@@ -7,7 +7,7 @@ import { cva, type VariantProps } from "class-variance-authority";
 export const badgeVariants = cva("nv-badge", {
   variants: {
     variant: {
-      default: "nv-badge--kind-outline nv-badge--color-gray",
+      default: "nv-badge--kind-solid nv-badge--color-teal",
       secondary: "nv-badge--kind-outline nv-badge--color-gray",
       destructive: "nv-badge--kind-solid nv-badge--color-red",
       outline: "nv-badge--kind-outline nv-badge--color-gray",
@@ -15,7 +15,7 @@ export const badgeVariants = cva("nv-badge", {
       IN_PROGRESS: "nv-badge--kind-solid nv-badge--color-blue",
       PENDING_APPROVAL: "nv-badge--kind-solid nv-badge--color-yellow",
       COMPLETE: "nv-badge--kind-solid nv-badge--color-green",
-      UNREACHABLE: "nv-badge--kind-solid nv-badge--color-gray",
+      UNREACHABLE: "nv-badge--kind-solid nv-badge--color-purple",
       FAILED: "nv-badge--kind-solid nv-badge--color-red",
       REJECTED: "nv-badge--kind-solid nv-badge--color-red",
       APPROVED: "nv-badge--kind-solid nv-badge--color-green",

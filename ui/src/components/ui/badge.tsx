@@ -30,7 +30,7 @@ export interface BadgeProps
     BadgeVariantProps {}
 
 const foundationsVariants = {
-  default: { kind: "outline", color: "gray" },
+  default: { kind: "solid", color: "teal" },
   secondary: { kind: "outline", color: "gray" },
   destructive: { kind: "solid", color: "red" },
   outline: { kind: "outline", color: "gray" },
@@ -38,7 +38,7 @@ const foundationsVariants = {
   IN_PROGRESS: { kind: "solid", color: "blue" },
   PENDING_APPROVAL: { kind: "solid", color: "yellow" },
   COMPLETE: { kind: "solid", color: "green" },
-  UNREACHABLE: { kind: "solid", color: "gray" },
+  UNREACHABLE: { kind: "solid", color: "purple" },
   FAILED: { kind: "solid", color: "red" },
   REJECTED: { kind: "solid", color: "red" },
   APPROVED: { kind: "solid", color: "green" },

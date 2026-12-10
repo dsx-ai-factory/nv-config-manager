@@ -22,6 +22,8 @@ import { Block } from "@nvidia/foundations-react-core/Block";
 
 import { cn } from "@/lib/utils";
 
+export const fluidPageGutters = "px-4 md:px-6 lg:px-8";
+
 type PageContainerProps = HTMLAttributes<HTMLElement> & {
   as?: "div" | "main";
 };
@@ -34,7 +36,11 @@ export function PageContainer({
   return (
     <Block asChild>
       <Component
-        className={cn("mx-auto w-full max-w-[1400px] max-h-none px-8 py-8", className)}
+        className={cn(
+          "mx-auto w-full max-h-none py-4 md:py-6 lg:py-8",
+          fluidPageGutters,
+          className,
+        )}
         {...props}
       />
     </Block>

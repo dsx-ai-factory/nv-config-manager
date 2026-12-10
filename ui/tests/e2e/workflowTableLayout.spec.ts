@@ -16,6 +16,11 @@ const filterCount = (page: Page, count: number) =>
 const field = (page: Page, label: string) =>
   page.getByLabel(label, { exact: true }).filter({ visible: true });
 
+async function expectEmptyFilters(page: Page) {
+  await expect(page.getByText("No filters", { exact: true })).toHaveCount(0);
+  await expect(filterCount(page, 0)).toHaveCount(0);
+}
+
 async function withWorkflowPage(
   browser: Browser,
   baseURL: string | undefined,
@@ -46,25 +51,82 @@ async function expectHeight(control: Locator, height: number) {
   await expect.poll(async () => (await control.boundingBox())?.height ?? 0).toBe(height);
 }
 
+test("fills the workflow page while growing only descriptive columns", async ({ browser, baseURL }) => {
+  await withWorkflowPage(browser, baseURL, async (page) => {
+    await page.goto("/workflows");
+    await expect(table(page).locator("tbody tr").first().locator("td").first()).not.toBeEmpty();
+    const widths = new Map<number, number[]>();
+    for (const [width, gutter] of [[390, 16], [820, 24], [1440, 32], [1920, 32], [2560, 32]]) {
+      await page.setViewportSize({ width, height: 1000 });
+      await expect.poll(async () => {
+        const bounds = await page.getByTestId("workflow-table-card").boundingBox();
+        return Boolean(bounds && Math.abs(bounds.x - gutter) <= 1 && Math.abs(bounds.width - (width - gutter * 2)) <= 1);
+      }).toBe(true);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      const cells = await table(page).locator("thead th").evaluateAll((elements) => elements.map((element) => element.getBoundingClientRect().width));
+      widths.set(width, cells);
+      if (width >= 1440) {
+        expect(await page.getByTestId("workflow-table-scroll").evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
+      }
+    }
+    const narrow = widths.get(1440)!;
+    const wide = widths.get(2560)!;
+    expect(narrow[0]).toBeGreaterThanOrEqual(288);
+    expect(wide[0] - wide[1]).toBeCloseTo(128, 0);
+    for (const index of [0, 1, 5]) expect(wide[index]).toBeGreaterThan(narrow[index] + 300);
+    for (const index of [2, 3, 4, 6, 7]) expect(wide[index]).toBeCloseTo(narrow[index], 0);
+    await page.setViewportSize({ width: 820, height: 1000 });
+    const scroller = page.getByTestId("workflow-table-scroll");
+    await scroller.evaluate((element) => { element.scrollLeft = element.scrollWidth; });
+    expect(await scroller.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
+    expect(await page.evaluate(() => window.scrollX)).toBe(0);
+  });
+});
+
 test("keeps unapplied time drafts out of active filters with aligned header controls", async ({ browser, baseURL }) => {
   await withWorkflowPage(browser, baseURL, async (page) => {
     await page.goto("/workflows");
     await expect(table(page)).toBeVisible();
     await expect(clearFilters(page)).toHaveText("Clear filters");
     await expect(clearFilters(page)).toBeDisabled();
-    await expect(filterCount(page, 0)).toBeVisible();
+    await expectEmptyFilters(page);
 
     const start = table(page).getByRole("button", { name: "Filter Start Time", exact: true });
     const end = table(page).getByRole("button", { name: "Filter End Time", exact: true });
     await expectHeight(start, 40);
     await expectHeight(end, 40);
     await expectHeight(table(page).locator("thead .nv-text-input-root").first(), 40);
+    const status = table(page).getByRole("combobox", { name: "Filter by Status", exact: true });
+    await expect(start).toHaveCSS("font-weight", "400");
+    await expect(end).toHaveCSS("font-weight", "400");
+    await expect(status).toHaveCSS("font-weight", "400");
+    const background = await start.evaluate((element) => getComputedStyle(element).backgroundColor);
+    await expect(table(page).getByTitle("View workflow details", { exact: true }).first())
+      .toHaveCSS("text-decoration-line", "underline");
+    const firstRow = table(page).locator("tbody tr").first();
+    await expect.poll(async () => (await firstRow.boundingBox())!.height).toBeLessThan(64);
+    const filterIcon = firstRow.getByRole("link", { name: /^Filter by/ }).first();
+    await page.mouse.move(0, 0);
+    await expect(filterIcon).toHaveCSS("opacity", "0");
+    await firstRow.hover();
+    await expect(filterIcon).toHaveCSS("opacity", "1");
+    await page.mouse.move(0, 0);
+    await filterIcon.focus();
+    await expect(filterIcon).toHaveCSS("opacity", "1");
+    const pageSize = page.getByRole("combobox", { name: "Rows per page", exact: true });
+    await expectHeight(pageSize.locator(".."), 28);
+    await page.screenshot({ path: test.info().outputPath("workflow-controls.png"), animations: "disabled" });
 
     await start.click();
+    await expect(start).toHaveCSS("background-color", background);
+    await expect(field(page, "Start date")).toHaveAttribute("placeholder", "YYYY-MM-DD");
+    await page.getByRole("dialog", { name: "Start time filter", exact: true }).screenshot({
+      path: test.info().outputPath("workflow-calendar.png"), animations: "disabled",
+    });
     await field(page, "Start time").fill("13:45");
     await expectParam(page, "start_time", null);
     await expect(clearFilters(page)).toBeDisabled();
-    await expect(filterCount(page, 0)).toBeVisible();
+    await expectEmptyFilters(page);
     const panel = page.getByRole("dialog", { name: "Start time filter", exact: true });
     await expect(panel.getByRole("button", { name: "Apply", exact: true })).toBeDisabled();
     await panel.getByRole("button", { name: "Cancel", exact: true }).click();
@@ -75,14 +137,36 @@ test("keeps unapplied time drafts out of active filters with aligned header cont
     await expect(field(page, "Start date")).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(panel).toBeHidden();
-    await filterCount(page, 0).click();
-    await expect(page.getByText("No filters", { exact: true })).toBeVisible();
+    await expectEmptyFilters(page);
     await expect(page.getByText(/date required/i)).toHaveCount(0);
-    await page.keyboard.press("Escape");
     await expect(clearFilters(page)).toBeDisabled();
     await start.click();
     await expect(field(page, "Start date")).toHaveValue("");
     await expect(field(page, "Start time")).toHaveValue("");
+  });
+});
+
+test("keeps filter summaries, dropdowns and Columns inside phone screen edges", async ({ browser, baseURL }) => {
+  await withWorkflowPage(browser, baseURL, async (page) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/workflows?status=RUNNING");
+    const expectClamped = async (popup: Locator) => {
+      await expect(popup).toBeVisible();
+      await expect.poll(async () => {
+        const bounds = await popup.boundingBox();
+        return Boolean(bounds && bounds.x >= 7 && bounds.y >= 7 &&
+          bounds.x + bounds.width <= 383 && bounds.y + bounds.height <= 837);
+      }).toBe(true);
+    };
+    await filterCount(page, 1).click();
+    await expectClamped(page.getByRole("dialog", { name: "Workflow filters", exact: true }));
+    await expect(page.getByRole("button", { name: "Remove Status filter", exact: true })).toBeInViewport();
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Columns", exact: true }).click();
+    await expectClamped(page.getByRole("dialog", { name: "Visible workflow columns", exact: true }));
+    await page.keyboard.press("Escape");
+    await table(page).getByRole("combobox", { name: "Filter by Status", exact: true }).click();
+    await expectClamped(page.getByRole("listbox").filter({ visible: true }));
   });
 });
 
@@ -102,8 +186,9 @@ test("lists and removes filters on hidden columns without counting serialized pa
     await page.getByRole("button", { name: "Remove Status filter", exact: true }).click();
     await expectParam(page, "status", null);
     await expectParam(page, "pending_approval", null);
-    await expect(filterCount(page, 0)).toBeVisible();
-    await expect(page.getByText("No filters", { exact: true })).toBeVisible();
+    await expectEmptyFilters(page);
+    await expect(page.getByRole("dialog", { name: "Workflow filters", exact: true })).toBeHidden();
+    await expect(page.getByRole("checkbox", { name: "Hide completed workflows", exact: true })).toBeFocused();
     await expect(clearFilters(page)).toBeDisabled();
   });
 });
@@ -128,7 +213,7 @@ test("counts each date and time bound once and removes the whole bound", async (
     await page.keyboard.press("Escape");
     await clearFilters(page).click();
     await expect(page).toHaveURL(/\/workflows$/);
-    await expect(filterCount(page, 0)).toBeVisible();
+    await expectEmptyFilters(page);
     await expect(clearFilters(page)).toBeDisabled();
   });
 });
@@ -216,7 +301,7 @@ test("keeps toolbar, column headers and filters aligned while page-scrolling fif
       return Boolean(bar && headers && Math.abs(headers.y - bar.y - bar.height) <= 2);
     }).toBe(true);
     await expect(table(page).locator("thead").getByRole("textbox").first()).toBeInViewport();
-    await expect(filterCount(page, 0)).toBeInViewport();
+    await expect(toolbar.getByRole("checkbox", { name: "Hide completed workflows", exact: true })).toBeInViewport();
     await page.screenshot({ path: test.info().outputPath("workflow-table-scrolled.png"), animations: "disabled" });
 
     const status = table(page).locator("thead").getByRole("combobox", { name: "Filter by Status", exact: true });

@@ -43,7 +43,7 @@ test("keeps visible space between a workflow field label and its picker", async 
   await expect(label).toHaveAttribute("for", await picker.getAttribute("id") ?? "");
 });
 
-test("keeps the page header fluid, centered, and padded across desktop widths", async ({
+test("keeps the page header fluid with responsive gutters", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 768, height: 900 });
@@ -51,9 +51,9 @@ test("keeps the page header fluid, centered, and padded across desktop widths", 
   await expect(
     page.getByRole("heading", { name: "NVIDIA Config Manager", exact: true })
   ).toBeVisible();
-  const container = page.getByRole("banner").locator(".container");
+  const container = page.getByRole("banner").locator(":scope > div");
 
-  for (const width of [768, 1024, 1280, 1440]) {
+  for (const [width, gutter] of [[390, 16], [768, 24], [1500, 32], [3000, 32]]) {
     await test.step(`${width}px viewport`, async () => {
       await page.setViewportSize({ width, height: 900 });
       const bounds = await container.evaluate((element) => {
@@ -65,16 +65,15 @@ test("keeps the page header fluid, centered, and padded across desktop widths", 
           viewportWidth: document.documentElement.clientWidth,
           paddingLeft: Number.parseFloat(style.paddingLeft),
           paddingRight: Number.parseFloat(style.paddingRight),
-          contentLeft: element.firstElementChild!.getBoundingClientRect().left,
+          contentLeft: element.querySelector("a")!.getBoundingClientRect().left,
         };
       });
 
-      const expectedWidth = Math.min(bounds.viewportWidth, 1280);
-      expect(bounds.width).toBeCloseTo(expectedWidth, 1);
-      expect(bounds.left).toBeCloseTo((bounds.viewportWidth - expectedWidth) / 2, 1);
-      expect(bounds.paddingLeft).toBe(24);
-      expect(bounds.paddingRight).toBe(24);
-      expect(bounds.contentLeft - bounds.left).toBeCloseTo(24, 1);
+      expect(bounds.width).toBeCloseTo(bounds.viewportWidth, 1);
+      expect(bounds.left).toBeCloseTo(0, 1);
+      expect(bounds.paddingLeft).toBe(gutter);
+      expect(bounds.paddingRight).toBe(gutter);
+      expect(bounds.contentLeft).toBeCloseTo(gutter, 1);
     });
   }
 });
@@ -83,9 +82,9 @@ for (const [path, name] of [
   ["/", "NVIDIA Config Manager"],
   ["/workflows", "Workflows"],
   ["/configs", "Device Configurations"],
-  ["/dhcp", "DHCP lease activity"],
+  ["/dhcp", "DHCP leases"],
 ]) {
-  test(`${path} matches Explore title typography`, async ({ page }) => {
+  test(`${path} matches Explore title typography and page gutters`, async ({ page }) => {
     await page.goto(path);
     const title = page.getByRole("heading", { name, exact: true });
     await expect(title).toBeVisible();
@@ -99,5 +98,13 @@ for (const [path, name] of [
     const bounds = await title.boundingBox();
     expect(bounds).not.toBeNull();
     expect(bounds!.height).toBeCloseTo(40, 1);
+
+    for (const width of [1500, 3000]) {
+      await page.setViewportSize({ width, height: 900 });
+      const brand = page.getByRole("banner").getByRole("link", { name: "NVIDIA Config Manager", exact: true });
+      await expect.poll(async () => (await title.boundingBox())?.x).toBeCloseTo(32, 1);
+      expect((await brand.boundingBox())?.x).toBeCloseTo(32, 1);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    }
   });
 }

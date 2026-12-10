@@ -158,3 +158,20 @@ it.each(["disabled", "readOnly"] as const)(
     );
   },
 );
+
+it("closes on Escape from the trigger and keeps focus on it", async () => {
+  const opened = vi.fn();
+  render(<NativeSelect aria-label="Choice" items={items} onOpenChange={opened} />);
+  const trigger = screen.getByRole("combobox", { name: "Choice" });
+  trigger.focus();
+  fireEvent.keyDown(trigger, { key: "ArrowDown" });
+  await waitFor(() =>
+    expect(trigger.getAttribute("aria-expanded")).toBe("true"),
+  );
+  fireEvent.keyDown(trigger, { key: "Escape" });
+  await waitFor(() =>
+    expect(trigger.getAttribute("aria-expanded")).toBe("false"),
+  );
+  expect(opened).toHaveBeenLastCalledWith(false);
+  expect(document.activeElement).toBe(trigger);
+});

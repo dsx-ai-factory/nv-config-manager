@@ -43,7 +43,7 @@ test.describe("Device Configurations Page", () => {
     await expect(backupTab).toBeVisible({ timeout: TEST_TIMEOUT });
 
     // Intended should be selected by default
-    await expect(intendedTab).toHaveAttribute("data-state", "active");
+    await expect(intendedTab).toHaveAttribute("aria-selected", "true");
   });
 
   test("displays search input and devices table", async ({ page }) => {
@@ -110,8 +110,8 @@ test.describe("Device Configurations Page", () => {
 
     // Switch to backup tab
     await backupTab.click();
-    await expect(backupTab).toHaveAttribute("data-state", "active");
-    await expect(intendedTab).toHaveAttribute("data-state", "inactive");
+    await expect(backupTab).toHaveAttribute("aria-selected", "true");
+    await expect(intendedTab).toHaveAttribute("aria-selected", "false");
 
     // The search description should update
     await expect(
@@ -120,7 +120,7 @@ test.describe("Device Configurations Page", () => {
 
     // Switch back to intended
     await intendedTab.click();
-    await expect(intendedTab).toHaveAttribute("data-state", "active");
+    await expect(intendedTab).toHaveAttribute("aria-selected", "true");
     await expect(
       page.getByText("Search by device name for intended configs")
     ).toBeVisible({ timeout: TEST_TIMEOUT });
@@ -326,7 +326,7 @@ test.describe("Device Configurations Page", () => {
     await inactiveRow.locator("button").filter({ has: page.locator("svg") }).first().click();
 
     // Confirmation dialog should appear
-    const dialog = page.locator('[role="dialog"]');
+    const dialog = page.getByRole("dialog", { name: "Permanently Delete Device Configs?" });
     await expect(dialog.getByText("Permanently Delete Device Configs?")).toBeVisible({
       timeout: TEST_TIMEOUT,
     });

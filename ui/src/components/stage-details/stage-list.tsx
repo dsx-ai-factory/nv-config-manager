@@ -54,13 +54,10 @@ export const StagesList: React.FC<StagesListProps> = ({
           stages.map((stage) => (
             <TableRow
               key={stage.name}
-              className={`${
-                selectedName === stage.name
-                  ? "bg-feedback-info"
-                  : ""
-              }`}
+              data-state={selectedName === stage.name ? "selected" : undefined}
+              className="data-[state=selected]:shadow-[inset_3px_0_0_var(--border-color-brand)]"
             >
-              <TableCell className="p-0 text-center">
+              <TableCell className="p-0 text-left">
                 <div className="relative">
                   <button
                     type="button"
@@ -69,10 +66,10 @@ export const StagesList: React.FC<StagesListProps> = ({
                     aria-pressed={selectedName === stage.name}
                     onClick={() => handleSelect(stage)}
                   />
-                  <div className="pointer-events-none relative px-density-xs py-density-xl sm:px-density-md">
+                  <div className="pointer-events-none relative px-density-xs py-density-xl sm:px-density-xl">
                     <div className="flex min-w-0 flex-col gap-density-lg">
                       <div>
-                        <h3 className="text-body-semibold-lg text-primary [overflow-wrap:anywhere]">
+                        <h3 className="text-[14px] font-[500] leading-5 text-primary [overflow-wrap:anywhere]">
                           {stage.description}
                         </h3>
                       </div>
@@ -84,7 +81,7 @@ export const StagesList: React.FC<StagesListProps> = ({
                           )}
                         </p>
                       </div>
-                      <div className="flex flex-wrap justify-center gap-density-md">
+                      <div className="flex flex-wrap gap-density-md">
                         <Badge
                           className={`${handleBadgeClassName(
                             stage.state as StateHistory["state"],

@@ -75,6 +75,7 @@ declare module "@tanstack/react-table" {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars -- required by module augmentation contract
   interface ColumnMeta<TData extends RowData, TValue> {
     className?: string;
+    grow?: boolean;
     columnLabel?: string;
     filterOptions?: { label: string; value: string }[];
     filterVariant?: "select";
@@ -305,7 +306,7 @@ function ColumnVisibilityMenu({
   const [open, setOpen] = React.useState(false);
   const triggerRef = React.useRef<HTMLButtonElement>(null);
   const contentRef = React.useRef<HTMLDivElement>(null);
-  const popoverStyle = usePopoverPosition({ open, triggerRef, contentRef, align: "end" });
+  const popoverStyle = usePopoverPosition({ open, triggerRef, contentRef, align: "end", constrainToViewport: true });
   return (
     <PopoverRoot open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
@@ -400,6 +401,7 @@ export function DataTable<TData, TValue>({
   const toolbarRef = React.useRef<HTMLDivElement>(null);
   const tableRef = React.useRef<HTMLTableElement>(null);
   const headRef = React.useRef<HTMLTableSectionElement>(null);
+  const hideCompletedRef = React.useRef<HTMLInputElement>(null);
   useStickyTableHeader({ cardRef, toolbarRef, tableRef, headRef });
   const apiFilterString = React.useMemo(() => {
     const params = new URLSearchParams(getWorkflowApiFilterString(columnFilters));
@@ -784,6 +786,10 @@ export function DataTable<TData, TValue>({
     "End", workflowEndDate, workflowEndClock, "23:59",
     setWorkflowEndDate, setWorkflowEndClock, "close_time"
   );
+  const visibleColumns = table.getVisibleLeafColumns();
+  // Preserve compact columns while giving descriptive columns the spare width.
+  const minimumTableWidth = visibleColumns.reduce((width, column) => width + column.getSize(), 0);
+  const growingColumnCount = visibleColumns.filter((column) => column.columnDef.meta?.grow).length;
 
   return (
     <PortalProvider>
@@ -801,13 +807,14 @@ export function DataTable<TData, TValue>({
           <Flex className="w-full flex-wrap items-center justify-between gap-2">
             <Flex align="center" className="flex-wrap gap-2">
               <Checkbox
+                ref={hideCompletedRef}
                 aria-label="Hide completed workflows"
                 onCheckedChange={handleToggleHideCompleted}
                 checked={isHideCompletedChecked}
                 disabled={completedStatusSelected && !isHideCompletedChecked}
                 slotLabel="Hide completed"
               />
-              <WorkflowFilterSummary filters={filters} />
+              <WorkflowFilterSummary filters={filters} fallbackFocusRef={hideCompletedRef} />
             </Flex>
             <Flex align="center" className="ml-auto gap-2">
               <Button
@@ -838,10 +845,28 @@ export function DataTable<TData, TValue>({
           </Flex>
         </TableToolbar>
         <Table
+          style={{ tableLayout: "fixed", minWidth: minimumTableWidth }}
+          density="compact"
+          cellHeight="dense"
           ref={tableRef}
           aria-label="Workflow executions"
-          containerProps={{ "data-testid": "workflow-table-scroll" }}
+          containerProps={{
+            "data-testid": "workflow-table-scroll",
+            className: "[container-type:inline-size]",
+          }}
         >
+          <colgroup>
+            {visibleColumns.map((column) => (
+              <col
+                key={column.id}
+                style={{
+                  width: column.columnDef.meta?.grow
+                    ? `calc(${column.getSize()}px + max(0px, 100cqw - ${minimumTableWidth}px) / ${growingColumnCount})`
+                    : column.getSize(),
+                }}
+              />
+            ))}
+          </colgroup>
           <TableHeader ref={headRef} className="relative z-20 bg-background-subtle">
             {table.getHeaderGroups().map((headerGroup) => (
               <TableRow
@@ -926,14 +951,14 @@ export function DataTable<TData, TValue>({
             ) : table.getRowModel().rows?.length ? (
               table.getRowModel().rows.map((row) => (
                 <TableRow
-                  className="border-base hover:bg-background-subtle"
+                  className="group/row border-base hover:bg-background-subtle"
                   key={row.id}
                   data-state={row.getIsSelected() && "selected"}
                 >
                   {row.getVisibleCells().map((cell) => (
                     <TableCell
                       className={cn(
-                        "overflow-hidden border-r border-base px-3 py-3 last:border-r-0",
+                        "overflow-hidden border-r border-base px-3 py-1 last:border-r-0",
                         cell.column.columnDef.meta?.className
                       )}
                       key={cell.id}
@@ -963,8 +988,9 @@ export function DataTable<TData, TValue>({
           className="flex w-full flex-wrap items-center justify-between gap-3 rounded-b-md border-t border-base bg-background-subtle p-4"
         >
           <div className="flex items-center gap-2">
-              <NativeSelect
+            <NativeSelect
               aria-label="Rows per page"
+              size="small"
               className="w-32"
               dismissible={false}
               value={String(table.getState().pagination.pageSize)}

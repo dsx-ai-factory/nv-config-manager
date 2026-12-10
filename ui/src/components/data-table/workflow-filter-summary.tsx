@@ -17,7 +17,7 @@
  * limitations under the License.
  */
 
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { Badge } from "@nvidia/foundations-react-core/Badge";
 import { Button } from "@nvidia/foundations-react-core/Button";
 import { ListItem, ListRoot } from "@nvidia/foundations-react-core/List";
@@ -40,19 +40,28 @@ export interface WorkflowFilterSummaryItem {
 
 export interface WorkflowFilterSummaryProps {
   filters: readonly WorkflowFilterSummaryItem[];
+  fallbackFocusRef?: RefObject<HTMLElement | null>;
 }
 
-export function WorkflowFilterSummary({ filters }: WorkflowFilterSummaryProps) {
+export function WorkflowFilterSummary({ filters, fallbackFocusRef }: WorkflowFilterSummaryProps) {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const removedIndexRef = useRef<number | null>(null);
-  const popoverStyle = usePopoverPosition({ open, triggerRef, contentRef, align: "start" });
+  const popoverStyle = usePopoverPosition({ open, triggerRef, contentRef, align: "start", constrainToViewport: true });
   const count = filters.filter((filter) => filter.applied !== false).length;
   const countLabel = `${count} ${count === 1 ? "filter" : "filters"} active`;
 
   useLayoutEffect(() => {
-    if (!open || removedIndexRef.current === null) return;
+    if (!open) return;
+
+    if (filters.length === 0) {
+      setOpen(false);
+      removedIndexRef.current = null;
+      fallbackFocusRef?.current?.focus({ preventScroll: true });
+      return;
+    }
+    if (removedIndexRef.current === null) return;
 
     const buttons = contentRef.current?.querySelectorAll<HTMLButtonElement>(
       "[data-remove-filter]"
@@ -60,7 +69,9 @@ export function WorkflowFilterSummary({ filters }: WorkflowFilterSummaryProps) {
     const nextButton = buttons?.[Math.min(removedIndexRef.current, buttons.length - 1)];
     removedIndexRef.current = null;
     (nextButton ?? contentRef.current)?.focus({ preventScroll: true });
-  }, [filters, open]);
+  }, [filters, open, fallbackFocusRef]);
+
+  if (filters.length === 0) return null;
 
   return (
     <PopoverRoot open={open} onOpenChange={setOpen}>
@@ -85,33 +96,29 @@ export function WorkflowFilterSummary({ filters }: WorkflowFilterSummaryProps) {
         >
           <div className="space-y-3">
             <h2 className="text-body-semibold-md">Workflow filters</h2>
-            {filters.length === 0 ? (
-              <p className="text-secondary">No filters</p>
-            ) : (
-              <ListRoot kind="unordered" className="gap-3 text-body-regular-md">
-                {filters.map((filter, index) => (
-                  <ListItem key={filter.id} className="items-center justify-between gap-3">
-                    <div className="min-w-0 flex-1">
-                      <p className="text-body-semibold-md">{filter.label}</p>
-                      <p className="break-words text-secondary">{filter.value}</p>
-                      {filter.hidden && <Badge color="gray" size="small">Hidden column</Badge>}
-                    </div>
-                    <Button
-                      kind="tertiary"
-                      size="small"
-                      aria-label={`Remove ${filter.label} filter`}
-                      data-remove-filter=""
-                      onClick={() => {
-                        removedIndexRef.current = index;
-                        filter.onRemove();
-                      }}
-                    >
-                      Remove
-                    </Button>
-                  </ListItem>
-                ))}
-              </ListRoot>
-            )}
+            <ListRoot kind="unordered" className="gap-3 text-body-regular-md">
+              {filters.map((filter, index) => (
+                <ListItem key={filter.id} className="items-center justify-between gap-3">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-body-semibold-md">{filter.label}</p>
+                    <p className="break-words text-secondary">{filter.value}</p>
+                    {filter.hidden && <Badge color="gray" size="small">Hidden column</Badge>}
+                  </div>
+                  <Button
+                    kind="tertiary"
+                    size="small"
+                    aria-label={`Remove ${filter.label} filter`}
+                    data-remove-filter=""
+                    onClick={() => {
+                      removedIndexRef.current = index;
+                      filter.onRemove();
+                    }}
+                  >
+                    Remove
+                  </Button>
+                </ListItem>
+              ))}
+            </ListRoot>
           </div>
         </PopoverContent>
       )}

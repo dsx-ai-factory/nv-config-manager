@@ -20,6 +20,7 @@ import { Loader2 } from "lucide-react";
 
 import { LeaseDashboard } from "@/components/dhcp";
 import { PageContainer } from "@/components/layout/page-container";
+import { PageHeader } from "@/components/layout/page-header";
 import { useRuntimeConfig } from "@/config/runtime";
 
 export const dynamic = "force-dynamic";
@@ -28,21 +29,23 @@ export const dynamic = "force-dynamic";
 export default function DhcpPage() {
   const { config, isLoading } = useRuntimeConfig();
 
-  if (isLoading || !config) {
-    return (
-      <PageContainer className="flex min-h-[60vh] items-center justify-center">
-        <Loader2 className="h-8 w-8 animate-spin" />
-        <p className="ml-2">Loading DHCP dashboard...</p>
-      </PageContainer>
-    );
-  }
-
   return (
-    <PageContainer as="main">
-      <LeaseDashboard
-        dhcpUrl={config.dhcpUrl}
-        grafanaUrl={config.grafanaUrl}
+    <PageContainer as="main" className="flex flex-col gap-8">
+      <PageHeader
+        title="DHCP leases"
+        description="Live address allocations, configured reservations, and address pools."
       />
+      {isLoading || !config ? (
+        <div className="flex min-h-[60vh] items-center justify-center">
+          <Loader2 className="h-8 w-8 animate-spin" />
+          <p className="ml-2">Loading DHCP dashboard...</p>
+        </div>
+      ) : (
+        <LeaseDashboard
+          dhcpUrl={config.dhcpUrl}
+          grafanaUrl={config.grafanaUrl}
+        />
+      )}
     </PageContainer>
   );
 }

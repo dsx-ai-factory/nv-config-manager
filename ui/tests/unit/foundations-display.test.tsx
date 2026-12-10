@@ -35,7 +35,7 @@ describe("Foundations display badges", () => {
   it.each([
     ["NOT_STARTED", "gray"], ["IN_PROGRESS", "blue"],
     ["PENDING_APPROVAL", "yellow"], ["COMPLETE", "green"],
-    ["UNREACHABLE", "gray"], ["FAILED", "red"],
+    ["UNREACHABLE", "purple"], ["FAILED", "red"],
     ["REJECTED", "red"], ["APPROVED", "green"],
   ] as const)("keeps %s status text and %s color through the stage helper", (variant, color) => {
     const recipe = handleBadgeClassName(variant);
@@ -54,6 +54,15 @@ describe("Foundations display badges", () => {
       }
       if (color !== "gray") expect(badge.classList.contains("nv-badge--color-gray")).toBe(false);
     }
+  });
+
+  it("keeps UNREACHABLE distinct from NOT_STARTED and default filled", () => {
+    expect(badgeVariants({ variant: "UNREACHABLE" })).not.toBe(badgeVariants({ variant: "NOT_STARTED" }));
+    expect(badgeVariants({ variant: "default" }))
+      .toBe("nv-badge nv-badge--kind-solid nv-badge--color-teal");
+    expect(badgeVariants({ variant: "outline" })).toContain("nv-badge--kind-outline");
+    render(<Badge data-testid="d">x</Badge>);
+    expect(screen.getByTestId("d").classList.contains("nv-badge--kind-solid")).toBe(true);
   });
 
   it("forwards native attributes, refs, caller overrides and events to the existing div", () => {

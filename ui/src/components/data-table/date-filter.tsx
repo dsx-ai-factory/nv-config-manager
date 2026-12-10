@@ -17,7 +17,7 @@
  * limitations under the License.
  */
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AnimatedChevron } from "@nvidia/foundations-react-core/AnimatedChevron";
 import { Button } from "@nvidia/foundations-react-core/Button";
 import {
@@ -30,11 +30,11 @@ import { Flex } from "@nvidia/foundations-react-core/Flex";
 import { FormField } from "@nvidia/foundations-react-core/FormField";
 import { InputShell } from "@nvidia/foundations-react-core/InputShell";
 import { PopoverContent, PopoverRoot, PopoverTrigger } from "@nvidia/foundations-react-core/Popover";
-import { Text } from "@nvidia/foundations-react-core/Text";
 import { TimeInput } from "@nvidia/foundations-react-core/TimeInput";
 
 import { usePopoverPosition } from "@/hooks/usePopoverPosition";
 import { DateFilterCalendar } from "@/components/data-table/date-filter-calendar";
+import { cn } from "@/lib/utils";
 
 const parseLocalDate = (value: string): Date | undefined => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return undefined;
@@ -52,6 +52,15 @@ const parseLocalDate = (value: string): Date | undefined => {
 const formatLocalDate = (date: Date): string => {
   const pad = (part: number) => String(part).padStart(2, "0");
   return `${String(date.getFullYear()).padStart(4, "0")}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+};
+
+const formatSummary = (date: string, time: string, localize: boolean): string => {
+  const day = parseLocalDate(date);
+  const match = /^(\d{2}):(\d{2})/.exec(time);
+  if (!localize || !day || !match) return `${date} ${time}`;
+
+  day.setHours(Number(match[1]), Number(match[2]));
+  return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(day);
 };
 
 interface DateTimeColumnFilterProps {
@@ -84,7 +93,11 @@ export function DateTimeColumnFilter({
   const nativeInputRef = useRef<HTMLInputElement>(null);
   const restoreFocusRef = useRef(false);
   const focusDateInputRef = useRef(false);
-  const summary = hasDate ? `${date} ${time || fallbackTime}` : "Any time";
+  const summaryId = useId();
+  const timeZoneHintId = useId();
+  const invalidDateId = useId();
+  // Locale formatting is deferred until mount so server and client markup agree.
+  const summary = hasDate ? formatSummary(date, time || fallbackTime, timeZone !== "") : "Any time";
   const popoverStyle = usePopoverPosition({
     open, triggerRef, contentRef, align: "start", constrainToViewport: true,
   });
@@ -156,9 +169,13 @@ export function DateTimeColumnFilter({
           ref={triggerRef}
           kind="secondary"
           size="small"
-          className="h-10 w-full min-w-0 justify-start gap-2 text-left font-normal"
+          className={cn(
+            "h-10 w-full min-w-0 justify-start gap-2 bg-surface-base text-left !font-normal text-body-regular-md",
+            "data-[state=open]:bg-surface-base data-[state=open]:border-brand",
+            !hasDate && "text-secondary",
+          )}
           aria-label={`Filter ${label} Time`}
-          aria-description={summary}
+          aria-describedby={summaryId}
           title={`${label} Time: ${summary}`}
           onKeyDown={(event) => {
             if (event.key === "Escape" && open) {
@@ -171,6 +188,7 @@ export function DateTimeColumnFilter({
           <AnimatedChevron className="shrink-0" />
         </Button>
       </PopoverTrigger>
+      <span id={summaryId} className="sr-only">{summary}</span>
       {open && (
         <PopoverContent
           ref={contentRef}
@@ -187,13 +205,14 @@ export function DateTimeColumnFilter({
             input?.focus({ preventScroll: true });
           }}
         >
-          <Flex direction="col" gap="3" padding="3">
-            <Flex gap="3">
+          <Flex direction="col" gap="1" padding="3">
+            <div className="grid grid-cols-2 gap-x-3 gap-y-1">
               <FormField slotLabel={`${label} date`} className="min-w-0 flex-1">
                 <DatePickerRoot
                   key={hasDraftDate ? "selected" : "empty"}
                   kind="single"
                   format="yyyy-MM-dd"
+                  placeholder="YYYY-MM-DD"
                   value={selectedDate}
                   onValueChange={(value) => updateDraftDate(value ? formatLocalDate(value) : "")}
                 >
@@ -201,6 +220,8 @@ export function DateTimeColumnFilter({
                     <DatePickerInput
                       ref={inputRef}
                       aria-label={`${label} date`}
+                      aria-invalid={invalidDate || undefined}
+                      aria-describedby={invalidDate ? invalidDateId : undefined}
                       onChangeCapture={(event) => {
                         const nextDate = event.currentTarget.value;
                         if (nextDate === "" || parseLocalDate(nextDate)) {
@@ -216,9 +237,13 @@ export function DateTimeColumnFilter({
                   </InputShell>
                 </DatePickerRoot>
               </FormField>
-              <FormField slotLabel={`${label} time`} className="min-w-0 flex-1">
+              <FormField
+                slotLabel={`${label} time`}
+                className="min-w-0 flex-1"
+              >
                 <TimeInput
                   aria-label={`${label} time`}
+                  aria-describedby={timeZoneHintId}
                   value={draft.time}
                   onValueChange={(nextTime) => {
                     setDraft((current) => ({ ...current, time: nextTime }));
@@ -227,13 +252,21 @@ export function DateTimeColumnFilter({
                   step={60}
                 />
               </FormField>
-            </Flex>
+              {invalidDate && (
+                <p id={invalidDateId} role="alert" className="col-span-2 text-body-regular-sm text-feedback-danger">
+                  Enter a valid date as YYYY-MM-DD.
+                </p>
+              )}
+              <p id={timeZoneHintId} className="col-span-2 text-body-regular-sm text-secondary">
+                Local time{timeZone ? ` (${timeZone})` : ""}
+              </p>
+            </div>
             <DateFilterCalendar
               key={calendarRevision}
               value={selectedDate}
               onValueChange={(value) => updateDraftDate(value ? formatLocalDate(value) : "")}
             />
-            <Flex align="center" justify="between" paddingX="4" paddingBottom="4" gap="2">
+            <Flex align="center" justify="between" gap="2" className="mt-2">
               <Button
                 kind="tertiary"
                 size="small"
@@ -290,9 +323,6 @@ export function DateTimeColumnFilter({
                 )}
               </Flex>
             </Flex>
-            <Text kind="body/regular/sm" className="px-4 text-secondary">
-              Local time{timeZone ? ` (${timeZone})` : ""}
-            </Text>
           </Flex>
         </PopoverContent>
       )}

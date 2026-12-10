@@ -4,6 +4,7 @@
  */
 
 import { ALL_WORKFLOW_DATA } from "./index";
+import { WORKFLOW_DETAIL_EXAMPLES } from "./workflowDetails";
 
 type WorkflowSummary = (typeof ALL_WORKFLOW_DATA.workflows)[number];
 
@@ -19,20 +20,42 @@ const states = [
   { status: "TERMINATED", pendingApproval: false },
   { status: "NOT_STARTED", pendingApproval: false },
 ];
+const templates = [
+  ...ALL_WORKFLOW_DATA.workflows,
+  ...WORKFLOW_DETAIL_EXAMPLES.map(({ stages, result, ...summary }) => {
+    void stages;
+    void result;
+    return summary;
+  }),
+];
 
 const additionalWorkflows = Array.from(
-  { length: Math.max(0, developmentWorkflowCount - ALL_WORKFLOW_DATA.workflows.length) },
+  {
+    length: Math.max(
+      0,
+      developmentWorkflowCount - ALL_WORKFLOW_DATA.workflows.length,
+    ),
+  },
   (_, index): WorkflowSummary => {
-    const template = ALL_WORKFLOW_DATA.workflows[index % ALL_WORKFLOW_DATA.workflows.length];
+    const template = templates[index % templates.length];
     const { status, pendingApproval } = states[index % states.length];
+    const hasApprovalStage = WORKFLOW_DETAIL_EXAMPLES.find(
+      (workflow) => workflow.workflow_type === template.workflow_type,
+    )?.stages.some((stage) => stage.requires_approval);
+    const waitingForApproval = pendingApproval && Boolean(hasApprovalStage);
     const serial = String(index + 1).padStart(4, "0");
     const id = `dev-table-workflow-${serial}`;
     const site = sites[index % sites.length];
     const user = users[index % users.length];
     const isInfiniBand = /^(Infiniband|IB)/.test(template.workflow_type);
-    const role = isInfiniBand ? "ib-leaf" : index % 2 === 0 ? "cin-leaf" : "cin-spine";
+    const role = isInfiniBand
+      ? "ib-leaf"
+      : index % 2 === 0
+        ? "cin-leaf"
+        : "cin-spine";
     const startedAt = firstDevelopmentStart + index * 30 * 60_000;
-    const terminal = status === "COMPLETED" || status === "FAILED" || status === "TERMINATED";
+    const terminal =
+      status === "COMPLETED" || status === "FAILED" || status === "TERMINATED";
     const failedStage = status === "FAILED";
 
     return {
@@ -40,24 +63,28 @@ const additionalWorkflows = Array.from(
       id,
       started_by: user,
       start_time: new Date(startedAt).toISOString(),
-      close_time: terminal ? new Date(startedAt + (3 + index % 18) * 60_000).toISOString() : null,
+      close_time: terminal
+        ? new Date(startedAt + (3 + (index % 18)) * 60_000).toISOString()
+        : null,
       status,
-      pending_approval: pendingApproval,
+      pending_approval: waitingForApproval,
       failed_stage: failedStage,
       search_attributes: {
         ...template.search_attributes,
         Site: [site],
-        DeviceID: [`00000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`],
+        DeviceID: [
+          `00000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`,
+        ],
         DeviceName: [`DEV-${site}-${isInfiniBand ? "IB" : "SW"}-${serial}`],
         DeviceRole: [role],
         DevicePlatform: [isInfiniBand ? "mlnx-os" : "cumulus-linux"],
         User: [user],
-        PendingApproval: [pendingApproval],
+        PendingApproval: [waitingForApproval],
         FailedStage: [failedStage],
       },
       href: `https://temporal-ui.example.com/namespaces/default/workflows/${id}`,
     };
-  }
+  },
 );
 
 // Keep expanded data out of the shared fixture exports used by Playwright tests.

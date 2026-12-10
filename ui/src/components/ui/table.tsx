@@ -34,6 +34,8 @@ export type TableContainerProps = Omit<React.ComponentPropsWithRef<"div">, "chil
 
 export interface TableProps extends React.HTMLAttributes<HTMLTableElement> {
   containerProps?: TableContainerProps;
+  density?: React.ComponentProps<typeof FoundationsTableRoot>["density"];
+  cellHeight?: React.ComponentProps<typeof FoundationsTableRoot>["cellHeight"];
 }
 
 const Table = React.forwardRef<

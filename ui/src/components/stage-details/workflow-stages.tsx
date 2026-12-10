@@ -60,6 +60,10 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import {
+  WorkflowDetailFrame,
+  workflowStagesDefaultSize,
+} from "@/components/stage-details/workflow-detail-frame";
 import { useToast } from "@/components/ui/use-toast";
 import {
   cn,
@@ -364,15 +368,20 @@ export const WorkflowClientComponent: React.FC<
   };
 
   return (
-    <div className="h-screen">
+    <WorkflowDetailFrame>
       <ResizablePanelGroup className="h-full" orientation="horizontal">
-        <ResizablePanel value="stages" aria-label="Workflow stages" defaultSize={25} minSize="200px" className="flex flex-col">
-          <div className="my-density-lg flex min-w-0 shrink-0 flex-col items-center px-density-xs">
-            <h1 className="max-w-full text-center text-title-xs leading-8 [overflow-wrap:anywhere] sm:text-title-sm sm:leading-8 lg:text-title-md lg:leading-8">
+        <ResizablePanel
+          value="stages"
+          aria-label="Workflow stages"
+          defaultSize={workflowStagesDefaultSize}
+          minSize="200px"
+        >
+          <div className="mb-density-lg flex min-w-0 shrink-0 flex-col items-start px-density-xs sm:px-density-xl">
+            <h1 className="max-w-full text-title-xs leading-8 [overflow-wrap:anywhere] sm:text-title-sm sm:leading-8 lg:text-title-md lg:leading-8">
               Workflow Details
             </h1>
             {workflow.workflow_type && (
-              <h2 className="max-w-full text-center text-body-regular-sm leading-7 text-secondary [overflow-wrap:anywhere] sm:text-body-regular-xl sm:leading-7">
+              <h2 className="max-w-full text-body-regular-sm leading-7 text-secondary [overflow-wrap:anywhere] sm:text-body-regular-xl sm:leading-7">
                 {workflow.workflow_type}
               </h2>
             )}
@@ -385,7 +394,7 @@ export const WorkflowClientComponent: React.FC<
               {workflow.status}
             </Badge>
             {canShowTerminate && (
-              <div className="mt-3 flex flex-col items-center gap-1">
+              <div className="mt-3 flex flex-col items-start gap-1">
                 <Button
                   variant="destructive"
                   size="sm"
@@ -408,20 +417,18 @@ export const WorkflowClientComponent: React.FC<
             )}
           </div>
           <WorkflowSummary workflow={workflow} />
-          <div className="flex flex-col items-center overflow-hidden flex-1 mt-4">
-            <span className="text-body-bold-lg mb-2 shrink-0">Stages</span>
-            <div className="w-full overflow-y-auto">
-              <StagesList
-                stages={visibleStages}
-                selectedStageName={stage?.name ?? null}
-                handleClick={setStage}
-              />
-            </div>
-          </div>
+          <section className="mt-4">
+            <h2 className="mb-2 px-density-xs text-body-bold-lg sm:px-density-xl">Stages</h2>
+            <StagesList
+              stages={visibleStages}
+              selectedStageName={stage?.name ?? null}
+              handleClick={setStage}
+            />
+          </section>
         </ResizablePanel>
         <ResizableHandle />
         <ResizablePanel value="details" aria-label="Stage details" minSize="240px">
-          <div className="flex h-full w-full min-w-0 items-center justify-center p-density-md sm:p-density-2xl">
+          <div className="flex h-full w-full min-w-0 items-center justify-center pl-6 [[data-stacked]_&]:pl-0 [[data-stacked]_&]:pt-4">
             {stage ? (
               <Card
                 className="h-full w-full min-h-0 min-w-0 justify-start overflow-auto"
@@ -546,6 +553,6 @@ export const WorkflowClientComponent: React.FC<
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+    </WorkflowDetailFrame>
   );
 };

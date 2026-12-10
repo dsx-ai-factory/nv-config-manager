@@ -304,9 +304,8 @@ test.describe("Stage List - UNREACHABLE State Filtering", () => {
       .filter({ has: inProgressStageCell });
 
     // Verify initial selection is on IN_PROGRESS stage
-    await page.waitForTimeout(500);
-    const initialRowClasses = await inProgressStageRow.getAttribute("class");
-    expect(initialRowClasses).toContain("bg-feedback-info");
+    await expect(inProgressStageRow).toHaveAttribute("data-state", "selected");
+    await expect(inProgressStageRow.getByRole("button")).toHaveAttribute("aria-pressed", "true");
 
     // Click on the Failed stage
     const failedStageCell = page.getByRole("cell", {
@@ -314,21 +313,16 @@ test.describe("Stage List - UNREACHABLE State Filtering", () => {
     });
     await failedStageCell.click();
 
-    // Wait for the selection to update
-    await page.waitForTimeout(200);
-
     // Verify that the clicked stage has the selected styling
     const failedStageRow = page
       .getByRole("row")
       .filter({ has: failedStageCell });
-    const failedRowClasses = await failedStageRow.getAttribute("class");
-    expect(failedRowClasses).toContain("bg-feedback-info");
+    await expect(failedStageRow).toHaveAttribute("data-state", "selected");
+    await expect(failedStageRow.getByRole("button")).toHaveAttribute("aria-pressed", "true");
 
     // Verify previous selection is no longer highlighted
-    const inProgressRowClassesAfter = await inProgressStageRow.getAttribute(
-      "class"
-    );
-    expect(inProgressRowClassesAfter).not.toContain("bg-feedback-info");
+    await expect(inProgressStageRow).not.toHaveAttribute("data-state", "selected");
+    await expect(inProgressStageRow.getByRole("button")).toHaveAttribute("aria-pressed", "false");
 
     // Click on the Complete stage
     const completeStageCell = page.getByRole("cell", {
@@ -336,19 +330,16 @@ test.describe("Stage List - UNREACHABLE State Filtering", () => {
     });
     await completeStageCell.click();
 
-    // Wait for the selection to update
-    await page.waitForTimeout(200);
-
     // Verify selection moved to the complete stage
     const completeStageRow = page
       .getByRole("row")
       .filter({ has: completeStageCell });
-    const completeRowClasses = await completeStageRow.getAttribute("class");
-    expect(completeRowClasses).toContain("bg-feedback-info");
+    await expect(completeStageRow).toHaveAttribute("data-state", "selected");
+    await expect(completeStageRow.getByRole("button")).toHaveAttribute("aria-pressed", "true");
 
     // Verify previous selection is no longer highlighted
-    const failedRowClassesAfter = await failedStageRow.getAttribute("class");
-    expect(failedRowClassesAfter).not.toContain("bg-feedback-info");
+    await expect(failedStageRow).not.toHaveAttribute("data-state", "selected");
+    await expect(failedStageRow.getByRole("button")).toHaveAttribute("aria-pressed", "false");
   });
 
   test("should correctly count only visible stages", async ({ page }) => {
@@ -388,9 +379,7 @@ test.describe("Stage List - UNREACHABLE State Filtering", () => {
       page.getByRole("heading", { name: "Workflow Details" })
     ).toBeVisible();
 
-    const panels = page.locator("[data-panel]");
-    await expect(panels).toHaveCount(2);
-    const rightPanel = panels.nth(1);
+    const rightPanel = page.getByRole("group", { name: "Stage details", exact: true });
     await expect(rightPanel).toBeVisible();
 
     await expect(

@@ -29,8 +29,9 @@ test.describe("DHCP Dashboard Page", () => {
   }) => {
     const dashboard = page.getByTestId("dhcp-dashboard");
     await expect(
-      dashboard.getByRole("heading", { name: "DHCP lease activity" })
+      page.getByRole("heading", { name: "DHCP leases", level: 1, exact: true })
     ).toBeVisible({ timeout: TEST_TIMEOUT });
+    await expect(dashboard.getByRole("heading")).toHaveCount(0);
     const activeLeasesMetric = dashboard.getByRole("group", {
       name: "Active leases",
     });

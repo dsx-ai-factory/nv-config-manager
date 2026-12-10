@@ -126,7 +126,7 @@ test.describe("Home Page (Splash Page)", () => {
     await page.waitForURL("**/dhcp");
     await expect(page).toHaveURL(/\/dhcp$/);
     await expect(
-      page.getByRole("heading", { name: "DHCP lease activity" })
+      page.getByRole("heading", { name: "DHCP leases", level: 1, exact: true })
     ).toBeVisible();
   });
 });

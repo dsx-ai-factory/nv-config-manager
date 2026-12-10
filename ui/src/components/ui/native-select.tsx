@@ -68,6 +68,7 @@ export const NativeSelect = forwardRef<HTMLButtonElement, NativeSelectProps>(
       triggerRef,
       contentRef,
       align: "start",
+      constrainToViewport: true,
     });
     const suppliedTriggerRef = attributes?.SelectTrigger?.ref;
     const suppliedContentRef = attributes?.SelectContent?.ref;
@@ -78,10 +79,25 @@ export const NativeSelect = forwardRef<HTMLButtonElement, NativeSelectProps>(
       onValueChange?.(next);
     };
 
+    const handleOpenChange = (nextOpen: boolean) => {
+      if (!interactive && nextOpen) return;
+      search.current = { text: "", lastKeyAt: 0 };
+      if (controlledOpen === undefined) setInternalOpen(nextOpen);
+      onOpenChange?.(nextOpen);
+    };
+
     const handleKeyDown: NonNullable<NativeSelectProps["onKeyDown"]> = (
       event,
     ) => {
       (attributes?.SelectTrigger?.onKeyDown ?? onKeyDown)?.(event);
+      // Focus stays on the trigger after keyboard open, so Escape never
+      // reaches the content's dismiss handler; close it here.
+      if (!event.defaultPrevented && open && event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        handleOpenChange(false);
+        return;
+      }
       if (
         event.defaultPrevented ||
         !interactive ||
@@ -155,12 +171,7 @@ export const NativeSelect = forwardRef<HTMLButtonElement, NativeSelectProps>(
         readOnly={readOnly}
         ref={triggerRef}
         open={open}
-        onOpenChange={(nextOpen) => {
-          if (!interactive && nextOpen) return;
-          search.current = { text: "", lastKeyAt: 0 };
-          if (controlledOpen === undefined) setInternalOpen(nextOpen);
-          onOpenChange?.(nextOpen);
-        }}
+        onOpenChange={handleOpenChange}
         attributes={{
           ...attributes,
           SelectTrigger: {

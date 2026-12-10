@@ -17,19 +17,18 @@
  * limitations under the License.
  */
 
-import { useEffect, useRef, useState, type ComponentProps } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
-  DatePickerCalendarDropdown,
+  type DatePickerCalendarDropdownProps,
   DatePickerTestIds,
 } from "@nvidia/foundations-react-core/DatePicker";
+import { Dropdown } from "@nvidia/foundations-react-core/Dropdown";
 import { Check } from "lucide-react";
 import { DayPicker, useDayPicker, type DayButtonProps, type DropdownProps } from "react-day-picker";
 
 import { usePopoverPosition } from "@/hooks/usePopoverPosition";
 
-type CalendarDropdownProps = ComponentProps<typeof DatePickerCalendarDropdown>;
-
-function PositionedCalendarDropdown(props: CalendarDropdownProps) {
+function PositionedCalendarDropdown({ kind, ...props }: DatePickerCalendarDropdownProps) {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const contentRef = useRef<HTMLMenuElement>(null);
@@ -37,15 +36,52 @@ function PositionedCalendarDropdown(props: CalendarDropdownProps) {
     open,
     triggerRef,
     contentRef,
-    align: props.kind === "month" ? "start" : "end",
+    align: kind === "month" ? "start" : "end",
+    constrainToViewport: true,
   });
+  const handleOpenAutoFocus = (event: Event) => {
+    event.preventDefault();
+    const menu = contentRef.current;
+    if (!menu) return;
+    const selected = menu.querySelector<HTMLElement>('[data-state="checked"]');
+    (selected ?? menu).focus({ preventScroll: true });
+    if (!selected) return;
+
+    // Scroll only the menu; scrollIntoView also moves the page behind it.
+    const menuBounds = menu.getBoundingClientRect();
+    const selectedBounds = selected.getBoundingClientRect();
+    if (selectedBounds.top < menuBounds.top) {
+      menu.scrollTop -= menuBounds.top - selectedBounds.top;
+    } else if (selectedBounds.bottom > menuBounds.bottom) {
+      menu.scrollTop += selectedBounds.bottom - menuBounds.bottom;
+    }
+  };
+  const contentAttributes = {
+    ref: contentRef,
+    style,
+    className: "nv-date-picker-calendar-dropdown",
+    "data-visible": open ? "true" : "false",
+    onOpenAutoFocus: handleOpenAutoFocus,
+  };
 
   return (
-    <DatePickerCalendarDropdown
+    <Dropdown
       {...props}
       ref={triggerRef}
+      open={open}
       onOpenChange={setOpen}
-      attributes={{ DropdownContent: { ref: contentRef, style } }}
+      modal
+      align={kind === "month" ? "start" : "end"}
+      data-testid={DatePickerTestIds.DatePickerCalendarDropdown}
+      onCloseAutoFocus={(event) => {
+        event.preventDefault();
+        const menu = contentRef.current;
+        const active = menu?.ownerDocument.activeElement;
+        if (menu && (active === menu.ownerDocument.body || (active && menu.contains(active)))) {
+          triggerRef.current?.focus({ preventScroll: true });
+        }
+      }}
+      attributes={{ DropdownContent: contentAttributes }}
     />
   );
 }
@@ -167,9 +203,9 @@ const calendarClassNames = {
   disabled: "nv-date-picker-calendar-day--disabled",
   selected: "nv-date-picker-calendar-day--selected",
   months: "nv-date-picker-calendar-months",
-  month: "nv-date-picker-calendar-month",
+  month: "nv-date-picker-calendar-month pt-0",
   month_grid: "nv-date-picker-calendar-month-grid",
-  month_caption: "nv-date-picker-calendar-caption",
+  month_caption: "nv-date-picker-calendar-caption h-10 pt-0",
   button_previous: "nv-date-picker-calendar-prev-button",
   button_next: "nv-date-picker-calendar-next-button",
   weekday: "nv-date-picker-calendar-weekday",

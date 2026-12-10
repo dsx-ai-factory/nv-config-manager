@@ -39,6 +39,10 @@ import {
   ResizablePanelGroup,
 } from "@/components/ui/resizable";
 import { Skeleton } from "@/components/ui/skeleton";
+import {
+  WorkflowDetailFrame,
+  workflowStagesDefaultSize,
+} from "@/components/stage-details/workflow-detail-frame";
 
 const SkeletonDataTable = () => {
   const rows = ["row-1", "row-2", "row-3", "row-4", "row-5"];
@@ -60,18 +64,16 @@ const SkeletonDataTable = () => {
 
 const WorkflowLoadingPage = () => {
   return (
-    <div className="h-screen">
+    <WorkflowDetailFrame>
       {/* The route fallback and page loading tree must share panel identities during hydration. */}
       <ResizablePanelGroup id="workflow-loading-panels" className="h-full" orientation="horizontal">
-        <ResizablePanel id="workflow-loading-stages" value="stages" aria-label="Workflow stages" defaultSize={25} minSize="200px">
-          <div className="flex flex-col h-full items-center overflow-auto">
-            <span className="text-body-bold-lg mb-2">Stages</span>
-            <SkeletonDataTable />
-          </div>
+        <ResizablePanel id="workflow-loading-stages" value="stages" aria-label="Workflow stages" defaultSize={workflowStagesDefaultSize} minSize="200px">
+          <h2 className="mb-2 px-density-xs text-body-bold-lg sm:px-density-xl">Stages</h2>
+          <SkeletonDataTable />
         </ResizablePanel>
         <ResizableHandle id="workflow-loading-resize" />
         <ResizablePanel id="workflow-loading-details" value="details" aria-label="Stage details" minSize="240px">
-          <div className="flex w-full h-full items-center justify-center p-6">
+          <div className="flex w-full h-full min-w-0 items-center justify-center pl-6 [[data-stacked]_&]:pl-0 [[data-stacked]_&]:pt-4">
             <Card className="w-full h-full min-h-0 justify-start overflow-auto">
               <CardHeader>
                 <CardTitle>
@@ -127,7 +129,7 @@ const WorkflowLoadingPage = () => {
           </div>
         </ResizablePanel>
       </ResizablePanelGroup>
-    </div>
+    </WorkflowDetailFrame>
   );
 };
 

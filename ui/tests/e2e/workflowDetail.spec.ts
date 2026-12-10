@@ -143,7 +143,9 @@ test.describe("Workflow Detail Page", () => {
     const details = page.getByRole("group", { name: "Stage details", exact: true });
     await expect(summary.getByRole("heading", { name: "ConfigDiffWorkflow", exact: true })).toBeVisible();
     await expect(summary.getByText("COMPLETED", { exact: true })).toBeVisible();
-    await expect(summary.getByText(/Device:\s*LEAF2-GP1-CIN2-PDX01/)).toBeVisible();
+    await expect(summary.getByRole("term").filter({ hasText: /^Device$/ })).toBeVisible();
+    await expect(summary.getByRole("definition").filter({ hasText: "LEAF2-GP1-CIN2-PDX01" })).toBeVisible();
+    await expect(summary.getByRole("button", { name: "Terminate", exact: true })).toBeDisabled();
     await expect(summary.getByRole("button", { name: /^Select / })).toHaveCount(3);
 
     const getDevice = summary.getByRole("button", { name: "Select Get the device data if not provided already.", exact: true });
@@ -217,7 +219,8 @@ test.describe("Workflow Detail Page", () => {
       page.getByRole("heading", { name: "Workflow Details" })
     ).toBeVisible();
     await expect(page.getByText("RUNNING", { exact: true })).toBeVisible();
-    await expect(page.getByText(/Device:\s*mock_device/)).toBeVisible();
+    await expect(page.getByRole("term").filter({ hasText: /^Device$/ })).toBeVisible();
+    await expect(page.getByRole("definition").filter({ hasText: "mock_device" })).toBeVisible();
 
     await page
       .getByRole("button", {
@@ -363,8 +366,10 @@ test.describe("Workflow Detail Page", () => {
         exact: true,
       }).last()
     ).toBeVisible();
-    await expect(page.getByText("Read Roles: all")).toBeVisible();
-    await expect(page.getByText("Execute Roles: all")).toBeVisible();
+    for (const label of ["Read Roles", "Execute Roles"]) {
+      const pair = page.getByRole("term").filter({ hasText: label }).locator("..");
+      await expect(pair.getByRole("definition")).toHaveText("all");
+    }
 
     await page.getByRole("button", { name: "Approve" }).first().click();
     await expect.poll(() => approveCalled).toBe(true);
@@ -431,6 +436,7 @@ test.describe("Workflow Detail Page", () => {
     });
     await page.route(`**/v1/workflow/${workflowId}/terminate`, async (route) => {
       terminateCalled = true;
+      workflow.status = "TERMINATED";
       await route.fulfill({
         status: 200,
         json: {
@@ -449,6 +455,10 @@ test.describe("Workflow Detail Page", () => {
 
     await page.getByRole("button", { name: "Terminate Workflow" }).click();
     await expect.poll(() => terminateCalled).toBe(true);
+    const summary = page.getByRole("group", { name: "Workflow stages", exact: true });
+    await expect(summary.getByText("TERMINATED", { exact: true })).toBeVisible();
+    await expect(summary.getByText("Workflow was successfully terminated.", { exact: true })).toBeVisible();
+    await expect(summary.getByRole("button", { name: "Terminate", exact: true })).toBeDisabled();
   });
 
   test("refreshes the selected stage detail panel when stage data updates", async ({

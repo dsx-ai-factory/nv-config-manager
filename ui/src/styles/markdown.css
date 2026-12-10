@@ -38,6 +38,7 @@
     & th {
         padding: var(--spacing-density-sm) var(--spacing-density-lg);
         border: var(--border-width-1) solid var(--border-color-base);
+        overflow-wrap: normal;
     }
 
     & th {

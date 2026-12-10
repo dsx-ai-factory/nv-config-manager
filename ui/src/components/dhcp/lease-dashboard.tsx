@@ -23,7 +23,6 @@ import {
   CircleHelp,
   Clock3,
   Database,
-  Network,
   RefreshCw,
   Search,
   ShieldCheck,
@@ -46,7 +45,6 @@ import type {
 } from "@/types/dhcp.types";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { PageHeader } from "@/components/layout/page-header";
 import {
   Card,
   CardContent,
@@ -415,7 +413,7 @@ function DashboardError({
       <CardHeader className="flex-row items-start justify-between gap-density-xl">
         <div className="flex flex-col gap-density-sm">
           <CardTitle className="flex items-center gap-2 text-title-md">
-            <Network className="h-5 w-5" /> DHCP leases
+            Unable to load DHCP data
           </CardTitle>
           <CardDescription>{description}</CardDescription>
         </div>
@@ -427,7 +425,7 @@ function DashboardError({
   );
 }
 
-/** Render the dashboard title, reload action, and summary metrics. */
+/** Render the dashboard actions and summary metrics. */
 function DashboardHeader({
   configSyncTimestamp,
   data,
@@ -444,40 +442,28 @@ function DashboardHeader({
 
   return (
     <CardHeader className="border-b bg-surface-raised border-base">
-      <PageHeader
-        headingAs="h3"
-        headingClassName="flex items-center gap-2"
-        title={
-          <>
-            <Network className="h-6 w-6 text-primary" /> DHCP lease activity
-          </>
-        }
-        description="Live address allocations, configured reservations, and address pools."
-        actions={
-          <div className="flex flex-wrap gap-2">
-            {grafanaUrl && (
-              <Button variant="outline" size="sm" asChild>
-                <a href={grafanaUrl} target="_blank" rel="noreferrer">
-                  <BarChart3 className="mr-2 h-4 w-4" />
-                  View Grafana
-                </a>
-              </Button>
-            )}
-            <Button
-              aria-label="Reload DHCP data"
-              title="Re-fetch the latest data shown here. This does not run the background DHCP config sync."
-              variant="outline"
-              size="sm"
-              onClick={onReload}
-              disabled={isReloading}
-            >
-              <RefreshCw className={reloadIconClassName} />
-              Reload data
-            </Button>
-          </div>
-        }
-      />
-      <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="flex w-full flex-wrap justify-end gap-2">
+        {grafanaUrl && (
+          <Button variant="outline" size="sm" asChild>
+            <a href={grafanaUrl} target="_blank" rel="noreferrer">
+              <BarChart3 className="mr-2 h-4 w-4" />
+              View Grafana
+            </a>
+          </Button>
+        )}
+        <Button
+          aria-label="Reload DHCP data"
+          title="Re-fetch the latest data shown here. This does not run the background DHCP config sync."
+          variant="outline"
+          size="sm"
+          onClick={onReload}
+          disabled={isReloading}
+        >
+          <RefreshCw className={reloadIconClassName} />
+          Reload data
+        </Button>
+      </div>
+      <div className="mt-4 grid w-full gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Metric
           icon={<Activity className="h-4 w-4" />}
           label="Active leases"

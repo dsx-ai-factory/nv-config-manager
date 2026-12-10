@@ -93,7 +93,7 @@ it("hydrates labelled native loading panels at a different Suspense tree positio
   expect(panels[1].getAttribute("aria-label")).toBe("Stage details");
   expect(
     panels[0].style.getPropertyValue("--nv-resizable-panel-default-size"),
-  ).toBe("25%");
+  ).toBe("360px");
   expect(panels[0].style.getPropertyValue("--nv-resizable-panel-min")).toBe(
     "200px",
   );

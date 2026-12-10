@@ -40,6 +40,66 @@ async function expectInputEndInView(card: Locator) {
     "The last input value must be readable without leaving the details card").toBe(true);
 }
 
+test("short desktop: the whole workflow sidebar scrolls independently with wheel and keyboard", async ({ page }) => {
+  await page.setViewportSize({ width: 1500, height: 720 });
+  const workflow = createGenericWorkflow(WORKFLOW_ID);
+  workflow.workflow_type = "SidebarScrollRegressionWorkflow";
+  workflow.status = "COMPLETED";
+  workflow.search_attributes = { Site: ["PDX01"], User: ["operator"] };
+  workflow.stages = Array.from({ length: 24 }, (_, index) => ({
+    name: `sidebar-stage-${index + 1}`,
+    description: `Sidebar stage ${index + 1}`,
+    state: "COMPLETE", requires_approval: false,
+    output: { display: `Output for sidebar stage ${index + 1}` },
+    state_history: [{ state: "COMPLETE", time: "2026-12-09T12:00:00.000Z" }],
+    depends_on: [], approvers: [], rejecters: [], approval_threshold: 0,
+    retryable: false, retry_count: 0, traceback: null, execution_time: null,
+  }));
+  await page.route(`**/v1/workflow/${WORKFLOW_ID}`, (route) => route.fulfill({ json: workflow }));
+  await page.goto(`/workflows/${WORKFLOW_ID}`);
+  const sidebar = page.locator('[aria-label="Workflow stages"]');
+  const details = page.locator('[aria-label="Stage details"]');
+  const heading = sidebar.getByRole("heading", { name: "Workflow Details", exact: true });
+  const card = details.locator(".nv-card-root");
+  const first = sidebar.getByRole("button", { name: "Select Sidebar stage 1", exact: true });
+  const last = sidebar.getByRole("button", { name: "Select Sidebar stage 24", exact: true });
+  await expect(heading).toBeInViewport();
+  await expect(first).toBeVisible();
+  const before = await details.boundingBox();
+  const pageScroll = await page.evaluate(() => ({ x: scrollX, y: scrollY }));
+  const geometry = await sidebar.evaluate((element) => ({ height: element.clientHeight, content: element.scrollHeight }));
+  expect(geometry.height).toBeGreaterThan(500);
+  expect(geometry.content).toBeGreaterThan(geometry.height + 1000);
+
+  await heading.hover();
+  await page.mouse.wheel(0, 400);
+  await expect.poll(() => sidebar.evaluate((element) => element.scrollTop)).toBeGreaterThan(100);
+  await expect(heading).not.toBeInViewport();
+  await expect.poll(() => card.evaluate((element) => element.scrollTop)).toBe(0);
+  expect(await details.boundingBox()).toEqual(before);
+  expect(await page.evaluate(() => ({ x: scrollX, y: scrollY }))).toEqual(pageScroll);
+
+  await expect(async () => {
+    await page.mouse.wheel(0, 700);
+    await expect(last).toBeInViewport({ ratio: 1, timeout: 250 });
+  }).toPass({ timeout: 15000, intervals: [100, 200] });
+  expect(await details.boundingBox()).toEqual(before);
+  expect(await card.evaluate((element) => element.scrollTop)).toBe(0);
+  expect(await page.evaluate(() => ({ x: scrollX, y: scrollY }))).toEqual(pageScroll);
+  await last.click();
+  await expect(last).toHaveAttribute("aria-pressed", "true");
+  await expect(card.getByRole("heading", { name: "Sidebar stage 24", exact: true })).toBeVisible();
+
+  await first.focus();
+  const beforePageDown = await sidebar.evaluate((element) => element.scrollTop);
+  await page.keyboard.press("PageDown");
+  await expect.poll(() => sidebar.evaluate((element) => element.scrollTop)).toBeGreaterThan(beforePageDown);
+  await expect(first).toBeFocused();
+  expect(await details.boundingBox()).toEqual(before);
+  expect(await card.evaluate((element) => element.scrollTop)).toBe(0);
+  expect(await page.evaluate(() => ({ x: scrollX, y: scrollY }))).toEqual(pageScroll);
+});
+
 for (const viewport of [
   { name: "short desktop", width: 1280, height: 600 },
   { name: "narrow", width: 390, height: 700 },
@@ -93,6 +153,53 @@ for (const viewport of [
           .filter((animation) => animation.effect?.getComputedTiming().iterations !== Infinity)
           .map((animation) => animation.finished.catch(() => undefined)));
       });
+      if (viewport.name === "narrow") {
+        const stacked = card.locator("xpath=ancestor::*[@data-stacked][1]");
+        await expect(stacked).toBeVisible();
+        const geometry = await stacked.evaluate((element) => ({
+          height: element.clientHeight, contentHeight: element.scrollHeight,
+        }));
+        expect(geometry.height).toBeLessThanOrEqual(viewport.height);
+        expect(geometry.contentHeight).toBeGreaterThan(geometry.height + 100);
+
+        await title.scrollIntoViewIfNeeded();
+        await expect(title).toBeInViewport({ ratio: 1 });
+        const point = await stacked.evaluate((element) => {
+          const bounds = element.getBoundingClientRect();
+          return { x: bounds.x + bounds.width / 2, y: Math.max(120, Math.min(innerHeight - 40, bounds.y + bounds.height / 2)) };
+        });
+        const titleInView = () => title.evaluate((element) => {
+          const bounds = element.getBoundingClientRect();
+          return bounds.top >= 0 && bounds.bottom <= innerHeight;
+        });
+        await page.mouse.move(point.x, point.y);
+        await expect(async () => {
+          await page.mouse.wheel(0, 600);
+          expect(await inputEndInView(stacked)).toBe(true);
+        }).toPass({ timeout: 15000, intervals: [100, 200] });
+        await expect.poll(() => stacked.evaluate((element) => element.scrollTop)).toBeGreaterThan(100);
+        await expect(async () => {
+          await page.mouse.wheel(0, -600);
+          expect(await titleInView()).toBe(true);
+        }).toPass({ timeout: 15000, intervals: [100, 200] });
+        await expect(title).toBeInViewport({ ratio: 1 });
+
+        await history.focus();
+        const beforePageDown = await stacked.evaluate((element) => element.scrollTop);
+        await page.keyboard.press("PageDown");
+        await expect.poll(() => stacked.evaluate((element) => element.scrollTop)).toBeGreaterThan(beforePageDown);
+        await expect(async () => {
+          await page.keyboard.press("PageDown");
+          expect(await inputEndInView(stacked)).toBe(true);
+        }).toPass({ timeout: 15000, intervals: [100, 200] });
+        await expect(async () => {
+          await page.keyboard.press("PageUp");
+          expect(await titleInView()).toBe(true);
+        }).toPass({ timeout: 15000, intervals: [100, 200] });
+        await expect(title).toBeInViewport({ ratio: 1 });
+        await expect(history).toBeFocused();
+        return;
+      }
       const geometry = await card.evaluate((element) => ({
         height: element.clientHeight, contentHeight: element.scrollHeight,
         availableHeight: element.parentElement!.clientHeight,

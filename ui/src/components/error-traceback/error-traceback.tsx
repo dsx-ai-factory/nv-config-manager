@@ -17,7 +17,7 @@
  */
 
 import { useState } from "react"
-import { Copy } from "lucide-react"
+import { AlertCircle, Copy } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
@@ -273,9 +273,10 @@ export function ErrorTracebackViewer({
 
   return (
     <Card data-testid="error-traceback-card" className={cn("w-full overflow-hidden", className)}>
-      <CardHeader className="bg-feedback-danger border-b border-base">
+      <CardHeader className="bg-surface-raised border-b border-base border-l-4 border-l-feedback-danger px-4 py-3">
         <div className="flex w-full flex-wrap items-center justify-between gap-density-md">
-          <CardTitle className="text-primary">
+          <CardTitle className="flex items-center gap-2 text-body-semibold-lg text-feedback-danger">
+            <AlertCircle className="h-5 w-5 shrink-0 text-feedback-danger" aria-hidden="true" />
             <span>Traceback</span>
           </CardTitle>
           <Button variant="outline" size="sm" onClick={copyToClipboard} className="h-8 gap-1">

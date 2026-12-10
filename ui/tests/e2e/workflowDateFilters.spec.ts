@@ -357,10 +357,32 @@ test("workflow calendar drafts, Apply, keyboard clearing and native fallback rem
 for (const width of [1440, 390]) {
   test(`workflow month and year menus remain usable at ${width}px`, async ({ browser, baseURL }) => {
     await withWorkflowPage(browser, baseURL, "UTC", async (page, requests) => {
-      await page.setViewportSize({ width, height: 1000 });
+      await page.setViewportSize({ width, height: 600 });
       await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.clock.setFixedTime(new Date("2025-03-04T12:00:00Z"));
+      await page.clock.setFixedTime(new Date("2026-12-09T12:00:00Z"));
+      const workflows = Array.from({ length: 50 }, (_, index) => ({
+        id: `calendar-scroll-${index}`,
+        workflow_type: "BackupWorkflow", workflow_input: {}, started_by: "operator",
+        start_time: "2026-12-09T08:30:00Z", close_time: null,
+        status: "RUNNING", pending_approval: false,
+        search_attributes: { Site: ["PDX01"], User: ["operator"] },
+        href: `https://temporal.example.com/calendar-scroll-${index}`,
+      }));
+      await page.route(/.*\/v1\/workflow\/?(\?.*)?$/, async (route) => {
+        await route.fulfill({
+          status: 200,
+          json: { workflows, next_page_token: null, total_count: 50, page_count: 1 },
+        });
+      });
       await openWorkflows(page, requests);
+      const table = page.getByRole("table", { name: "Workflow executions", exact: true });
+      await expect(table.locator("tbody tr")).toHaveCount(10);
+      await page.getByRole("combobox", { name: "Rows per page", exact: true }).click();
+      await page.getByRole("option", { name: "50 Rows", exact: true }).click();
+      await expect(table.locator("tbody tr")).toHaveCount(50);
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollHeight > window.innerHeight)).toBe(true);
+      await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+      const scroller = page.getByTestId("workflow-table-scroll");
 
       const popup = page.getByTestId("nv-date-picker-content").filter({ visible: true });
       const bounds = [
@@ -382,6 +404,7 @@ for (const width of [1440, 390]) {
         const before = await popup.boundingBox();
         expect(before).not.toBeNull();
         const scrollBefore = await page.evaluate(() => ({ x: window.scrollX, y: window.scrollY }));
+        const tableScrollBefore = await scroller.evaluate((element) => ({ x: element.scrollLeft, y: element.scrollTop }));
         const menuId = await trigger.getAttribute("aria-controls");
         expect(menuId).toBeTruthy();
         const menu = page.locator(`[id=${JSON.stringify(menuId)}]`);
@@ -389,6 +412,31 @@ for (const width of [1440, 390]) {
         await trigger.click();
         await expect(trigger).toHaveAttribute("aria-expanded", "true");
         await expect(menu).toBeVisible();
+        // The selected item must be revealed inside its menu without scrolling
+        // the document or the workflow table behind the calendar.
+        const selected = menu.getByRole("menuitem", { name: current, exact: true });
+        await expect(selected).toBeInViewport();
+        await expect(selected).toBeFocused();
+        await page.keyboard.press("ArrowUp");
+        await expect(selected).not.toBeFocused();
+        await expect(menu.locator(":focus")).toHaveCount(1);
+        await page.keyboard.press("Escape");
+        await expect(menu).toBeHidden();
+        await expect(trigger).toBeFocused();
+        await expect(popup).toBeVisible();
+        expect(await page.evaluate(() => ({ x: window.scrollX, y: window.scrollY })))
+          .toEqual(scrollBefore);
+        await trigger.click();
+        await expect(selected).toBeFocused();
+        await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+        expect(await page.evaluate(() => ({ x: window.scrollX, y: window.scrollY })))
+          .toEqual(scrollBefore);
+        expect(await scroller.evaluate((element) => ({ x: element.scrollLeft, y: element.scrollTop })))
+          .toEqual(tableScrollBefore);
+        const opened = await popup.boundingBox();
+        expect(opened).not.toBeNull();
+        expect(Math.abs(opened!.x - before!.x)).toBeLessThanOrEqual(1);
+        expect(Math.abs(opened!.y - before!.y)).toBeLessThanOrEqual(1);
         const option = menu.getByRole("menuitem", { name: next, exact: true });
         await option.scrollIntoViewIfNeeded();
         await expect(option).toBeVisible();
@@ -418,8 +466,8 @@ for (const width of [1440, 390]) {
         await expect(popup).toBeVisible();
         await expect(popup.getByTestId("nv-date-picker-calendar-apply-button")).toBeDisabled();
 
-        await chooseCalendarOption("March", bound.month);
-        await chooseCalendarOption("2025", bound.year);
+        await chooseCalendarOption("December", bound.month);
+        await chooseCalendarOption("2026", bound.year);
         await expect(date).toHaveValue("");
         await expectParam(page, requests, bound.parameter, null);
         await expect(popup.getByTestId("nv-date-picker-calendar-apply-button")).toBeDisabled();

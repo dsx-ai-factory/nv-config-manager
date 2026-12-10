@@ -706,7 +706,7 @@ test.describe("Workflows Page", () => {
     expect(restoredBox?.width ?? 0).toBeCloseTo(initialWidth, 0);
   });
 
-  test("keeps optional workflow columns scrollable within the centered page", async ({
+  test("uses available width and keeps optional columns scrollable on narrower screens", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1920, height: 1080 });
@@ -728,14 +728,15 @@ test.describe("Workflows Page", () => {
     const wideViewportWidth = await tableViewport.evaluate(
       (element) => element.clientWidth,
     );
-    expect(wideViewportWidth).toBeLessThanOrEqual(1400 - 64);
+    expect(wideViewportWidth).toBeGreaterThan(1800);
+    expect(wideViewportWidth).toBeLessThanOrEqual(1920 - 64);
     await expect
       .poll(async () =>
         tableViewport.evaluate(
           (element) => element.scrollWidth > element.clientWidth,
         ),
       )
-      .toBe(true);
+      .toBe(false);
 
     await page.setViewportSize({ width: 1280, height: 720 });
     expect(await tableViewport.evaluate((element) => element.clientWidth)).toBeLessThan(wideViewportWidth);

@@ -20,6 +20,7 @@ import { Anchor } from "@nvidia/foundations-react-core/Anchor";
 
 interface LinkProps extends NextLinkProps {
   children: React.ReactNode;
+  className?: string;
   title?: string;
 }
 

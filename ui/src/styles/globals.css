@@ -3,6 +3,9 @@
 @config "../../tailwind.config.ts";
 @source "../";
 
+/* next-themes sets html class nv-dark/nv-light; make dark: follow it, not the OS. */
+@custom-variant dark (&:where(.nv-dark, .nv-dark *));
+
 /* Foundations supplies the reset; scope utilities above component specificity. */
 #style-root {
   @tailwind utilities;

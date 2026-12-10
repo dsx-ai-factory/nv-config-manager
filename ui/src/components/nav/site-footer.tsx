@@ -18,6 +18,8 @@
 
 import { useRuntimeConfig } from "@/config/runtime";
 import { siteConfig } from "@/config/site";
+import { fluidPageGutters } from "@/components/layout/page-container";
+import { cn } from "@/lib/utils";
 
 export function SiteFooter() {
   const { config } = useRuntimeConfig();
@@ -25,7 +27,10 @@ export function SiteFooter() {
 
   return (
     <footer className="border-t py-4 border-base">
-      <div className="mx-auto flex h-10 w-full max-w-[1400px] items-center justify-between px-8 text-body-regular-md leading-5 text-secondary">
+      <div className={cn(
+        "flex h-10 w-full items-center justify-between text-body-regular-md leading-5 text-secondary",
+        fluidPageGutters,
+      )}>
         <span>{siteConfig.name}</span>
         {version && <span>v{version}</span>}
       </div>

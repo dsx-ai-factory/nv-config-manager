@@ -20,7 +20,7 @@ import { Page } from "@playwright/test";
 import workflowFormIds from "@/config/workflow-form-ids.json";
 import { validateSiteBackupPayload } from "@/mocks/handlers/siteBackupHandlers";
 import { createGenericWorkflow } from "@/mocks/data/workflows/genericWorkflow";
-import { CONFIG_DIFF_WORKFLOW } from "@/mocks/data/workflows/configDiffWorkflow";
+import { findWorkflowDetail } from "@/mocks/data/workflows/workflowDetails";
 import {
   SITES_LIST_API_RESPONSE,
   DEVICES_LIST,
@@ -1849,10 +1849,11 @@ export async function mockWorkflowDetailsEndpoint(page: Page) {
       return;
     }
 
-    if (id === CONFIG_DIFF_WORKFLOW.id) {
+    const detail = findWorkflowDetail(String(id));
+    if (detail) {
       await route.fulfill({
         status: 200,
-        json: CONFIG_DIFF_WORKFLOW,
+        json: detail,
       });
       return;
     }

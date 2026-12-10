@@ -117,7 +117,7 @@ function ServiceSection({ title, services }: Readonly<ServiceSectionProps>) {
   return (
     <section className="flex flex-col gap-4">
       <h2 className="text-title-md font-[600] leading-8 tracking-[-0.025em]">{title}</h2>
-      <div className="grid gap-4 md:grid-cols-2 min-[64rem]:grid-cols-3">
+      <div className="grid gap-4 md:grid-cols-2 min-[64rem]:grid-cols-3 min-[120rem]:grid-cols-4 min-[160rem]:grid-cols-5">
         {services.map((service) => (
           <ServiceCard key={service.name} service={service} />
         ))}
