@@ -1745,37 +1745,39 @@ async def test_a_schedule_that_never_takes_the_update_is_left_after_the_update_l
 
 
 @pytest.mark.asyncio
-async def test_transient_errors_are_retried_and_other_errors_are_logged_once(
+async def test_transient_realignment_errors_are_retried_on_the_next_reconciliation(
     caplog: pytest.LogCaptureFixture,
     scheduler_runtime: SchedulerMocks,
     builtin_runtime: BackupMocks,
     client: Mock,
 ) -> None:
-    builtin_runtime.desired_backup_devices.return_value = {"device-1", "device-2", "device-3"}
-    client.list_schedules = listing("device-1", "device-2", "device-3")
+    builtin_runtime.desired_backup_devices.return_value = {"device-1", "device-2"}
+    client.list_schedules = listing("device-1", "device-2")
     fake = FakeSchedules(
         client, {"backup-device-1": legacy_schedule(), "backup-device-2": legacy_schedule()}
     )
-    fake.errors = {
-        "backup-device-1": RPCStatusCode.UNAVAILABLE,
-        "backup-device-3": RPCStatusCode.PERMISSION_DENIED,
-    }
+    fake.errors = {"backup-device-1": RPCStatusCode.UNAVAILABLE}
     scheduler = BackupScheduler()
 
-    with caplog.at_level(logging.WARNING, logger=backup_module.__name__):
+    with caplog.at_level(logging.INFO, logger=backup_module.__name__):
         await scheduler.reconcile_schedules()
     assert fake.updated_ids == ["backup-device-2"]
-    assert sorted((record.levelno, record.getMessage()) for record in caplog.records) == [
-        (
-            logging.WARNING,
-            "Temporal error realigning the backup schedule for device-1, "
-            "retrying on the next reconciliation: rpc failed",
-        ),
-        (logging.ERROR, "Failed to realign the backup schedule for device-3"),
-    ]
+    messages = [(record.levelno, record.getMessage()) for record in caplog.records]
+    assert (
+        logging.WARNING,
+        "Temporal error realigning the backup schedule for device-1, "
+        "retrying on the next reconciliation: rpc failed",
+    ) in messages
+    # An update request was sent, but Temporal may have dropped it, so the
+    # summary does not claim the schedule was updated.
+    assert (
+        logging.INFO,
+        "Checked 2 backup schedules for realignment: 1 update requests sent "
+        "(unconfirmed until rechecked), 1 to retry.",
+    ) in messages
 
-    # device-1 recovers and is realigned. device-3's error does not clear, so
-    # it is not retried or logged again.
+    # device-1 recovers and is realigned. device-2's update is confirmed by
+    # its recheck, so nothing else is logged at warning level.
     del fake.errors["backup-device-1"]
     caplog.clear()
     with caplog.at_level(logging.WARNING, logger=backup_module.__name__):
@@ -1783,8 +1785,53 @@ async def test_transient_errors_are_retried_and_other_errors_are_logged_once(
         await scheduler.reconcile_schedules()
 
     assert fake.updated_ids == ["backup-device-2", "backup-device-1"]
-    assert fake.described.count("backup-device-3") == 1
     assert caplog.records == []
+
+
+@pytest.mark.asyncio
+async def test_non_transient_realignment_error_stops_the_scheduler(
+    caplog: pytest.LogCaptureFixture,
+    scheduler_runtime: SchedulerMocks,
+    builtin_runtime: BackupMocks,
+    client: Mock,
+) -> None:
+    builtin_runtime.desired_backup_devices.return_value = {"device-1"}
+    client.list_schedules = listing("device-1")
+    fake = FakeSchedules(client, {"backup-device-1": legacy_schedule()})
+    fake.errors = {"backup-device-1": RPCStatusCode.PERMISSION_DENIED}
+    scheduler = BackupScheduler()
+
+    with caplog.at_level(logging.ERROR, logger=backup_module.__name__):
+        with pytest.raises(ExceptionGroup) as excinfo:
+            await scheduler.reconcile_schedules()
+
+    [error] = excinfo.value.exceptions
+    assert isinstance(error, RPCError)
+    assert error.status is RPCStatusCode.PERMISSION_DENIED
+    assert [record.getMessage() for record in caplog.records] == [
+        "Failed to realign the backup schedule for device-1 with a non-transient "
+        "Temporal error; stopping the scheduler: rpc failed"
+    ]
+    assert fake.updated_ids == []
+
+
+@pytest.mark.asyncio
+async def test_non_transient_update_error_stops_the_scheduler(
+    scheduler_runtime: SchedulerMocks,
+    builtin_runtime: BackupMocks,
+    client: Mock,
+) -> None:
+    builtin_runtime.desired_backup_devices.return_value = {"device-1"}
+    client.list_schedules = listing("device-1")
+    fake = FakeSchedules(client, {"backup-device-1": legacy_schedule()})
+    fake.update_errors = {"backup-device-1": RPCStatusCode.PERMISSION_DENIED}
+
+    with pytest.raises(ExceptionGroup) as excinfo:
+        await BackupScheduler().reconcile_schedules()
+
+    [error] = excinfo.value.exceptions
+    assert isinstance(error, RPCError)
+    assert error.status is RPCStatusCode.PERMISSION_DENIED
 
 
 @pytest.mark.asyncio

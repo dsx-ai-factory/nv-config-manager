@@ -75,7 +75,10 @@ The promotion workflow extracts GitHub release notes from that commit.
     time on every reconciliation. At startup, each kept schedule is also
     described for realignment, up to 10 at a time, so an adopted legacy
     schedule costs up to two describes at startup and a marked schedule one.
-    Updates are checked again on the next reconciliation.
+    Schedules that received an update request are checked again on the next
+    reconciliation, because Temporal can acknowledge and then drop an update.
+    A non-transient Temporal error during realignment, such as permission
+    denied, stops the scheduler so Kubernetes restarts it.
   - **Scheduler rollout:** the scheduler Deployment now sets an explicit
     `RollingUpdate` strategy with `maxSurge: 0` and `maxUnavailable: 1`, so the
     old scheduler ReplicaSet is scaled down before its replacement is scaled

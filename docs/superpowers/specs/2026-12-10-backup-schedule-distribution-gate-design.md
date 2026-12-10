@@ -5,8 +5,12 @@
 Make distributed backup scheduling opt-in so upgrades retain the original
 12-hour interval plus one-hour jitter unless an operator enables distribution.
 Changing the Helm value must roll the scheduler pod and reconcile existing
-NVCM-owned schedules in place to the selected mode without altering
-user-created schedules.
+NVCM-owned schedules in place to the selected mode without intentionally
+altering user-created schedules. Ownership is verified immediately before each
+mutation, but Temporal's public API has no incarnation-bound mutation
+precondition. If a user deletes and re-creates a schedule under the same ID
+after that final check, the replacement may still receive the pending mutation;
+`docs/temporal/temporal-deployment.mdx` documents this residual race.
 
 ## Design
 
@@ -34,11 +38,17 @@ The setting is desired state:
 - `true` creates and reconciles that interval with the stable per-device phase
   already implemented by PR #617.
 
-On every scheduler process start, retained managed schedules are checked once
-and updated only when their selected phase, jitter, or execution timeout
-differs. Turning the flag off therefore removes the per-device phase in place;
-turning it on adds it. Existing conflict handling, bounded concurrency, retry
-limits, and preservation of operator-controlled fields remain unchanged.
+On every scheduler process start, realignment of retained managed schedules is
+initiated, and a schedule is updated only when its selected phase, jitter, or
+execution timeout differs. Because Temporal can acknowledge and then drop a
+conflicting update, and a transient Temporal error defers a schedule, the
+confirmation after an acknowledged update and any retry after a transient RPC
+failure can continue into later reconciliation cycles. Turning the flag off
+therefore removes the per-device phase in place; turning it on adds it. A
+non-transient Temporal error during realignment (for example, permission
+denied) is not retried: it stops the scheduler host so the failure is visible
+and Kubernetes restarts it. Existing conflict handling, bounded concurrency,
+retry limits, and preservation of operator-controlled fields remain unchanged.
 
 ## Schedule ownership
 

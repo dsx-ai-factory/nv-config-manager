@@ -77,7 +77,7 @@ _TRANSIENT_RPC_STATUSES = frozenset(
 
 class _Realignment(Enum):
     ALIGNED = auto()
-    UPDATED = auto()
+    UPDATE_SENT = auto()
     DIFFERS = auto()
     OWNERSHIP_LOST = auto()
     RETRY = auto()
@@ -403,7 +403,7 @@ class BackupScheduler:
         it only when ``update`` is true.
         """
         outcome = await self._realign_device(device_uuid, temporal_client, update=update)
-        return outcome in (_Realignment.DIFFERS, _Realignment.UPDATED)
+        return outcome in (_Realignment.DIFFERS, _Realignment.UPDATE_SENT)
 
     async def _realign_device(
         self, device_uuid: str, temporal_client: Client, *, update: bool
@@ -448,7 +448,7 @@ class BackupScheduler:
                 self._forget_schedule(schedule_id)
                 return _Realignment.OWNERSHIP_LOST
             raise
-        return _Realignment.UPDATED
+        return _Realignment.UPDATE_SENT
 
     async def _realign_once(self, device: str, temporal_client: Client) -> _Realignment:
         updates = self._realignment_updates.get(device, 0)
@@ -464,12 +464,21 @@ class BackupScheduler:
                     error,
                 )
                 return _Realignment.RETRY
-            self.logger.exception("Failed to realign the backup schedule for %s", device)
+            # Anything else (permission, authentication, invalid argument, ...) will
+            # not clear on its own. Fail the scheduler host so the failure is visible
+            # and Kubernetes restarts it, instead of leaving the schedule in its old
+            # mode until the next restart.
+            self.logger.error(
+                "Failed to realign the backup schedule for %s with a non-transient "
+                "Temporal error; stopping the scheduler: %s",
+                device,
+                error,
+            )
             self._realignment_updates.pop(device, None)
-            return _Realignment.DROPPED
+            raise
         if outcome is _Realignment.ALIGNED:
             self._realignment_updates.pop(device, None)
-        if outcome is _Realignment.UPDATED:
+        if outcome is _Realignment.UPDATE_SENT:
             self._realignment_updates[device] = updates + 1
         if outcome is not _Realignment.DIFFERS:
             return outcome
@@ -485,9 +494,11 @@ class BackupScheduler:
     async def realign_schedules(self, devices: set[str], temporal_client: Client) -> set[str]:
         """Move kept backup schedules to their device timing.
 
-        Returns the devices to check again on the next reconciliation: those just
-        updated, because Temporal drops an update that conflicts with a concurrent
-        change, and those that hit a transient Temporal error.
+        Returns the devices to check again on the next reconciliation: those with
+        an update request sent, because Temporal can acknowledge and then drop an
+        update that conflicts with a concurrent change, and those that hit a
+        transient Temporal error. A non-transient Temporal error propagates, so
+        the scheduler host fails and is restarted.
         """
         semaphore = asyncio.Semaphore(self.REALIGNMENT_CONCURRENCY)
         outcomes: dict[str, _Realignment] = {}
@@ -502,15 +513,16 @@ class BackupScheduler:
 
         counts = Counter(outcomes.values())
         self.logger.info(
-            "Checked %s backup schedules for realignment: %s updated, %s to retry.",
+            "Checked %s backup schedules for realignment: %s update requests sent "
+            "(unconfirmed until rechecked), %s to retry.",
             len(devices),
-            counts[_Realignment.UPDATED],
+            counts[_Realignment.UPDATE_SENT],
             counts[_Realignment.RETRY],
         )
         return {
             device
             for device, outcome in outcomes.items()
-            if outcome in (_Realignment.UPDATED, _Realignment.RETRY)
+            if outcome in (_Realignment.UPDATE_SENT, _Realignment.RETRY)
         }
 
     async def unschedule_device(
