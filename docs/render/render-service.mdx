@@ -247,8 +247,14 @@ Permanent data, missing-object, authorization, certificate, and template errors
 are logged and acknowledged. Unknown errors still reach the retry path rather
 than silently dropping work. This includes ambiguous GraphQL errors without an
 HTTP status or typed cause: malformed queries reported that way can exhaust
-the retry budget until the provider supplies a precise error classification. Partial enqueue failures retry the parent event;
-some successfully published renders may repeat.
+the retry budget until the provider supplies a precise error classification.
+
+Partial enqueue failures retry the parent event, and the retry runs the whole
+fanout again. A device is skipped only while its queued flag is still set, so
+the retry queues again every device whose render has already started or whose
+60-second flag has expired. On a large fanout a retry can therefore repeat most
+of the batch. Device locks still serialize those renders, and a repeat that
+finds no configuration change stores nothing new.
 
 Queued renders recheck whether a device is enabled after acquiring its lock.
 Unmanaged, disabled, and out-of-scope devices are intentionally skipped. Manual
