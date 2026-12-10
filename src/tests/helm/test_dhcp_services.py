@@ -207,10 +207,99 @@ def test_config_refresh_targets_bootstrap_service() -> None:
     containers = _containers(docs, f"{_DHCP_NAME}-refresh")
     env = {e["name"]: e.get("value") for e in containers["config-refresh-v4"].get("env", [])}
 
-    assert env.get("NV_CONFIG_MANAGER_KEA_SERVER") == f"{_DHCP_NAME}-kea-bootstrap"
-    assert env.get("NV_CONFIG_MANAGER_KEA_PORT") == "8000"
+    assert "NV_CONFIG_MANAGER_KEA_SERVER" not in env
+    assert "NV_CONFIG_MANAGER_KEA_PORT" not in env
+    ini = _render(template=_INI_TEMPLATE)
+    assert f"bootstrap_server = {_DHCP_NAME}-kea-bootstrap" in ini
+    assert "bootstrap_port = 8000" in ini
     assert "NV_CONFIG_MANAGER_KEA_THREAD_POOL_SIZE" not in env
     assert "NV_CONFIG_MANAGER_KEA_PACKET_QUEUE_SIZE" not in env
+
+
+@pytest.mark.parametrize(
+    "method,template",
+    [
+        ("eso", "templates/vault-secrets.yaml"),
+        ("kubernetes", "templates/kubernetes-secrets.yaml"),
+        ("vault-agent", "templates/vault-agent-configmap.yaml"),
+    ],
+)
+def test_runtime_configuration_is_rendered_into_every_ini_provider(method, template):
+    rendered = _render(f"secrets.method={method}", template=template)
+    assert f"bootstrap_server = {_DHCP_NAME}-kea-bootstrap" in rendered
+    assert "bootstrap_port = 8000" in rendered
+    assert "refresh_interval = 300" in rendered
+    assert "sync_interval = 10" in rendered
+    assert "heartbeat_max_age = 90" in rendered
+    assert "heartbeat_file_v4 = /tmp/config-sync-v4.heartbeat" in rendered
+
+
+@pytest.mark.parametrize(
+    "method,template",
+    [
+        ("eso", "templates/vault-secrets.yaml"),
+        ("kubernetes", "templates/kubernetes-secrets.yaml"),
+        ("vault-agent", "templates/vault-agent-configmap.yaml"),
+    ],
+)
+@pytest.mark.parametrize("custom", [False, True])
+def test_sync_settings_survive_chart_rendering_in_every_ini_provider(method, template, custom):
+    settings = (
+        ("redisTimeout", "redis_timeout", 10, 60),
+        ("keaTimeout", "kea_timeout", 15, 45),
+        ("startupApplyAttempts", "startup_apply_attempts", 30, 120),
+        ("heartbeatMaxAge", "heartbeat_max_age", 90, 180),
+    )
+    overrides = (
+        [f"networkDhcp.sync.{key}={value}" for key, _, _, value in settings] if custom else []
+    )
+    rendered = _render(f"secrets.method={method}", *overrides, template=template)
+    for _, ini_key, default, value in settings:
+        assert re.search(
+            rf"^\s*{ini_key} = {value if custom else default}\s*$", rendered, re.MULTILINE
+        )
+
+
+@pytest.mark.parametrize(
+    "method,template",
+    [
+        ("eso", "templates/vault-secrets.yaml"),
+        ("kubernetes", "templates/kubernetes-secrets.yaml"),
+        ("vault-agent", "templates/vault-agent-configmap.yaml"),
+    ],
+)
+@pytest.mark.parametrize("sync_values", ["absent", "empty", "null", "partial"])
+def test_reused_chart_values_without_new_sync_defaults(
+    method, template, sync_values, tmp_path, monkeypatch
+):
+    """--reuse-values can retain old defaults without the new sync map/keys."""
+    chart = tmp_path / "chart"
+    shutil.copytree(_CHART_DIR, chart, ignore=shutil.ignore_patterns("charts"))
+    (chart / "charts").symlink_to(_CHART_DIR / "charts", target_is_directory=True)
+    yaml = YAML()
+    values_path = chart / "values.yaml"
+    values = yaml.load(values_path.read_text())
+    dhcp = values["networkDhcp"]
+    dhcp.pop("sync")
+    expected = {
+        "redis_timeout": 10,
+        "kea_timeout": 15,
+        "startup_apply_attempts": 30,
+        "heartbeat_max_age": 90,
+    }
+    if sync_values == "empty":
+        dhcp["sync"] = {}
+    elif sync_values == "null":
+        dhcp["sync"] = None
+    elif sync_values == "partial":
+        dhcp["sync"] = {"redisTimeout": 60, "startupApplyAttempts": 0}
+        expected.update(redis_timeout=60, startup_apply_attempts=0)
+    with values_path.open("w") as stream:
+        yaml.dump(values, stream)
+    monkeypatch.setattr(f"{__name__}._CHART_DIR", chart)
+    rendered = _render(f"secrets.method={method}", template=template)
+    for key, value in expected.items():
+        assert re.search(rf"^\s*{key} = {value}\s*$", rendered, re.MULTILINE)
 
 
 def test_kea_threading_defaults_match_historical_kea_config() -> None:

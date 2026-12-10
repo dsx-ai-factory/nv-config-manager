@@ -29,6 +29,45 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ### Changed
 
+- DHCP bootstrap endpoints, reconciliation timing, and runtime state paths
+  use the shared INI. Released Kea endpoint and `CONFIG_SYNC_*` environment
+  inputs remain compatibility fallbacks when the INI option is absent, with
+  removal planned for 2.0. New charts configure the INI; explicit CLI options
+  retain precedence. AGENTS.md discourages new application environment inputs.
+
+- DHCP sync validates a positive, finite `heartbeat_max_age` before starting.
+  Heartbeat CLI help describes INI-first settings and legacy environment
+  fallbacks; explicit heartbeat CLI options retain precedence.
+
+- Chart-generated `[dhcp.sync]` values override the corresponding legacy
+  environment variables. Before upgrading, migrate custom numeric settings to
+  persistent Helm values under `networkDhcp.sync`; manual edits to the generated
+  INI are overwritten by Helm. Upgrades using `--reuse-values` retain historical
+  defaults when the old values omit the sync map or individual settings.
+  The mappings and defaults are:
+
+  | INI setting | Default | Legacy environment variable | Helm value under `networkDhcp.sync` |
+  | --- | --- | --- | --- |
+  | `redis_timeout` | `10` | `CONFIG_SYNC_REDIS_TIMEOUT` | `redisTimeout` |
+  | `kea_timeout` | `15` | `CONFIG_SYNC_KEA_TIMEOUT` | `keaTimeout` |
+  | `startup_apply_attempts` | `30` | `CONFIG_SYNC_STARTUP_APPLY_ATTEMPTS` | `startupApplyAttempts` |
+  | `heartbeat_max_age` | `90` | `CONFIG_SYNC_HEARTBEAT_MAX_AGE` | `heartbeatMaxAge` |
+
+  The chart also sets `heartbeat_file_v4 = /tmp/config-sync-v4.heartbeat` and
+  `heartbeat_file_v6 = /tmp/config-sync-v6.heartbeat`, overriding
+  `CONFIG_SYNC_HEARTBEAT_FILE`. It sets `expected_hash_file_v4` and
+  `expected_hash_file_v6` to `/tmp/nv-config-manager-dhcp-state/expected-config-hash-v4`
+  and `/tmp/nv-config-manager-dhcp-state/expected-config-hash-v6`, overriding
+  `CONFIG_SYNC_EXPECTED_HASH_FILE`. Review custom state-path overrides before
+  upgrading; chart deployments use these shared, family-specific paths.
+  Legacy variables remain fallbacks for older INIs that omit these settings.
+
+- DHCP sync and refresh containers now pass `--watch`, which images built before
+  this release do not support. Before upgrading the chart, update pinned service
+  image tags and `global.images.nvConfigManager.digest` to an image from this
+  release or newer. A digest takes precedence over a tag. Alternatively, remove
+  both pins to use the chart's `appVersion` default, which upgrades with the chart.
+
 - The template `asn` filter now returns an ASPLAIN decimal string, including
   when the device ASN is supplied in ASDOT notation. Templates using
   `device_data|asn` no longer need to chain `|asplain`. The `asplain` filter
