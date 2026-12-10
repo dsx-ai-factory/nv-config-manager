@@ -32,6 +32,7 @@ from temporalio.client import (
     Client,
     Schedule,
     ScheduleActionStartWorkflow,
+    ScheduleAlreadyRunningError,
     ScheduleIntervalSpec,
     ScheduleSpec,
 )
@@ -63,6 +64,7 @@ from nv_config_manager_workflows.workflows.backup import (
 
 SCHEDULER_USER = "nv-config-manager-temporal"
 SCHEDULER_MEMO_KEY = "nv_config_manager_scheduler"
+_MISSING_OWNER = object()
 _TRANSIENT_RPC_STATUSES = frozenset(
     {
         RPCStatusCode.UNAVAILABLE,
@@ -117,6 +119,7 @@ class BackupScheduler:
         self._pending_realignment: set[str] | None = None
         self._realignment_updates: dict[str, int] = {}
         self._legacy_managed_ids: set[str] = set()
+        self._known_kept_devices: set[str] = set()
 
     @classmethod
     def spec_for(cls, device_uuid: str, *, distribute: bool) -> ScheduleSpec:
@@ -170,9 +173,17 @@ class BackupScheduler:
         temporal_client: Client,
     ) -> _Ownership:
         raw_description = description.raw_description  # type: ignore[attr-defined]
-        memo = await temporal_client.data_converter._decode_memo(raw_description.memo)
-        if SCHEDULER_MEMO_KEY in memo:
-            if memo[SCHEDULER_MEMO_KEY] == self.scheduler_identity:
+        try:
+            owner = await temporal_client.data_converter._decode_memo_field(
+                raw_description.memo,
+                SCHEDULER_MEMO_KEY,
+                _MISSING_OWNER,
+                None,
+            )
+        except Exception:  # noqa: BLE001 - unknown codecs must fail closed
+            return _Ownership.OCCUPIED
+        if owner is not _MISSING_OWNER:
+            if owner == self.scheduler_identity:
                 return _Ownership.MANAGED_MARKED
             return _Ownership.OCCUPIED
         if self._legacy_action_is_managed(raw_description.schedule):
@@ -186,15 +197,18 @@ class BackupScheduler:
         async for schedule in await temporal_client.list_schedules():
             if not schedule.id.startswith(BACKUP_SCHEDULE_PREFIX):
                 continue
-            memo = await schedule.memo()
-            if SCHEDULER_MEMO_KEY in memo:
+            try:
+                owner = await schedule.memo_value(SCHEDULER_MEMO_KEY, _MISSING_OWNER)
+            except Exception:  # noqa: BLE001 - unknown codecs must fail closed
                 self._legacy_managed_ids.discard(schedule.id)
-                target = (
-                    managed_ids
-                    if memo[SCHEDULER_MEMO_KEY] == self.scheduler_identity
-                    else occupied_ids
-                )
-                target.add(schedule.id)
+                occupied_ids.add(schedule.id)
+                continue
+            if owner is not _MISSING_OWNER:
+                self._legacy_managed_ids.discard(schedule.id)
+                if owner == self.scheduler_identity:
+                    managed_ids.add(schedule.id)
+                else:
+                    occupied_ids.add(schedule.id)
                 continue
             if schedule.id in self._legacy_managed_ids:
                 managed_ids.add(schedule.id)
@@ -237,13 +251,13 @@ class BackupScheduler:
         self,
         device_uuid: str,
         temporal_client: Client,
-    ) -> None:
+    ) -> bool:
         """Create the unchanged scheduled Backup workflow action for one device."""
         self.logger.info("Scheduling backups for %s", device_uuid)
         workflow_roles = get_scheduler_runtime().workflow_roles(BackupWorkflow.__name__)
         if workflow_roles is None:
             self.logger.error("No RBAC configuration found for %s", BackupWorkflow.__name__)
-            return
+            return False
 
         typed_search_attributes = TypedSearchAttributes(
             (
@@ -295,6 +309,7 @@ class BackupScheduler:
             ),
             memo={SCHEDULER_MEMO_KEY: self.scheduler_identity},
         )
+        return True
 
     @classmethod
     def _managed_interval(cls, spec: schedule_pb.ScheduleSpec) -> schedule_pb.IntervalSpec | None:
@@ -350,7 +365,13 @@ class BackupScheduler:
         it only when ``update`` is true.
         """
         schedule_id = f"{BACKUP_SCHEDULE_PREFIX}{device_uuid}"
-        description = await temporal_client.get_schedule_handle(schedule_id).describe()
+        try:
+            description = await temporal_client.get_schedule_handle(schedule_id).describe()
+        except RPCError as error:
+            if error.status is RPCStatusCode.NOT_FOUND:
+                self.logger.info("Backup schedule %s disappeared before realignment.", schedule_id)
+                return False
+            raise
         ownership = await self._description_ownership(description, temporal_client)
         if ownership is _Ownership.OCCUPIED:
             self.logger.warning(
@@ -491,23 +512,35 @@ class BackupScheduler:
         self.logger.info("Scheduling %s new device backups.", len(schedules_to_add))
         self.logger.info("Removing schedule for %s device backups.", len(schedules_to_remove))
 
+        created_devices: set[str] = set()
         for schedule_id in schedules_to_add:
             device = schedule_id.removeprefix(BACKUP_SCHEDULE_PREFIX)
-            await self.schedule_device(device, temporal_client)
+            try:
+                if await self.schedule_device(device, temporal_client):
+                    created_devices.add(device)
+            except ScheduleAlreadyRunningError:
+                self.logger.warning(
+                    "Backup schedule %s appeared before creation; leaving it "
+                    "unchanged until the next reconciliation.",
+                    schedule_id,
+                )
 
         for schedule_id in schedules_to_remove:
             device = schedule_id.removeprefix(BACKUP_SCHEDULE_PREFIX)
             await self.unschedule_device(device, temporal_client)
 
-        # Reconciliation never updates kept schedules, so the first successful
-        # cycle after startup moves any created with an older spec. Later cycles
-        # check again only the pending schedules that are still kept.
+        # Do not continuously update kept schedules. Check them on the first
+        # successful inventory after startup or after a classification gap, then
+        # check again only while an update or transient error remains pending.
         kept_devices = {
             schedule_id.removeprefix(BACKUP_SCHEDULE_PREFIX)
             for schedule_id in inventory.managed_ids & desired_ids
         }
+        newly_kept_devices = kept_devices - self._known_kept_devices
+        self._known_kept_devices = kept_devices | created_devices
         if self._pending_realignment is None:
-            self._pending_realignment = kept_devices
+            self._pending_realignment = set()
+        self._pending_realignment |= newly_kept_devices
         self._pending_realignment &= kept_devices
         if self._pending_realignment:
             self._pending_realignment = await self.realign_schedules(

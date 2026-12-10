@@ -360,6 +360,50 @@ async def test_distribution_mode_realigns_false_to_true_to_false_in_place(
 
 
 @pytest.mark.asyncio
+async def test_fresh_startups_realign_unmarked_legacy_false_true_false(
+    monkeypatch: pytest.MonkeyPatch,
+    client: Client,
+) -> None:
+    device = "fresh-startup-legacy"
+    handle = await create_schedule(
+        client,
+        device,
+        [ScheduleIntervalSpec(every=timedelta(hours=12)), OPERATOR_INTERVAL],
+        memo={"operator": "keep-me"},
+    )
+
+    for distribute in (False, True, False):
+        configure_distribution(distribute)
+        scheduler = BackupScheduler()
+        monkeypatch.setattr(scheduler, "temporal_client", AsyncMock(return_value=client))
+        monkeypatch.setattr(
+            scheduler,
+            "devices_to_schedule",
+            AsyncMock(return_value={device}),
+        )
+
+        await scheduler.reconcile_schedules()
+
+        description = await handle.describe()
+        expected_offset = (
+            BackupScheduler.spec_for(device, distribute=distribute).intervals[0].offset
+        )
+        actual_offset = description.schedule.spec.intervals[0].offset
+        assert actual_offset in (
+            expected_offset,
+            timedelta() if expected_offset is None else expected_offset,
+        )
+        assert description.schedule.spec.intervals[1] == OPERATOR_INTERVAL
+        assert description.schedule.spec.end_at == END_AT
+        assert description.schedule.state.paused
+        assert description.schedule.state.note == "operator pause"
+        action = description.schedule.action
+        assert isinstance(action, ScheduleActionStartWorkflow)
+        assert await get_data_converter().decode(action.args) == [device]
+        assert await description.memo() == {"operator": "keep-me"}
+
+
+@pytest.mark.asyncio
 async def test_startup_reconciliation_leaves_a_user_owned_collision_unchanged(
     monkeypatch: pytest.MonkeyPatch,
     client: Client,

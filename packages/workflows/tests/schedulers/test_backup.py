@@ -40,6 +40,7 @@ from temporalio.client import (
     Client,
     Schedule,
     ScheduleActionStartWorkflow,
+    ScheduleAlreadyRunningError,
     ScheduleIntervalSpec,
     ScheduleSpec,
 )
@@ -146,7 +147,15 @@ def schedule_listing_entry(
 ) -> SimpleNamespace:
     if memo is None:
         memo = {"nv_config_manager_scheduler": "builtin.backup"}
-    return SimpleNamespace(id=schedule_id, memo=AsyncMock(return_value=memo))
+
+    async def memo_value(key: str, default: object) -> object:
+        return memo.get(key, default)
+
+    return SimpleNamespace(
+        id=schedule_id,
+        memo=AsyncMock(return_value=memo),
+        memo_value=AsyncMock(side_effect=memo_value),
+    )
 
 
 def async_schedule_listing(*schedule_ids: str) -> AsyncMock:
@@ -851,6 +860,53 @@ async def test_schedule_inventory_uses_markers_and_strict_legacy_adoption(
 
 
 @pytest.mark.asyncio
+async def test_schedule_inventory_decodes_only_the_ownership_memo_field(
+    configured_runtimes: None,
+    client: Mock,
+) -> None:
+    schedule_id = "backup-user-owned"
+    entry = schedule_listing_entry(schedule_id, {})
+    entry.memo.side_effect = KeyError("unrelated codec")
+    client.list_schedules = AsyncMock(return_value=async_schedule_entries(entry))
+    unrelated_memo = common_pb.Memo(
+        fields={
+            "user-field": Payload(
+                metadata={"encoding": b"unknown/codec"},
+                data=b"opaque",
+            )
+        }
+    )
+    fake = FakeSchedules(
+        client,
+        {schedule_id: legacy_schedule(workflow_name="UserWorkflow")},
+        memos={schedule_id: unrelated_memo},
+    )
+
+    inventory = await BackupScheduler().schedule_inventory(client)
+
+    assert inventory == ScheduleInventory(managed_ids=set(), occupied_ids={schedule_id})
+    entry.memo.assert_not_awaited()
+    entry.memo_value.assert_awaited_once()
+    assert fake.described == [schedule_id]
+
+
+@pytest.mark.asyncio
+async def test_schedule_inventory_treats_an_undecodable_owner_as_occupied(
+    configured_runtimes: None,
+    client: Mock,
+) -> None:
+    schedule_id = "backup-undecodable-owner"
+    entry = schedule_listing_entry(schedule_id, {})
+    entry.memo_value.side_effect = KeyError("unknown codec")
+    client.list_schedules = AsyncMock(return_value=async_schedule_entries(entry))
+
+    inventory = await BackupScheduler().schedule_inventory(client)
+
+    assert inventory == ScheduleInventory(managed_ids=set(), occupied_ids={schedule_id})
+    client.get_schedule_handle.assert_not_called()
+
+
+@pytest.mark.asyncio
 async def test_schedule_inventory_treats_not_found_as_absent(
     caplog: pytest.LogCaptureFixture,
     configured_runtimes: None,
@@ -894,6 +950,50 @@ async def test_schedule_inventory_skips_transient_describe_errors_safely(
     assert [record.getMessage() for record in caplog.records] == [
         f"Temporal error describing backup schedule {schedule_id} during ownership "
         "inventory; leaving it unchanged this cycle: rpc failed"
+    ]
+
+
+@pytest.mark.asyncio
+async def test_recovered_legacy_schedule_enters_pending_realignment(
+    scheduler_runtime: SchedulerMocks,
+    builtin_runtime: BackupMocks,
+    client: Mock,
+) -> None:
+    schedule_id = "backup-device-1"
+    builtin_runtime.desired_backup_devices.return_value = {"device-1"}
+    client.list_schedules = AsyncMock(
+        side_effect=lambda: async_schedule_entries(schedule_listing_entry(schedule_id, {}))
+    )
+    fake = FakeSchedules(client, {schedule_id: legacy_schedule()}, memos={})
+    fake.errors[schedule_id] = RPCStatusCode.UNAVAILABLE
+    scheduler = BackupScheduler()
+
+    await scheduler.reconcile_schedules()
+    del fake.errors[schedule_id]
+    await scheduler.reconcile_schedules()
+
+    assert fake.updated_ids == [schedule_id]
+    assert MessageToDict(fake.schedules[schedule_id].spec) == REALIGNED_DEVICE_1_SPEC
+
+
+@pytest.mark.asyncio
+async def test_create_collision_is_left_for_the_next_inventory(
+    caplog: pytest.LogCaptureFixture,
+    scheduler_runtime: SchedulerMocks,
+    builtin_runtime: BackupMocks,
+    client: Mock,
+) -> None:
+    builtin_runtime.desired_backup_devices.return_value = {"device-1"}
+    client.list_schedules = AsyncMock(return_value=async_schedule_entries())
+    client.create_schedule.side_effect = ScheduleAlreadyRunningError
+
+    with caplog.at_level(logging.WARNING, logger=backup_module.__name__):
+        await BackupScheduler().reconcile_schedules()
+
+    client.create_schedule.assert_awaited_once()
+    assert [record.getMessage() for record in caplog.records] == [
+        "Backup schedule backup-device-1 appeared before creation; leaving it "
+        "unchanged until the next reconciliation."
     ]
 
 
