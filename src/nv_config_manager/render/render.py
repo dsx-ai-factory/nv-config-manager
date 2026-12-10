@@ -146,7 +146,7 @@ async def _persist_rendered_files(
                     # The stored version's own author and message: this request
                     # did not produce it, and may be a retry of one that did.
                     latest.author.rsplit("@", 1)[0] if latest.author else user,
-                    latest.commit_message or commit_message,
+                    commit_message if latest.commit_message is None else latest.commit_message,
                     updated_at=latest.created_at,
                 )
                 return []
