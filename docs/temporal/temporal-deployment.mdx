@@ -443,19 +443,21 @@ per-device offset, and disabling it returns the managed interval to the
 original zero offset. It also corrects the managed interval's one-hour jitter
 and the workflow execution timeout to 30 minutes.
 
-The in-place update preserves the existing pause, notes, action, calendars,
-end time, intervals with another cadence, and schedule memo. A schedule with
-no 12-hour interval keeps its intervals. Calendar starts remain at their
-calendar times rather than using the per-device offset. The schedules also
-retain Temporal's default one-year catch-up window, so a missed backup can
-start late after an outage, outside its original 12-hour window.
+The scheduler owns only the first 12-hour interval's phase, the one-hour
+jitter, and the workflow execution timeout. Its in-place update preserves the
+existing pause, notes, the rest of the action, calendars, end time, intervals
+with another cadence, and schedule memo. A schedule with no 12-hour interval
+keeps its intervals. Calendar starts remain at their calendar times rather
+than using the per-device offset. The schedules also retain Temporal's
+default one-year catch-up window, so a missed backup can start late after an
+outage, outside its original 12-hour window.
 
 New schedules have the ownership memo
-`nv_config_manager_scheduler: builtin.backup`. Existing unmarked legacy
+`nv_config_manager_scheduler=builtin.backup`. Existing unmarked legacy
 schedules are adopted only when their full built-in action signature matches:
 the reserved `backup-<device-id>` ID, `BackupWorkflow`, the built-in task
 queue, and the `nv-config-manager-temporal` workflow user search attribute.
-Temporal 1.32 does not permit adding memo to an existing workflow-backed
+Temporal 1.32.2 rejects memo updates for an existing workflow-backed
 schedule, so adopted schedules remain unmarked and are recognized again at
 each scheduler startup.
 
@@ -463,6 +465,13 @@ A `backup-*` prefix alone never establishes ownership. Prefix-only and other
 user-owned schedules are not updated or deleted. If one occupies the desired
 `backup-<device-id>` ID, it blocks creation of the managed schedule and the
 scheduler logs the collision on reconciliation until an operator resolves it.
+Immediately before every update or deletion, the scheduler describes the
+schedule again and verifies ownership. This protects an operator replacement
+observed before the mutation. Temporal 1.32.2 has no update or delete
+precondition tied to a schedule incarnation, so a schedule deleted and
+re-created under the same reserved ID in the small interval after that check
+could still receive the pending mutation. This is a residual race around the
+otherwise ownership-checked reconciliation.
 
 Selection rules:
 

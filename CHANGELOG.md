@@ -52,15 +52,21 @@ The promotion workflow extracts GitHub release notes from that commit.
   that Temporal starts on time finishes before the next 00:00 or 12:00 UTC
   boundary. Changing the value rolls the scheduler Deployment; startup
   reconciliation moves owned schedules in place in either direction while
-  preserving pause, notes, action, end time, calendars, other cadence
-  intervals, and memo. New schedules carry an ownership memo. Strictly
-  matching unmarked legacy schedules remain supported, while user-owned
-  `backup-*` schedules are left unchanged and desired-ID collisions block
-  managed creation until resolved.
-  - **Upgrade impact:** each moved device can go up to about 12 extra hours
-    without a scheduled backup once, until its new slot. In a cell with N
-    backup-enabled devices, the first startup describes N schedules, up to 10
-    at a time, and updates those that differ.
+  preserving pause, notes, operator-owned action fields, end time, calendars,
+  other cadence intervals, and memo. New schedules carry the
+  `nv_config_manager_scheduler=builtin.backup` ownership memo. Strictly
+  matching unmarked legacy schedules are adopted but remain unmarked because
+  Temporal rejects memo updates for workflow-backed schedules. Prefix-only
+  and other unowned `backup-*` schedules are left unchanged and desired-ID
+  collisions block managed creation until resolved. Ownership is described
+  and verified again before update or deletion. Temporal 1.32.2 has no
+  incarnation-bound mutation precondition, leaving a small residual race if a
+  schedule is deleted and re-created under that ID after verification.
+  - **Enablement impact:** when distribution moves a device to its stable
+    slot, it can go up to about 12 extra hours without a scheduled backup
+    once. In a cell with N backup-enabled devices, each fresh scheduler
+    process describes N schedules, up to 10 at a time, and updates those that
+    differ.
 - Updated the bundled Temporal server, bootstrap, and admin tools from 1.31.5
   to 1.31.6. This patch release rebuilds Temporal with Apache Thrift 0.25.0,
   klauspost/compress 1.20.2 or later, and golang.org/x/net 0.62.0, and keeps the
