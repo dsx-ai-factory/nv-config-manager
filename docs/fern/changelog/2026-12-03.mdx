@@ -51,7 +51,8 @@ tags: ["deployment", "workflows"]
   - **Transition impact:** turning `distributeSchedules` on or off realigns
     each device's schedule to its new phase. The next scheduled backup can
     be delayed by up to roughly one additional 12-hour interval, once. After
-    that, backups are 12 hours apart again.
+    that, the managed cadence returns to 12 hours; actual starts can vary
+    within the configured one-hour jitter window.
 
 ### Fixed
 

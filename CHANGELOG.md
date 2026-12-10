@@ -65,9 +65,10 @@ The promotion workflow extracts GitHub release notes from that commit.
   - **Transition impact:** turning `distributeSchedules` on or off realigns
     each device's schedule to its new phase. The next scheduled backup can
     be delayed by up to roughly one additional 12-hour interval, once, after
-    which backups are 12 hours apart again. In a cell with N backup-enabled
-    devices, each fresh scheduler process describes N schedules, up to 10 at
-    a time, and updates those that differ.
+    which the managed cadence returns to 12 hours; actual starts can vary
+    within the configured one-hour jitter window. In a cell with N
+    backup-enabled devices, each fresh scheduler process describes N
+    schedules, up to 10 at a time, and updates those that differ.
 - Updated the bundled Temporal server, bootstrap, and admin tools from 1.31.5
   to 1.31.6. This patch release rebuilds Temporal with Apache Thrift 0.25.0,
   klauspost/compress 1.20.2 or later, and golang.org/x/net 0.62.0, and keeps the
