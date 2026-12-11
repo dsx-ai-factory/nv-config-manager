@@ -282,9 +282,15 @@ for (const zone of [
         await expect(time).toHaveValue("07:45");
         await expectNoFilterRequest(page, requests, requestCount, url);
         await popup.getByTestId("nv-date-picker-calendar-cancel-button").click();
-        await expect(date).toHaveValue("");
-        await expect(time).toHaveValue("");
+        await expect(date).toHaveValue(zone.todayDate);
+        await expect(time).toHaveValue(zone.todayTime);
         await expect(date).toBeFocused();
+        await date.fill("2025-0");
+        await expect(popup.getByTestId("nv-date-picker-calendar-apply-button")).toBeDisabled();
+        await popup.getByTestId("nv-date-picker-calendar-cancel-button").click();
+        await expect(date).toHaveValue(zone.todayDate);
+        await expect(time).toHaveValue(zone.todayTime);
+        await expect(popup.getByRole("alert")).toHaveCount(0);
         await expectNoFilterRequest(page, requests, requestCount, url);
         await expectParam(page, requests, parameter, todayValue);
         await expectParam(page, requests, oppositeParameter, oppositeValue);

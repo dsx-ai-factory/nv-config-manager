@@ -1042,6 +1042,29 @@ describe("submission errors", () => {
     await waitFor(() => expect(formData().device_id).toBe("d1"));
   };
 
+  it("disables Cancel during submission and restores navigation after a failure", async () => {
+    const cancelLink = () => screen.getByRole("link", { name: "Cancel" });
+    await ready();
+    expect(cancelLink().getAttribute("href")).toBe("/workflows");
+
+    holdIf = (url) => url.pathname === "/v1/workflow/testworkflow";
+    override = (_url, init) =>
+      init?.method === "post"
+        ? { status: 500, body: { error: "Workflow could not start" } }
+        : undefined;
+    fireEvent.click(submitButton());
+    await waitFor(() => expect(held).toHaveLength(1));
+    const cancel = screen.getByRole("button", {
+      name: "Cancel",
+    }) as HTMLButtonElement;
+    expect(cancel.disabled).toBe(true);
+    expect(cancel.type).toBe("button");
+    expect(screen.queryByRole("link", { name: "Cancel" })).toBeNull();
+
+    await release();
+    expect(cancelLink().getAttribute("href")).toBe("/workflows");
+  });
+
   it("shows a 422 field error inline and clears it when the field changes", async () => {
     override = (url, init) =>
       init?.method === "post"

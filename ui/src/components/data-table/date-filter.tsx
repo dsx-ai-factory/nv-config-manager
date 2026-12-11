@@ -82,7 +82,7 @@ export function DateTimeColumnFilter({
   const [editing, setEditing] = useState(false);
   const [invalidDate, setInvalidDate] = useState(false);
   const [incompleteDate, setIncompleteDate] = useState(false);
-  const [calendarRevision, setCalendarRevision] = useState(0);
+  const [pickerRevision, setPickerRevision] = useState(0);
   const selectedDate = useMemo(() => parseLocalDate(draft.date), [draft.date]);
   const hasDate = parseLocalDate(date) !== undefined;
   const hasDraftDate = selectedDate !== undefined;
@@ -139,10 +139,11 @@ export function DateTimeColumnFilter({
 
   const cancelDraft = () => {
     focusDateInputRef.current = true;
-    setDraft({ date: "", time: "" });
+    setDraft({ date, time: time || (date ? fallbackTime : "") });
     setInvalidDate(false);
     setIncompleteDate(false);
     setEditing(false);
+    setPickerRevision((current) => current + 1);
   };
 
   const applyDraft = () => {
@@ -214,7 +215,7 @@ export function DateTimeColumnFilter({
             <div className="grid grid-cols-2 gap-x-3 gap-y-1">
               <FormField slotLabel={`${label} date`} className="min-w-0 flex-1">
                 <DatePickerRoot
-                  key={hasDraftDate ? "selected" : "empty"}
+                  key={`${pickerRevision}-${hasDraftDate ? "selected" : "empty"}`}
                   kind="single"
                   format="yyyy-MM-dd"
                   placeholder="YYYY-MM-DD"
@@ -239,6 +240,8 @@ export function DateTimeColumnFilter({
                         }
                       }}
                       onBlur={(event) => {
+                        // An alert would move the reset buttons between pointer down and click.
+                        if (event.relatedTarget?.hasAttribute("data-resets-date-draft")) return;
                         const text = event.currentTarget.value;
                         setInvalidDate(text !== "" && !parseLocalDate(text));
                       }}
@@ -279,7 +282,7 @@ export function DateTimeColumnFilter({
               </p>
             </div>
             <DateFilterCalendar
-              key={calendarRevision}
+              key={pickerRevision}
               value={selectedDate}
               onValueChange={(value) => updateDraftDate(value ? formatLocalDate(value) : "")}
             />
@@ -289,8 +292,8 @@ export function DateTimeColumnFilter({
                 size="small"
                 disabled={!date && !time && !draft.date && !draft.time}
                 aria-label={`Clear ${label.toLowerCase()} time filter`}
+                data-resets-date-draft=""
                 onClick={() => {
-                  cancelDraft();
                   onApply("", "");
                   closeFilter();
                 }}
@@ -304,6 +307,7 @@ export function DateTimeColumnFilter({
                       kind="tertiary"
                       size="small"
                       data-testid={DatePickerTestIds.DatePickerCalendarCancelButton}
+                      data-resets-date-draft=""
                       onClick={cancelDraft}
                     >
                       Cancel
@@ -333,7 +337,7 @@ export function DateTimeColumnFilter({
                       setInvalidDate(false);
                       setIncompleteDate(false);
                       setEditing(true);
-                      setCalendarRevision((current) => current + 1);
+                      setPickerRevision((current) => current + 1);
                     }}
                   >
                     Today

@@ -197,9 +197,15 @@ const RjsfForm = ({ entry, form, searchParams, disabled }: WorkflowRjsfFormProps
       onSubmit={() => void submit()}
     >
       <div className="flex justify-end gap-2 border-t border-base pt-4">
-        <Button asChild variant="outline">
-          <Link href="/workflows">Cancel</Link>
-        </Button>
+        {submitting ? (
+          <Button type="button" variant="outline" disabled>
+            Cancel
+          </Button>
+        ) : (
+          <Button asChild variant="outline">
+            <Link href="/workflows">Cancel</Link>
+          </Button>
+        )}
         <Button type="submit" disabled={submitting || state.pending.size > 0}>
           {submitting ? "Submitting..." : submitText}
         </Button>

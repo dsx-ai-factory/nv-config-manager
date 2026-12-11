@@ -725,11 +725,10 @@ test.describe("Workflows Page", () => {
     }
 
     const tableViewport = workflowTable(page).locator("xpath=..");
-    const wideViewportWidth = await tableViewport.evaluate(
-      (element) => element.clientWidth,
-    );
-    expect(wideViewportWidth).toBeGreaterThan(1800);
-    expect(wideViewportWidth).toBeLessThanOrEqual(1920 - 64);
+    const readWidth = () => tableViewport.evaluate((element) => element.clientWidth);
+    await expect.poll(readWidth).toBeGreaterThan(1800);
+    await expect.poll(readWidth).toBeLessThanOrEqual(1920 - 64);
+    const wideViewportWidth = await readWidth();
     await expect
       .poll(async () =>
         tableViewport.evaluate(
@@ -739,7 +738,7 @@ test.describe("Workflows Page", () => {
       .toBe(false);
 
     await page.setViewportSize({ width: 1280, height: 720 });
-    expect(await tableViewport.evaluate((element) => element.clientWidth)).toBeLessThan(wideViewportWidth);
+    await expect.poll(readWidth).toBeLessThan(wideViewportWidth);
     await expect
       .poll(async () =>
         tableViewport.evaluate(
