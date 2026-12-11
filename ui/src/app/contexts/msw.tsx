@@ -19,7 +19,7 @@
 import { Suspense, use } from "react";
 import { shouldEnableMocksFromGlobals } from "@/mocks/shouldEnableMocks";
 
-const mockingEnabledPromise =
+const mockingEnabledPromise: Promise<void> | null =
   shouldEnableMocksFromGlobals()
     ? Promise.all([
         import("@/mocks/browser"),
@@ -35,15 +35,15 @@ const mockingEnabledPromise =
           },
         });
       })
-    : Promise.resolve();
+    : null;
 
 export function MSWProvider({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  // If MSW is enabled, we need to wait for the worker to start,
-  // so we wrap the children in a Suspense boundary until it's ready.
+  // Keep the boundary in both trees so React can defer hydration while the
+  // worker starts. The server skips the worker wait.
   return (
     <Suspense fallback={null}>
       <MSWProviderWrapper>{children}</MSWProviderWrapper>
@@ -56,6 +56,8 @@ function MSWProviderWrapper({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  use(mockingEnabledPromise);
+  if (mockingEnabledPromise) {
+    use(mockingEnabledPromise);
+  }
   return children;
 }
