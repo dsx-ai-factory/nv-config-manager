@@ -80,6 +80,18 @@ def test_kind_guard_requires_both_families_on_every_node(
         assert "Dual-stack diagnostics" not in result.stdout
 
 
+@pytest.mark.parametrize("target", ["kind-up", "kind-up-secure"])
+def test_kind_guard_jsonpath_prints_each_cidr(target: str) -> None:
+    # In kubectl JSONPath, ``{.}`` inside a range over a string list looks up a
+    # field with an empty name and prints nothing, so the guard saw only
+    # separators and rejected every cluster. ``{@}`` prints the current item.
+    # The guard test above stubs kubectl, so it cannot catch this.
+    recipe = (ROOT / "Makefile").read_text().split(f"\n{target}:\n", 1)[1]
+    query = recipe[recipe.index("\t@cidrs=") :].split("\n", 1)[0]
+    assert "{range .spec.podCIDRs[*]}{@}" in query
+    assert "{.}" not in query
+
+
 def test_ci_profiles_enable_both_families_before_topology_creation() -> None:
     for name in ("ci-integration-test.yaml", "local-sec.yaml"):
         config = yaml.safe_load((ROOT / "deploy/configs" / name).read_text())

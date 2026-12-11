@@ -909,7 +909,7 @@ kind-up:
 		kind create cluster --name $(KIND_CLUSTER_NAME) --config $(KIND_CONFIG) --wait 5m; \
 	fi
 	kind export kubeconfig --name $(KIND_CLUSTER_NAME)
-	@cidrs=$$(kubectl --context kind-$(KIND_CLUSTER_NAME) get nodes -o jsonpath='{range .items[*]}{range .spec.podCIDRs[*]}{.}{" "}{end}{"\n"}{end}') || { \
+	@cidrs=$$(kubectl --context kind-$(KIND_CLUSTER_NAME) get nodes -o jsonpath='{range .items[*]}{range .spec.podCIDRs[*]}{@}{" "}{end}{"\n"}{end}') || { \
 		echo "Cannot query Kind cluster $(KIND_CLUSTER_NAME). Check cluster connectivity and kubeconfig, then retry."; \
 		exit 1; \
 	}; \
@@ -954,7 +954,7 @@ kind-up-secure:
 		kind create cluster --name $(KIND_CLUSTER_NAME) --config $(KIND_CONFIG) --wait 5m; \
 	fi
 	kind export kubeconfig --name $(KIND_CLUSTER_NAME)
-	@cidrs=$$(kubectl --context kind-$(KIND_CLUSTER_NAME) get nodes -o jsonpath='{range .items[*]}{range .spec.podCIDRs[*]}{.}{" "}{end}{"\n"}{end}') || { \
+	@cidrs=$$(kubectl --context kind-$(KIND_CLUSTER_NAME) get nodes -o jsonpath='{range .items[*]}{range .spec.podCIDRs[*]}{@}{" "}{end}{"\n"}{end}') || { \
 		echo "Cannot query Kind cluster $(KIND_CLUSTER_NAME). Check cluster connectivity and kubeconfig, then retry."; \
 		exit 1; \
 	}; \
