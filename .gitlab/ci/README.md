@@ -379,7 +379,9 @@ button. Another operator retrying only that child job is rejected. To take over,
 start the target's parent promotion button yourself so GitLab records matching
 operator provenance. Demo's readiness flag gates only its main and RC promotion
 buttons. Rollback and release are available for every environment with an
-`NVCM_TEST_ENV_TARGETS` record; remove the record to disable them.
+`NVCM_TEST_ENV_TARGETS` record; remove the record to disable them. Remove the
+environment from `NVCM_PR_PROMOTION_ENVS` first: an entry without a record
+fails button generation and validation for every environment.
 
 ### Upstream release-tag trust
 
