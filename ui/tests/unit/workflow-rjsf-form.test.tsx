@@ -348,7 +348,7 @@ describe("initial state and RJSF agreement", () => {
     );
     expect(warning.className).toContain("border-feedback-danger");
     expect(warning.className).toContain("bg-feedback-danger");
-    expect(warning.className).toContain("text-primary");
+    expect(warning.className).toContain("text-feedback-danger");
     expect(warning.parentElement?.textContent).toContain("Device");
 
     cleanup();
@@ -365,11 +365,11 @@ describe("initial state and RJSF agreement", () => {
   });
 
   it.each([
-    ["info", "border-feedback-info", "bg-feedback-info"],
-    ["success", "border-feedback-success", "bg-feedback-success"],
-    ["warning", "border-feedback-warning", "bg-feedback-warning"],
-    ["destructive", "border-feedback-danger", "bg-feedback-danger"],
-  ])("renders the %s help variant", async (variant, border, background) => {
+    ["info", "border-feedback-info", "bg-feedback-info", "text-primary"],
+    ["success", "border-feedback-success", "bg-feedback-success", "text-primary"],
+    ["warning", "border-feedback-warning", "bg-feedback-warning", "text-feedback-warning"],
+    ["destructive", "border-feedback-danger", "bg-feedback-danger", "text-feedback-danger"],
+  ])("renders the %s help variant", async (variant, border, background, text) => {
     const form = structuredClone(WORKFLOW_FORM_FIXTURES.DeployWorkflow);
     const help = form.ui_schema.commit_confirm as Record<string, unknown>;
     help["ui:helpVariant"] = variant;
@@ -380,7 +380,7 @@ describe("initial state and RJSF agreement", () => {
     const alert = screen.getByRole("alert");
     expect(alert.className).toContain(border);
     expect(alert.className).toContain(background);
-    expect(alert.className).toContain("text-primary");
+    expect(alert.className).toContain(text);
   });
 
   it("starts a required minItems list as an empty list", async () => {

@@ -16,8 +16,55 @@
  */
 import { expect } from "@playwright/test";
 import { test } from "./shared/utils";
+import { WORKFLOW_FORM_FIXTURES } from "@/mocks/data/workflowForms";
 
 for (const theme of ["light", "dark"] as const) {
+  test(`keeps workflow warnings readable in ${theme} mode`, async ({ page }) => {
+    await page.addInitScript((value) => localStorage.setItem("theme", value), theme);
+    for (const variant of ["destructive", "warning", "membership"] as const) {
+      const form = structuredClone(variant === "membership"
+        ? WORKFLOW_FORM_FIXTURES.IBPKeyMemberUpdateWorkflow
+        : WORKFLOW_FORM_FIXTURES.DeployWorkflow);
+      if (variant !== "membership") {
+        form.ui_schema.commit_confirm = {
+          ...form.ui_schema.commit_confirm as object,
+          "ui:helpVariant": variant,
+        };
+        form.requires.push("theme.help-variant.v1");
+      }
+      // Serve each schema through a catalog entry available in the shared mocks.
+      await page.route("**/v1/workflow/deploy/form", (route) => route.fulfill({ json: form }));
+      await page.goto("/workflows/new/deploy");
+      const notice = page.getByRole("alert").filter({
+        hasText: variant === "membership" ? "Any current members" : "Rollback if device",
+      });
+      await expect(notice).toBeVisible();
+      const colors = await notice.evaluate((element) => {
+        const style = getComputedStyle(element);
+        const rgb = (color: string) => color.match(/[\d.]+/g)!.slice(0, 3).map(Number);
+        const text = rgb(style.color);
+        const background = rgb(style.backgroundColor);
+        const luminance = (channels: number[]) => channels.map((value) => {
+          const c = value / 255;
+          return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+        }).reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index], 0);
+        const values = [luminance(text), luminance(background)].sort((a, b) => a - b);
+        return { text, border: style.borderTopColor, contrast: (values[1] + 0.05) / (values[0] + 0.05) };
+      });
+      expect(colors.contrast, variant).toBeGreaterThanOrEqual(4.5);
+      expect(colors.text[0]).toBeGreaterThan(colors.text[2]);
+      if (variant === "warning") {
+        expect(colors.text[1]).toBeGreaterThan(colors.text[2]);
+      } else {
+        expect(colors.text[0]).toBeGreaterThan(colors.text[1]);
+        if (theme === "dark") {
+          expect(colors.text).toEqual([255, 155, 143]);
+          expect(colors.border).toBe("rgb(136, 68, 62)");
+        }
+      }
+    }
+  });
+
   test(`renders the saved ${theme} Foundations theme with local assets`, async ({ page }) => {
     const remoteAssets: string[] = [];
     const localFonts: number[] = [];

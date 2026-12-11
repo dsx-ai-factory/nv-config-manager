@@ -131,6 +131,7 @@ type DocWorkflow = Omit<Workflow, "result" | "stages">;
 type QueryValue = string | string[];
 
 type WorkflowScreenshot = {
+  roles?: string[];
   expectedSelections?: Array<{ field: string; value: string }>;
   fileName: string;
   path: string;
@@ -427,6 +428,12 @@ const WORKFLOW_SCREENSHOTS: WorkflowScreenshot[] = [
   {
     fileName: "multideployworkflow-form.png",
     path: "/workflows/multideployworkflow/form",
+    roles: ["all", "nvcm-admin"],
+    expectedSelections: [
+      { field: "Role", value: "TAN-HLEAF" },
+      { field: "Location", value: AIR_SITE },
+      { field: "Device Status", value: "Provisioned" },
+    ],
     query: {
       location: AIR_SITE,
       max_batch_size: "5",
@@ -525,7 +532,7 @@ const test = base.extend<{ page: Page }>({
   page: async ({ browser }, run) => {
     const context = await browser.newContext({
       serviceWorkers: "block",
-      viewport: { width: 1280, height: 900 },
+      viewport: { width: 1440, height: 900 },
     });
     const page = await context.newPage();
 
@@ -571,11 +578,19 @@ test.describe("workflow form docs screenshots", () => {
 
   for (const workflow of WORKFLOW_SCREENSHOTS) {
     test(`captures ${workflow.title}`, async ({ page }) => {
+      if (workflow.roles) {
+        await page.route("**/whoami", (route) =>
+          fulfillJson(route, { user: "demo", roles: workflow.roles })
+        );
+      }
       await page.goto(routeWithQuery(workflow.path, workflow.query));
       await page.waitForLoadState("networkidle");
 
       const heading = page.getByRole("heading", { name: workflow.title });
       await expect(heading).toBeVisible();
+      await expect(
+        page.getByText("You cannot start this workflow", { exact: true })
+      ).toHaveCount(0);
       await expectPrefillsSettled(page, workflow);
       await settleFonts(page);
       await screenshotWorkflowForm(page, workflow);
@@ -1035,7 +1050,12 @@ async function screenshotWorkflowForm(
     await page.waitForTimeout(250);
 
     try {
-      await formPage.screenshot({ animations: "disabled", path: outputPath });
+      await formPage.screenshot({
+        animations: "disabled",
+        style:
+          "header.sticky { visibility: hidden !important; } nextjs-portal { display: none !important; }",
+        path: outputPath,
+      });
       return;
     } catch (error) {
       if (attempt === 3) {
@@ -1047,27 +1067,8 @@ async function screenshotWorkflowForm(
 }
 
 async function screenshotWorkflowListPage(page: Page): Promise<void> {
-  const viewport = page.viewportSize() ?? { width: 1280, height: 900 };
-  const pageContentBox = await page
-    .getByRole("heading", { name: "Workflows" })
-    .locator("xpath=ancestor::div[.//table][1]")
-    .boundingBox();
-
-  if (!pageContentBox) {
-    throw new Error("Workflow page content was not available for screenshot.");
-  }
-
-  await page.screenshot({
+  await page.getByRole("main").screenshot({
     animations: "disabled",
-    clip: {
-      height: Math.min(
-        viewport.height,
-        Math.ceil(pageContentBox.y + pageContentBox.height + 24)
-      ),
-      width: viewport.width,
-      x: 0,
-      y: 0,
-    },
     path: path.join(SCREENSHOT_DIR, "workflow-list.png"),
   });
 }

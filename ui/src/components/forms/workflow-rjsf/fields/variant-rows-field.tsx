@@ -391,7 +391,7 @@ export const VariantRowsField = (props: FieldProps) => {
       {config.warning ? (
         <div
           role="alert"
-          className="rounded-md border border-feedback-danger bg-feedback-danger px-3 py-2 text-body-regular-md text-primary"
+          className="rounded-md border border-feedback-danger bg-feedback-danger px-3 py-2 text-body-regular-md text-feedback-danger"
         >
           {config.warning}
         </div>

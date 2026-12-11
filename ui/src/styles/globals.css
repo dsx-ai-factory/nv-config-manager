@@ -43,6 +43,12 @@
   --background-color-interaction-primary-selected: #8dc63f;
 }
 
+:root.nv-light {
+  /* Keep normal-size feedback text readable on its tinted background. */
+  --text-color-feedback-danger: #b42318;
+  --text-color-feedback-warning: #8a4b00;
+}
+
 :root.nv-dark {
   --app-page: #080a07;
   --app-table-hover: #171b15;
@@ -64,6 +70,8 @@
   --text-color-primary: #f4f6f1;
   --text-color-base: #d9ded4;
   --text-color-secondary: #a8afa2;
+  --text-color-feedback-danger: #ff9b8f;
+  --border-color-feedback-danger: #88443e;
 }
 
 .nv-button {

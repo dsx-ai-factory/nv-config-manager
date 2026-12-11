@@ -32,7 +32,7 @@ export default function DhcpPage() {
   return (
     <PageContainer as="main" className="flex flex-col gap-8">
       <PageHeader
-        title="DHCP leases"
+        title="DHCP lease activity"
         description="Live address allocations, configured reservations, and address pools."
       />
       {isLoading || !config ? (

@@ -187,8 +187,8 @@ const FieldHelpTemplate = ({
     success:
       "border-feedback-success bg-feedback-success text-primary",
     warning:
-      "border-feedback-warning bg-feedback-warning text-primary",
-    destructive: "border-feedback-danger bg-feedback-danger text-primary",
+      "border-feedback-warning bg-feedback-warning text-feedback-warning",
+    destructive: "border-feedback-danger bg-feedback-danger text-feedback-danger",
   } as const;
   const classes =
     typeof variant === "string"
