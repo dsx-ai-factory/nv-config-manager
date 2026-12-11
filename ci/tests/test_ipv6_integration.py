@@ -28,13 +28,20 @@ ROOT = Path(__file__).resolve().parents[2]
 @pytest.mark.parametrize(
     "cidrs,query_code,accepted",
     [
-        ("10.244.0.0/24 fd00:10::/64", 0, True),
-        ("10.244.0.0/24 fd00:10::/64\n10.244.1.0/24 fd00:11::/64", 0, True),
-        ("fd00:10::/64", 0, False),
-        ("10.244.0.0/24", 0, False),
-        ("10.244.0.0/24 fd00:10::/64\n10.244.1.0/24", 0, False),
+        # Each line mirrors kubectl's output: node name, then its pod CIDRs.
+        ("n1 10.244.0.0/24 fd00:10::/64 ", 0, True),
+        ("n1 10.244.0.0/24 fd00:10::/64 \nn2 10.244.1.0/24 fd00:11::/64 ", 0, True),
+        ("n1 fd00:10::/64 ", 0, False),
+        ("n1 10.244.0.0/24 ", 0, False),
+        ("n1 10.244.0.0/24 fd00:10::/64 \nn2 10.244.1.0/24 ", 0, False),
+        # A trailing node with no CIDRs must not vanish when command
+        # substitution strips the final newline.
+        ("n1 10.244.0.0/24 fd00:10::/64 \nn2 ", 0, False),
+        ("n1 ", 0, False),
+        # A node name that looks like an address must not satisfy a family.
+        ("10.0.0.5 fd00:10::/64 ", 0, False),
         ("", 0, False),
-        ("10.244.0.0/24 fd00:10::/64", 1, False),
+        ("n1 10.244.0.0/24 fd00:10::/64 ", 1, False),
     ],
 )
 def test_kind_guard_requires_both_families_on_every_node(
@@ -61,6 +68,27 @@ def test_kind_guard_requires_both_families_on_every_node(
     assert (result.returncode == 0) == accepted, result.stdout + result.stderr
     if not accepted and query_code == 0:
         assert "kind-down KIND_CLUSTER_NAME=lab" in result.stdout
+        # The observed CIDRs are printed so a failure can be diagnosed from the log.
+        assert "Observed pod CIDRs" in result.stdout
+        for line in cidrs.splitlines():
+            assert f"  {line}" in result.stdout
+    else:
+        assert "Observed pod CIDRs" not in result.stdout
+
+
+@pytest.mark.parametrize("target", ["kind-up", "kind-up-secure"])
+def test_kind_guard_jsonpath_prints_each_cidr(target: str) -> None:
+    # In kubectl JSONPath, ``{.}`` inside a range over a string list looks up a
+    # field with an empty name and prints nothing, so the guard saw only
+    # separators and rejected every cluster. ``{@}`` prints the current item.
+    # The guard test above stubs kubectl, so it cannot catch this.
+    recipe = (ROOT / "Makefile").read_text().split(f"\n{target}:\n", 1)[1]
+    query = recipe[recipe.index("\t@cidrs=") :].split("\n", 1)[0]
+    assert "{range .spec.podCIDRs[*]}{@}" in query
+    assert "{.}" not in query
+    # The node name keeps every record nonempty, so a trailing node without
+    # CIDRs is not dropped by command substitution.
+    assert "{range .items[*]}{.metadata.name}" in query
 
 
 def test_ci_profiles_enable_both_families_before_topology_creation() -> None:
