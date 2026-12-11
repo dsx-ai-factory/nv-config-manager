@@ -62,11 +62,24 @@ has_target() {
     return 1
 }
 
+listed() {
+    local listed_env
+    for listed_env in ${envs[@]+"${envs[@]}"}; do
+        [[ "$listed_env" == "$1" ]] && return 0
+    done
+    return 1
+}
+
 envs=()
 if [[ "$scope" == "pr" ]]; then
     for env in ${NVCM_PR_PROMOTION_ENVS:-}; do
         valid_name "$env"
+        listed "$env" && continue
         has_target "$env" || fail "'${env}' is in NVCM_PR_PROMOTION_ENVS but has no NVCM_TEST_ENV_TARGETS record"
+        # Resolve the whole record now, so a malformed one fails before any
+        # image or chart is published rather than in the chart job.
+        bash "$(dirname "${BASH_SOURCE[0]}")/test_env_config.sh" "$env" >/dev/null \
+            || fail "the NVCM_TEST_ENV_TARGETS record for '${env}' does not resolve"
         envs+=("$env")
     done
     # validate_promote_request.sh reads one page of 100 button bridges.

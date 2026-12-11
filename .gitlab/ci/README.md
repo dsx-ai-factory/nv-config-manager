@@ -251,14 +251,20 @@ Runbooks:
 - **Deploy a PR**: a vetted `pull-request/<n>` mirror sync automatically starts
   the no-secrets build and a protected `main` request pipeline named for the
   PR. That pipeline generates a child pipeline with one **promote-to-&lt;env&gt;**
-  button per environment in `NVCM_PR_PROMOTION_ENVS`; select one. Environment
-  names live only in protected variables, so this public repository does not
-  name them. To stop PR promotion to an environment, remove it from
+  button per environment in `NVCM_PR_PROMOTION_ENVS`; select one. PR promotion,
+  rollback and release take their environments from protected variables:
+  `NVCM_PR_PROMOTION_ENVS` for PR promotion, and the `NVCM_TEST_ENV_TARGETS`
+  records for rollback and release. The main and RC buttons still list their
+  environments in `deploy-main-test-envs.yml` and `prepare_main_promotion.sh`,
+  so an environment added only to the variables gets no main or RC button.
+  To stop PR promotion to an environment, remove it from
   `NVCM_PR_PROMOTION_ENVS`; generated buttons that already exist are then
   rejected by the promotion validator, which rereads the variable. Request
   pipelines created before the buttons were generated have fixed buttons that
-  do not read the variable, so cancel those pipelines as well; their buttons
-  stop working once the request artifacts expire after 3 days. There is no separate
+  do not read the variable, so cancel those pipelines as well. Do not rely on
+  their artifacts expiring after 3 days: when the project keeps artifacts from
+  the most recent successful jobs, the latest one stays usable until a newer
+  default-branch pipeline succeeds. There is no separate
   **Run pipeline** step and no variables to enter. The runnerless button creates
   a same-project child pipeline, which waits for the build if necessary. The
   request validator does not occupy a runner while the PR build runs, and the
@@ -328,9 +334,14 @@ Project settings required (GitLab UI):
 - On GitLab Self-Managed, the administrator must allow webhook requests to the
   instance's own hostname (Settings > Network > Outbound requests), or add that
   hostname to the local-request allowlist.
-- Protect the GitLab environments named in `NVCM_PR_PROMOTION_ENVS` and grant
-  deploy access only to the people or groups allowed to use the promotion
-  buttons.
+- Protect the GitLab environment of every `NVCM_TEST_ENV_TARGETS` record,
+  including environments that take no PR builds, and grant deploy access only
+  to the people or groups allowed to promote, roll back or release it.
+- Set **Minimum role to use pipeline variables** to Maintainer or No one.
+  Pipeline variables outrank project variables, so anyone allowed to set them
+  on a default-branch pipeline could supply their own `NVCM_PROMOTE_ENV` and
+  `NVCM_TEST_ENV_TARGETS` and point rollback or release at another
+  environment's branch, outside that environment's deploy access list.
 - The **values repo** (`NVCM_VALUES_REPO_PATH`) must allow this project in its
   inbound **job token allowlist**. `test-promote-chart` reads the baseline and
   overrides with `CI_JOB_TOKEN` rather than the push token, since it only reads;
@@ -382,6 +393,12 @@ buttons. Rollback and release are available for every environment with an
 `NVCM_TEST_ENV_TARGETS` record; remove the record to disable them. Remove the
 environment from `NVCM_PR_PROMOTION_ENVS` first: an entry without a record
 fails button generation and validation for every environment.
+
+Because the flag no longer guards writes, do not add an environment's record,
+or list it in `NVCM_PR_PROMOTION_ENVS`, until its ApplicationSet reads the env
+branch, the branch is seeded and its ArgoCD connection is configured. The
+record alone enables rollback and release, and the convergence check of a PR
+promotion runs only after the values push.
 
 ### Upstream release-tag trust
 
