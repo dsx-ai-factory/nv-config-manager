@@ -28,13 +28,20 @@ ROOT = Path(__file__).resolve().parents[2]
 @pytest.mark.parametrize(
     "cidrs,query_code,accepted",
     [
-        ("10.244.0.0/24 fd00:10::/64", 0, True),
-        ("10.244.0.0/24 fd00:10::/64\n10.244.1.0/24 fd00:11::/64", 0, True),
-        ("fd00:10::/64", 0, False),
-        ("10.244.0.0/24", 0, False),
-        ("10.244.0.0/24 fd00:10::/64\n10.244.1.0/24", 0, False),
+        # Each line mirrors kubectl's output: node name, then its pod CIDRs.
+        ("n1 10.244.0.0/24 fd00:10::/64 ", 0, True),
+        ("n1 10.244.0.0/24 fd00:10::/64 \nn2 10.244.1.0/24 fd00:11::/64 ", 0, True),
+        ("n1 fd00:10::/64 ", 0, False),
+        ("n1 10.244.0.0/24 ", 0, False),
+        ("n1 10.244.0.0/24 fd00:10::/64 \nn2 10.244.1.0/24 ", 0, False),
+        # A trailing node with no CIDRs must not vanish when command
+        # substitution strips the final newline.
+        ("n1 10.244.0.0/24 fd00:10::/64 \nn2 ", 0, False),
+        ("n1 ", 0, False),
+        # A node name that looks like an address must not satisfy a family.
+        ("10.0.0.5 fd00:10::/64 ", 0, False),
         ("", 0, False),
-        ("10.244.0.0/24 fd00:10::/64", 1, False),
+        ("n1 10.244.0.0/24 fd00:10::/64 ", 1, False),
     ],
 )
 def test_kind_guard_requires_both_families_on_every_node(
@@ -79,6 +86,9 @@ def test_kind_guard_jsonpath_prints_each_cidr(target: str) -> None:
     query = recipe[recipe.index("\t@cidrs=") :].split("\n", 1)[0]
     assert "{range .spec.podCIDRs[*]}{@}" in query
     assert "{.}" not in query
+    # The node name keeps every record nonempty, so a trailing node without
+    # CIDRs is not dropped by command substitution.
+    assert "{range .items[*]}{.metadata.name}" in query
 
 
 def test_ci_profiles_enable_both_families_before_topology_creation() -> None:
