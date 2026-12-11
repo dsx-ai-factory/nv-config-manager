@@ -9,7 +9,7 @@
     "start": "next start",
     "fixtures:workflows": "sh ../scripts/sync-workflow-fixtures.sh",
     "lint": "npm run fixtures:workflows && eslint src/",
-    "prepare": "kui-sync-skills --dir .kui-docs && kui-sync-skills --dir .claude",
+    "ui-sync-skills": "kui-sync-skills --dir .kui-docs && kui-sync-skills --dir .claude",
     "test:e2e": "npm run fixtures:workflows && npx playwright test --ui",
     "test:e2e:ci": "npm run fixtures:workflows && npx playwright test",
     "test:e2e:chromium": "npm run fixtures:workflows && npx playwright test --project=chromium",

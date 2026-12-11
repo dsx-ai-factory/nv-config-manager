@@ -11,6 +11,14 @@ First, install the dependencies:
 npm install
 ```
 
+Optionally, sync the Kaizen UI agent skills after installing dependencies:
+
+```bash
+npm run ui-sync-skills
+```
+
+This copies local skill files into `.kui-docs/` and `.claude/`.
+
 Second, run the development server:
 
 ```bash
