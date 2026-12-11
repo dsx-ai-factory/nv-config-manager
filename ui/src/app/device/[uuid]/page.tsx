@@ -42,7 +42,7 @@ export default function DevicePage({ params }: Readonly<{ params: Promise<{ uuid
   const [fileType, setFileType] = useState<"intended" | "backup">(initialFileType);
   const [isDownloading, setIsDownloading] = useState(false);
   const { data: configs, error, isLoading } = useDeviceConfigs(uuid, fileType);
-  const { config: runtimeConfig } = useRuntimeConfig();
+  const { config: runtimeConfig, isError: configError } = useRuntimeConfig();
 
   const device = configs?.[0]?.device;
   const deviceUrl = device?.device_url ?? device?.nautobot_url;
@@ -76,7 +76,7 @@ export default function DevicePage({ params }: Readonly<{ params: Promise<{ uuid
     }
   }, [searchParams]);
 
-  if (isLoading) {
+  if (isLoading || (!runtimeConfig && !configError)) {
     return (
       <PageContainer as="main" className="flex flex-col gap-8">
         <PageHeader title={device?.name || uuid} headingClassName="[overflow-wrap:anywhere]" />
@@ -87,14 +87,15 @@ export default function DevicePage({ params }: Readonly<{ params: Promise<{ uuid
     );
   }
 
-  if (error) {
+  const loadError = error ?? configError;
+  if (loadError) {
     return (
       <PageContainer as="main" className="flex flex-col gap-8">
         <PageHeader title={device?.name || uuid} headingClassName="[overflow-wrap:anywhere]" />
         <Card className="border-feedback-danger">
           <CardHeader>
             <CardTitle className="text-feedback-danger">Error Loading Configs</CardTitle>
-            <CardDescription>{error.message}</CardDescription>
+            <CardDescription>{loadError.message}</CardDescription>
           </CardHeader>
         </Card>
       </PageContainer>

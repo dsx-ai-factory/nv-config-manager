@@ -52,6 +52,58 @@ test.describe("Config File Page", () => {
   });
 });
 
+for (const { path, loadingText, emptyText, errorTitle, readyText } of [
+  {
+    path: `${devicePath}?file_type=intended`,
+    loadingText: "Loading device configs...",
+    emptyText: "No configuration files found for this device",
+    errorTitle: "Error Loading Configs",
+    readyText: "running-config.txt",
+  },
+  {
+    path: filePath,
+    loadingText: "Loading config file...",
+    emptyText: "Config Not Found",
+    errorTitle: "Error Loading Config",
+    readyText: "File Content",
+  },
+]) {
+  test.describe(`Runtime configuration on ${path}`, () => {
+    test("shows loading, not an empty state, until runtime configuration loads", async ({
+      page,
+    }) => {
+      let releaseConfig!: () => void;
+      const gate = new Promise<void>((resolve) => { releaseConfig = resolve; });
+      await page.route("**/api/config", async (route) => {
+        await gate;
+        await route.fallback();
+      });
+
+      await page.goto(path);
+      await expect(page.getByText(loadingText, { exact: true })).toBeVisible({
+        timeout: TEST_TIMEOUT,
+      });
+      await expect(page.getByText(emptyText, { exact: true })).toHaveCount(0);
+
+      releaseConfig();
+      await expect(page.getByText(readyText, { exact: true }).first()).toBeVisible({
+        timeout: TEST_TIMEOUT,
+      });
+      await expect(page.getByText(emptyText, { exact: true })).toHaveCount(0);
+    });
+
+    test("shows an error when runtime configuration fails to load", async ({ page }) => {
+      await page.route("**/api/config", (route) => route.fulfill({ status: 500 }));
+
+      await page.goto(path);
+      await expect(page.getByText(errorTitle, { exact: true })).toBeVisible({
+        timeout: TEST_TIMEOUT,
+      });
+      await expect(page.getByText(emptyText, { exact: true })).toHaveCount(0);
+    });
+  });
+}
+
 for (const { path, title, panelTitle } of [
   { path: `${devicePath}?file_type=intended`, title: "spine-001", panelTitle: "Configuration Files" },
   { path: filePath, title: "running-config.txt", panelTitle: "File Content" },

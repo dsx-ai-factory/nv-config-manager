@@ -504,6 +504,29 @@ test.describe("Workflows Page", () => {
     await expect(page.getByText("LEAF1-GP1-CIN2-PDX01").first()).toBeVisible();
   });
 
+  test("drops hide-completed when the URL also selects Completed", async ({ page }) => {
+    const completedResponse = page.waitForResponse((response) => {
+      const url = new URL(response.url());
+
+      return (
+        url.pathname.endsWith("/v1/workflow/") &&
+        url.searchParams.get("status") === "COMPLETED"
+      );
+    });
+    await page.goto("/workflows?status=COMPLETED&hidecompleted=true");
+
+    const response = await completedResponse;
+    expect(new URL(response.url()).searchParams.has("hide_completed")).toBe(false);
+    await expect(page).toHaveURL(/status=COMPLETED/);
+    await expect(page).not.toHaveURL(/hidecompleted/);
+    await expect(
+      page.getByRole("checkbox", { name: "Hide completed workflows" })
+    ).not.toBeChecked();
+    await expect(
+      workflowTable(page).locator("tbody").getByText("Completed", { exact: true }).first()
+    ).toBeVisible();
+  });
+
   test("supports dropdown filters and clearing all filters", async ({ page }) => {
     await page.goto("/workflows");
 

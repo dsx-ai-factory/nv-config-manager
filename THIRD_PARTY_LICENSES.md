@@ -147,7 +147,6 @@ The following npm packages are dependencies of the NVIDIA Config Manager UI. See
 | ajv-formats | MIT | https://github.com/ajv-validator/ajv-formats |
 | class-variance-authority | Apache-2.0 | https://github.com/joe-bell/cva |
 | clsx | MIT | https://github.com/lukeed/clsx |
-| date-fns | MIT | https://github.com/date-fns/date-fns |
 | jszip | MIT/GPL-3.0 | https://github.com/Stuk/jszip |
 | lucide-react | ISC | https://github.com/lucide-icons/lucide |
 | next | MIT | https://github.com/vercel/next.js |

@@ -291,6 +291,19 @@ const getColumnFiltersFromSearchParams = (
   );
 };
 
+const getFilterStateFromSearchParams = (
+  searchParams: { get: (name: string) => string | null } | null
+): { columnFilters: ColumnFiltersState; hideCompleted: boolean } => {
+  const columnFilters = getColumnFiltersFromSearchParams(searchParams);
+
+  return {
+    columnFilters,
+    hideCompleted:
+      searchParams?.get("hidecompleted")?.toLowerCase() === "true" &&
+      !hasCompletedStatusFilter(columnFilters),
+  };
+};
+
 const areColumnFiltersEqual = (
   left: ColumnFiltersState,
   right: ColumnFiltersState
@@ -372,10 +385,7 @@ export function DataTable<TData, TValue>({
   const writtenSearchParamString = React.useRef<string | null>(null);
 
   const [{ columnFilters, hideCompleted: isHideCompletedChecked }, setFilters] =
-    React.useState(() => ({
-      columnFilters: getColumnFiltersFromSearchParams(searchParams),
-      hideCompleted: searchParams?.get("hidecompleted")?.toLowerCase() === "true",
-    }));
+    React.useState(() => getFilterStateFromSearchParams(searchParams));
   const [workflowStartDate, setWorkflowStartDate] = React.useState<string>(() =>
     getDateTimePartsFromSearchParam(searchParams?.get("start_time") ?? null).date
   );
@@ -586,7 +596,8 @@ export function DataTable<TData, TValue>({
     writtenSearchParamString.current = null;
 
     const nextSearchParams = new URLSearchParams(searchParamString);
-    const nextFilters = getColumnFiltersFromSearchParams(nextSearchParams);
+    const { columnFilters: nextFilters, hideCompleted } =
+      getFilterStateFromSearchParams(nextSearchParams);
     const nextStartTime = getDateTimePartsFromSearchParam(
       nextSearchParams.get("start_time")
     );
@@ -598,7 +609,6 @@ export function DataTable<TData, TValue>({
     setWorkflowStartClock(nextStartTime.time);
     setWorkflowEndDate(nextEndTime.date);
     setWorkflowEndClock(nextEndTime.time);
-    const hideCompleted = nextSearchParams.get("hidecompleted")?.toLowerCase() === "true";
     setFilters((current) =>
       hideCompleted === current.hideCompleted &&
       areColumnFiltersEqual(current.columnFilters, nextFilters)

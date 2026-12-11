@@ -19,6 +19,7 @@
 import { use } from "react";
 import { useSearchParams } from "next/navigation";
 import { useConfigFile, useConfigVersions } from "@/lib/config-store-api";
+import { useRuntimeConfig } from "@/config/runtime";
 import { PageContainer } from "@/components/layout/page-container";
 import { PageHeader } from "@/components/layout/page-header";
 import { Badge } from "@/components/ui/badge";
@@ -41,6 +42,7 @@ export default function ConfigFilePage({
   const versionParam = searchParams?.get("version");
   const version = versionParam ? Number.parseInt(versionParam, 10) : undefined;
   const decodedFilename = decodeURIComponent(filename);
+  const { config: runtimeConfig, isError: configError } = useRuntimeConfig();
   const { data: config, error, isLoading } = useConfigFile(uuid, decodedFilename, fileType, version);
   const { data: versions } = useConfigVersions(uuid, decodedFilename, fileType);
   
@@ -48,7 +50,7 @@ export default function ConfigFilePage({
   const isLatestVersion = versions ? config?.version === versions.versions[0]?.version : !version;
   const isViewingHistoricVersion = version && !isLatestVersion;
 
-  if (isLoading) {
+  if (isLoading || (!runtimeConfig && !configError)) {
     return (
       <PageContainer as="main" className="flex flex-col gap-8">
         <PageHeader title={decodedFilename} headingClassName="[overflow-wrap:anywhere]" />
@@ -59,14 +61,15 @@ export default function ConfigFilePage({
     );
   }
 
-  if (error) {
+  const loadError = error ?? configError;
+  if (loadError) {
     return (
       <PageContainer as="main" className="flex flex-col gap-8">
         <PageHeader title={decodedFilename} headingClassName="[overflow-wrap:anywhere]" />
         <Card className="border-feedback-danger">
           <CardHeader>
             <CardTitle className="text-feedback-danger">Error Loading Config</CardTitle>
-            <CardDescription>{error.message}</CardDescription>
+            <CardDescription>{loadError.message}</CardDescription>
           </CardHeader>
         </Card>
       </PageContainer>
