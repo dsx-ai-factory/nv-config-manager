@@ -38,7 +38,8 @@ from air_sdk import AirApi
 from air_sdk.endpoints.user_configs import UserConfig as UserConfigModel
 
 from nv_config_manager_installer.air_sim.constants import (
-    AGGRESSIVE_DHCLIENT_CONF,
+    CONFIG_MANAGER_DHCP6_DEPLOYMENT,
+    CONFIG_MANAGER_DHCP6_REFRESH_DEPLOYMENT,
     CONFIG_MANAGER_DHCP_DEPLOYMENT,
     CONFIG_MANAGER_DHCP_REFRESH_DEPLOYMENT,
     CONFIG_MANAGER_HOSTNAME,
@@ -667,62 +668,6 @@ class AirSimulationManager:
             return None
 
     # ------------------------------------------------------------------
-    # Aggressive dhclient tuning for Cumulus switches
-    # ------------------------------------------------------------------
-
-    def attach_dhclient_tuning(
-        self,
-        simulation_id: str,
-        cumulus_device_names: list[str],
-    ) -> list[Any]:
-        """Push aggressive dhclient.conf onto Cumulus switches via node instructions.
-
-        Uses the Air SDK ``file`` executor to overwrite
-        ``/etc/dhcp/dhclient.conf`` with shorter retry/timeout values so
-        switches acquire DHCP leases faster in simulations.
-
-        Must be called *before* the simulation is started.
-
-        Args:
-            simulation_id: Simulation ID.
-            cumulus_device_names: Names of Cumulus nodes to configure.
-
-        Returns:
-            List of created NodeInstruction objects.
-        """
-        target_names = set(cumulus_device_names)
-        instructions: list[Any] = []
-
-        data_payload = {
-            "files": [
-                {
-                    "path": "/etc/dhcp/dhclient.conf",
-                    "content": AGGRESSIVE_DHCLIENT_CONF,
-                }
-            ],
-            "post_commands": [
-                "#!/bin/bash\npkill -HUP dhclient 2>/dev/null || true",
-            ],
-        }
-
-        for node in self.client.nodes.list(simulation=simulation_id):
-            if node.name not in target_names:
-                continue
-
-            instr = node.instructions.create(
-                executor="file",
-                data=data_payload,
-                wait_for_network=False,
-            )
-            instructions.append(instr)
-            LOG.debug(f"Created dhclient tuning instruction for {node.name}")
-
-        LOG.info(
-            f"Attached dhclient tuning to {len(instructions)}/{len(target_names)} Cumulus switches"
-        )
-        return instructions
-
-    # ------------------------------------------------------------------
     # SSH poll + log tail for cloud-init progress
     # ------------------------------------------------------------------
 
@@ -1057,17 +1002,15 @@ class AirSimulationManager:
         relay_return_networks: list[str] | None = None,
         internal_iface: str = "eth1",
     ) -> bool:
-        """Set up forwarding, routing, MASQUERADE, and isc-dhcp-relay.
+        """Set up source-preserving device forwarding, routing, and isc-dhcp-relay.
 
         Mirrors ``nvcm-box-setup.sh configure_forwarding()`` (standard
         mode) with DSX Air-specific additions for relay-return networks.
 
-        1. DOCKER-USER  -- allow forwarding internal <-> Kind bridge
+        1. DOCKER-USER  -- allow device ports to VIPs and established replies
         2. ZTP DNAT     -- TCP 80/443 from internal -> ZTP MetalLB IP
                            (needed before switches have BGP routes)
-        3. MASQUERADE   -- general to 172.18.0.0/16, with exemptions
-                           for relay source IP (UDP 67) and per-rr_net
-                           ZTP client IP preservation
+        3. Legacy SNAT  -- remove broad destination masquerade
         4. DHCP reply SNAT -- per relay-return network, to Kea MetalLB IP
         5. Kind node routes -- relay-return prefixes via host
         6. Host route   -- relay-return prefixes via OOB switch
@@ -1116,20 +1059,32 @@ class AirSimulationManager:
         LOG.info("DHCP service IP: %s", dhcp_ip)
 
         try:
-            # -- 1. DOCKER-USER forwarding (internal <-> Kind bridge) ----------
+            # -- 1. Source-preserving forwarding to device Service VIPs -------
             bridge_name = _ssh(
                 "sudo docker network inspect kind -f '{{.Id}}' 2>/dev/null | cut -c1-12"
             ).stdout.strip()
             br_iface = f"br-{bridge_name}" if bridge_name else ""
             if br_iface:
+                # Older post-deploy runs admitted everything in both directions.
                 for direction in [
                     f"-i {internal_iface} -o {br_iface}",
                     f"-i {br_iface} -o {internal_iface}",
                 ]:
                     _ssh(
-                        f"sudo iptables -C DOCKER-USER {direction} -j ACCEPT"
-                        f" 2>/dev/null ||"
-                        f" sudo iptables -I DOCKER-USER 1 {direction} -j ACCEPT"
+                        f"while sudo iptables -D DOCKER-USER {direction} -j ACCEPT"
+                        " 2>/dev/null; do true; done"
+                    )
+                forwards = [
+                    f"-i {internal_iface} -o {br_iface} -d {ztp_ip}"
+                    " -p tcp -m multiport --dports 80,443,2222",
+                    f"-i {internal_iface} -o {br_iface} -d {dhcp_ip} -p udp --dport 67",
+                    f"-i {internal_iface} -o {br_iface} -d {dhcp_ip} -p tcp --dport 80",
+                    f"-i {br_iface} -o {internal_iface} -m conntrack --ctstate ESTABLISHED,RELATED",
+                ]
+                for rule in forwards:
+                    _ssh(
+                        f"sudo iptables -C DOCKER-USER {rule} -j ACCEPT 2>/dev/null ||"
+                        f" sudo iptables -I DOCKER-USER 1 {rule} -j ACCEPT"
                     )
 
             # -- 2. ZTP DNAT (TCP 80/443 from internal iface) -----------------
@@ -1153,27 +1108,10 @@ class AirSimulationManager:
             )
             _ssh(f"sudo iptables -t nat -I PREROUTING 1 -i {internal_iface} -j ZTP-FWD")
 
-            # -- 3. MASQUERADE exemptions (preserve client IP) ----------------
-            for rr_net in rr_nets:
-                _ssh(
-                    f"sudo iptables -t nat -C POSTROUTING -s {rr_net}"
-                    f" -d {ztp_ip} -j RETURN 2>/dev/null ||"
-                    f" sudo iptables -t nat -I POSTROUTING 1 -s {rr_net}"
-                    f" -d {ztp_ip} -j RETURN"
-                )
-            # DHCP: preserve relay source IP so Kea sees giaddr source
+            # -- 3. Remove legacy destination SNAT (keep real device peers) ---
             _ssh(
-                "sudo iptables -t nat -C POSTROUTING -d 172.18.0.0/16"
-                " -p udp --dport 67 -j RETURN 2>/dev/null ||"
-                " sudo iptables -t nat -I POSTROUTING -d 172.18.0.0/16"
-                " -p udp --dport 67 -j RETURN"
-            )
-            # General MASQUERADE for all traffic to the Kind network
-            _ssh(
-                "sudo iptables -t nat -C POSTROUTING -d 172.18.0.0/16"
-                " -j MASQUERADE 2>/dev/null ||"
-                " sudo iptables -t nat -A POSTROUTING -d 172.18.0.0/16"
-                " -j MASQUERADE"
+                "while sudo iptables -t nat -D POSTROUTING -d 172.18.0.0/16"
+                " -j MASQUERADE 2>/dev/null; do true; done"
             )
 
             # -- 4. SNAT for DHCP replies (pod -> relay-return nets) ----------
@@ -1229,19 +1167,15 @@ class AirSimulationManager:
             ifc = internal_iface
             LOG.info(
                 "Forwarding + routing configured:"
-                "\n  DOCKER-USER:     %s <-> Kind bridge (ACCEPT)"
+                "\n  DOCKER-USER:     %s -> device VIP ports; established replies"
                 "\n  ZTP DNAT:        %s TCP 80/443 -> %s"
-                "\n  MASQUERADE skip: -s %s -d %s (ZTP client IP preserved)"
-                "\n  MASQUERADE skip: -d 172.18.0.0/16 UDP 67 (relay source)"
-                "\n  MASQUERADE:      -d 172.18.0.0/16 (general Kind traffic)"
+                "\n  Source IPs:      broad destination masquerade removed"
                 "\n  SNAT:            -d %s UDP 67 -> %s (DHCP reply)"
                 "\n  Kind routes:     %s via 172.18.0.1"
                 "\n  Host route:      %s via %s dev %s"
                 "\n  isc-dhcp-relay:  %s + %s -> %s",
                 ifc,
                 ifc,
-                ztp_ip,
-                rr_str,
                 ztp_ip,
                 rr_str,
                 dhcp_ip,
@@ -1416,60 +1350,6 @@ class AirSimulationManager:
         except Exception as exc:
             LOG.warning("Failed to create Nautobot demo user: %s", exc)
             return False
-
-    def reset_cumulus_nodes(
-        self,
-        simulation_id: str,
-        cumulus_device_names: list[str],
-    ) -> int:
-        """Reset all Cumulus switch nodes so they restart ZTP/DHCP from scratch.
-
-        On Cumulus 5.14+, ZTP polls DHCP for only 5 minutes after boot.
-        If the DHCP server wasn't reachable in that window (common for
-        switches far from the relay, e.g. tan/cin tiers), the switch stops
-        requesting DHCP entirely.  Resetting the node forces a fresh boot
-        and a new ZTP cycle when the DHCP infrastructure is actually ready.
-
-        This is fire-and-forget — device state is monitored via Nautobot,
-        not by polling the Air API.
-
-        Returns:
-            Number of nodes that were successfully sent a reset request.
-        """
-        target_names = set(cumulus_device_names)
-        if not target_names:
-            return 0
-
-        nodes_to_reset = [
-            node
-            for node in self.client.nodes.list(simulation=simulation_id)
-            if node.name in target_names
-        ]
-
-        if not nodes_to_reset:
-            LOG.warning("No matching Cumulus nodes found to reset")
-            return 0
-
-        LOG.info(
-            "Resetting %d Cumulus node(s) to force fresh ZTP/DHCP cycle: %s",
-            len(nodes_to_reset),
-            ", ".join(n.name for n in nodes_to_reset),
-        )
-        reset_count = 0
-        for node in nodes_to_reset:
-            try:
-                node.reset()
-                reset_count += 1
-                LOG.debug("Reset requested for %s", node.name)
-            except Exception as exc:
-                LOG.warning("Failed to reset node %s: %s", node.name, exc)
-
-        LOG.info(
-            "Reset requested for %d/%d node(s); monitor device state in Nautobot",
-            reset_count,
-            len(nodes_to_reset),
-        )
-        return reset_count
 
     def restart_dhcp_refresh(
         self,
@@ -2019,12 +1899,12 @@ class AirSimulationManager:
             "dhcp": (
                 (
                     f"sudo {kube} kubectl logs -n {namespace}"
-                    f" deployment/{CONFIG_MANAGER_DHCP_DEPLOYMENT}"
+                    f" -l 'app in ({CONFIG_MANAGER_DHCP_DEPLOYMENT},{CONFIG_MANAGER_DHCP6_DEPLOYMENT})' --prefix=true"
                     f" -c kea --tail={tail} --since={since} 2>/dev/null"
                 ),
                 (
                     f"sudo {kube} kubectl logs -n {namespace}"
-                    f" deployment/{CONFIG_MANAGER_DHCP_REFRESH_DEPLOYMENT}"
+                    f" -l 'app in ({CONFIG_MANAGER_DHCP_REFRESH_DEPLOYMENT},{CONFIG_MANAGER_DHCP6_REFRESH_DEPLOYMENT})' --prefix=true"
                     f" --tail={tail} --since={since} 2>/dev/null"
                 ),
             ),
@@ -2092,9 +1972,10 @@ class AirSimulationManager:
 
         dhcp_cmd = (
             "sudo KUBECONFIG=/home/nvcm/.kube/config"
-            f" kubectl logs -f deployment/{CONFIG_MANAGER_DHCP_DEPLOYMENT}"
+            f" kubectl logs -f -l 'app in ({CONFIG_MANAGER_DHCP_DEPLOYMENT},{CONFIG_MANAGER_DHCP6_DEPLOYMENT})'"
+            " --prefix=true --max-log-requests=100 --tail=-1"
             f" -c kea -n {CONFIG_MANAGER_NAMESPACE} 2>&1"
-            " | grep --line-buffered DHCP4"
+            " | grep --line-buffered -E 'DHCP[46]'"
         )
         ztp_cmd = (
             "sudo KUBECONFIG=/home/nvcm/.kube/config"
@@ -2280,7 +2161,7 @@ class AirSimulationManager:
 
         # -- Phase 2: tail cloud-init output --------------------------------
         LOG.info("Tailing cloud-init output ...")
-        LOG.info("(Ctrl+C to stop tailing and continue)\n")
+        LOG.info("(Ctrl+C to stop waiting; the launch will be reported as incomplete)\n")
 
         proc: subprocess.Popen[str] | None = None
         try:

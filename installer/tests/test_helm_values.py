@@ -1848,3 +1848,34 @@ class TestRedfishInHelmValues:
     def test_temporal_still_has_client(self):
         values = _gen(_make_config())
         assert values["temporal"]["client"]["useInternalEndpoint"] is True
+
+
+@pytest.mark.parametrize("provider", [LBProvider.METALLB, LBProvider.CILIUM])
+def test_ipv6_services_keep_independent_addresses_and_source_ranges(provider, tmp_path) -> None:
+    config = NVConfigManagerInstallConfig(
+        services=ServicesConfig(dhcp6=True, ztp_ipv6=True),
+        infrastructure=InfrastructureConfig(
+            load_balancer=LoadBalancerConfig(
+                provider=provider,
+                dhcp_lb_ip="192.0.2.10",
+                ztp_lb_ip="192.0.2.11",
+                allowed_prefixes=["192.0.2.0/24"],
+                dhcp_lb_ipv6="fd00::10",
+                ztp_lb_ipv6="fd00::11",
+                allowed_ipv6_prefixes=["fd00::/64"],
+            )
+        ),
+    )
+    output = tmp_path / "values.yaml"
+    generate_helm_values(config, {}, output)
+    values = yaml.safe_load(output.read_text())
+    for service, family, address in (
+        ("networkDhcp", "dhcp6", "fd00::10"),
+        ("networkZtp", "ipv6", "fd00::11"),
+    ):
+        assert values[service][family]["enabled"]
+        assert values[service][family]["ingress"][provider.value] == {
+            "staticIP": address,
+            "allowedPrefixes": ["fd00::/64"],
+        }
+        assert values[service]["ingress"][provider.value]["allowedPrefixes"] == ["192.0.2.0/24"]

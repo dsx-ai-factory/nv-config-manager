@@ -17,6 +17,31 @@ mechanisms. Do not print credentials in logs or copy them into prompts, issues,
 or test artifacts. Report suspected exposure privately using [SECURITY.md](SECURITY.md);
 rotation and history remediation require coordination with the credential owner.
 
+## Application configuration policy
+
+The shared INI is the canonical source of application configuration. Strongly
+avoid adding environment variables for feature flags, endpoints, listeners,
+timeouts, intervals, state paths, or other configuration details. Do not add a
+new environment override merely to wire a container or Helm template; use the
+INI and its existing configuration loader instead.
+
+Environment inputs are a last resort for runtime metadata or integration inputs
+that cannot reasonably live in the INI, such as Kubernetes pod addresses and the
+INI file location. Explain and document a concrete need for any exception.
+Update all applicable INI generators, the sample INI, docs, and tests together.
+
+Preserve existing environment inputs throughout the current major version for
+semantic-version compatibility, including container-only upgrades using an older
+chart/INI. Prefer explicit INI settings; use the legacy environment value only
+when the corresponding INI setting is absent. Preserve established explicit CLI
+overrides and role-specific fallback behavior. Do not emit deprecated environment
+variables from new charts. Add regression tests for old INI plus legacy env and
+for precedence when both sources are present.
+
+Mark compatibility fallbacks in code as deprecated, with removal planned for the
+next major release (2.0 for current 1.x inputs). Removing them is a major-version
+change, not cleanup for a minor or patch release.
+
 ## Project Map and Validation
 
 - `src/nv_config_manager/` and `src/tests/`: Python services and tests.
