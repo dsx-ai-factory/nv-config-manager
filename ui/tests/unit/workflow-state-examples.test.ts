@@ -41,14 +41,16 @@ const approvalStage = (workflow: Workflow) =>
   workflow.stages.find((stage) => stage.requires_approval)!;
 
 describe("workflow state examples", () => {
-  it("covers every workflow status and stage state the UI renders", () => {
+  it("covers workflow statuses and stage states in their histories", () => {
     expect(new Set(STATE_EXAMPLE_DETAILS.map(({ status }) => status))).toEqual(
       new Set(["RUNNING", "FAILED", "TERMINATED", "NOT_STARTED", "COMPLETED"]),
     );
     expect(
       new Set(
         STATE_EXAMPLE_DETAILS.flatMap(({ stages }) =>
-          stages.map(({ state }) => state),
+          stages.flatMap(({ state_history }) =>
+            state_history.map(({ state }) => state),
+          ),
         ),
       ),
     ).toEqual(
@@ -81,9 +83,10 @@ describe("workflow state examples", () => {
       expect(detail.search_attributes.PendingApproval).toEqual([
         detail.pending_approval,
       ]);
-      expect(detail.search_attributes.FailedStage).toEqual([
-        detail.failed_stage,
-      ]);
+      expect(detail.failed_stage).toBe(
+        detail.stages.some(({ state }) => state === "FAILED"),
+      );
+      expect(detail.search_attributes.FailedStage).toEqual([detail.failed_stage]);
       expect(detail.workflow_input).toMatchObject({
         device_id: detail.search_attributes.DeviceID[0],
       });
@@ -117,11 +120,18 @@ describe("workflow state examples", () => {
       approved.approval_threshold,
     );
     expect(bySlug("approved").pending_approval).toBe(false);
+    expect(bySlug("approved").stages.slice(2).map(({ state }) => state)).toEqual([
+      "NOT_STARTED",
+      "NOT_STARTED",
+    ]);
 
     const rejected = bySlug("rejected");
-    expect(approvalStage(rejected)).toMatchObject({ state: "REJECTED" });
+    expect(approvalStage(rejected)).toMatchObject({ state: "COMPLETE" });
+    expect(
+      approvalStage(rejected).state_history.slice(-2).map(({ state }) => state),
+    ).toEqual(["REJECTED", "COMPLETE"]);
     expect(approvalStage(rejected).rejecters).toHaveLength(1);
-    expect(rejected).toMatchObject({ status: "FAILED", failed_stage: true });
+    expect(rejected).toMatchObject({ status: "COMPLETED", failed_stage: false });
     expect(
       rejected.stages.slice(2).every(({ state }) => state === "UNREACHABLE"),
     ).toBe(true);
@@ -177,7 +187,7 @@ describe("workflow state examples", () => {
       expect((await fetch(`${mockApiURL}/v1/workflow/${pendingId}/unknown/perform_configuration_diff`, { method: "POST" })).status).toBe(404);
       for (const [slug, signal, expected] of [
         ["pending-approval-partial", "approve", "APPROVED"],
-        ["pending-approval", "reject", "REJECTED"],
+        ["pending-approval", "reject", "COMPLETE"],
       ]) {
         const id = `state-example-${slug}`;
         const signalResponse = await fetch(
@@ -188,6 +198,21 @@ describe("workflow state examples", () => {
         const response = await fetch(`${mockApiURL}/v1/workflow/${id}`);
         const detail: Workflow = await response.json();
         expect(approvalStage(detail).state).toBe(expected);
+        expect(approvalStage(detail).output).toMatchObject({
+          diff: expect.stringContaining("@@"),
+          approved: signal === "approve",
+          display: expect.stringContaining("Configuration Diff"),
+        });
+        if (signal === "reject") {
+          expect(
+            approvalStage(detail).state_history.slice(-2).map(({ state }) => state),
+          ).toEqual(["REJECTED", "COMPLETE"]);
+          expect(detail).toMatchObject({ status: "COMPLETED", failed_stage: false });
+          expect(detail.stages.slice(2).map(({ state }) => state)).toEqual([
+            "UNREACHABLE",
+            "UNREACHABLE",
+          ]);
+        }
         expect(detail.pending_approval).toBe(false);
         expect(detail.search_attributes.PendingApproval).toEqual([false]);
       }
@@ -195,6 +220,26 @@ describe("workflow state examples", () => {
       server.resetHandlers();
     }
   }, 15_000);
+
+  it.each([
+    ["approve", "Approved", true],
+    ["reject", "Rejected", false],
+  ])("preserves the upgrade stage output on %s", async (signal, decision, approved) => {
+    const url = `${mockApiURL}/v1/workflow/dev-table-workflow-0106`;
+    const before: Workflow = await (await fetch(url)).json();
+    const original = approvalStage(before);
+    expect(original).toMatchObject({ name: "approve_upgrade", state: "PENDING_APPROVAL" });
+    const output = original.output as { display: string };
+
+    const response = await fetch(`${url}/${signal}/${original.name}`, { method: "POST" });
+    expect(response.ok).toBe(true);
+    const updated: Workflow = await (await fetch(url)).json();
+    expect(approvalStage(updated).output).toEqual({
+      ...output,
+      approved,
+      display: `${output.display}\n\n${decision} by joliao@nvidia.com`,
+    });
+  }, 12_000);
 
   it("serves every example by id through the detail endpoint", async () => {
     for (const example of STATE_EXAMPLE_DETAILS) {

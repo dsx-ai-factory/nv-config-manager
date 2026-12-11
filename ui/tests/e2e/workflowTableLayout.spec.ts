@@ -299,6 +299,58 @@ test("selecting Completed after Hide completed clears the conflicting hide filte
   });
 });
 
+test("keeps both column filters when their debounced updates run together", async ({ browser, baseURL }) => {
+  await withWorkflowPage(browser, baseURL, async (page) => {
+    await page.goto("/workflows");
+    await expect(table(page).locator("tbody tr").first().locator("td").first()).not.toBeEmpty();
+
+    await page.evaluate(() => {
+      const browserWindow: Window = window;
+      const scheduleTimer = browserWindow.setTimeout.bind(browserWindow);
+      const cancelTimer = browserWindow.clearTimeout.bind(browserWindow);
+      const pending = new Map<number, () => void>();
+      let timerId = -1;
+      // Run the filter callbacks in one task so React batches their state updates.
+      browserWindow.setTimeout = (handler, delay, ...args) => {
+        if (delay !== 500 || typeof handler !== "function") {
+          return scheduleTimer(handler, delay, ...args);
+        }
+        const id = timerId--;
+        pending.set(id, () => handler(...args));
+        return id;
+      };
+      browserWindow.clearTimeout = (id) => {
+        if (id === undefined || !pending.delete(id)) cancelTimer(id);
+      };
+      browserWindow.addEventListener("flush-workflow-filters", () => {
+        browserWindow.setTimeout = scheduleTimer;
+        browserWindow.clearTimeout = cancelTimer;
+        for (const callback of pending.values()) callback();
+      }, { once: true });
+    });
+
+    const filterBox = (column: string) => table(page)
+      .locator("thead th")
+      .filter({ hasText: column })
+      .getByRole("textbox");
+    await filterBox("Site").fill("RNO1");
+    await filterBox("Device Name").fill("rno1-m04-c10-core1-cg1-tan-lab1");
+    const request = page.waitForRequest((request) => {
+      const url = new URL(request.url());
+      return workflowEndpoint.test(url.href) &&
+        url.searchParams.get("site") === "RNO1" &&
+        url.searchParams.get("device_name") === "rno1-m04-c10-core1-cg1-tan-lab1";
+    });
+    await page.evaluate(() => window.dispatchEvent(new Event("flush-workflow-filters")));
+    await Promise.all([
+      request,
+      expectParam(page, "site", "RNO1"),
+      expectParam(page, "device_name", "rno1-m04-c10-core1-cg1-tan-lab1"),
+    ]);
+    await expect(filterCount(page, 2)).toBeVisible();
+  });
+});
+
 test("keeps bookmarked Completed and Hide completed filters editable without a conflict message", async ({ browser, baseURL }) => {
   await withWorkflowPage(browser, baseURL, async (page) => {
     await page.goto("/workflows?status=COMPLETED&hidecompleted=true");

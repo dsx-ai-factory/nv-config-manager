@@ -24,7 +24,7 @@ import type {
 import { ALL_WORKFLOW_DATA } from "./index";
 import { createWorkflowDetail } from "./workflowDetails";
 
-// Deterministic workflows that exercise every workflow and stage state the UI renders,
+// Deterministic workflows that exercise the workflow lifecycle and stage histories,
 // including the approval lifecycle. Each one is a DeployWorkflow, whose second stage
 // (`perform_configuration_diff`) can require approval. Reachable by id in development mocks
 // and listed in the development workflow table.
@@ -92,20 +92,26 @@ const EXAMPLES: StateExample[] = [
         approvers: ["reviewer-a", "reviewer-b"],
         threshold: 2,
       },
-      { history: ["NOT_STARTED", "IN_PROGRESS"] },
+      waiting,
       waiting,
     ],
   },
   {
     slug: "rejected",
     device: "STATE-REJECTED-LEAF-04",
-    status: "FAILED",
+    status: "COMPLETED",
     pendingApproval: false,
     closed: true,
     stages: [
       done,
       {
-        history: ["NOT_STARTED", "IN_PROGRESS", "PENDING_APPROVAL", "REJECTED"],
+        history: [
+          "NOT_STARTED",
+          "IN_PROGRESS",
+          "PENDING_APPROVAL",
+          "REJECTED",
+          "COMPLETE",
+        ],
         approvers: ["reviewer-a"],
         rejecters: ["reviewer-b"],
         threshold: 2,
@@ -220,7 +226,7 @@ const template = ALL_WORKFLOW_DATA.workflows.find(
 
 function summaryFor(example: StateExample, index: number): WorkflowSummary {
   const id = `state-example-${example.slug}`;
-  const failed = example.status === "FAILED";
+  const failed = example.stages.some(({ history }) => history.at(-1) === "FAILED");
   const deviceId = `00000000-0000-4000-9000-${String(index + 1).padStart(12, "0")}`;
   const lastEvent = Math.max(
     ...stageTimeline(example, index).flatMap(({ state_history }) =>
@@ -280,7 +286,7 @@ function detailFor(
       state,
       output: ["NOT_STARTED", "UNREACHABLE", "FAILED"].includes(state)
         ? null
-        : state === "REJECTED"
+        : spec.history.includes("REJECTED")
           ? {
               ...output,
               approved: false,

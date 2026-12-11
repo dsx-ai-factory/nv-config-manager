@@ -134,6 +134,12 @@ const workflowApiFilterParams: Record<string, string> = {
 const normalizeWorkflowStatusFilterValue = (value: string): string =>
   value.trim().replaceAll("-", "_").replaceAll(" ", "_").toUpperCase();
 
+const hasCompletedStatusFilter = (filters: ColumnFiltersState): boolean =>
+  filters.some(({ id, value }) =>
+    id === "status" &&
+    normalizeWorkflowStatusFilterValue(String(value)) === WORKFLOW_STATUS.completed
+  );
+
 const getWorkflowApiFilterString = (columnFilters: ColumnFiltersState): string => {
   const params = new URLSearchParams();
 
@@ -365,9 +371,11 @@ export function DataTable<TData, TValue>({
     React.useState(searchParamString);
   const writtenSearchParamString = React.useRef<string | null>(null);
 
-  const [columnFilters, setColumnFilters] = React.useState<ColumnFiltersState>(
-    () => getColumnFiltersFromSearchParams(searchParams)
-  );
+  const [{ columnFilters, hideCompleted: isHideCompletedChecked }, setFilters] =
+    React.useState(() => ({
+      columnFilters: getColumnFiltersFromSearchParams(searchParams),
+      hideCompleted: searchParams?.get("hidecompleted")?.toLowerCase() === "true",
+    }));
   const [workflowStartDate, setWorkflowStartDate] = React.useState<string>(() =>
     getDateTimePartsFromSearchParam(searchParams?.get("start_time") ?? null).date
   );
@@ -383,10 +391,6 @@ export function DataTable<TData, TValue>({
   const [columnVisibility, setColumnVisibility] = React.useState<VisibilityState>(
     defaultColumnVisibility
   );
-  const [isHideCompletedChecked, setIsHideCompletedChecked] =
-    React.useState<boolean>(
-      () => searchParams?.get("hidecompleted")?.toLowerCase() == "true"
-    );
 
   const { refreshPaused, setRefreshPaused } = useHeaderContext();
   const [pendingPageIndex, setPendingPageIndex] = React.useState<number | null>(
@@ -533,19 +537,22 @@ export function DataTable<TData, TValue>({
         | ColumnFiltersState
         | ((old: ColumnFiltersState) => ColumnFiltersState)
     ) => {
-      const nextFilters =
-        typeof updater === "function" ? updater(columnFilters) : updater;
-      if (nextFilters.some((filter) =>
-        filter.id === "status" &&
-        normalizeWorkflowStatusFilterValue(String(filter.value)) === WORKFLOW_STATUS.completed
-      )) {
-        setIsHideCompletedChecked(false);
-      }
-      if (!areColumnFiltersEqual(columnFilters, nextFilters)) {
-        setColumnFilters(nextFilters);
-      }
+      setFilters((current) => {
+        const nextFilters =
+          typeof updater === "function" ? updater(current.columnFilters) : updater;
+        const hideCompleted =
+          current.hideCompleted && !hasCompletedStatusFilter(nextFilters);
+        if (
+          hideCompleted === current.hideCompleted &&
+          areColumnFiltersEqual(current.columnFilters, nextFilters)
+        ) {
+          return current;
+        }
+
+        return { columnFilters: nextFilters, hideCompleted };
+      });
     },
-    [columnFilters]
+    []
   );
 
   const table = useReactTable({
@@ -591,15 +598,13 @@ export function DataTable<TData, TValue>({
     setWorkflowStartClock(nextStartTime.time);
     setWorkflowEndDate(nextEndTime.date);
     setWorkflowEndClock(nextEndTime.time);
-    setIsHideCompletedChecked(nextSearchParams.get("hidecompleted")?.toLowerCase() === "true");
-
-    setColumnFilters((currentFilters) => {
-      if (areColumnFiltersEqual(currentFilters, nextFilters)) {
-        return currentFilters;
-      }
-
-      return nextFilters;
-    });
+    const hideCompleted = nextSearchParams.get("hidecompleted")?.toLowerCase() === "true";
+    setFilters((current) =>
+      hideCompleted === current.hideCompleted &&
+      areColumnFiltersEqual(current.columnFilters, nextFilters)
+        ? current
+        : { columnFilters: nextFilters, hideCompleted }
+    );
   }, [searchParamString]);
 
   React.useEffect(() => {
@@ -652,16 +657,15 @@ export function DataTable<TData, TValue>({
   }, [pagination.pageSize, pendingPageIndex, tableData.length]);
 
   const handleToggleHideCompleted = (checked: boolean | "indeterminate") => {
-    setIsHideCompletedChecked(checked === true);
+    setFilters((current) => ({ ...current, hideCompleted: checked === true }));
   };
 
   const handleClearFilters = () => {
-    setColumnFilters([]);
+    setFilters({ columnFilters: [], hideCompleted: false });
     setWorkflowStartDate("");
     setWorkflowStartClock("");
     setWorkflowEndDate("");
     setWorkflowEndClock("");
-    setIsHideCompletedChecked(false);
     resetWorkflowFetchState();
   };
 
@@ -721,10 +725,7 @@ export function DataTable<TData, TValue>({
   };
 
   const isFetchingNextPage = pendingPageIndex !== null;
-  const completedStatusSelected = columnFilters.some((filter) =>
-    filter.id === "status" &&
-    normalizeWorkflowStatusFilterValue(String(filter.value)) === WORKFLOW_STATUS.completed
-  );
+  const completedStatusSelected = hasCompletedStatusFilter(columnFilters);
   const filters: WorkflowFilterSummaryItem[] = columnFilters
     .filter((filter) => String(filter.value ?? "").trim())
     .map((filter) => {
@@ -737,9 +738,10 @@ export function DataTable<TData, TValue>({
           (option) => option.value === value
         )?.label ?? value,
         hidden: column?.getIsVisible() === false,
-        onRemove: () => setColumnFilters((current) =>
-          current.filter((item) => item.id !== filter.id)
-        ),
+        onRemove: () => setFilters((current) => ({
+          ...current,
+          columnFilters: current.columnFilters.filter((item) => item.id !== filter.id),
+        })),
       };
     });
 
@@ -748,7 +750,7 @@ export function DataTable<TData, TValue>({
       id: "hide-completed",
       label: "Hide completed",
       value: "On",
-      onRemove: () => setIsHideCompletedChecked(false),
+      onRemove: () => handleToggleHideCompleted(false),
     });
   }
   const addTimeFilter = (

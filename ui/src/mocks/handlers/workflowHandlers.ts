@@ -456,15 +456,23 @@ export function createWorkflowFetchingHandlers() {
           stage.state = state;
           const time = new Date(review.time * 1000).toISOString();
           stage.state_history.push({ state, time });
-          const output = stage.output as Record<string, unknown>;
+          const output = stage.output && typeof stage.output === "object"
+            ? stage.output as Record<string, unknown>
+            : {};
+          const reviewMessage = `${state === "APPROVED" ? "Approved" : "Rejected"} by ${review.user}`;
+          const previousDisplay = typeof output.display === "string" ? output.display : "";
           stage.output = {
             ...output,
             approved: signal === "approve",
-            display: `Configuration Diff ${stage.state === "APPROVED" ? "Approved" : "Rejected"} by ${review.user}:\n\`\`\`\n${output.diff}\n\`\`\``,
+            display: typeof output.diff === "string"
+              ? `Configuration Diff ${reviewMessage}:\n\`\`\`\n${output.diff}\n\`\`\``
+              : [previousDisplay, reviewMessage].filter(Boolean).join("\n\n"),
           };
           workflow.pending_approval = false;
           workflow.search_attributes.PendingApproval = [false];
           if (signal === "reject") {
+            stage.state = "COMPLETE";
+            stage.state_history.push({ state: "COMPLETE", time });
             workflow.status = "COMPLETED";
             workflow.close_time = time;
             for (const downstream of workflow.stages.slice(
