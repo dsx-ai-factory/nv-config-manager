@@ -24,6 +24,12 @@ import {
 } from "@/components/ui/toast";
 import { Toaster } from "@/components/ui/toaster";
 import { reducer, toast, useToast } from "@/components/ui/use-toast";
+import { useDialogStateRef } from "@/lib/dialog-state";
+
+function TrackedDialog(props: React.ComponentPropsWithoutRef<"dialog">) {
+  const ref = useDialogStateRef();
+  return <dialog ref={ref} {...props} />;
+}
 
 class TestPointerEvent extends MouseEvent {
   readonly pointerId: number;
@@ -330,7 +336,7 @@ describe("unchanged toast store and Toaster composition", () => {
   it("moves the same toast into and out of a native modal without restarting its timer", async () => {
     let state: ReturnType<typeof useToast> | undefined;
     const Observer = () => { state = useToast(); dismissAll = state.dismiss; return null; };
-    render(<><Observer /><dialog data-testid="modal" aria-modal="true" /><Toaster /></>);
+    render(<><Observer /><TrackedDialog data-testid="modal" aria-modal="true" /><Toaster /></>);
     act(() => { toast({ title: "Replaced feedback", duration: Infinity }); });
     act(() => { toast({ title: "Timed feedback", duration: 1000 }); });
     const root = document.querySelector("li.nv-notification-root");
@@ -357,7 +363,7 @@ describe("unchanged toast store and Toaster composition", () => {
   it("announces plain message text inside a native modal without duplicating controls", async () => {
     let state: ReturnType<typeof useToast> | undefined;
     const Observer = () => { state = useToast(); dismissAll = state.dismiss; return null; };
-    render(<><Observer /><dialog data-testid="modal" aria-modal="true" /><Toaster /></>);
+    render(<><Observer /><TrackedDialog data-testid="modal" aria-modal="true" /><Toaster /></>);
     act(() => { toast({
       title: "Deployment failed",
       description: <p>Check <strong>spine-01</strong>. <a href="/configs">Inspect configuration</a></p>,
@@ -393,7 +399,7 @@ describe("unchanged toast store and Toaster composition", () => {
     const escaped = vi.fn((event: KeyboardEvent) => {
       if (preventDismiss) event.preventDefault();
     });
-    render(<><Observer /><dialog data-testid="modal" open aria-modal="true"><button>Modal action</button></dialog><Toaster /></>);
+    render(<><Observer /><TrackedDialog data-testid="modal" open aria-modal="true"><button>Modal action</button></TrackedDialog><Toaster /></>);
     act(() => { toast({ title: "Modal feedback", duration: Infinity, onEscapeKeyDown: escaped }); });
     const dialog = screen.getByTestId("modal");
     const ancestorKeyDown = vi.fn();

@@ -28,6 +28,7 @@ import {
   ToastViewport,
 } from "@/components/ui/toast";
 import { useToast } from "@/components/ui/use-toast";
+import { subscribeDialogState } from "@/lib/dialog-state";
 import { NotificationHeader } from "@nvidia/foundations-react-core/Notification";
 
 export function Toaster() {
@@ -52,16 +53,10 @@ export function Toaster() {
       setModalActive(target !== document.body);
     };
     relocate();
-    const observer = new MutationObserver(relocate);
-    observer.observe(document.body, {
-      subtree: true,
-      childList: true,
-      attributes: true,
-      attributeFilter: ["open", "aria-modal"],
-    });
+    const unsubscribe = subscribeDialogState(relocate);
     setPortalHost(host);
     return () => {
-      observer.disconnect();
+      unsubscribe();
       host.remove();
     };
   }, []);

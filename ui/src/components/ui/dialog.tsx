@@ -29,6 +29,7 @@ import {
 import { Text } from "@nvidia/foundations-react-core/Text";
 
 import { cn } from "@/lib/utils";
+import { useDialogStateRef } from "@/lib/dialog-state";
 
 const DescriptionContext = React.createContext("");
 
@@ -83,6 +84,7 @@ const DialogContent = React.forwardRef<HTMLDivElement, DialogContentProps>(
     ref,
   ) => {
     const descriptionId = React.useContext(DescriptionContext);
+    const dialogRef = useDialogStateRef();
     const outsideClick = React.useRef<MouseEvent | null>(null);
     const handleOutside = (event: MouseEvent) => {
       onPointerDownOutside?.(event);
@@ -90,6 +92,7 @@ const DialogContent = React.forwardRef<HTMLDivElement, DialogContentProps>(
     };
     return (
       <ModalDialog
+        ref={dialogRef}
         aria-describedby={descriptionId}
         onEscapeKeyDown={onEscapeKeyDown}
         onClickCapture={(event) => {

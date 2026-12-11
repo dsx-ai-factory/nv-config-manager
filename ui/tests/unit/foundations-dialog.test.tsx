@@ -36,6 +36,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { Toaster } from "@/components/ui/toaster";
 
 beforeEach(() => {
   // jsdom lacks the native dialog lifecycle. Browser tests cover top-layer
@@ -83,6 +84,79 @@ function content(
 }
 
 describe("native Kaizen dialogs", () => {
+  it("relocates the toast host for dialog mounts, stacked dialogs and unmounts", async () => {
+    function Harness({ second = false, first = true }) {
+      return (
+        <>
+          {first && <Dialog defaultOpen>{content()}</Dialog>}
+          {second && (
+            <Dialog defaultOpen>
+              <DialogContent>
+                <DialogTitle>Second dialog</DialogTitle>
+              </DialogContent>
+            </Dialog>
+          )}
+          <Toaster />
+        </>
+      );
+    }
+    const { rerender } = render(<Harness />);
+    const host = document.querySelector("[data-toast-portal]");
+    const first = screen.getByRole("dialog", { name: "Confirm action" });
+    await waitFor(() => expect(host?.parentElement).toBe(first));
+    rerender(<Harness second />);
+    const second = screen.getByRole("dialog", { name: "Second dialog" });
+    await waitFor(() => expect(host?.parentElement).toBe(second));
+    rerender(<Harness />);
+    await waitFor(() => expect(host?.parentElement).toBe(first));
+    rerender(<Harness first={false} />);
+    await waitFor(() => expect(host?.parentElement).toBe(document.body));
+  });
+
+  it("tracks force-mounted dialog attributes without scanning for unrelated DOM changes", async () => {
+    function Harness({ open }: { open: boolean }) {
+      return (
+        <>
+          <Dialog open={open}>{content(null, { forceMount: true })}</Dialog>
+          <Toaster />
+        </>
+      );
+    }
+    const { rerender } = render(<Harness open={false} />);
+    const host = document.querySelector("[data-toast-portal]");
+    const dialog = document.querySelector("dialog")!;
+    await act(async () => {});
+    expect(host?.parentElement).toBe(document.body);
+    rerender(<Harness open />);
+    await waitFor(() => expect(host?.parentElement).toBe(dialog));
+    await act(async () => {
+      dialog.setAttribute("aria-modal", "false");
+    });
+    expect(host?.parentElement).toBe(document.body);
+    await act(async () => {
+      dialog.setAttribute("aria-modal", "true");
+    });
+    expect(host?.parentElement).toBe(dialog);
+
+    const scan = vi.spyOn(document, "querySelectorAll");
+    const row = document.createElement("div");
+    await act(async () => {
+      document.body.appendChild(row);
+      row.appendChild(document.createElement("span"));
+      row.setAttribute("open", "");
+      dialog.appendChild(document.createElement("span"));
+      row.remove();
+    });
+    expect(
+      scan.mock.calls.filter(
+        ([selector]) => selector === 'dialog[open][aria-modal="true"]',
+      ),
+    ).toHaveLength(0);
+    scan.mockRestore();
+    rerender(<Harness open={false} />);
+    await waitFor(() => expect(host?.parentElement).toBe(document.body));
+  });
+
   it("renders a native dialog with labelled content, rich description, forwarded refs and footer", () => {
     const ref = React.createRef<HTMLDivElement>();
     const titleRef = React.createRef<HTMLHeadingElement>();
