@@ -37,7 +37,7 @@ export default function Body({ children }: Readonly<BodyProps>) {
     return (
       <body
         className={cn(
-          "min-h-screen bg-surface-base text-body-regular-md text-primary"
+          "min-h-screen bg-[var(--app-page)] text-body-regular-md text-primary"
         )}
       >
         <MSWProvider>

@@ -134,6 +134,7 @@ The following npm packages are dependencies of the NVIDIA Config Manager UI. See
 
 | Package | License | URL |
 |---------|---------|-----|
+| @nvidia/foundations-css | Apache-2.0 | https://www.npmjs.com/package/@nvidia/foundations-css |
 | @nvidia/foundations-react-core | Apache-2.0 | https://www.npmjs.com/package/@nvidia/foundations-react-core |
 | @radix-ui/react-slot | MIT | https://github.com/radix-ui/primitives |
 | @radix-ui/react-toast | MIT | https://github.com/radix-ui/primitives |

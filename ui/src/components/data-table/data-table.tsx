@@ -858,7 +858,7 @@ export function DataTable<TData, TValue>({
               />
             ))}
           </colgroup>
-          <TableHeader className="relative z-20 bg-background-subtle">
+          <TableHeader className="relative z-20">
             {table.getHeaderGroups().map((headerGroup) => (
               <TableRow
                 className="border-base hover:bg-transparent"
@@ -924,7 +924,7 @@ export function DataTable<TData, TValue>({
               </TableRow>
             ))}
           </TableHeader>
-          <TableBody className="bg-surface-raised">
+          <TableBody>
             {isLoading &&
               table.getState().pagination.pageIndex *
               table.getState().pagination.pageSize >=
@@ -942,7 +942,7 @@ export function DataTable<TData, TValue>({
             ) : table.getRowModel().rows?.length ? (
               table.getRowModel().rows.map((row) => (
                 <TableRow
-                  className="group/row border-base hover:bg-background-subtle"
+                  className="group/row border-base"
                   key={row.id}
                   data-state={row.getIsSelected() && "selected"}
                 >

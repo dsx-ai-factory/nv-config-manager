@@ -301,7 +301,7 @@ export default function ConfigsPage() {
                     {filteredDevices.map((device) => (
                       <TableRow
                         key={device.uuid}
-                        className={`group cursor-pointer hover:bg-background-subtle ${!device.active ? "opacity-60" : ""}`}
+                        className={`group cursor-pointer ${!device.active ? "opacity-60" : ""}`}
                         onClick={(e) => {
                           // The name and chevron links and the delete button handle their own clicks,
                           // and a click that ends a text selection is left for copying.
@@ -318,7 +318,7 @@ export default function ConfigsPage() {
                           <div className="flex items-center gap-2">
                             <Link 
                               href={`/device/${device.uuid}?file_type=${fileType}`}
-                              className="text-body-regular-md hover:underline"
+                              className="text-body-regular-md text-[color:var(--app-link)] hover:underline"
                             >
                               {device.name}
                             </Link>

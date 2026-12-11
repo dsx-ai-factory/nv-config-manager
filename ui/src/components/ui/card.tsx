@@ -32,7 +32,7 @@ const Card = React.forwardRef<
   <FoundationsCardRoot
     interactive={false}
     ref={ref}
-    className={cn("h-auto overflow-visible", className)}
+    className={cn("h-auto overflow-visible border-base", className)}
     {...props}
   />
 ));

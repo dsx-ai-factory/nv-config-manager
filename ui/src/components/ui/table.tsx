@@ -47,7 +47,6 @@ const Table = React.forwardRef<
     className={cn("relative w-full overflow-auto", containerProps?.className)}
   >
     <FoundationsTableRoot
-      background="none"
       fullWidth
       layout="auto"
       ref={ref}
@@ -102,7 +101,7 @@ const TableRow = React.forwardRef<
   <FoundationsTableRow
     ref={ref}
     className={cn(
-      "transition-colors hover:bg-background-subtle data-[state=selected]:bg-background-subtle",
+      "transition-colors data-[state=selected]:bg-background-subtle",
       className
     )}
     {...props}

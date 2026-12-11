@@ -1,4 +1,7 @@
-@import "../generated/kui-styles.css";
+@import "@nvidia/foundations-css/base.css";
+@import "@nvidia/foundations-css/components.css";
+/* Keep after the Foundations CSS so these local faces win over its CDN ones. */
+@import "./fonts.css";
 @import "@nvidia/foundations-tailwind-plugin/tailwind-theme.css";
 @config "../../tailwind.config.ts";
 @source "../";
@@ -12,9 +15,164 @@
 }
 
 :root {
-  @apply bg-surface-base text-primary;
+  --app-page: #f4f5f3;
+  --app-table-hover: #f4f5f3;
+  --app-accent-subtle: #e9f5d2;
+  --app-link: #33520a;
+  --app-focus: #5a8f00;
+  --app-on-primary: #111811;
+  --app-border-strong: #cfd5ca;
+  --app-danger-action: #c0392b;
+  --app-on-danger-action: #ffffff;
+  --background-color-surface-base: #ffffff;
+  --background-color-surface-raised: #ffffff;
+  --background-color-surface-navigation: #ffffff;
+  --background-color-surface-overlay: #ffffff;
+  --background-color-surface-sunken: #fafbf8;
+  --background-color-background-subtle: #fafbf8;
+  --background-color-interaction-hover: #e6e9e3;
+  --border-color-base: #e2e5df;
+  --border-color-interaction-base: #6c7168;
+  --border-color-interaction-hover: #525252;
+  --text-color-primary: #0d0d0d;
+  --text-color-base: #2b2b2b;
+  --text-color-secondary: #525252;
+  --background-color-interaction-primary-base: #8dc63f;
+  --background-color-interaction-primary-hover: #b3e07a;
+  --background-color-interaction-primary-selected: #8dc63f;
+}
+
+:root.nv-dark {
+  --app-page: #080a07;
+  --app-table-hover: #171b15;
+  --app-accent-subtle: rgb(118 185 0 / 16%);
+  --app-link: #9ad04a;
+  --app-border-strong: #434b3d;
+  --app-danger-action: #ff8574;
+  --app-on-danger-action: var(--app-on-primary);
+  --background-color-surface-base: #141713;
+  --background-color-surface-raised: #191d17;
+  --background-color-surface-navigation: #0e110d;
+  --background-color-surface-overlay: #20251d;
+  --background-color-surface-sunken: #0f120e;
+  --background-color-background-subtle: #10130f;
+  --background-color-interaction-hover: #262d23;
+  --border-color-base: #2e352b;
+  --border-color-interaction-base: #838a7d;
+  --border-color-interaction-hover: #a8afa2;
+  --text-color-primary: #f4f6f1;
+  --text-color-base: #d9ded4;
+  --text-color-secondary: #a8afa2;
+}
+
+.nv-button {
+  --nv-button-icon-color: currentColor;
+  --nv-button-icon-color-hover: currentColor;
+  --nv-button-icon-color-active: currentColor;
+}
+
+.nv-button--kind-primary {
+  --nv-button-bg-disabled: var(--background-color-background-subtle);
+  --nv-button-color-hover: var(--nv-button-color);
+  --nv-button-color-active: var(--nv-button-color);
+}
+
+.nv-button--kind-primary:not(.nv-button--color-danger) {
+  --nv-button-bg: var(--background-color-interaction-primary-base);
+  --nv-button-bg-hover: var(--background-color-interaction-primary-hover);
+  --nv-button-bg-active: var(--background-color-interaction-primary-selected);
+  --nv-button-color: var(--app-on-primary);
+  --nv-focus-outline-color: var(--app-on-primary);
+}
+
+.nv-button--kind-primary.nv-button--color-danger {
+  --nv-button-bg: var(--app-danger-action);
+  --nv-button-bg-hover: color-mix(in srgb, var(--app-danger-action), black 12%);
+  --nv-button-bg-active: color-mix(in srgb, var(--app-danger-action), black 20%);
+  --nv-button-color: var(--app-on-danger-action);
+  --nv-focus-outline-color: var(--app-on-danger-action);
+}
+
+.nv-button--kind-secondary:not(.nv-button--color-brand, .nv-button--color-danger) {
+  --nv-button-bg: var(--background-color-surface-base);
+  --nv-button-border: var(--border-width-1) solid var(--border-color-base);
+  --nv-button-border-hover: var(--border-width-1) solid var(--app-border-strong);
+  --nv-button-border-active: var(--nv-button-border-hover);
+}
+
+.nv-button:is(.nv-button--kind-secondary, .nv-button--kind-tertiary):not(.nv-button--color-danger) {
+  --nv-button-bg-active: var(--background-color-background-subtle);
+}
+
+.nv-button--kind-tertiary.nv-button--color-brand {
+  --nv-button-color: var(--app-link);
+  --nv-button-color-hover: var(--nv-button-color);
+  --nv-button-color-active: var(--nv-button-color);
+}
+
+.nv-date-picker-calendar-day--selected:not(
+  .nv-date-picker-calendar-day--disabled, .nv-date-picker-calendar-day--outside
+) {
+  --background-color-interaction-pressed: var(--background-color-interaction-primary-base);
+  --nv-focus-outline-color: var(--app-on-primary);
+  --text-color-primary: var(--app-on-primary);
+}
+
+:root .nv-menu-root {
+  background-color: var(--background-color-surface-overlay);
+}
+
+:root {
+  @apply text-primary;
+  background-color: var(--app-page);
   scrollbar-width: thin;
   scrollbar-color: var(--nv-scrollbar-color);
+}
+
+:root,
+:root:is(.nv-light, .nv-dark) {
+  --background-color-interaction-base: var(--background-color-surface-base);
+  --background-color-component-skeleton: var(--background-color-background-subtle);
+  --border-color-interaction-selected: var(--app-focus);
+  --nv-focus-outline-color: var(--app-focus);
+  --text-color-placeholder: var(--text-color-secondary);
+}
+
+.nv-table-root {
+  color: var(--text-color-base);
+}
+
+.nv-table-head {
+  background-color: var(--background-color-background-subtle);
+}
+
+:where(.nv-table-body .nv-table-row):hover {
+  background-color: var(--app-table-hover);
+}
+
+.nv-tabs-list--kind-secondary {
+  background-color: var(--background-color-surface-base);
+  box-shadow: inset 0 0 0 1px var(--border-color-base);
+}
+
+.nv-tabs-list--kind-secondary .nv-tabs-trigger[aria-selected="true"] {
+  --background-color-interaction-hover: var(--background-color-interaction-primary-base);
+  --background-color-interaction-pressed: var(--background-color-interaction-primary-selected);
+  --nv-focus-outline-color: var(--app-on-primary);
+  box-shadow: inset 0 0 0 1px var(--app-focus);
+  color: var(--app-on-primary);
+}
+
+.nv-badge--color-gray {
+  --nv-badge-bg-color: var(--background-color-background-subtle);
+  --nv-badge-border-color: var(--border-color-base);
+  --nv-badge-text-color: var(--text-color-secondary);
+}
+
+.nv-tooltip-content {
+  --background-color-component-tooltip: var(--background-color-surface-overlay);
+  --border-color-component-tooltip: var(--border-color-base);
+  color: var(--text-color-secondary);
 }
 
 .nv-selectbox.nv-input-shell:has(button[data-input-slot]) {
@@ -50,16 +208,37 @@
   --diff-code-color: var(--text-color-primary);
 }
 
-:is(.diff-light, .diff-dark) .diff-gutter { background-color: var(--diff-gutter-background); }
-:is(.diff-light, .diff-dark) .diff-gutter-insert { background-color: var(--diff-gutter-insert-background); }
-:is(.diff-light, .diff-dark) .diff-gutter-delete { background-color: var(--diff-gutter-delete-background); }
-:is(.diff-light, .diff-dark) .diff-code { background-color: var(--diff-code-background); color: var(--diff-code-color); }
-:is(.diff-light, .diff-dark) .diff-code-insert { background-color: var(--diff-code-insert-background); }
-:is(.diff-light, .diff-dark) .diff-code-delete { background-color: var(--diff-code-delete-background); }
-:is(.diff-light, .diff-dark) .diff-code-insert-edit { background-color: var(--diff-code-insert-edit-background); }
-:is(.diff-light, .diff-dark) .diff-code-delete-edit { background-color: var(--diff-code-delete-edit-background); }
-:is(.diff-light, .diff-dark) .diff-line-number { color: var(--diff-line-number-color); }
-:is(.diff-light, .diff-dark) .diff-line { @apply text-mono-sm; }
+:is(.diff-light, .diff-dark) .diff-gutter {
+  background-color: var(--diff-gutter-background);
+}
+:is(.diff-light, .diff-dark) .diff-gutter-insert {
+  background-color: var(--diff-gutter-insert-background);
+}
+:is(.diff-light, .diff-dark) .diff-gutter-delete {
+  background-color: var(--diff-gutter-delete-background);
+}
+:is(.diff-light, .diff-dark) .diff-code {
+  background-color: var(--diff-code-background);
+  color: var(--diff-code-color);
+}
+:is(.diff-light, .diff-dark) .diff-code-insert {
+  background-color: var(--diff-code-insert-background);
+}
+:is(.diff-light, .diff-dark) .diff-code-delete {
+  background-color: var(--diff-code-delete-background);
+}
+:is(.diff-light, .diff-dark) .diff-code-insert-edit {
+  background-color: var(--diff-code-insert-edit-background);
+}
+:is(.diff-light, .diff-dark) .diff-code-delete-edit {
+  background-color: var(--diff-code-delete-edit-background);
+}
+:is(.diff-light, .diff-dark) .diff-line-number {
+  color: var(--diff-line-number-color);
+}
+:is(.diff-light, .diff-dark) .diff-line {
+  @apply text-mono-sm;
+}
 :is(.diff-light, .diff-dark) .diff-gutter {
   width: 40px;
   min-width: 40px;
@@ -67,5 +246,11 @@
   text-align: right;
   user-select: none;
 }
-:is(.diff-light, .diff-dark) table { border-collapse: collapse; width: 100%; }
-:is(.diff-light, .diff-dark) td { padding: 0; vertical-align: top; }
+:is(.diff-light, .diff-dark) table {
+  border-collapse: collapse;
+  width: 100%;
+}
+:is(.diff-light, .diff-dark) td {
+  padding: 0;
+  vertical-align: top;
+}

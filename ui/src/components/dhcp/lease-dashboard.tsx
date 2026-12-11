@@ -201,7 +201,7 @@ function Metric({
             </TooltipProvider>
           )}
         </div>
-        <div className="rounded-lg bg-brand/10 p-2 text-brand">{icon}</div>
+        <div className="rounded-lg bg-[var(--app-accent-subtle)] p-2 text-[color:var(--app-link)]">{icon}</div>
       </div>
       <p
         className={cn(

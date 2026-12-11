@@ -112,9 +112,10 @@ const TabsContent = React.forwardRef<
 });
 TabsContent.displayName = "TabsContent";
 
-const segmentedTabsListClassName = "h-10 items-center rounded-md bg-background-subtle p-1";
+const segmentedTabsListClassName =
+  "h-10 items-stretch overflow-hidden rounded-md [&>.nv-tabs-scroll-container]:h-full [&>.nv-tabs-scroll-container]:gap-0";
 const segmentedTabTriggerClassName =
-  "h-auto rounded-sm px-3 py-1.5 text-sm font-medium shadow-none transition-all aria-selected:bg-surface-base aria-selected:shadow-sm";
+  "h-full rounded-none px-3 py-1.5 text-sm font-medium transition-all aria-selected:font-bold";
 
 export {
   Tabs,

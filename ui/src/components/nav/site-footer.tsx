@@ -26,7 +26,7 @@ export function SiteFooter() {
   const version = config?.version;
 
   return (
-    <footer className="border-t py-4 border-base">
+    <footer className="border-t bg-surface-navigation py-4 border-base">
       <div className={cn(
         "flex h-10 w-full items-center justify-between text-body-regular-md leading-5 text-secondary",
         pageFrameClassName,
