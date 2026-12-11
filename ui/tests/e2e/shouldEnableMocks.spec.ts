@@ -91,3 +91,51 @@ test("next dev waits for mocks before fetching header and workflow data", async 
   await expect(page.getByText("joliao@nvidia.com", { exact: true })).toBeVisible();
   expect(escapedRequests).toEqual([]);
 });
+
+test("next dev shows a recovery screen when mock service-worker registration is blocked", async ({
+  page,
+}) => {
+  test.skip(
+    process.env.PLAYWRIGHT_TEST_DEV_MSW !== "true",
+    "Requires next dev with MSW enabled and the default local API URLs"
+  );
+
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem("allow-mock-registration")) return;
+    ServiceWorkerContainer.prototype.register = async () => {
+      throw new DOMException("Service worker registration blocked", "SecurityError");
+    };
+  });
+  const escapedRequests: string[] = [];
+  const shellApiRequests: string[] = [];
+  const pageErrors: string[] = [];
+  page.on("pageerror", (error) => pageErrors.push(error.message));
+  page.on("request", (request) => {
+    const { pathname } = new URL(request.url());
+    if (pathname.startsWith("/api/")) shellApiRequests.push(pathname);
+  });
+  await page.route("http://localhost:9000/**", async (route) => {
+    escapedRequests.push(route.request().url());
+    await route.abort();
+  });
+
+  await page.goto("/workflows");
+  const alert = page.getByRole("alert").filter({ hasText: "Development mocks could not start" });
+  await expect(alert).toBeVisible();
+  await expect(alert).toContainText("NEXT_PUBLIC_BYPASS_MSW=true");
+  await expect(page.getByRole("banner")).toHaveCount(0);
+  await expect(page.getByRole("contentinfo")).toHaveCount(0);
+  await expect(page.getByRole("table")).toHaveCount(0);
+  expect(shellApiRequests).toEqual([]);
+  expect(escapedRequests).toEqual([]);
+  expect(pageErrors).toEqual([]);
+
+  await page.evaluate(() => sessionStorage.setItem("allow-mock-registration", "true"));
+  await alert.getByRole("button", { name: "Reload page" }).click();
+  await expect(page.getByRole("table").locator("tbody tr").nth(1)).toBeVisible();
+  await expect(page.getByRole("banner")).toBeVisible();
+  await expect(page.getByRole("contentinfo")).toBeVisible();
+  await expect(alert).toHaveCount(0);
+  expect(escapedRequests).toEqual([]);
+  expect(pageErrors).toEqual([]);
+});

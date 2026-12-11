@@ -40,9 +40,9 @@ export default function Body({ children }: Readonly<BodyProps>) {
           "min-h-screen bg-[var(--app-page)] text-body-regular-md text-primary"
         )}
       >
-        <MSWProvider>
-          <ThemeProvider attribute="class" defaultTheme="system" enableSystem
-            value={{ light: "nv-light", dark: "nv-dark" }}>
+        <ThemeProvider attribute="class" defaultTheme="system" enableSystem
+          value={{ light: "nv-light", dark: "nv-dark" }}>
+          <MSWProvider>
             <div className="relative flex min-h-screen flex-col">
               <HeaderContext.Provider value={headerContextValue}>
                 <SiteHeader />
@@ -51,8 +51,8 @@ export default function Body({ children }: Readonly<BodyProps>) {
                 <SiteFooter />
               </HeaderContext.Provider>
             </div>
-          </ThemeProvider>
-        </MSWProvider>
+          </MSWProvider>
+        </ThemeProvider>
       </body>
     );
 }
