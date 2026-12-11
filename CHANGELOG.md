@@ -170,6 +170,10 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ### Fixed
 
+- Fixed the local Kind networking check that rejected valid dual-stack
+  clusters. Rerun the original Kind deployment target after updating. Existing
+  clusters with both IPv4 and IPv6 pod CIDRs can be reused.
+
 - The workflow detail page no longer leaves Approve and Reject disabled for
   later approval stages. After you reviewed one stage, the buttons stayed
   disabled for every other stage until the page was reloaded. They now lock
