@@ -266,6 +266,10 @@ TEST_TARGETS='Bad_Name|b|n|r|v|s|a' refute run_allowlist list
 TEST_TARGETS='' refute run_allowlist list
 [[ -z "$(TEST_PR_ENVS='' run_allowlist list pr)" ]]
 refute run_allowlist check
+many_targets="$(for i in $(seq 1 101); do printf 'env-%s|b|n|r|v|s|a\n' "$i"; done)"
+many_envs="$(seq -f 'env-%g' 1 101 | tr '\n' ' ')"
+[[ "$(TEST_TARGETS="$many_targets" TEST_PR_ENVS="${many_envs% env-101 }" run_allowlist list pr | wc -l)" -eq 100 ]]
+TEST_TARGETS="$many_targets" TEST_PR_ENVS="$many_envs" refute run_allowlist list pr
 
 run_generator() (
     cd "$test_dir"

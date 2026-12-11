@@ -212,7 +212,7 @@ manifests from the exact audited digests, without resolving the tags again.
 | `NV_CONFIG_MANAGER_VALUES_REPO_URL` | Optional full downstream values repo override |
 | `NVCM_MIRROR_API_TOKEN` | Project access token (Reporter, `read_api`) used to verify the source pipeline/job and artifact jobs; protected + masked |
 | `NVCM_TEST_ENV_TARGETS` | One record per env: `env\|env_branch\|namespace\|release_name\|baseline_values\|state_dir\|argocd_application[\|shared_values]`. The optional eighth field supplies a shared overlay (see `scripts/test_env_config.sh`). Only environments with a record can be promoted, rolled back or released, so this variable is the non-production allowlist. |
-| `NVCM_PR_PROMOTION_ENVS` | Space-separated environments that accept PR builds, each with an `NVCM_TEST_ENV_TARGETS` record. The request pipeline generates one **promote-to-&lt;env&gt;** button per entry. Protected, scope `*` (the request and button pipelines have no GitLab environment). |
+| `NVCM_PR_PROMOTION_ENVS` | Space-separated environments that accept PR builds, each with an `NVCM_TEST_ENV_TARGETS` record. The request pipeline generates one **promote-to-&lt;env&gt;** button per entry, up to 100. Protected, scope `*` (the request and button pipelines have no GitLab environment). |
 | `NVCM_CHART_REPO` | Helm repo URL ArgoCD reads the promoted chart from, e.g. `https://helm.ngc.nvidia.com/nvidian/cfa` (must match the `ngc` target in `NVCM_CHART_TARGETS`); written into deploy-state as `chartRepo` |
 | `NVCM_ARGOCD_SERVER` | ArgoCD API base URL used by the post-deployment health gate |
 | `NVCM_ARGOCD_AUTH_TOKEN` | Protected, masked, and hidden token for a read-only ArgoCD role allowed to `get` only the allowlisted Applications; disable **Expand variable reference** and confirm the saved variable remains masked |
@@ -254,8 +254,11 @@ Runbooks:
   button per environment in `NVCM_PR_PROMOTION_ENVS`; select one. Environment
   names live only in protected variables, so this public repository does not
   name them. To stop PR promotion to an environment, remove it from
-  `NVCM_PR_PROMOTION_ENVS`; buttons that were already generated are then
-  rejected by the promotion validator, which rereads the variable. There is no separate
+  `NVCM_PR_PROMOTION_ENVS`; generated buttons that already exist are then
+  rejected by the promotion validator, which rereads the variable. Request
+  pipelines created before the buttons were generated have fixed buttons that
+  do not read the variable, so cancel those pipelines as well; their buttons
+  stop working once the request artifacts expire after 3 days. There is no separate
   **Run pipeline** step and no variables to enter. The runnerless button creates
   a same-project child pipeline, which waits for the build if necessary. The
   request validator does not occupy a runner while the PR build runs, and the

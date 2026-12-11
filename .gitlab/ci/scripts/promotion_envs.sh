@@ -69,6 +69,8 @@ if [[ "$scope" == "pr" ]]; then
         has_target "$env" || fail "'${env}' is in NVCM_PR_PROMOTION_ENVS but has no NVCM_TEST_ENV_TARGETS record"
         envs+=("$env")
     done
+    # validate_promote_request.sh reads one page of 100 button bridges.
+    (( ${#envs[@]} <= 100 )) || fail "NVCM_PR_PROMOTION_ENVS lists ${#envs[@]} environments; the maximum is 100"
 else
     envs=(${targets[@]+"${targets[@]}"})
 fi
