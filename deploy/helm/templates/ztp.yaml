@@ -67,6 +67,7 @@ spec:
       - name: http-api
         image: "{{ include "nv-config-manager.image" (dict "root" . "image" .Values.global.images.nvConfigManager) }}"
         imagePullPolicy: {{ .Values.global.images.nvConfigManager.pullPolicy }}
+        {{- include "nv-config-manager.preStopDrain" (dict "root" . "indent" 8) }}
         {{- include "nv-config-manager.containerSecurityContext" . | nindent 8 }}
         {{- include "nv-config-manager.networkZtpEntrypoint" (dict "root" . "command" (list "nv-config-manager-ztp-api") "args" (list)) | nindent 8 }}
         env:
@@ -132,6 +133,7 @@ spec:
       - name: http-lb
         image: "{{ include "nv-config-manager.image" (dict "root" . "image" .Values.global.images.nvConfigManager) }}"
         imagePullPolicy: {{ .Values.global.images.nvConfigManager.pullPolicy }}
+        {{- include "nv-config-manager.preStopDrain" (dict "root" . "indent" 8) }}
         {{- include "nv-config-manager.containerSecurityContext" . | nindent 8 }}
         {{- include "nv-config-manager.networkZtpEntrypoint" (dict "root" . "command" (list "nv-config-manager-ztp-api") "args" (list "--device")) | nindent 8 }}
         env:
@@ -198,6 +200,7 @@ spec:
       - name: sftp
         image: "{{ include "nv-config-manager.image" (dict "root" . "image" .Values.global.images.nvConfigManager) }}"
         imagePullPolicy: {{ .Values.global.images.nvConfigManager.pullPolicy }}
+        {{- include "nv-config-manager.preStopDrain" (dict "root" . "indent" 8) }}
         {{- include "nv-config-manager.containerSecurityContext" . | nindent 8 }}
         {{- include "nv-config-manager.networkZtpEntrypoint" (dict "root" . "command" (list "nv-config-manager-ztp-sftp")) | nindent 8 }}
         env:
