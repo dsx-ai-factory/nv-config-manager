@@ -914,6 +914,17 @@ kind-up:
 		echo "Creating Kind cluster: $(KIND_CLUSTER_NAME)"; \
 		kind create cluster --name $(KIND_CLUSTER_NAME) --config $(KIND_CONFIG) --wait 5m; \
 	fi
+	kind export kubeconfig --name $(KIND_CLUSTER_NAME)
+	@cidrs=$$(kubectl --context kind-$(KIND_CLUSTER_NAME) get nodes -o jsonpath='{range .items[*]}{.metadata.name}{" "}{range .spec.podCIDRs[*]}{@}{" "}{end}{"\n"}{end}') || { \
+		echo "Cannot query Kind cluster $(KIND_CLUSTER_NAME). Check cluster connectivity and kubeconfig, then retry."; \
+		exit 1; \
+	}; \
+	if ! printf '%s\n' "$$cidrs" | awk '{v4 = v6 = 0; for (i = 2; i <= NF; i++) { if ($$i ~ /:/) v6 = 1; else if ($$i ~ /^[0-9]+\./) v4 = 1 } if (!(v4 && v6)) bad = 1} END {exit (NR == 0 || bad)}'; then \
+		echo "Dual-stack pod networking is required on every node. Recreate with make kind-down KIND_CLUSTER_NAME=$(KIND_CLUSTER_NAME), then rerun the original creation target and overrides; enable host IPv6 first."; \
+		echo "Observed pod CIDRs (node name, then its CIDRs):"; \
+		printf '%s\n' "$$cidrs" | sed 's/^/  /'; \
+		exit 1; \
+	fi
 	cd installer && uv run nv-config-manager-installer deploy ../$(INSTALL_CONFIG) \
 		--image-source local \
 		--build-images \
@@ -939,6 +950,16 @@ kind-up-secure:
 		kind create cluster --name $(KIND_CLUSTER_NAME) --config $(KIND_CONFIG) --wait 5m; \
 	fi
 	kind export kubeconfig --name $(KIND_CLUSTER_NAME)
+	@cidrs=$$(kubectl --context kind-$(KIND_CLUSTER_NAME) get nodes -o jsonpath='{range .items[*]}{.metadata.name}{" "}{range .spec.podCIDRs[*]}{@}{" "}{end}{"\n"}{end}') || { \
+		echo "Cannot query Kind cluster $(KIND_CLUSTER_NAME). Check cluster connectivity and kubeconfig, then retry."; \
+		exit 1; \
+	}; \
+	if ! printf '%s\n' "$$cidrs" | awk '{v4 = v6 = 0; for (i = 2; i <= NF; i++) { if ($$i ~ /:/) v6 = 1; else if ($$i ~ /^[0-9]+\./) v4 = 1 } if (!(v4 && v6)) bad = 1} END {exit (NR == 0 || bad)}'; then \
+		echo "Dual-stack pod networking is required on every node. Recreate with make kind-down KIND_CLUSTER_NAME=$(KIND_CLUSTER_NAME), then rerun the original creation target and overrides; enable host IPv6 first."; \
+		echo "Observed pod CIDRs (node name, then its CIDRs):"; \
+		printf '%s\n' "$$cidrs" | sed 's/^/  /'; \
+		exit 1; \
+	fi
 	@# ``@``-prefixed so make does not echo the expanded recipe: these commands
 	@# carry --keycloak-admin-password / --oidc-client-secret, and make's default
 	@# command echo would print them verbatim into the (public) CI log. They are

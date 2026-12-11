@@ -54,6 +54,11 @@
               "address": "10.120.0.0/31",
               "mask_length": 31,
               "ip_version": 4
+            },
+            {
+              "address": "fd00:6e76:636d:1::2/64",
+              "mask_length": 64,
+              "ip_version": 6
             }
           ],
           "connected_interface": {

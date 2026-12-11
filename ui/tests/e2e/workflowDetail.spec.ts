@@ -19,6 +19,7 @@ import { test } from "./shared/utils";
 import { FORBIDDEN_WORKFLOW_ID } from "@/mocks/data";
 import { createGenericWorkflow } from "@/mocks/data/workflows/genericWorkflow";
 import { DEPLOY_PENDING_APPROVAL_WORKFLOW } from "../shared/deployPendingApprovalFixture";
+import type { WorkflowStage } from "@/types/data-table.types";
 
 const createWorkflowWithStage = ({
   id,
@@ -68,6 +69,47 @@ const createWorkflowWithStage = ({
       traceback: stageState === "FAILED" ? "failed stage" : null,
       execution_time: null,
     },
+  ];
+  return workflow;
+};
+
+type StageState = "NOT_STARTED" | "PENDING_APPROVAL" | "COMPLETE";
+
+const createApprovalStage = (name: string, state: StageState): WorkflowStage => ({
+  name,
+  description: `${name} description`,
+  requires_approval: true,
+  state,
+  output: { display: `${name} output` },
+  depends_on: [],
+  approvers: [],
+  rejecters: [],
+  approval_threshold: 1,
+  state_history: [
+    {
+      state: "IN_PROGRESS",
+      time: "2025-07-03T22:12:19.012499+00:00",
+    },
+  ],
+  retryable: false,
+  retry_count: 0,
+  traceback: null,
+  execution_time: null,
+});
+
+const createTwoApprovalWorkflow = (id: string, firstApproved: boolean) => {
+  const workflow = createGenericWorkflow(id);
+  workflow.workflow_type = "DeployWorkflow";
+  workflow.status = "RUNNING";
+  workflow.pending_approval = true;
+  workflow.search_attributes = {
+    ExecuteRoles: ["all"],
+    ReadRoles: ["all"],
+    User: ["joliao"],
+  };
+  workflow.stages = [
+    createApprovalStage("review", firstApproved ? "COMPLETE" : "PENDING_APPROVAL"),
+    createApprovalStage("cabling", firstApproved ? "PENDING_APPROVAL" : "NOT_STARTED"),
   ];
   return workflow;
 };
@@ -230,6 +272,51 @@ test.describe("Workflow Detail Page", () => {
 
     await page.getByRole("button", { name: "Approve" }).first().click();
     await expect.poll(() => approveCalled).toBe(true);
+  });
+
+  test("disables review buttons after reviewing and re-enables them for the next approval stage", async ({
+    page,
+  }) => {
+    const workflowId = "two-approval-workflow";
+    let firstApproved = false;
+    const approveCalls: string[] = [];
+
+    await page.route(`**/v1/workflow/${workflowId}`, async (route) => {
+      await route.fulfill({
+        status: 200,
+        json: createTwoApprovalWorkflow(workflowId, firstApproved),
+      });
+    });
+    await page.route(
+      `**/v1/workflow/${workflowId}/approve/*`,
+      async (route) => {
+        approveCalls.push(route.request().url().split("/").pop() ?? "");
+        firstApproved = true;
+        await route.fulfill({
+          status: 200,
+          json: { id: workflowId, href: "https://url-to-temporal.com" },
+        });
+      }
+    );
+
+    await page.goto(`/workflows/${workflowId}`);
+
+    const approve = page.getByRole("button", { name: "Approve" });
+    await approve.click();
+    await expect.poll(() => approveCalls).toEqual(["review"]);
+
+    // The review stage stays pending until the next refresh. Its buttons stay locked.
+    await expect(approve).toBeDisabled();
+
+    // Once the poll shows cabling pending, its buttons must be usable.
+    await expect(
+      page.getByRole("button", { name: "Select cabling description" })
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Select cabling description" }).click();
+    await expect(approve).toBeEnabled();
+
+    await approve.click();
+    await expect.poll(() => approveCalls).toEqual(["review", "cabling"]);
   });
 
   test("requires confirmation before terminating a workflow", async ({ page }) => {

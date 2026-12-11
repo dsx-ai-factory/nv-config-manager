@@ -13,6 +13,11 @@
           gateway:
             {{ eth0.primary_ipv4|gateway }}: {}
 {% endif %}
+{% if eth0.primary_ipv6 %}
+        ipv6:
+          address:
+            {{ eth0.primary_ipv6 }}: {}
+{% endif %}
         type: eth
         vrf: mgmt
 {% endif %}
@@ -47,7 +52,7 @@
 {% endif %}
 {% endif %}
 {% set has_breakout_children = device_data|interfaces(prefix=intf.name ~ 's')|list|length > 0 %}
-{% set breakout = device_data|breakout_count(intf.name) if has_breakout_children and not is_sub and not intf.parent and not intf.primary_ipv4 and not intf.untagged_vlan else 0 %}
+{% set breakout = device_data|breakout_count(intf.name) if has_breakout_children and not is_sub and not intf.parent and not intf.primary_ipv4 and not intf.primary_ipv6 and not intf.untagged_vlan else 0 %}
       {{ intf.name }}:
 {% if intf.description %}
         description: {{ intf.description }}
@@ -105,6 +110,11 @@
         ipv4:
           address:
             {{ vlan.primary_ipv4 }}: {}
+{% endif %}
+{% if vlan.primary_ipv6 %}
+        ipv6:
+          address:
+            {{ vlan.primary_ipv6 }}: {}
 {% endif %}
 {% if vlan.vrf != "default" %}
         vrf: {{ vlan.vrf }}

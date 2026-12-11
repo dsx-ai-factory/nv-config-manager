@@ -32,6 +32,7 @@ from urllib.parse import unquote, urlsplit
 from nv_config_manager_installer.air_sim.cloud_init import generate_server_cloud_init
 from nv_config_manager_installer.air_sim.constants import (
     AIR_CONTENT_REMOTE_DIR,
+    CONFIG_MANAGER_DHCP6_REFRESH_DEPLOYMENT,
     CONFIG_MANAGER_INSTALL_CONFIG,
     CONFIG_MANAGER_REMOTE_DIR,
     DEFAULT_MOCK_TOPOLOGY_PATH,
@@ -428,15 +429,16 @@ class SimOrchestrator:
             internal_iface=resolved_iface or "eth1",
         )
 
-        cumulus_reset = [
+        cumulus_discovery = [
             d.name for d in builder.devices.values() if "Cumulus" in d.platform and d.air_enabled
         ]
         manager.queue_render_all(host, port)
-        self._wait_for_provider_configs(manager, host, port, len(cumulus_reset))
+        self._wait_for_provider_configs(manager, host, port, len(cumulus_discovery))
         manager.restart_dhcp_refresh(host, port)
-
-        if not cfg.no_reset_before_dhcp and cumulus_reset:
-            manager.reset_cumulus_nodes(simulation_id, cumulus_reset)
+        if cfg.ipv6_enabled:
+            manager.restart_dhcp_refresh(
+                host, port, deployment=CONFIG_MANAGER_DHCP6_REFRESH_DEPLOYMENT
+            )
 
         self._run_provider_post_deploy(manager, host, port)
         manager.ensure_temporal_search_attributes(host, port)
@@ -582,6 +584,7 @@ class SimOrchestrator:
                 relay_return_networks=" ".join(builder.relay_return_prefixes),
                 bgp_asn=bgp_asn,
                 local_config_manager_repo=bool(local_repo),
+                ipv6_enabled=cfg.ipv6_enabled,
             )
             manager.attach_cloud_init(simulation_id, cfg.oob_server_name, cloud_init)
             self._log(
@@ -594,16 +597,6 @@ class SimOrchestrator:
         for name, host_cloud_init in host_cloud_inits.items():
             manager.attach_cloud_init(simulation_id, name, host_cloud_init)
             self._log(f"Persistent LLDP host setup attached to {name}")
-
-        if not cfg.no_aggressive_dhcp:
-            cumulus_names = [
-                d.name
-                for d in builder.devices.values()
-                if "Cumulus" in d.platform and d.air_enabled
-            ]
-            if cumulus_names:
-                manager.attach_dhclient_tuning(simulation_id, cumulus_names)
-                self._log(f"Aggressive DHCP attached to {len(cumulus_names)} switch(es)")
 
         self._step("start-sim", StepStatus.RUNNING)
         self._log("Waiting for simulation to boot (this may take several minutes)...")
@@ -648,8 +641,8 @@ class SimOrchestrator:
             self._step("wait-setup", StepStatus.FAILED)
             for step_id in ("upload-files", "run-deploy", "post-deploy"):
                 self._step(step_id, StepStatus.SKIPPED)
-            self._log(f"\nSetup timed out. Check: {_monitor_setup_command(host, port)}")
-            return host, port
+            self._log(f"\nSetup failed or timed out. Check: {_monitor_setup_command(host, port)}")
+            raise RuntimeError("Cloud-init setup failed or timed out before deployment")
         self._step("wait-setup", StepStatus.SUCCESS)
 
         self._step("upload-files", StepStatus.RUNNING)
@@ -703,16 +696,20 @@ class SimOrchestrator:
         self._step("run-deploy", StepStatus.SUCCESS)
 
         self._step("post-deploy", StepStatus.RUNNING)
-        self._run_post_deploy(
-            manager,
-            cfg,
-            builder,
-            simulation_id,
-            host,
-            port,
-            internal_mac,
-            oob_gateway,
-        )
+        try:
+            self._run_post_deploy(
+                manager,
+                cfg,
+                builder,
+                simulation_id,
+                host,
+                port,
+                internal_mac,
+                oob_gateway,
+            )
+        except Exception as exc:
+            self._step("post-deploy", StepStatus.FAILED, str(exc))
+            raise
         self._step("post-deploy", StepStatus.SUCCESS)
         self._log(f"\nDone! {NVCM_BOX_USER}@{host}:{port}")
         return host, port
