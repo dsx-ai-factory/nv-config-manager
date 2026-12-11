@@ -47,6 +47,14 @@ def test_kind_guard_requires_both_families_on_every_node(
     kubectl = tmp_path / "kubectl"
     kubectl.write_text('#!/bin/sh\nprintf "%s\\n" "$TEST_CIDRS"\nexit "$TEST_QUERY_CODE"\n')
     kubectl.chmod(0o755)
+    # The rejection path collects best-effort diagnostics; stub the tools so
+    # the test never touches a real Docker daemon or Kind cluster.
+    kind = tmp_path / "kind"
+    kind.write_text('#!/bin/sh\n[ "$1 $2" = "get nodes" ] && echo lab-control-plane\nexit 0\n')
+    kind.chmod(0o755)
+    docker = tmp_path / "docker"
+    docker.write_text('#!/bin/sh\necho "docker $1 $2"\nexit 0\n')
+    docker.chmod(0o755)
     result = subprocess.run(
         ["sh", "-c", guard],
         text=True,
@@ -61,6 +69,15 @@ def test_kind_guard_requires_both_families_on_every_node(
     assert (result.returncode == 0) == accepted, result.stdout + result.stderr
     if not accepted and query_code == 0:
         assert "kind-down KIND_CLUSTER_NAME=lab" in result.stdout
+        # The observed state is printed so CI failures can be diagnosed.
+        assert "Pod CIDRs per node" in result.stdout
+        for line in cidrs.splitlines():
+            assert f"  {line}" in result.stdout
+        assert "docker network inspect" in result.stdout
+        assert "Node lab-control-plane:" in result.stdout
+        assert "docker exec lab-control-plane" in result.stdout
+    else:
+        assert "Dual-stack diagnostics" not in result.stdout
 
 
 def test_ci_profiles_enable_both_families_before_topology_creation() -> None:

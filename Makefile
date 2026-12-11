@@ -915,6 +915,18 @@ kind-up:
 	}; \
 	if ! printf '%s\n' "$$cidrs" | awk 'NF < 2 || $$0 !~ /:/ || $$0 !~ /[0-9]+\./ {bad=1} END {exit (NR == 0 || bad)}'; then \
 		echo "Dual-stack pod networking is required on every node. Recreate with make kind-down KIND_CLUSTER_NAME=$(KIND_CLUSTER_NAME), then rerun the original creation target and overrides; enable host IPv6 first."; \
+		echo "--- Dual-stack diagnostics for Kind cluster $(KIND_CLUSTER_NAME) (best effort) ---"; \
+		echo "Pod CIDRs per node (one line per node):"; \
+		printf '%s\n' "$$cidrs" | sed 's/^/  /'; \
+		kubectl --context kind-$(KIND_CLUSTER_NAME) get nodes -o wide 2>&1 || true; \
+		echo "kube-controller-manager CIDR flags:"; \
+		kubectl --context kind-$(KIND_CLUSTER_NAME) -n kube-system get pods -l component=kube-controller-manager -o jsonpath='{range .items[*].spec.containers[*].command[*]}{@}{"\n"}{end}' 2>&1 | grep -E 'cidr|allocate-node' || true; \
+		echo "Docker network kind:"; \
+		docker network inspect kind --format 'EnableIPv6={{.EnableIPv6}} subnets={{range .IPAM.Config}}{{.Subnet}} {{end}}' 2>&1 || true; \
+		for node in $$(kind get nodes --name $(KIND_CLUSTER_NAME) 2>/dev/null); do \
+			echo "Node $$node:"; \
+			docker exec "$$node" sh -c 'sysctl net.ipv6.conf.all.disable_ipv6 net.ipv6.conf.default.disable_ipv6; ip -6 addr show scope global' 2>&1 || true; \
+		done; \
 		exit 1; \
 	fi
 	cd installer && uv run nv-config-manager-installer deploy ../$(INSTALL_CONFIG) \
@@ -948,6 +960,18 @@ kind-up-secure:
 	}; \
 	if ! printf '%s\n' "$$cidrs" | awk 'NF < 2 || $$0 !~ /:/ || $$0 !~ /[0-9]+\./ {bad=1} END {exit (NR == 0 || bad)}'; then \
 		echo "Dual-stack pod networking is required on every node. Recreate with make kind-down KIND_CLUSTER_NAME=$(KIND_CLUSTER_NAME), then rerun the original creation target and overrides; enable host IPv6 first."; \
+		echo "--- Dual-stack diagnostics for Kind cluster $(KIND_CLUSTER_NAME) (best effort) ---"; \
+		echo "Pod CIDRs per node (one line per node):"; \
+		printf '%s\n' "$$cidrs" | sed 's/^/  /'; \
+		kubectl --context kind-$(KIND_CLUSTER_NAME) get nodes -o wide 2>&1 || true; \
+		echo "kube-controller-manager CIDR flags:"; \
+		kubectl --context kind-$(KIND_CLUSTER_NAME) -n kube-system get pods -l component=kube-controller-manager -o jsonpath='{range .items[*].spec.containers[*].command[*]}{@}{"\n"}{end}' 2>&1 | grep -E 'cidr|allocate-node' || true; \
+		echo "Docker network kind:"; \
+		docker network inspect kind --format 'EnableIPv6={{.EnableIPv6}} subnets={{range .IPAM.Config}}{{.Subnet}} {{end}}' 2>&1 || true; \
+		for node in $$(kind get nodes --name $(KIND_CLUSTER_NAME) 2>/dev/null); do \
+			echo "Node $$node:"; \
+			docker exec "$$node" sh -c 'sysctl net.ipv6.conf.all.disable_ipv6 net.ipv6.conf.default.disable_ipv6; ip -6 addr show scope global' 2>&1 || true; \
+		done; \
 		exit 1; \
 	fi
 	@# ``@``-prefixed so make does not echo the expanded recipe: these commands
