@@ -38,6 +38,7 @@ from nv_config_manager.common.auth import install_identity_probe
 from nv_config_manager.common.config.loader import load_config
 from nv_config_manager.common.config_watch import (
     SERVICE_DRAIN_SECONDS,
+    SERVICE_KEEP_ALIVE_SECONDS,
     restart_on_config_change,
 )
 from nv_config_manager.common.log import configure_logging
@@ -369,6 +370,7 @@ def main() -> None:
         port=port,
         proxy_headers=True,
         log_config=None,
+        timeout_keep_alive=SERVICE_KEEP_ALIVE_SECONDS,
         loop="asyncio",
         timeout_graceful_shutdown=SERVICE_DRAIN_SECONDS,
     )
