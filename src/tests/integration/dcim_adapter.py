@@ -104,6 +104,7 @@ class NautobotIntegrationAdapter:
         schemas.raise_for_status()
         matches = schemas.json()["results"]
         assert len(matches) == 1, "Expected the Kea static-data config context schema"
+        schema_id = matches[0]["id"]
         context_name = f"nvcm-pagination-scale-{uuid4().hex}"
         contexts_url = f"{self.server}/api/extras/config-contexts/"
         try:
@@ -111,7 +112,10 @@ class NautobotIntegrationAdapter:
                 contexts_url,
                 json={
                     "name": context_name,
-                    "schema": matches[0]["id"],
+                    # The DHCP refresh selects static data by this schema. Nautobot
+                    # ignores unknown fields, so a misnamed key creates an unlinked
+                    # context that the refresh never reads.
+                    "config_context_schema": schema_id,
                     "is_active": True,
                     "weight": 10000,
                     "data": {"Dhcp4": {"subnet4": [subnet]}},
@@ -119,7 +123,16 @@ class NautobotIntegrationAdapter:
                 timeout=30,
             )
             response.raise_for_status()
-            context_id = response.json()["id"]
+            created = response.json()
+            context_id = created["id"]
+            linked_schema = created.get("config_context_schema")
+            if isinstance(linked_schema, dict):
+                linked_schema = linked_schema.get("id")
+            if linked_schema != schema_id:
+                raise AssertionError(
+                    f"Nautobot did not link context {context_name} to the Kea static-data "
+                    f"schema (config_context_schema={created.get('config_context_schema')!r})"
+                )
         except Exception:
             # The server may have committed before a timeout or invalid response.
             # Use the unique name when no reliable context ID reached the client.
