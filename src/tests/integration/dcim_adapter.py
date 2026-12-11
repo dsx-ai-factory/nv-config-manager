@@ -107,6 +107,7 @@ class NautobotIntegrationAdapter:
         schema_id = matches[0]["id"]
         context_name = f"nvcm-pagination-scale-{uuid4().hex}"
         contexts_url = f"{self.server}/api/extras/config-contexts/"
+        context_id: str | None = None
         try:
             response = self.session.post(
                 contexts_url,
@@ -134,15 +135,26 @@ class NautobotIntegrationAdapter:
                     f"schema (config_context_schema={created.get('config_context_schema')!r})"
                 )
         except Exception:
-            # The server may have committed before a timeout or invalid response.
-            # Use the unique name when no reliable context ID reached the client.
             try:
-                lookup = self.session.get(contexts_url, params={"name": context_name}, timeout=30)
-                lookup.raise_for_status()
-                for context in lookup.json()["results"]:
-                    if context.get("name") == context_name:
-                        deleted = self.session.delete(f"{contexts_url}{context['id']}/", timeout=30)
-                        deleted.raise_for_status()
+                if context_id is not None:
+                    # Created but rejected (for example, not linked to the schema):
+                    # delete by the known ID without depending on another lookup.
+                    deleted = self.session.delete(f"{contexts_url}{context_id}/", timeout=30)
+                    deleted.raise_for_status()
+                else:
+                    # The server may have committed before a timeout or invalid
+                    # response. Use the unique name when no reliable context ID
+                    # reached the client.
+                    lookup = self.session.get(
+                        contexts_url, params={"name": context_name}, timeout=30
+                    )
+                    lookup.raise_for_status()
+                    for context in lookup.json()["results"]:
+                        if context.get("name") == context_name:
+                            deleted = self.session.delete(
+                                f"{contexts_url}{context['id']}/", timeout=30
+                            )
+                            deleted.raise_for_status()
             except Exception:
                 logger.warning(
                     "Failed to clean up temporary DHCP context %s", context_name, exc_info=True

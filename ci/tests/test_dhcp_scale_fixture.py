@@ -114,27 +114,47 @@ def test_static_fixture_rejects_context_not_linked_to_static_data_schema(
 ) -> None:
     adapter = NautobotIntegrationAdapter("http://nautobot", "test-token")
     adapter.session = MagicMock()
-    lookup = MagicMock()
+    # Only the schema lookup is expected: the rejected context is deleted by its
+    # known ID, so cleanup must not depend on a second (name) lookup.
     adapter.session.get.side_effect = [
         MagicMock(json=lambda: {"results": [{"id": "schema-id"}]}),
-        lookup,
     ]
     adapter.session.post.return_value.json.return_value = {
         "id": "created-id",
         "config_context_schema": linked_schema,
     }
-    lookup.json.side_effect = lambda: {
-        "results": [
-            {"name": adapter.session.post.call_args.kwargs["json"]["name"], "id": "created-id"}
-        ]
-    }
 
+    with pytest.raises(AssertionError, match="Kea static-data schema"):
+        with adapter.temporary_dhcp_subnet({"subnet": "198.18.0.0/16"}):
+            pytest.fail("An unlinked context would never reach the DHCP refresh")
+    assert adapter.session.get.call_count == 1
+    adapter.session.delete.assert_called_once_with(
+        "http://nautobot/api/extras/config-contexts/created-id/", timeout=30
+    )
+
+
+def test_static_fixture_reports_rejection_when_id_cleanup_fails(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    adapter = NautobotIntegrationAdapter("http://nautobot", "test-token")
+    adapter.session = MagicMock()
+    adapter.session.get.side_effect = [
+        MagicMock(json=lambda: {"results": [{"id": "schema-id"}]}),
+    ]
+    adapter.session.post.return_value.json.return_value = {
+        "id": "created-id",
+        "config_context_schema": None,
+    }
+    adapter.session.delete.side_effect = requests.ConnectionError("cleanup unavailable")
+
+    # The schema rejection, not the cleanup error, is what the test reports.
     with pytest.raises(AssertionError, match="Kea static-data schema"):
         with adapter.temporary_dhcp_subnet({"subnet": "198.18.0.0/16"}):
             pytest.fail("An unlinked context would never reach the DHCP refresh")
     adapter.session.delete.assert_called_once_with(
         "http://nautobot/api/extras/config-contexts/created-id/", timeout=30
     )
+    assert "Failed to clean up temporary DHCP context" in caplog.text
 
 
 def test_scale_failure_deletes_desired_data_before_reconciling_baseline(
