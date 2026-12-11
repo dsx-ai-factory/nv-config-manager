@@ -44,10 +44,10 @@ jobs:
       - name: Sorted list check (keep-sorted)
         run: make sort-check
       - run: uv sync --frozen
-      - run: uv run ruff format --check src/ packages plugins/dcim/nautobot-2x .github/scripts/check-cnpg-podmonitors.py .gitlab/ci/scripts/wait_for_argocd.py .gitlab/ci/scripts/test_wait_for_argocd.py
-      - run: uv run ruff check src/ packages plugins/dcim/nautobot-2x .github/scripts/check-cnpg-podmonitors.py .gitlab/ci/scripts/wait_for_argocd.py .gitlab/ci/scripts/test_wait_for_argocd.py
-      - run: uv run ty check src/nv_config_manager/ packages/clients/src packages/infrastructure/src packages/logging/src packages/dcim/src packages/workflows scripts/generate_python_bindings.py .github/scripts/check-cnpg-podmonitors.py .gitlab/ci/scripts/wait_for_argocd.py .gitlab/ci/scripts/test_wait_for_argocd.py
-      - run: uv run mypy src/nv_config_manager packages/clients/src packages/infrastructure/src packages/logging/src packages/dcim/src packages/workflows scripts/generate_python_bindings.py .github/scripts/check-cnpg-podmonitors.py .gitlab/ci/scripts/wait_for_argocd.py .gitlab/ci/scripts/test_wait_for_argocd.py --no-incremental
+      - run: uv run ruff format --check src/ packages plugins/dcim/nautobot-2x .github/scripts/check-cnpg-podmonitors.py .github/scripts/check-breaking-changes.py .gitlab/ci/scripts/wait_for_argocd.py .gitlab/ci/scripts/test_wait_for_argocd.py
+      - run: uv run ruff check src/ packages plugins/dcim/nautobot-2x .github/scripts/check-cnpg-podmonitors.py .github/scripts/check-breaking-changes.py .gitlab/ci/scripts/wait_for_argocd.py .gitlab/ci/scripts/test_wait_for_argocd.py
+      - run: uv run ty check src/nv_config_manager/ packages/clients/src packages/infrastructure/src packages/logging/src packages/dcim/src packages/workflows scripts/generate_python_bindings.py .github/scripts/check-cnpg-podmonitors.py .github/scripts/check-breaking-changes.py .gitlab/ci/scripts/wait_for_argocd.py .gitlab/ci/scripts/test_wait_for_argocd.py
+      - run: uv run mypy src/nv_config_manager packages/clients/src packages/infrastructure/src packages/logging/src packages/dcim/src packages/workflows scripts/generate_python_bindings.py .github/scripts/check-cnpg-podmonitors.py .github/scripts/check-breaking-changes.py .gitlab/ci/scripts/wait_for_argocd.py .gitlab/ci/scripts/test_wait_for_argocd.py --no-incremental
       - name: Installer lint
         working-directory: installer
         run: |
@@ -718,6 +718,86 @@ jobs:
           if [ "$HAS_DRIFT" = "true" ]; then
             echo "Generated API files are out of date. Run 'make api-generate' and commit the result."
             exit 1
+          fi
+
+  breaking-changes:
+    name: Breaking Change Warnings
+    if: startsWith(github.ref, 'refs/heads/pull-request/')
+    runs-on: linux-amd64-cpu4
+    # Warn-only: this job reports possible breaking changes and never fails.
+    continue-on-error: true
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: *actions_checkout
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Setup proxy cache
+        uses: *setup_proxy_cache
+      - uses: *actions_setup_python
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - uses: *setup_uv
+        with:
+          resolution-strategy: lowest
+          enable-cache: true
+      - uses: *actions_setup_go
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+      - name: Get PR info
+        id: get-pr-info
+        uses: nv-gha-runners/get-pr-info@090577647b8ddc4e06e809e264f7881650ecdccf
+      - name: Compare with the base branch
+        id: check
+        env:
+          BASE_REF: ${{ fromJSON(steps.get-pr-info.outputs.pr-info).base.ref }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin "+refs/heads/${BASE_REF}:refs/remotes/origin/${BASE_REF}"
+          uv run --no-project --with pyyaml==6.0.3 python .github/scripts/check-breaking-changes.py \
+            --base "origin/${BASE_REF}" --merge-base --markdown "$RUNNER_TEMP/breaking-changes.md"
+      - name: Update breaking-change comment
+        # Also runs when the check step failed, so an earlier comment does not go stale.
+        if: always() && steps.get-pr-info.outcome == 'success'
+        env:
+          CHECK_OUTCOME: ${{ steps.check.outcome }}
+          FINDINGS: ${{ steps.check.outputs.findings }}
+          INCOMPLETE: ${{ steps.check.outputs.incomplete }}
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ fromJSON(steps.get-pr-info.outputs.pr-info).number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          marker="<!-- nv-config-manager-breaking-changes -->"
+          report="$RUNNER_TEMP/breaking-changes.md"
+          if [ "$CHECK_OUTCOME" != "success" ]; then
+            INCOMPLETE=true
+            if [ ! -s "$report" ]; then
+              printf '%s\n### ⚠️ Breaking-change check incomplete\n\nThe comparison did not run, so breaking changes may be missing. See the [workflow run](%s).\n' \
+                "$marker" "$RUN_URL" > "$report"
+            fi
+          fi
+          comment_id="$(gh api "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" --paginate \
+            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | contains(\"${marker}\"))) | .id" \
+            | head -n 1)"
+
+          # Comment only when there is something to report (findings or an
+          # incomplete comparison), or to clear an earlier report.
+          if [ "${FINDINGS:-0}" = "0" ] && [ "${INCOMPLETE:-false}" != "true" ] && [ -z "$comment_id" ]; then
+            exit 0
+          fi
+
+          if [ -n "$comment_id" ]; then
+            gh api "repos/${GITHUB_REPOSITORY}/issues/comments/${comment_id}" \
+              --method PATCH \
+              --field body=@"$report" >/dev/null
+          else
+            gh api "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" \
+              --method POST \
+              --field body=@"$report" >/dev/null
           fi
 
   github-automation:
