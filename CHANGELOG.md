@@ -163,6 +163,56 @@ The promotion workflow extracts GitHub release notes from that commit.
   `exception_class="FilterException"` rather than `exception_class="RenderException"`.
   The metric name and label names are unchanged. Update dashboards and alerts
   that filter specifically on the previous exception-class value.
+- Scheduled backups can now be spread across each 12-hour UTC window by
+  setting
+  `temporal.scheduler.schedulers.builtin.backup.distributeSchedules: true`.
+  The default is `false` and preserves the previous 12-hour epoch cadence with
+  one-hour jitter. When enabled, each device's `backup-<device-id>` schedule is
+  offset by up to 10.5 hours, derived from a hash of its device ID. The managed
+  interval leaves room for the one-hour jitter and the 30-minute Temporal
+  workflow execution timeout, which bounds the workflow, not synchronous device
+  reads: a read activity can continue after the workflow closes until its own
+  activity or device timeout. Calendar times do not shift, but still receive the
+  schedule-wide jitter. When the value changes, Kubernetes replaces the
+  scheduler pod. Startup reconciliation moves owned schedules in place in
+  either direction while preserving pause, notes, operator-owned action fields,
+  end time, calendars, other cadence intervals, and memo. It runs in the default
+  `false` mode too, where it can restore a managed schedule's phase, jitter, and
+  30-minute execution timeout to the default values. New schedules carry the
+  `nv_config_manager_scheduler=builtin.backup` ownership memo. Strictly
+  matching unmarked legacy schedules are adopted but remain unmarked because
+  Temporal rejects memo updates for workflow-backed schedules. Prefix-only
+  and other unowned `backup-*` schedules are left unchanged and desired-ID
+  collisions block managed creation until resolved. Ownership is described
+  and verified again before each update or deletion attempt. Temporal Server has no
+  incarnation-bound mutation precondition, leaving a small residual race if a
+  schedule is deleted and re-created under that ID after verification.
+  - **Transition impact:** turning `distributeSchedules` on or off realigns
+    each device's schedule to its new phase. The next scheduled backup can
+    be delayed by up to roughly one additional 12-hour interval, once, after
+    which the managed cadence returns to 12 hours; actual starts can vary
+    within the configured one-hour jitter window. Marked schedules need no
+    describe for inventory. Unmarked `backup-*` IDs that are not cached as
+    adopted legacy schedules, including user-owned ones, are described one at a
+    time on every reconciliation. At startup, each kept schedule is also
+    described for realignment, up to 10 at a time, so an adopted legacy
+    schedule costs up to two describes at startup and a marked schedule one.
+    Schedules that received an update request are checked again on the next
+    reconciliation, because Temporal can acknowledge and then drop an update.
+    A non-transient Temporal error during realignment, such as permission
+    denied, stops the scheduler so Kubernetes restarts it.
+  - **Scheduler rollout:** the scheduler Deployment now uses the `Recreate`
+    strategy, so Kubernetes waits for the old scheduler pod to stop before it
+    creates the replacement and two revisions do not reconcile opposite
+    distribution modes at once. The chart sets `rollingUpdate: null` and
+    annotates only this Deployment with
+    `argocd.argoproj.io/sync-options: ServerSideApply=false`, so Argo CD can
+    drop the live `rollingUpdate` block on upgrade. The scheduler is briefly
+    unavailable during a rollout; existing Temporal schedules keep firing.
+    Other Deployments keep their strategies.
+  - **Downgrade:** before rolling back to a release without this setting, set
+    `distributeSchedules: false`, let the new scheduler finish reconciling, and
+    only then roll back. An older scheduler does not undo existing offsets.
 - Updated the bundled Temporal server, bootstrap, and admin tools from 1.31.5
   to 1.31.6. This patch release rebuilds Temporal with Apache Thrift 0.25.0,
   klauspost/compress 1.20.2 or later, and golang.org/x/net 0.62.0, and keeps the

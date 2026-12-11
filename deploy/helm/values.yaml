@@ -2170,6 +2170,9 @@ temporal:
     #   enabled: true or false (required)
     #   requiresDcimProvider: deploy only when dcim.provider matches; null means
     #     any provider (use enabled: false to turn a scheduler off)
+    #   distributeSchedules (builtin.backup only): true or false, default false.
+    #     Offsets each device's backup schedule within its 12-hour window; a
+    #     change rolls the scheduler and realigns owned schedules in place.
     # Escape the dots in an identity with --set, for example:
     #   --set 'temporal.scheduler.schedulers.builtin\.backup.enabled=false'
     schedulers:
@@ -2178,6 +2181,7 @@ temporal:
       builtin.backup:
         enabled: true
         requiresDcimProvider: nautobot-2x
+        distributeSchedules: false
     resources:
       requests:
         cpu: 200m

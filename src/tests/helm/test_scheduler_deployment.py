@@ -50,6 +50,7 @@ _NON_NAUTOBOT = (
 _SCHEDULERS = "temporal.scheduler.schedulers"
 _BACKUP_ENABLED = r"temporal.scheduler.schedulers.builtin\.backup.enabled"
 _BACKUP_REQUIREMENT = r"temporal.scheduler.schedulers.builtin\.backup.requiresDcimProvider"
+_BACKUP_DISTRIBUTE = r"temporal.scheduler.schedulers.builtin\.backup.distributeSchedules"
 _FIXTURE_ENABLED = r"temporal.scheduler.schedulers.fixture\.cleanup.enabled"
 _FIXTURE_REQUIREMENT = r"temporal.scheduler.schedulers.fixture\.cleanup.requiresDcimProvider"
 _REQUIREMENT_ERROR = (
@@ -171,11 +172,14 @@ def _environment(container: dict[str, Any]) -> dict[str, Any]:
 def _selected_schedulers(deployment: dict[str, Any] | None) -> str:
     """Return the scheduler selection Helm passes to the host."""
     assert deployment is not None, "scheduler Deployment was not rendered"
-    return _environment(_scheduler_container(deployment))["NVCM_ENABLED_SCHEDULERS"]
+    selected = _environment(_scheduler_container(deployment))["NVCM_ENABLED_SCHEDULERS"]
+    assert isinstance(selected, str)
+    return selected
 
 
-def _init_container_names(deployment: dict[str, Any]) -> set[str]:
+def _init_container_names(deployment: dict[str, Any] | None) -> set[str]:
     """Return the scheduler pod init container names."""
+    assert deployment is not None, "scheduler Deployment was not rendered"
     return {
         container["name"]
         for container in deployment["spec"]["template"]["spec"].get("initContainers", [])
@@ -192,6 +196,45 @@ def test_nautobot_renders_backup_scheduler_deployment() -> None:
     scheduler = _scheduler_container(deployment)
     assert scheduler["command"] == ["nv-config-manager-temporal-scheduler"]
     assert _environment(scheduler)["NVCM_ENABLED_SCHEDULERS"] == "builtin.backup"
+    assert _environment(scheduler)["NVCM_DISTRIBUTE_BACKUP_SCHEDULES"] == "false"
+
+
+def test_backup_schedule_distribution_can_be_enabled() -> None:
+    deployment = _scheduler_deployment(_render(f"{_BACKUP_DISTRIBUTE}=true"))
+
+    assert deployment is not None
+    scheduler = _scheduler_container(deployment)
+    assert _environment(scheduler)["NVCM_DISTRIBUTE_BACKUP_SCHEDULES"] == "true"
+
+
+def test_backup_schedule_distribution_change_rolls_scheduler_pod() -> None:
+    default = _scheduler_deployment(_render())
+    distributed = _scheduler_deployment(_render(f"{_BACKUP_DISTRIBUTE}=true"))
+
+    assert default is not None
+    assert distributed is not None
+    assert default["spec"]["template"] != distributed["spec"]["template"]
+
+
+def test_backup_schedule_distribution_must_be_boolean() -> None:
+    stderr = _render_failure(set_string_args=(f"{_BACKUP_DISTRIBUTE}=true",))
+
+    assert (
+        "temporal.scheduler.schedulers.builtin.backup.distributeSchedules must be true or false"
+    ) in stderr
+
+
+def test_plugin_scheduler_distribution_setting_is_not_validated() -> None:
+    rendered = _render(
+        f"{_FIXTURE_ENABLED}=true",
+        set_string_args=(
+            r"temporal.scheduler.schedulers.fixture\.cleanup.distributeSchedules=plugin",
+        ),
+    )
+
+    assert _selected_schedulers(_scheduler_deployment(rendered)) == (
+        "builtin.backup,fixture.cleanup"
+    )
 
 
 def test_default_user_domain_is_shared_by_attribution_workloads() -> None:
@@ -276,7 +319,9 @@ def test_worker_limit_change_rolls_the_worker_pods(secret_method: str, override:
             if document.get("kind") == "Deployment"
             and document["metadata"]["name"].endswith("-nv-config-manager-worker")
         ]
-        return worker["spec"]["template"]["metadata"]["annotations"]["checksum/worker-limits"]
+        result = worker["spec"]["template"]["metadata"]["annotations"]["checksum/worker-limits"]
+        assert isinstance(result, str)
+        return result
 
     assert checksum() != checksum(override)
 
@@ -394,20 +439,50 @@ def test_set_retry_window_rejects_more_than_365_days(
     assert _TOO_LARGE in result.stderr
 
 
-def test_scheduler_keeps_the_shared_deployment_strategy() -> None:
-    # Changing a live Deployment from the server-defaulted strategy to Recreate is
-    # rejected under server-side apply, so the scheduler must follow the chart-wide
-    # strategy rather than hard-coding its own.
-    assert "strategy" not in _scheduler_deployment(_render())["spec"]
+_SCHEDULER_SYNC_OPTIONS = "ServerSideApply=false"
+_SYNC_OPTIONS_ANNOTATION = "argocd.argoproj.io/sync-options"
 
-    deployment = _scheduler_deployment(
-        _render(
-            "global.deploymentStrategy.type=RollingUpdate",
-            "global.deploymentStrategy.rollingUpdate.maxSurge=1",
-        )
-    )
-    assert deployment["spec"]["strategy"]["type"] == "RollingUpdate"
-    assert deployment["spec"]["strategy"]["rollingUpdate"]["maxSurge"] == 1
+
+@pytest.mark.parametrize("distribute", ["false", "true"])
+@pytest.mark.parametrize(
+    ("global_strategy", "expected_worker_strategy"),
+    [
+        ((), None),
+        (
+            (
+                "global.deploymentStrategy.type=RollingUpdate",
+                "global.deploymentStrategy.rollingUpdate.maxSurge=1",
+            ),
+            {"type": "RollingUpdate", "rollingUpdate": {"maxSurge": 1, "maxUnavailable": 0}},
+        ),
+        (("global.deploymentStrategy.type=Recreate",), {"type": "Recreate"}),
+    ],
+    ids=["unset", "rolling-surge", "recreate"],
+)
+def test_scheduler_recreates_without_changing_other_deployment_strategies(
+    distribute: str,
+    global_strategy: tuple[str, ...],
+    expected_worker_strategy: dict[str, Any] | None,
+) -> None:
+    rendered = _render(f"{_BACKUP_DISTRIBUTE}={distribute}", *global_strategy)
+    deployment = _scheduler_deployment(rendered)
+    assert deployment is not None
+    # Recreate waits for the old pod to terminate before creating its replacement.
+    # The explicit null and client-side apply annotation make the transition from
+    # the live RollingUpdate strategy safe under Argo CD. This asserts the manifest,
+    # not runtime behavior; the exclusivity itself is Kubernetes Recreate semantics.
+    assert deployment["spec"]["strategy"] == {"type": "Recreate", "rollingUpdate": None}
+    assert deployment["metadata"]["annotations"] == {
+        _SYNC_OPTIONS_ANNOTATION: _SCHEDULER_SYNC_OPTIONS
+    }
+    (worker,) = [
+        document
+        for document in _documents(rendered)
+        if document.get("kind") == "Deployment"
+        and document["metadata"]["name"].endswith("-nv-config-manager-worker")
+    ]
+    assert worker["spec"].get("strategy") == expected_worker_strategy
+    assert _SYNC_OPTIONS_ANNOTATION not in worker["metadata"].get("annotations", {})
 
 
 def test_scheduler_deployment_can_be_disabled() -> None:

@@ -261,6 +261,16 @@ async def _desired_backup_devices() -> set[str]:
         return await client.get_backup_enabled_device_ids(is_aggregate_env)
 
 
+def _distribute_backup_schedules() -> bool:
+    """Return whether built-in backup schedules may be distributed."""
+    value = os.getenv("NVCM_DISTRIBUTE_BACKUP_SCHEDULES", "false").lower()
+    if value == "true":
+        return True
+    if value == "false":
+        return False
+    raise ValueError("NVCM_DISTRIBUTE_BACKUP_SCHEDULES must be 'true' or 'false'")
+
+
 def _scheduler_workflow_roles(workflow_class_name: str) -> SchedulerWorkflowRoles | None:
     """Translate service RBAC configuration into the scheduler package contract."""
     roles = RBACConfig().get_workflow_roles(workflow_class_name)
@@ -283,7 +293,10 @@ def build_scheduler_runtime() -> SchedulerRuntime:
 
 def build_builtin_scheduler_runtime() -> BuiltinSchedulerRuntime:
     """Build inert built-in scheduler adapters without opening service connections."""
-    return BuiltinSchedulerRuntime(desired_backup_devices=_desired_backup_devices)
+    return BuiltinSchedulerRuntime(
+        desired_backup_devices=_desired_backup_devices,
+        distribute_backup_schedules=_distribute_backup_schedules(),
+    )
 
 
 def configure_workflow_runtime() -> None:
