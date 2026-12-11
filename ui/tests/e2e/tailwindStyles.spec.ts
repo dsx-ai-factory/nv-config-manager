@@ -85,7 +85,7 @@ for (const [path, name] of [
   ["/", "Explore"],
   ["/workflows", "Workflows"],
   ["/configs", "Device configurations"],
-  ["/dhcp", "DHCP leases"],
+  ["/dhcp", "DHCP lease activity"],
 ]) {
   test(`${path} uses shared title typography and the shared fluid page frame`, async ({ page }) => {
     await page.goto(path);
