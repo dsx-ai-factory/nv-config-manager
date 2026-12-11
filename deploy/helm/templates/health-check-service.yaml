@@ -52,6 +52,19 @@ spec:
         ports:
         - containerPort: 8080
           name: http
+        {{- /*
+        The defaults repeat gateway.healthChecks.probes in values.yaml. They cover entries
+        that helm upgrade --reuse-values from an older chart leaves missing or partial,
+        which would otherwise get Kubernetes' 1s timeout.
+        */}}
+        {{- $echoProbes := .Values.gateway.healthChecks.probes }}
+        {{- $echoHandler := dict "httpGet" (dict "path" "/" "port" 8080) }}
+        {{- include "nv-config-manager.probe" (dict "kind" "liveness" "indent" 8 "probes" $echoProbes "handler" $echoHandler
+              "defaults" (dict "periodSeconds" 10 "timeoutSeconds" 3 "failureThreshold" 3)) }}
+        {{- include "nv-config-manager.probe" (dict "kind" "readiness" "indent" 8 "probes" $echoProbes "handler" $echoHandler
+              "defaults" (dict "periodSeconds" 5 "timeoutSeconds" 3 "failureThreshold" 3)) }}
+        {{- include "nv-config-manager.probe" (dict "kind" "startup" "indent" 8 "probes" $echoProbes "handler" $echoHandler
+              "defaults" (dict "periodSeconds" 2 "timeoutSeconds" 3 "failureThreshold" 15)) }}
         resources:
           {{- include "nv-config-manager.globalResources" (dict "root" $ "key" "healthCheckResources") | nindent 10 }}
 {{- end }}

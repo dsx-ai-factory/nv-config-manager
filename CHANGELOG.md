@@ -27,6 +27,12 @@ The promotion workflow extracts GitHub release notes from that commit.
   The installation guide includes suggested budgets and links the proxy
   requirements for SPIRE-backed Kata workloads. Runtime installation and
   operator-managed dependencies are configured separately.
+- The `health-check` container now uses liveness, readiness, and startup
+  probes that send `GET /` requests to port 8080. Kubernetes restarts the
+  container after repeated liveness failures and marks the pod's Service
+  endpoint unready after repeated readiness failures. Configure the probes
+  through `gateway.healthChecks.probes`. Upgrades with `--reuse-values` use
+  the chart's probe timings for settings you leave unset.
 - The Temporal API container now has readiness and startup probes on
   `GET /healthcheck` on port 9000. The Service sends traffic to a pod after
   its readiness probe succeeds. The startup probe gives the API time to
