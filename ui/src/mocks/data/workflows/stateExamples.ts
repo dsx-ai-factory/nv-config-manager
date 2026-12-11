@@ -26,7 +26,7 @@ import { createWorkflowDetail } from "./workflowDetails";
 
 // Deterministic workflows that exercise every workflow and stage state the UI renders,
 // including the approval lifecycle. Each one is a DeployWorkflow, whose second stage
-// (`perform_configuration_diff`) requires approval. Reachable by id in development mocks
+// (`perform_configuration_diff`) can require approval. Reachable by id in development mocks
 // and listed in the development workflow table.
 
 type StageState = StateHistory["state"];
@@ -38,6 +38,7 @@ interface StageSpec {
   approvers?: string[];
   rejecters?: string[];
   threshold?: number;
+  noDiff?: boolean;
 }
 
 interface StateExample {
@@ -50,11 +51,8 @@ interface StateExample {
 }
 
 const started = Date.UTC(2025, 2, 20, 9, 0, 0);
-const minutes = (count: number) => new Date(started + count * 60_000).toISOString();
-const review = (user: string, offset: number): WorkflowStageReview => ({
-  user,
-  time: Math.floor((started + offset * 60_000) / 1000),
-});
+const minutes = (count: number) =>
+  new Date(started + count * 60_000).toISOString();
 
 const done: StageSpec = { history: ["NOT_STARTED", "IN_PROGRESS", "COMPLETE"] };
 const waiting: StageSpec = { history: ["NOT_STARTED"] };
@@ -112,8 +110,8 @@ const EXAMPLES: StateExample[] = [
         rejecters: ["reviewer-b"],
         threshold: 2,
       },
-      waiting,
-      waiting,
+      { history: ["NOT_STARTED", "UNREACHABLE"] },
+      { history: ["NOT_STARTED", "UNREACHABLE"] },
     ],
   },
   {
@@ -125,7 +123,13 @@ const EXAMPLES: StateExample[] = [
     stages: [
       done,
       {
-        history: ["NOT_STARTED", "IN_PROGRESS", "PENDING_APPROVAL", "APPROVED", "COMPLETE"],
+        history: [
+          "NOT_STARTED",
+          "IN_PROGRESS",
+          "PENDING_APPROVAL",
+          "APPROVED",
+          "COMPLETE",
+        ],
         approvers: ["reviewer-a", "reviewer-b"],
         threshold: 2,
       },
@@ -151,16 +155,64 @@ const EXAMPLES: StateExample[] = [
     stages: [
       done,
       {
-        history: ["NOT_STARTED", "IN_PROGRESS", "PENDING_APPROVAL", "APPROVED", "COMPLETE"],
+        history: ["NOT_STARTED", "IN_PROGRESS", "COMPLETE"],
+        noDiff: true,
+      },
+      // Unreachable stages are hidden from the stage list.
+      { history: ["NOT_STARTED", "UNREACHABLE"] },
+      done,
+    ],
+  },
+  {
+    slug: "failed",
+    device: "STATE-FAILED-LEAF-08",
+    status: "FAILED",
+    pendingApproval: false,
+    closed: true,
+    stages: [
+      done,
+      {
+        history: [
+          "NOT_STARTED",
+          "IN_PROGRESS",
+          "PENDING_APPROVAL",
+          "APPROVED",
+          "COMPLETE",
+        ],
         approvers: ["reviewer-a", "reviewer-b"],
         threshold: 2,
       },
-      done,
-      // Unreachable stages are hidden from the stage list.
-      { history: ["NOT_STARTED", "UNREACHABLE"] },
+      { history: ["NOT_STARTED", "IN_PROGRESS", "FAILED"] },
+      waiting,
     ],
   },
 ];
+
+function stageTimeline(example: StateExample, index: number) {
+  const initialTime = minutes(index);
+  let cursor = Date.parse(initialTime);
+  return example.stages.map((spec) => {
+    const approvers: WorkflowStageReview[] = [];
+    const rejecters: WorkflowStageReview[] = [];
+    const state_history = spec.history.map((state, order): StateHistory => {
+      if (order === 0) return { state, time: initialTime };
+      cursor += 30_000;
+      const entry = { state, time: new Date(cursor).toISOString() };
+      if (state === "PENDING_APPROVAL") {
+        for (const user of spec.approvers ?? []) {
+          cursor += 15_000;
+          approvers.push({ user, time: cursor / 1000 });
+        }
+        for (const user of spec.rejecters ?? []) {
+          cursor += 15_000;
+          rejecters.push({ user, time: cursor / 1000 });
+        }
+      }
+      return entry;
+    });
+    return { state_history, approvers, rejecters };
+  });
+}
 
 const template = ALL_WORKFLOW_DATA.workflows.find(
   (workflow) => workflow.workflow_type === "DeployWorkflow",
@@ -169,12 +221,24 @@ const template = ALL_WORKFLOW_DATA.workflows.find(
 function summaryFor(example: StateExample, index: number): WorkflowSummary {
   const id = `state-example-${example.slug}`;
   const failed = example.status === "FAILED";
+  const deviceId = `00000000-0000-4000-9000-${String(index + 1).padStart(12, "0")}`;
+  const lastEvent = Math.max(
+    ...stageTimeline(example, index).flatMap(({ state_history }) =>
+      state_history.map(({ time }) => Date.parse(time)),
+    ),
+  );
   return {
     ...template,
     id,
+    workflow_input: {
+      ...(template.workflow_input as Record<string, unknown>),
+      device_id: deviceId,
+    },
     started_by: "state-example",
     start_time: minutes(index),
-    close_time: example.closed ? minutes(index + 6) : null,
+    close_time: example.closed
+      ? new Date(lastEvent + 30_000).toISOString()
+      : null,
     status: example.status,
     pending_approval: example.pendingApproval,
     failed_stage: failed,
@@ -183,7 +247,7 @@ function summaryFor(example: StateExample, index: number): WorkflowSummary {
       Site: ["PDX01"],
       User: ["state-example"],
       DeviceName: [example.device],
-      DeviceID: [`00000000-0000-4000-9000-${String(index + 1).padStart(12, "0")}`],
+      DeviceID: [deviceId],
       PendingApproval: [example.pendingApproval],
       FailedStage: [failed],
     },
@@ -191,47 +255,64 @@ function summaryFor(example: StateExample, index: number): WorkflowSummary {
   };
 }
 
-export const STATE_EXAMPLE_SUMMARIES: WorkflowSummary[] = EXAMPLES.map(summaryFor);
+export const STATE_EXAMPLE_SUMMARIES: WorkflowSummary[] =
+  EXAMPLES.map(summaryFor);
 
-function detailFor(example: StateExample, summary: WorkflowSummary, index: number): Workflow {
+function detailFor(
+  example: StateExample,
+  summary: WorkflowSummary,
+  index: number,
+): Workflow {
   // Start from the generated completed detail so every stage keeps its example output.
   const base = createWorkflowDetail({
     ...summary,
     status: "COMPLETED",
     pending_approval: false,
   })!;
+  const timeline = stageTimeline(example, index);
   const stages = base.stages.map((stage, stageIndex): WorkflowStage => {
     const spec = example.stages[stageIndex];
     const state = spec.history[spec.history.length - 1];
-    const approvers = spec.approvers ?? [];
     const rejecters = spec.rejecters ?? [];
+    const output = stage.output as Record<string, unknown>;
     return {
       ...stage,
       state,
-      output:
-        state === "NOT_STARTED"
-          ? null
-          : state === "REJECTED"
-            ? `Rejected by ${rejecters.join(", ")}`
+      output: ["NOT_STARTED", "UNREACHABLE", "FAILED"].includes(state)
+        ? null
+        : state === "REJECTED"
+          ? {
+              ...output,
+              approved: false,
+              display: `Configuration Diff Rejected by ${rejecters.join(", ")}:\n\`\`\`\n${output.diff}\n\`\`\``,
+            }
+          : spec.noDiff
+            ? {
+                diff: "",
+                has_diff: false,
+                approved: false,
+                display:
+                  "No diff between the latest configuration render and the configuration on the switch.",
+              }
             : stage.output,
-      approvers: approvers.map((user, order) => review(user, index + stageIndex + order + 1)),
-      rejecters: rejecters.map((user, order) => review(user, index + stageIndex + order + 2)),
-      approval_threshold: stage.requires_approval ? (spec.threshold ?? 1) : 0,
-      state_history: spec.history.map((historyState, order) => ({
-        state: historyState,
-        time: minutes(index + stageIndex + order * 0.5),
-      })),
+      ...timeline[stageIndex],
+      requires_approval: stage.requires_approval && !spec.noDiff,
+      approval_threshold:
+        stage.requires_approval && !spec.noDiff ? (spec.threshold ?? 1) : 0,
       retryable: true,
       retry_count: 0,
       execution_time: state === "COMPLETE" || state === "APPROVED" ? 3 : null,
-      traceback: null,
+      traceback:
+        state === "FAILED"
+          ? 'Traceback (most recent call last):\n  File "/example/deploy.py", line 12, in apply_configuration\n    connect()\nConnectionError: sample device is unreachable'
+          : null,
     };
   });
   return { ...summary, result: null, stages };
 }
 
-export const STATE_EXAMPLE_DETAILS: Workflow[] = EXAMPLES.map((example, index) =>
-  detailFor(example, STATE_EXAMPLE_SUMMARIES[index], index),
+export const STATE_EXAMPLE_DETAILS: Workflow[] = EXAMPLES.map(
+  (example, index) => detailFor(example, STATE_EXAMPLE_SUMMARIES[index], index),
 );
 
 export function findStateExampleDetail(id: string): Workflow | undefined {

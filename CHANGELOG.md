@@ -176,6 +176,15 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ### Fixed
 
+- Workflow pickers now honor permission changes and Escape settings, retain
+  keyboard focus during date entry, and recover when an active option is removed.
+  Date filters validate after editing, and selecting Completed clears Hide completed.
+  Loading accordions preserve their IDs during hydration, and custom popover
+  offsets apply with native CSS anchor positioning.
+- Foundations styles reuse verified local output for offline development and
+  builds. Use `node scripts/fetch-kui-styles.mjs --force` from `ui/` to refresh
+  downloads. Failed lock updates preserve the previous stylesheet.
+
 - The workflow detail page no longer leaves Approve and Reject disabled for
   later approval stages. After you reviewed one stage, the buttons stayed
   disabled for every other stage until the page was reloaded. They now lock

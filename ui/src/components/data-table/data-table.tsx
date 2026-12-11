@@ -533,18 +533,19 @@ export function DataTable<TData, TValue>({
         | ColumnFiltersState
         | ((old: ColumnFiltersState) => ColumnFiltersState)
     ) => {
-      setColumnFilters((currentFilters) => {
-        const nextFilters =
-          typeof updater === "function" ? updater(currentFilters) : updater;
-
-        if (areColumnFiltersEqual(currentFilters, nextFilters)) {
-          return currentFilters;
-        }
-
-        return nextFilters;
-      });
+      const nextFilters =
+        typeof updater === "function" ? updater(columnFilters) : updater;
+      if (nextFilters.some((filter) =>
+        filter.id === "status" &&
+        normalizeWorkflowStatusFilterValue(String(filter.value)) === WORKFLOW_STATUS.completed
+      )) {
+        setIsHideCompletedChecked(false);
+      }
+      if (!areColumnFiltersEqual(columnFilters, nextFilters)) {
+        setColumnFilters(nextFilters);
+      }
     },
-    []
+    [columnFilters]
   );
 
   const table = useReactTable({

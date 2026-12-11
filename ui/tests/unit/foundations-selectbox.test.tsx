@@ -47,6 +47,17 @@ async function open() {
 }
 
 describe("SelectBox retained search and selection contracts", () => {
+  it("selects the first remaining option after its active option is removed", async () => {
+    const changed = vi.fn();
+    const entries = [{ key: "Alpha", value: "alpha" }, { key: "Beta", value: "beta" }];
+    const { rerender } = render(<SelectBox accessibleLabel="Site" options={entries} onChange={changed} />);
+    const search = await open();
+    fireEvent.keyDown(search, { key: "ArrowDown" });
+    expect(search.getAttribute("aria-activedescendant")).toBe(screen.getByRole("option", { name: "Alpha" }).id);
+    rerender(<SelectBox accessibleLabel="Site" options={entries.slice(1)} onChange={changed} />);
+    fireEvent.keyDown(search, { key: "Enter" });
+    expect(changed).toHaveBeenCalledExactlyOnceWith("beta");
+  });
   it.each(["value", "key", "description"] as const)("ranks exact, prefix and substring matches in %s with trimmed case-insensitive search", async (field) => {
     const entries = ["substring", "prefix", "exact"].map((match) => ({
       value: `${match}-id`, key: `${match}-label`, description: `${match}-detail`,

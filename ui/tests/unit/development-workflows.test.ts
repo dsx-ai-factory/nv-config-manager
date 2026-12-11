@@ -24,6 +24,7 @@ import { mockApiURL } from "@/config/mockApiUrl";
 import { ALL_WORKFLOW_DATA } from "@/mocks/data/workflows";
 import { DEVELOPMENT_WORKFLOWS } from "@/mocks/data/workflows/developmentWorkflows";
 import { STATE_EXAMPLE_SUMMARIES } from "@/mocks/data/workflows/stateExamples";
+import { findWorkflowDetail } from "@/mocks/data/workflows/workflowDetails";
 import { workflowFetchingHandlers } from "@/mocks/handlers/workflowHandlers";
 import type { WorkflowListResponse } from "@/types/data-table.types";
 
@@ -72,6 +73,8 @@ describe("development workflow table data", () => {
       expect(workflow.search_attributes.PendingApproval).toEqual([workflow.pending_approval]);
       expect(workflow.search_attributes.FailedStage).toEqual([workflow.failed_stage]);
       expect(workflow.failed_stage).toBe(workflow.status === "FAILED");
+      const input = workflow.workflow_input as Record<string, unknown>;
+      if ("device_id" in input) expect(input.device_id).toBe(workflow.search_attributes.DeviceID[0]);
       expect(workflow.href.endsWith(`/${workflow.id}`)).toBe(true);
       if (workflow.pending_approval) expect(workflow.status).toBe("RUNNING");
       if (["COMPLETED", "FAILED", "TERMINATED"].includes(workflow.status)) {
@@ -79,6 +82,32 @@ describe("development workflow table data", () => {
         expect(Date.parse(workflow.close_time!)).toBeGreaterThan(startedAt);
       } else {
         expect(workflow.close_time).toBeNull();
+      }
+    }
+  });
+
+  it("keeps generated stage events within each workflow timeline and omits success output on failures", () => {
+    for (const summary of DEVELOPMENT_WORKFLOWS.filter(({ id }) =>
+      id.startsWith("dev-table-workflow-"),
+    )) {
+      const detail = findWorkflowDetail(summary.id, DEVELOPMENT_WORKFLOWS)!;
+      for (const stage of detail.stages) {
+        if (stage.state === "NOT_STARTED") {
+          expect(stage.state_history).toEqual([
+            { state: "NOT_STARTED", time: summary.start_time },
+          ]);
+        }
+        if (stage.state === "FAILED") expect(stage.output).toBeNull();
+        for (const event of stage.state_history) {
+          expect(Date.parse(event.time)).toBeGreaterThanOrEqual(
+            Date.parse(summary.start_time),
+          );
+          if (summary.close_time)
+            expect(Date.parse(event.time)).toBeLessThanOrEqual(
+              Date.parse(summary.close_time),
+            );
+          expect(new Date(event.time).getUTCFullYear()).toBe(2025);
+        }
       }
     }
   });

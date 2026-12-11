@@ -140,7 +140,6 @@ The following npm packages are dependencies of the NVIDIA Config Manager UI. See
 | @rjsf/core | Apache-2.0 | https://github.com/rjsf-team/react-jsonschema-form |
 | @rjsf/utils | Apache-2.0 | https://github.com/rjsf-team/react-jsonschema-form |
 | @rjsf/validator-ajv8 | Apache-2.0 | https://github.com/rjsf-team/react-jsonschema-form |
-| @tanstack/match-sorter-utils | MIT | https://github.com/TanStack/table |
 | @tanstack/react-table | MIT | https://github.com/TanStack/table |
 | @types/react-syntax-highlighter | MIT | https://github.com/DefinitelyTyped/DefinitelyTyped |
 | ajv | MIT | https://github.com/ajv-validator/ajv |
@@ -152,9 +151,8 @@ The following npm packages are dependencies of the NVIDIA Config Manager UI. See
 | lucide-react | ISC | https://github.com/lucide-icons/lucide |
 | next | MIT | https://github.com/vercel/next.js |
 | next-themes | MIT | https://github.com/pacocoursey/next-themes |
-| nextjs-prometheus | MIT | https://github.com/jjrdn/nextjs-prometheus |
-| prom-client | Apache-2.0 | https://github.com/siimon/prom-client |
 | react | MIT | https://github.com/facebook/react |
+| react-day-picker | MIT | https://github.com/gpbl/react-day-picker |
 | react-diff-view | MIT | https://github.com/otakustay/react-diff-view |
 | react-dom | MIT | https://github.com/facebook/react |
 | react-markdown | MIT | https://github.com/remarkjs/react-markdown |
@@ -169,7 +167,9 @@ The following npm packages are dependencies of the NVIDIA Config Manager UI. See
 | Package | License | URL |
 |---------|---------|-----|
 | @eslint/eslintrc | MIT | https://github.com/eslint/eslintrc |
+| @nvidia/foundations-tailwind-plugin | Apache-2.0 | https://www.npmjs.com/package/@nvidia/foundations-tailwind-plugin |
 | @playwright/test | Apache-2.0 | https://github.com/microsoft/playwright |
+| @tailwindcss/postcss | MIT | https://github.com/tailwindlabs/tailwindcss |
 | @testing-library/dom | MIT | https://github.com/testing-library/dom-testing-library |
 | @testing-library/react | MIT | https://github.com/testing-library/react-testing-library |
 | @types/node | MIT | https://github.com/DefinitelyTyped/DefinitelyTyped |

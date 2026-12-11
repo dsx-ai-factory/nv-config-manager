@@ -79,6 +79,17 @@ afterEach(() => {
 });
 
 describe("native Kaizen popovers", () => {
+  it("keeps a custom side offset when CSS anchor positioning is available", () => {
+    vi.stubGlobal("CSS", { supports: () => true });
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(100);
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(100);
+    vi.spyOn(document.documentElement, "clientWidth", "get").mockReturnValue(1000);
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
+      top: 100, bottom: 120, left: 100, right: 150, width: 50, height: 20, x: 100, y: 100, toJSON() {},
+    });
+    render(<Popover defaultOpen><PopoverTrigger>Options</PopoverTrigger><PopoverContent sideOffset={24}>Content</PopoverContent></Popover>);
+    expect(screen.getByRole("dialog").style.top).toBe("144px");
+  });
   it("composes native trigger/content refs, ARIA, portals and caller sizing", () => {
     const triggerRef = React.createRef<HTMLButtonElement>();
     const contentRef = React.createRef<HTMLDivElement>();

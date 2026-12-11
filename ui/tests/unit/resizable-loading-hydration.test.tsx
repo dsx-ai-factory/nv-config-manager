@@ -94,6 +94,10 @@ it("hydrates labelled native loading panels at a different Suspense tree positio
 
   expect(onError).not.toHaveBeenCalled();
   expect(recoverable).not.toHaveBeenCalled();
+  const unexpectedErrors = vi.mocked(console.error).mock.calls.filter(
+    ([message]) => !String(message).includes("useLayoutEffect does nothing on the server"),
+  );
+  expect(unexpectedErrors).toEqual([]);
   expect(container.querySelector('[role="alert"]')).toBeNull();
   const group = container.querySelector<HTMLElement>(".nv-resizable-root")!;
   const panels = group.querySelectorAll<HTMLElement>(".nv-resizable-panel");

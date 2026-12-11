@@ -51,10 +51,11 @@ const ItemIdsContext = React.createContext({ trigger: "", content: "" })
 const AccordionItem = React.forwardRef<
   HTMLDetailsElement,
   React.ComponentPropsWithoutRef<typeof FoundationsAccordionItem>
->(({ children, ...props }, ref) => {
-  const id = React.useId()
+>(({ children, id: suppliedId, ...props }, ref) => {
+  const generatedId = React.useId()
+  const id = suppliedId ?? generatedId
   return <ItemIdsContext.Provider value={{ trigger: `${id}-trigger`, content: `${id}-content` }}>
-    <FoundationsAccordionItem {...props} ref={ref}>{children}</FoundationsAccordionItem>
+    <FoundationsAccordionItem {...props} id={suppliedId} ref={ref}>{children}</FoundationsAccordionItem>
   </ItemIdsContext.Provider>
 })
 AccordionItem.displayName = "AccordionItem"

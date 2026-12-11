@@ -92,7 +92,7 @@ const WorkflowLoadingPage = () => {
                   <Skeleton className="h-5 w-full mt-2" />
                 </>
                 <Accordion type="multiple">
-                  <AccordionItem value="item-1">
+                  <AccordionItem id="workflow-loading-output" value="item-1">
                     <AccordionTrigger>
                       <Skeleton className="h-6 w-40" />
                     </AccordionTrigger>
@@ -113,7 +113,7 @@ const WorkflowLoadingPage = () => {
                       </Table>
                     </AccordionContent>
                   </AccordionItem>
-                  <AccordionItem value="item-2">
+                  <AccordionItem id="workflow-loading-input" value="item-2">
                     <AccordionTrigger>
                       <Skeleton className="h-6 w-20" />
                     </AccordionTrigger>

@@ -19,10 +19,12 @@
 
 import {
   forwardRef,
+  useCallback,
   useEffect,
   useImperativeHandle,
   useRef,
   useState,
+  type MutableRefObject,
 } from "react";
 import {
   Select,
@@ -48,6 +50,7 @@ export const NativeSelect = forwardRef<HTMLButtonElement, NativeSelectProps>(
       defaultValue = "",
       onValueChange,
       onKeyDown,
+      hideOnEscape,
       ...props
     },
     ref,
@@ -62,7 +65,7 @@ export const NativeSelect = forwardRef<HTMLButtonElement, NativeSelectProps>(
       if (!interactive) setInternalOpen(false);
     }, [interactive]);
     const triggerRef = useRef<HTMLButtonElement>(null);
-    const contentRef = useRef<HTMLDivElement>(null);
+    const contentRef = useRef<HTMLDivElement | null>(null);
     const contentStyle = usePopoverPosition({
       open,
       triggerRef,
@@ -72,6 +75,15 @@ export const NativeSelect = forwardRef<HTMLButtonElement, NativeSelectProps>(
     });
     const suppliedTriggerRef = attributes?.SelectTrigger?.ref;
     const suppliedContentRef = attributes?.SelectContent?.ref;
+    const setContentRef = useCallback(
+      (node: HTMLDivElement | null) => {
+        contentRef.current = node;
+        if (typeof suppliedContentRef === "function") suppliedContentRef(node);
+        else if (suppliedContentRef && typeof suppliedContentRef !== "string")
+          (suppliedContentRef as MutableRefObject<HTMLDivElement | null>).current = node;
+      },
+      [suppliedContentRef],
+    );
 
     const changeValue = (next: string) => {
       if (!interactive) return;
@@ -91,11 +103,11 @@ export const NativeSelect = forwardRef<HTMLButtonElement, NativeSelectProps>(
     ) => {
       (attributes?.SelectTrigger?.onKeyDown ?? onKeyDown)?.(event);
       // Focus stays on the trigger after keyboard open, so Escape never
-      // reaches the content's dismiss handler; close it here.
+      // reaches the content's dismiss handler; apply its Escape policy here.
       if (!event.defaultPrevented && open && event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
-        handleOpenChange(false);
+        if (hideOnEscape !== false) handleOpenChange(false);
         return;
       }
       if (
@@ -155,15 +167,11 @@ export const NativeSelect = forwardRef<HTMLButtonElement, NativeSelectProps>(
       () => triggerRef.current!,
       [],
     );
-    useImperativeHandle(
-      typeof suppliedContentRef === "string" ? undefined : suppliedContentRef,
-      () => contentRef.current!,
-      [],
-    );
 
     return (
       <Select
         {...props}
+        hideOnEscape={hideOnEscape}
         items={items}
         value={selectedValue}
         onValueChange={changeValue}
@@ -181,7 +189,7 @@ export const NativeSelect = forwardRef<HTMLButtonElement, NativeSelectProps>(
           },
           SelectContent: {
             ...attributes?.SelectContent,
-            ref: contentRef,
+            ref: setContentRef,
             style: contentStyle
               ? { ...attributes?.SelectContent?.style, ...contentStyle }
               : attributes?.SelectContent?.style,

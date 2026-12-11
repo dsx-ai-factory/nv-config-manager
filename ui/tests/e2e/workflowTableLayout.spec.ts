@@ -283,6 +283,22 @@ test("counts each date and time bound once and removes the whole bound", async (
   });
 });
 
+test("selecting Completed after Hide completed clears the conflicting hide filter", async ({ browser, baseURL }) => {
+  await withWorkflowPage(browser, baseURL, async (page) => {
+    await page.goto("/workflows");
+    const checkbox = page.getByRole("checkbox", { name: "Hide completed workflows", exact: true });
+    await checkbox.check();
+    await expectParam(page, "hidecompleted", "true");
+    await table(page).getByRole("combobox", { name: "Filter by Status", exact: true }).click();
+    await page.getByRole("option", { name: "Completed", exact: true }).click();
+    await expectParam(page, "status", "COMPLETED");
+    await expectParam(page, "hidecompleted", null);
+    await expect(checkbox).not.toBeChecked();
+    await expect(checkbox).toBeDisabled();
+    await expect(table(page).getByText("No results.", { exact: true })).toHaveCount(0);
+  });
+});
+
 test("keeps bookmarked Completed and Hide completed filters editable without a conflict message", async ({ browser, baseURL }) => {
   await withWorkflowPage(browser, baseURL, async (page) => {
     await page.goto("/workflows?status=COMPLETED&hidecompleted=true");

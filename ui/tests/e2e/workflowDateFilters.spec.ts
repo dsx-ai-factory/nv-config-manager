@@ -125,6 +125,33 @@ async function expectParam(page: Page, requests: URL[], name: string, value: str
   await expect.poll(() => requests.at(-1)?.searchParams.get(name)).toBe(value);
 }
 
+test("typed dates retain focus and validate incomplete text after blur", async ({ browser, baseURL }) => {
+  await withWorkflowPage(browser, baseURL, "UTC", async (page, requests) => {
+    await openWorkflows(page, requests);
+    await openTimeFilter(page, "Start");
+    const input = filter(page, "Start date");
+    const popup = page.getByRole("dialog", { name: "Start time filter", exact: true });
+    const apply = popup.getByTestId("nv-date-picker-calendar-apply-button");
+    await input.pressSequentially("2025-0");
+    await expect(popup.getByRole("alert")).toHaveCount(0);
+    await expect(apply).toBeDisabled();
+    await input.pressSequentially("3-05");
+    await expect(input).toBeFocused();
+    await expect(input).toHaveValue("2025-03-05");
+    await expect(apply).toBeEnabled();
+    await input.fill("2025-0");
+    await expect(apply).toBeDisabled();
+    await expect(popup.getByRole("alert")).toHaveCount(0);
+    await input.press("Tab");
+    await expect(popup.getByRole("alert")).toHaveText("Enter a valid date as YYYY-MM-DD.");
+    await input.fill("");
+    await expect(input).toBeFocused();
+    await expect(input).toHaveValue("");
+    await expect(popup.getByRole("alert")).toHaveCount(0);
+    await expect(apply).toBeDisabled();
+  });
+});
+
 for (const zone of timezones) {
   test(`${zone.name}: workflow date/time filters preserve URL, backend and clear semantics`, async ({ browser, baseURL }) => {
     await withWorkflowPage(browser, baseURL, zone.timezoneId, async (page, requests) => {

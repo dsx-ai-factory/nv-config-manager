@@ -82,7 +82,7 @@ const statusOf = (error: unknown): number | undefined => {
   return typeof status === "number" ? status : undefined;
 };
 
-const RjsfForm = ({ entry, form, searchParams }: WorkflowRjsfFormProps) => {
+const RjsfForm = ({ entry, form, searchParams, disabled }: WorkflowRjsfFormProps) => {
   const { toast } = useToast();
   const schema = form.schema as RJSFSchema;
   const uiSchema = form.ui_schema as UiSchema;
@@ -191,7 +191,7 @@ const RjsfForm = ({ entry, form, searchParams }: WorkflowRjsfFormProps) => {
       transformErrors={transformErrors}
       customValidate={customValidate}
       extraErrors={state.serverErrors}
-      disabled={submitting}
+      disabled={submitting || disabled}
       onChange={onChange}
       onError={() => setSubmitAttempted(true)}
       onSubmit={() => void submit()}
@@ -222,7 +222,6 @@ export const WorkflowRjsfForm = ({
     />
     <div className="flex w-full max-w-5xl flex-col gap-6">
       {children}
-      {/* A disabled fieldset disables every control and the submit button inside it. */}
       <fieldset
         disabled={disabled}
         aria-describedby={ariaDescribedBy}
@@ -231,7 +230,7 @@ export const WorkflowRjsfForm = ({
         <Card className="w-full border-base">
           <CardContent className="pt-density-xl">
             {/* A different workflow starts from fresh state. */}
-            <RjsfForm key={props.entry.name} {...props} />
+            <RjsfForm key={props.entry.name} {...props} disabled={disabled} />
           </CardContent>
         </Card>
       </fieldset>

@@ -147,12 +147,16 @@ const SelectBoxOptions = React.forwardRef<
         return;
       if (event.key === "Enter" || (!searchable && event.key === " ")) {
         event.preventDefault();
+        const listbox = listboxRef.current;
         const active = activeDescendantId
           ? document.getElementById(activeDescendantId)
-          : listboxRef.current?.querySelector<HTMLElement>(
-              '[role="option"]:not([disabled]):not([aria-disabled="true"])',
-            );
-        if (active && listboxRef.current?.contains(active)) active.click();
+          : null;
+        const enabledOption = '[role="option"]:not([disabled]):not([aria-disabled="true"])';
+        const target =
+          active && listbox?.contains(active) && active.matches(enabledOption)
+            ? active
+            : listbox?.querySelector<HTMLElement>(enabledOption);
+        target?.click();
       } else {
         handleVirtualFocusKeyDown(event);
       }

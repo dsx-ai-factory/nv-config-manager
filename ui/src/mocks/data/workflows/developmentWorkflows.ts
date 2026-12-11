@@ -72,10 +72,14 @@ const additionalWorkflows = Array.from(
     const terminal =
       status === "COMPLETED" || status === "FAILED" || status === "TERMINATED";
     const failedStage = status === "FAILED";
+    const deviceId = `00000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`;
+    const input = template.workflow_input as Record<string, unknown>;
 
     return {
       ...template,
       id,
+      workflow_input:
+        "device_id" in input ? { ...input, device_id: deviceId } : input,
       started_by: user,
       start_time: new Date(startedAt).toISOString(),
       close_time: terminal
@@ -87,9 +91,7 @@ const additionalWorkflows = Array.from(
       search_attributes: {
         ...template.search_attributes,
         Site: [site],
-        DeviceID: [
-          `00000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`,
-        ],
+        DeviceID: [deviceId],
         DeviceName: [`DEV-${site}-${isInfiniBand ? "IB" : "SW"}-${serial}`],
         DeviceRole: [role],
         DevicePlatform: [isInfiniBand ? "mlnx-os" : "cumulus-linux"],

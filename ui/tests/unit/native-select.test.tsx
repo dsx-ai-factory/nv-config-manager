@@ -17,12 +17,15 @@
  */
 import * as React from "react";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
   screen,
   waitFor,
 } from "@testing-library/react";
+import { hydrateRoot } from "react-dom/client";
+import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { NativeSelect } from "@/components/ui/native-select";
@@ -186,4 +189,38 @@ it("closes on Escape from the trigger and keeps focus on it", async () => {
   );
   expect(opened).toHaveBeenLastCalledWith(false);
   expect(document.activeElement).toBe(trigger);
+});
+
+it("keeps the picker open on trigger Escape when hideOnEscape is false", () => {
+  const changed = vi.fn();
+  render(<NativeSelect aria-label="Choice" items={items} hideOnEscape={false} onOpenChange={changed} />);
+  const trigger = screen.getByRole("combobox", { name: "Choice" });
+  fireEvent.click(trigger);
+  trigger.focus();
+  fireEvent.keyDown(trigger, { key: "Escape" });
+  expect(trigger.getAttribute("aria-expanded")).toBe("true");
+  expect(changed.mock.calls).toEqual([[true]]);
+});
+
+it("updates the supplied content ref when hydration moves the content to a portal", async () => {
+  const contentRef = React.createRef<HTMLDivElement>();
+  const sample = <NativeSelect portal aria-label="Choice" items={items} attributes={{ SelectContent: { ref: contentRef, "data-testid": "portal-choice" } }} />;
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+  container.innerHTML = renderToString(sample);
+  logged.mockRestore();
+  const inline = container.querySelector('[data-testid="portal-choice"]');
+  let root: ReturnType<typeof hydrateRoot>;
+  await act(async () => { root = hydrateRoot(container, sample); });
+  try {
+    expect(contentRef.current).not.toBe(inline);
+    expect(contentRef.current?.isConnected).toBe(true);
+    expect(contentRef.current).toBe(screen.getByTestId("portal-choice"));
+    expect(container.contains(contentRef.current)).toBe(false);
+  } finally {
+    act(() => root.unmount());
+    container.remove();
+  }
+  expect(contentRef.current).toBeNull();
 });

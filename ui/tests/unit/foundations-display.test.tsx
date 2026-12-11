@@ -49,7 +49,10 @@ describe("Foundations display badges", () => {
       expect(badge.textContent).toBe(variant);
       expect(badge.classList.contains("nv-badge")).toBe(true);
       expect(badge.classList.contains("nv-badge--kind-solid")).toBe(true);
-      if (color !== "blue" || id !== "direct") {
+      if (color === "blue" && id === "direct") {
+        // Foundations 1.22 uses blue as the base color with no color modifier.
+        expect([...badge.classList].filter((token) => token.startsWith("nv-badge--color-"))).toEqual([]);
+      } else {
         expect(badge.classList.contains("nv-badge--color-" + color)).toBe(true);
       }
       if (color !== "gray") expect(badge.classList.contains("nv-badge--color-gray")).toBe(false);

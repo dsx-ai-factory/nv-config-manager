@@ -22,7 +22,6 @@ const summary = configDiffWorkflows.workflows[0];
 const deviceId = summary.workflow_input.device_id;
 const deviceName = summary.search_attributes.DeviceName[0];
 const intendedConfigPath = `${deviceId}/startup.yaml`;
-const intendedConfigUrl = `https://config-manager.example.com/device/${intendedConfigPath}?file_type=intended`;
 
 // Invented NVUE configuration and RFC 5737 addresses for a read-only example.
 const intendedConfig = [
@@ -139,7 +138,7 @@ export const CONFIG_DIFF_WORKFLOW: Workflow = {
         depends_on: ["get_device_data"],
         output: {
           intended_config: intendedConfig,
-          display: `Loaded intended configuration from [${intendedConfigPath}](${intendedConfigUrl}).`,
+          display: `Loaded intended configuration from \`${intendedConfigPath}\`.`,
         },
       },
       "2025-03-04T03:00:10Z",

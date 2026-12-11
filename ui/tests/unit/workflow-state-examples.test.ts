@@ -16,7 +16,7 @@
  */
 
 import { setupServer } from "msw/node";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { mockApiURL } from "@/config/mockApiUrl";
 import { DEVELOPMENT_WORKFLOWS } from "@/mocks/data/workflows/developmentWorkflows";
@@ -24,11 +24,15 @@ import {
   STATE_EXAMPLE_DETAILS,
   STATE_EXAMPLE_SUMMARIES,
 } from "@/mocks/data/workflows/stateExamples";
-import { workflowFetchingHandlers } from "@/mocks/handlers/workflowHandlers";
+import {
+  createWorkflowFetchingHandlers,
+  workflowFetchingHandlers,
+} from "@/mocks/handlers/workflowHandlers";
 import type { Workflow } from "@/types/data-table.types";
 
 const server = setupServer(...workflowFetchingHandlers);
 beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
+beforeEach(() => server.resetHandlers(...createWorkflowFetchingHandlers()));
 afterAll(() => server.close());
 
 const bySlug = (slug: string) =>
@@ -42,28 +46,51 @@ describe("workflow state examples", () => {
       new Set(["RUNNING", "FAILED", "TERMINATED", "NOT_STARTED", "COMPLETED"]),
     );
     expect(
-      new Set(STATE_EXAMPLE_DETAILS.flatMap(({ stages }) => stages.map(({ state }) => state))),
+      new Set(
+        STATE_EXAMPLE_DETAILS.flatMap(({ stages }) =>
+          stages.map(({ state }) => state),
+        ),
+      ),
     ).toEqual(
       new Set([
-        "NOT_STARTED", "IN_PROGRESS", "PENDING_APPROVAL", "COMPLETE",
-        "APPROVED", "REJECTED", "UNREACHABLE",
+        "NOT_STARTED",
+        "IN_PROGRESS",
+        "PENDING_APPROVAL",
+        "COMPLETE",
+        "APPROVED",
+        "REJECTED",
+        "UNREACHABLE",
+        "FAILED",
       ]),
     );
   });
 
   it("lists each example once and keeps summaries consistent with their details", () => {
-    const listed = DEVELOPMENT_WORKFLOWS.filter(({ id }) => id.startsWith("state-example-"));
+    const listed = DEVELOPMENT_WORKFLOWS.filter(({ id }) =>
+      id.startsWith("state-example-"),
+    );
     expect(listed).toEqual(STATE_EXAMPLE_SUMMARIES);
-    expect(new Set(listed.map(({ id }) => id)).size).toBe(STATE_EXAMPLE_SUMMARIES.length);
+    expect(new Set(listed.map(({ id }) => id)).size).toBe(
+      STATE_EXAMPLE_SUMMARIES.length,
+    );
     for (const detail of STATE_EXAMPLE_DETAILS) {
       const { stages, result, ...summary } = detail;
       void stages;
       void result;
       expect(STATE_EXAMPLE_SUMMARIES).toContainEqual(summary);
-      expect(detail.search_attributes.PendingApproval).toEqual([detail.pending_approval]);
-      expect(detail.search_attributes.FailedStage).toEqual([detail.failed_stage]);
+      expect(detail.search_attributes.PendingApproval).toEqual([
+        detail.pending_approval,
+      ]);
+      expect(detail.search_attributes.FailedStage).toEqual([
+        detail.failed_stage,
+      ]);
+      expect(detail.workflow_input).toMatchObject({
+        device_id: detail.search_attributes.DeviceID[0],
+      });
       for (const stage of detail.stages) {
-        expect(stage.state_history[stage.state_history.length - 1].state).toBe(stage.state);
+        expect(stage.state_history[stage.state_history.length - 1].state).toBe(
+          stage.state,
+        );
         if (stage.state === "NOT_STARTED") expect(stage.output).toBeNull();
       }
     }
@@ -71,7 +98,12 @@ describe("workflow state examples", () => {
 
   it("models the approval lifecycle with reviewers and thresholds", () => {
     const pending = approvalStage(bySlug("pending-approval"));
-    expect(pending).toMatchObject({ state: "PENDING_APPROVAL", approvers: [], rejecters: [], approval_threshold: 2 });
+    expect(pending).toMatchObject({
+      state: "PENDING_APPROVAL",
+      approvers: [],
+      rejecters: [],
+      approval_threshold: 2,
+    });
     expect(bySlug("pending-approval").pending_approval).toBe(true);
 
     const partial = approvalStage(bySlug("pending-approval-partial"));
@@ -81,25 +113,88 @@ describe("workflow state examples", () => {
 
     const approved = approvalStage(bySlug("approved"));
     expect(approved.state).toBe("APPROVED");
-    expect(approved.approvers.length).toBeGreaterThanOrEqual(approved.approval_threshold);
+    expect(approved.approvers.length).toBeGreaterThanOrEqual(
+      approved.approval_threshold,
+    );
     expect(bySlug("approved").pending_approval).toBe(false);
 
     const rejected = bySlug("rejected");
     expect(approvalStage(rejected)).toMatchObject({ state: "REJECTED" });
     expect(approvalStage(rejected).rejecters).toHaveLength(1);
     expect(rejected).toMatchObject({ status: "FAILED", failed_stage: true });
-    expect(rejected.stages.slice(2).every(({ state }) => state === "NOT_STARTED")).toBe(true);
+    expect(
+      rejected.stages.slice(2).every(({ state }) => state === "UNREACHABLE"),
+    ).toBe(true);
+    expect(approvalStage(rejected).output).toMatchObject({
+      display: expect.stringContaining("Rejected by reviewer-b"),
+      diff: expect.stringContaining("@@"),
+    });
+    const decisiveTime = approved.approvers.at(-1)!.time * 1000;
+    expect(
+      Date.parse(approved.state_history.at(-1)!.time),
+    ).toBeGreaterThanOrEqual(decisiveTime);
   });
 
   it("stops mid-flight for terminated workflows and marks unreachable stages", () => {
     const terminated = bySlug("terminated");
     expect(terminated.close_time).not.toBeNull();
     expect(terminated.stages.map(({ state }) => state)).toEqual([
-      "COMPLETE", "COMPLETE", "IN_PROGRESS", "NOT_STARTED",
+      "COMPLETE",
+      "COMPLETE",
+      "IN_PROGRESS",
+      "NOT_STARTED",
     ]);
-    expect(bySlug("unreachable-stage").stages.at(-1)?.state).toBe("UNREACHABLE");
+    expect(
+      bySlug("unreachable-stage").stages.map(({ state }) => state),
+    ).toEqual(["COMPLETE", "COMPLETE", "UNREACHABLE", "COMPLETE"]);
+    expect(bySlug("unreachable-stage").stages[1]).toMatchObject({
+      requires_approval: false,
+      output: { diff: "", has_diff: false },
+    });
     expect(bySlug("not-started").close_time).toBeNull();
+    const diffComplete = terminated.stages[1].state_history.at(-1)!.time;
+    const applyStart = terminated.stages[2].state_history[1].time;
+    expect(Date.parse(applyStart)).toBeGreaterThan(Date.parse(diffComplete));
+    expect(Date.parse(terminated.close_time!)).toBeGreaterThan(
+      Date.parse(applyStart),
+    );
+    expect(bySlug("failed").stages[2]).toMatchObject({
+      state: "FAILED",
+      traceback: expect.stringContaining("ConnectionError"),
+    });
   });
+
+  it("persists approval and rejection signals in subsequent mock reads", async () => {
+    server.resetHandlers(...createWorkflowFetchingHandlers());
+    try {
+      const pendingId = "state-example-pending-approval";
+      const approveUrl = `${mockApiURL}/v1/workflow/${pendingId}/approve/perform_configuration_diff`;
+      expect((await fetch(approveUrl, { method: "POST" })).status).toBe(200);
+      expect((await fetch(approveUrl, { method: "POST" })).status).toBe(200);
+      const partial: Workflow = await (await fetch(`${mockApiURL}/v1/workflow/${pendingId}`)).json();
+      expect(approvalStage(partial).approvers).toHaveLength(1);
+      expect(partial.pending_approval).toBe(true);
+      expect((await fetch(`${mockApiURL}/v1/workflow/${pendingId}/unknown/perform_configuration_diff`, { method: "POST" })).status).toBe(404);
+      for (const [slug, signal, expected] of [
+        ["pending-approval-partial", "approve", "APPROVED"],
+        ["pending-approval", "reject", "REJECTED"],
+      ]) {
+        const id = `state-example-${slug}`;
+        const signalResponse = await fetch(
+          `${mockApiURL}/v1/workflow/${id}/${signal}/perform_configuration_diff`,
+          { method: "POST" },
+        );
+        expect(signalResponse.status).toBe(200);
+        const response = await fetch(`${mockApiURL}/v1/workflow/${id}`);
+        const detail: Workflow = await response.json();
+        expect(approvalStage(detail).state).toBe(expected);
+        expect(detail.pending_approval).toBe(false);
+        expect(detail.search_attributes.PendingApproval).toEqual([false]);
+      }
+    } finally {
+      server.resetHandlers();
+    }
+  }, 15_000);
 
   it("serves every example by id through the detail endpoint", async () => {
     for (const example of STATE_EXAMPLE_DETAILS) {

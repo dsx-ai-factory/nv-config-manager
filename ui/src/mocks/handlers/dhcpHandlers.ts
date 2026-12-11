@@ -45,13 +45,14 @@ export function createDhcpHandlers() {
     request: Request,
     rows: T[],
     key: string,
+    searchFields: Array<keyof T>,
   ) {
     const query = new URL(request.url).searchParams;
-    const search = (query.get("search") ?? "").toLowerCase();
+    const search = (query.get("search") ?? "").trim().toLowerCase();
     const compactSearch = search.replaceAll(/[:.-]/g, "");
     const filtered = rows.filter((row) =>
-      Object.values(row).some((value) => {
-        const text = String(value ?? "").toLowerCase();
+      searchFields.some((field) => {
+        const text = String(row[field] ?? "").toLowerCase();
         return (
           text.includes(search) ||
           (/^[0-9a-f]{12}$/.test(compactSearch) &&
@@ -72,13 +73,17 @@ export function createDhcpHandlers() {
   // Match service paths so runtime DHCP_URL overrides work in development too.
   return [
     http.get("*/lease", ({ request }) =>
-      collection(request, activeLeases(), "leases"),
+      collection(request, activeLeases(), "leases", [
+        "ip_address", "hostname", "hw_address", "client_id", "duid", "subnet",
+      ]),
     ),
     http.get("*/reservation", ({ request }) =>
-      collection(request, DHCP_RESERVATIONS, "reservations"),
+      collection(request, DHCP_RESERVATIONS, "reservations", [
+        "ip_address", "hostname", "identifier", "subnet",
+      ]),
     ),
     http.get("*/pool", ({ request }) =>
-      collection(request, DHCP_POOLS, "pools"),
+      collection(request, DHCP_POOLS, "pools", ["subnet", "pool"]),
     ),
     http.get("*/summary", () =>
       HttpResponse.json({

@@ -18,6 +18,8 @@ import { setupServer } from "msw/node";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { createConfigStoreHandlers } from "@/mocks/handlers/configStoreHandlers";
 import { createDhcpHandlers } from "@/mocks/handlers/dhcpHandlers";
+import { createHash } from "node:crypto";
+import type { ConfigFile } from "@/types/config-store.types";
 
 const server = setupServer();
 beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
@@ -45,9 +47,22 @@ it("browses both config types and keeps file, history and diff responses consist
       `/v1/config/device/device-uuid-2?file_type=${fileType}`,
     );
     expect(files).toHaveLength(2);
+    const latest = files.reduce((left: ConfigFile, right: ConfigFile) =>
+      left.created_at > right.created_at ? left : right,
+    );
+    expect(
+      (await get(`/v1/admin/devices/search?file_type=${fileType}&q=leaf`))[0],
+    ).toMatchObject({
+      latest_update: latest.created_at,
+      latest_author: latest.author,
+      latest_message: latest.commit_message,
+    });
     for (const file of files) {
       expect(file.file_type).toBe(fileType);
       expect(file.device.name).toBe("leaf-001");
+      expect(file.content_hash).toBe(
+        createHash("sha256").update(file.content).digest("hex"),
+      );
       const path = `/v1/config/device-uuid-2/${file.filename}`;
       expect(await get(`${path}?file_type=${fileType}`)).toEqual(file);
       const history = await get(`${path}/versions?file_type=${fileType}`);
@@ -65,6 +80,29 @@ it("browses both config types and keeps file, history and diff responses consist
     (await fetch("http://localhost:9000/v1/config/device-uuid-2/missing.txt"))
       .status,
   ).toBe(404);
+});
+
+it("hashes identical bytes consistently across file types and counts actual diff lines", async () => {
+  const base = "/v1/config/device-uuid-1/running-config.txt";
+  const intended = await get(`${base}?file_type=intended&version=2`);
+  const backup = await get(`${base}?file_type=backup&version=2`);
+  const frr = await get("/v1/config/device-uuid-1/frr.conf?version=2");
+  expect(backup.content_hash).toBe(intended.content_hash);
+  expect(frr.content_hash).not.toBe(intended.content_hash);
+  const diff = await get(`${base}/diff?from_version=2&to_version=3`);
+  expect(diff.diff_stats).toEqual({
+    from_lines: 4,
+    to_lines: 4,
+    additions: 1,
+    deletions: 1,
+  });
+  expect(diff.diff).toContain(" hostname spine-001\n");
+  expect(diff.diff).toContain(
+    "-  ip address 10.0.0.2/24\n+  ip address 10.0.0.3/24",
+  );
+  expect(
+    (await get(`${base}/diff?from_version=2&to_version=2`)).diff_stats,
+  ).toMatchObject({ additions: 0, deletions: 0 });
 });
 
 it("keeps a deleted device absent from searches and detail requests until reset", async () => {
@@ -91,6 +129,10 @@ it("serves searchable DHCP collections and updates summary and pagination after 
   expect(second.leases[0].ip_address).not.toBe(first.leases[0].ip_address);
   expect(Date.parse(first.leases[0].expires_at)).toBeGreaterThan(Date.now());
   expect((await get("/lease?search=0200.0000.0010")).leases).toHaveLength(1);
+  expect((await get("/lease?search=7200")).leases).toHaveLength(0);
+  expect(
+    (await get("/lease?search=%20%200200.0000.0010%20%20")).leases,
+  ).toHaveLength(1);
   expect((await get("/reservation?search=spine-02")).reservations).toHaveLength(
     1,
   );

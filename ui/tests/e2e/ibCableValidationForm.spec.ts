@@ -129,7 +129,7 @@ test.describe("InfiniBand Cable Validation Form", () => {
     await expect(picker(page, SITE_FIRST)).toHaveCount(2);
   });
 
-  test("shows a forbidden switch in the failure toast", async ({ page }) => {
+  test("shows a forbidden UFM device in the failure toast", async ({ page }) => {
     const forbiddenUfm = DEVICES_LIST[FORBIDDEN_SITE_ID].find((d) => d.platform === "UFM")!;
     const forbiddenSwitch = DEVICES_LIST[FORBIDDEN_SITE_ID].find(
       (d) => d.id === FORBIDDEN_DEVICE_IDS.MLNX

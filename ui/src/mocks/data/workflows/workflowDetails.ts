@@ -47,8 +47,10 @@ const link =
   "[sample-leaf/startup.yaml](https://config-manager.example.com/device/sample-leaf/startup.yaml?file_type=intended)";
 
 // Invented examples based on each executor's display format. No backend is run.
-// Keep source names/descriptions/dependencies in stage-definitions.json; regenerate
-// that file with scripts/export-visual-stage-inventory.py when workflows change.
+// When workflows change, manually copy their registered workflow names and each
+// stage decorator's name, description, dependencies, and approval requirement from
+// packages/workflows/src/nv_config_manager_workflows/workflows/ into
+// stage-definitions.json, then update these output examples for the changed stages.
 function stageOutput(type: string, name: string): Record<string, unknown> {
   const displayByStage: Record<string, string> = {
     load_running_configuration: `Loaded running configuration for **sample-leaf**.\n\n${fence(configuration, "yaml")}`,
@@ -385,6 +387,10 @@ export function createWorkflowDetail(summary: Summary): Workflow | undefined {
   const pendingIndex = summary.pending_approval
     ? definition.stages.findIndex((stage) => stage.requires_approval)
     : -1;
+  const startTime = Date.parse(summary.start_time);
+  const endTime = summary.close_time
+    ? Date.parse(summary.close_time)
+    : startTime + definition.stages.length * 60_000;
   return {
     ...summary,
     result: null,
@@ -407,7 +413,7 @@ export function createWorkflowDetail(summary: Summary): Workflow | undefined {
         requires_approval: stage.requires_approval,
         state,
         output:
-          state === "NOT_STARTED"
+          state === "NOT_STARTED" || state === "FAILED"
             ? null
             : stageOutput(summary.workflow_type, stage.name),
         approvers: [],
@@ -415,7 +421,18 @@ export function createWorkflowDetail(summary: Summary): Workflow | undefined {
         approval_threshold: stage.requires_approval ? 1 : 0,
         state_history: [
           { state: "NOT_STARTED", time: summary.start_time },
-          { state, time: summary.close_time || finished },
+          ...(state === "NOT_STARTED"
+            ? []
+            : [
+                {
+                  state,
+                  time: new Date(
+                    startTime +
+                      ((endTime - startTime) * (index + 1)) /
+                        definition.stages.length,
+                  ).toISOString(),
+                },
+              ]),
         ],
         retryable: true,
         retry_count: 0,

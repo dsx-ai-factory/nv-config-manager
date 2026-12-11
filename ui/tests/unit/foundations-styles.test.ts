@@ -14,7 +14,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -168,7 +168,7 @@ describe("Foundations stylesheet generation", () => {
   describe("CDN hash lock", () => {
     const base = `@font-face{src:url('${FONT}')}`;
     const generate = (options: Awaited<ReturnType<typeof fixture>>, fetchImpl: ReturnType<typeof mockFetch>) =>
-      generateFoundationsStyles({ ...options, fetchImpl });
+      generateFoundationsStyles({ ...options, force: true, fetchImpl });
 
     it("records only the installed version's hashes when asked to update", async () => {
       const options = await fixture();
@@ -221,6 +221,72 @@ describe("Foundations stylesheet generation", () => {
       await expect(generate({ ...options, lockPath: path.join(path.dirname(options.lockPath), "missing.json"), updateLock: false }, mockFetch(base)))
         .rejects.toThrow(`No locked hashes for Foundations ${VERSION}`);
     });
+
+    it.skipIf(process.getuid?.() === 0)("preserves CSS and the existing lock when lock writing is denied", async () => {
+      const options = await fixture();
+      const first = await generate(options, mockFetch(base));
+      const previousCss = await readFile(first.stylesheet);
+      const previousLock = await readFile(options.lockPath);
+      await chmod(options.lockPath, 0o444);
+      try {
+        await expect(generate(options, mockFetch(base, ".changed{color:red}")))
+          .rejects.toThrow(/EACCES/);
+        expect(await readFile(first.stylesheet)).toEqual(previousCss);
+        expect(await readFile(options.lockPath)).toEqual(previousLock);
+      } finally {
+        await chmod(options.lockPath, 0o644);
+      }
+    });
+
+    it("restores the previous lock when CSS publication fails", async () => {
+      const options = await fixture();
+      const first = await generate(options, mockFetch(base));
+      const previousLock = await readFile(options.lockPath);
+      await rm(first.stylesheet);
+      await mkdir(first.stylesheet);
+      await expect(generate(options, mockFetch(base, ".changed{color:red}"))).rejects.toThrow();
+      expect(await readFile(options.lockPath)).toEqual(previousLock);
+      expect((await readdir(path.dirname(options.lockPath))).some((name) => name.startsWith(".kui-lock-"))).toBe(false);
+    });
+  });
+
+  it("reuses verified output offline and lets force refresh CDN content", async () => {
+    const options = await fixture();
+    const first = await generateFoundationsStyles({ ...options, fetchImpl: mockFetch(`@font-face{src:url(${FONT})}`) });
+    const offline = vi.fn(async () => { throw new Error("offline"); });
+    const verified = { ...options, updateLock: false, fetchImpl: offline };
+    await expect(generateFoundationsStyles(verified)).resolves.toEqual(first);
+    expect(offline).not.toHaveBeenCalled();
+    await expect(generateFoundationsStyles({ ...verified, force: true })).rejects.toThrow("offline");
+  });
+
+  it.each(["source", "asset", "manifest", "license", "lock"])("does not reuse output with a damaged %s", async (part) => {
+    const options = await fixture();
+    const first = await generateFoundationsStyles({ ...options, fetchImpl: mockFetch(`@font-face{src:url(${FONT})}`) });
+    const manifestPath = path.join(first.assetDirectory, "manifest.json");
+    const metadata = JSON.parse(await readFile(manifestPath, "utf8"));
+    const targets = {
+      source: path.join(first.assetDirectory, "sources/base-external.css"),
+      asset: path.join(first.assetDirectory, metadata.assets[0].filename),
+      manifest: manifestPath,
+      license: path.join(first.assetDirectory, "licenses/NOTICE.md"),
+      lock: options.lockPath,
+    };
+    await writeFile(targets[part as keyof typeof targets], part === "lock" ? "{}" : "damaged");
+    const offline = vi.fn(async () => { throw new Error("offline"); });
+    await expect(generateFoundationsStyles({ ...options, updateLock: false, fetchImpl: offline })).rejects.toThrow("offline");
+    expect(offline).toHaveBeenCalled();
+  });
+
+  it("rebuilds damaged CSS from verified cached sources", async () => {
+    const options = await fixture();
+    const first = await generateFoundationsStyles({ ...options, fetchImpl: mockFetch(".base{}") });
+    const expected = await readFile(first.stylesheet, "utf8");
+    await writeFile(first.stylesheet, `${expected}\n.injected{color:red}`);
+    const offline = vi.fn(async () => { throw new Error("offline"); });
+    await generateFoundationsStyles({ ...options, updateLock: false, fetchImpl: offline });
+    expect(await readFile(first.stylesheet, "utf8")).toBe(expected);
+    expect(offline).not.toHaveBeenCalled();
   });
 
   it("does not publish the new stylesheet until its last resource is complete", async () => {

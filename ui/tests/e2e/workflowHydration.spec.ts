@@ -38,7 +38,7 @@ test("workflow panels hydrate on direct navigation and reload without changing l
   const panelErrors: string[] = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));
   page.on("console", (message) => {
-    if (["error", "warning"].includes(message.type()) && /hydrat|No group found|No group element|Missing resize handle|react-resizable/i.test(message.text())) {
+    if (["error", "warning"].includes(message.type()) && /hydrat|Minified React error #(418|419|421|422|423|425)\b|No group found|No group element|Missing resize handle|react-resizable/i.test(message.text())) {
       panelErrors.push(message.text());
     }
   });

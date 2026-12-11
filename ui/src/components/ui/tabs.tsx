@@ -44,8 +44,7 @@ const Tabs = React.forwardRef<
       return next;
     });
   }, []);
-  const selected = React.useRef(value ?? defaultValue ?? "");
-  if (value !== undefined) selected.current = value;
+  const selected = React.useRef(defaultValue ?? "");
   return <PanelRegistryContext.Provider value={registerPanel}><FoundationsTabsRoot
     ref={ref}
     className={cn("block overflow-visible", className)}
@@ -54,7 +53,7 @@ const Tabs = React.forwardRef<
     defaultValue={defaultValue}
     panelValues={panelValues}
     onValueChange={(next) => {
-      if (selected.current === next) return;
+      if ((value ?? selected.current) === next) return;
       if (value === undefined) selected.current = next;
       onValueChange?.(next);
     }}

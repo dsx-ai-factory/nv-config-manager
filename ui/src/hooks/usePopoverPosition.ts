@@ -54,16 +54,13 @@ export function usePopoverPosition({
   constrainToViewport = false,
 }: PopoverPositionOptions): CSSProperties | undefined {
   const [position, setPosition] = useState<Position>();
+  const nativePositioning = !constrainToViewport && sideOffset === 4 &&
+    typeof CSS !== "undefined" &&
+    CSS.supports("position-anchor", "--anchor") &&
+    CSS.supports("position-area", "bottom");
 
   useLayoutEffect(() => {
-    if (
-      !open ||
-      (!constrainToViewport &&
-        typeof CSS !== "undefined" &&
-        CSS.supports("position-anchor", "--anchor") &&
-        CSS.supports("position-area", "bottom"))
-    )
-      return;
+    if (!open || nativePositioning) return;
 
     const trigger = triggerRef.current;
     const content = contentRef.current;
@@ -155,10 +152,10 @@ export function usePopoverPosition({
     align,
     side,
     sideOffset,
-    constrainToViewport,
+    nativePositioning,
   ]);
 
-  if (!open || !position) return undefined;
+  if (!open || nativePositioning || !position) return undefined;
 
   const style: PopoverPositionStyle = {
     position: "fixed",

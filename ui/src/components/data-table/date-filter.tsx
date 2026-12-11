@@ -81,6 +81,7 @@ export function DateTimeColumnFilter({
   const [draft, setDraft] = useState({ date, time });
   const [editing, setEditing] = useState(false);
   const [invalidDate, setInvalidDate] = useState(false);
+  const [incompleteDate, setIncompleteDate] = useState(false);
   const [calendarRevision, setCalendarRevision] = useState(0);
   const selectedDate = useMemo(() => parseLocalDate(draft.date), [draft.date]);
   const hasDate = parseLocalDate(date) !== undefined;
@@ -110,6 +111,7 @@ export function DateTimeColumnFilter({
     setDraft({ date, time: time || (date ? fallbackTime : "") });
     setEditing(false);
     setInvalidDate(false);
+    setIncompleteDate(false);
   }, [date, time, fallbackTime]);
 
   const handleOpenChange = (nextOpen: boolean) => {
@@ -117,6 +119,7 @@ export function DateTimeColumnFilter({
       setDraft({ date, time: time || (date ? fallbackTime : "") });
       setEditing(false);
       setInvalidDate(false);
+      setIncompleteDate(false);
     }
     setOpen(nextOpen);
   };
@@ -124,6 +127,7 @@ export function DateTimeColumnFilter({
   const updateDraftDate = (nextDate: string) => {
     setDraft((current) => ({ date: nextDate, time: nextDate ? current.time : "" }));
     setInvalidDate(false);
+    setIncompleteDate(false);
     setEditing(true);
   };
 
@@ -137,11 +141,12 @@ export function DateTimeColumnFilter({
     focusDateInputRef.current = true;
     setDraft({ date: "", time: "" });
     setInvalidDate(false);
+    setIncompleteDate(false);
     setEditing(false);
   };
 
   const applyDraft = () => {
-    if (!selectedDate || invalidDate) return;
+    if (!selectedDate || invalidDate || incompleteDate) return;
 
     onApply(draft.date, draft.time || fallbackTime);
     closeFilter();
@@ -225,13 +230,25 @@ export function DateTimeColumnFilter({
                       onChangeCapture={(event) => {
                         const nextDate = event.currentTarget.value;
                         if (nextDate === "" || parseLocalDate(nextDate)) {
+                          focusDateInputRef.current = document.activeElement === event.currentTarget;
                           updateDraftDate(nextDate);
                         } else {
-                          setInvalidDate(true);
+                          setIncompleteDate(true);
+                          setInvalidDate(nextDate.length >= 10);
                           setEditing(true);
                         }
                       }}
-                      onBlurCapture={() => setInvalidDate(false)}
+                      onBlur={(event) => {
+                        const text = event.currentTarget.value;
+                        setInvalidDate(text !== "" && !parseLocalDate(text));
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") {
+                          event.preventDefault();
+                          const text = event.currentTarget.value;
+                          setInvalidDate(text !== "" && !parseLocalDate(text));
+                        }
+                      }}
                     />
                     <DatePickerNativeFallback ref={nativeInputRef} aria-label={`${label} date`} />
                   </InputShell>
@@ -295,7 +312,7 @@ export function DateTimeColumnFilter({
                       kind="primary"
                       size="small"
                       data-testid={DatePickerTestIds.DatePickerCalendarApplyButton}
-                      disabled={!selectedDate || invalidDate}
+                      disabled={!selectedDate || invalidDate || incompleteDate}
                       onClick={applyDraft}
                     >
                       Apply
@@ -314,6 +331,7 @@ export function DateTimeColumnFilter({
                         time: `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`,
                       });
                       setInvalidDate(false);
+                      setIncompleteDate(false);
                       setEditing(true);
                       setCalendarRevision((current) => current + 1);
                     }}

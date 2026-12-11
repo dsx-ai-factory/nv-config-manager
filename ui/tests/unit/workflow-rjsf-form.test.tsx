@@ -220,6 +220,22 @@ const renderForm = async (
   await act(async () => {});
 };
 
+it("forwards a permission lock to RJSF and closes an already open widget", async () => {
+  const form = structuredClone(WORKFLOW_FORM_FIXTURES.BackupWorkflow);
+  const frame = (disabled: boolean) => <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+    <WorkflowRjsfForm entry={entry("BackupWorkflow")} form={form} searchParams={null} disabled={disabled} />
+  </SWRConfig>;
+  const { rerender } = render(frame(false));
+  await act(async () => {});
+  const picker = screen.getByRole("combobox", { name: /^Site:/ });
+  fireEvent.click(picker);
+  expect(screen.getByRole("listbox")).toBeTruthy();
+  rerender(frame(true));
+  expect(lastProps().disabled).toBe(true);
+  expect((picker as HTMLButtonElement).disabled).toBe(true);
+  await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+});
+
 const submitButton = () =>
   screen.getByRole("button", { name: /submit|create pkey/i });
 
