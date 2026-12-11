@@ -92,6 +92,22 @@ def test_kind_guard_jsonpath_prints_each_cidr(target: str) -> None:
     assert "{.}" not in query
 
 
+@pytest.mark.parametrize("target", ["kind-up", "kind-up-secure"])
+def test_kind_guard_diagnostics_are_time_bounded(target: str) -> None:
+    # A hung Docker daemon or API server must not stall the rejection path
+    # before its ``exit 1``.
+    recipe = (ROOT / "Makefile").read_text().split(f"\n{target}:\n", 1)[1]
+    start = recipe.index("Dual-stack diagnostics")
+    diagnostics = recipe[start : recipe.index("exit 1", start)]
+    assert 'dt="timeout 10"' in diagnostics
+    for line in diagnostics.splitlines():
+        if "kubectl " in line:
+            assert "--request-timeout=" in line, line
+        for tool in ("docker ", "kind get nodes"):
+            if tool in line:
+                assert f"$$dt {tool}" in line, line
+
+
 def test_ci_profiles_enable_both_families_before_topology_creation() -> None:
     for name in ("ci-integration-test.yaml", "local-sec.yaml"):
         config = yaml.safe_load((ROOT / "deploy/configs" / name).read_text())
