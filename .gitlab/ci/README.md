@@ -377,8 +377,9 @@ Stable release tags and other prerelease names do not expose these RC buttons.
 The child preparation job must run as the operator who started its parent
 button. Another operator retrying only that child job is rejected. To take over,
 start the target's parent promotion button yourself so GitLab records matching
-operator provenance. Demo's readiness flag gates rollback/reset jobs as well as
-main and RC promotion buttons.
+operator provenance. Demo's readiness flag gates only its main and RC promotion
+buttons. Rollback and release are available for every environment with an
+`NVCM_TEST_ENV_TARGETS` record; remove the record to disable them.
 
 ### Upstream release-tag trust
 
