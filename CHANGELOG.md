@@ -84,10 +84,6 @@ The promotion workflow extracts GitHub release notes from that commit.
   skips and permanent input failures do not enter that terminal-failure count.
   Transient DCIM events also use the configured delivery budget and can appear
   in the same give-up metric under their own consumer name.
-- A render that finds no configuration change now re-syncs the DCIM with the
-  stored version's own author and commit message instead of the current
-  request's. A redelivered render can otherwise attribute a newer version to an
-  older request.
 - The workflow detail page no longer leaves Approve and Reject disabled for
   later approval stages. After you reviewed one stage, the buttons stayed
   disabled for every other stage until the page was reloaded. They now lock
