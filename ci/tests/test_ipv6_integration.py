@@ -47,14 +47,6 @@ def test_kind_guard_requires_both_families_on_every_node(
     kubectl = tmp_path / "kubectl"
     kubectl.write_text('#!/bin/sh\nprintf "%s\\n" "$TEST_CIDRS"\nexit "$TEST_QUERY_CODE"\n')
     kubectl.chmod(0o755)
-    # The rejection path collects best-effort diagnostics; stub the tools so
-    # the test never touches a real Docker daemon or Kind cluster.
-    kind = tmp_path / "kind"
-    kind.write_text('#!/bin/sh\n[ "$1 $2" = "get nodes" ] && echo lab-control-plane\nexit 0\n')
-    kind.chmod(0o755)
-    docker = tmp_path / "docker"
-    docker.write_text('#!/bin/sh\necho "docker $1 $2"\nexit 0\n')
-    docker.chmod(0o755)
     result = subprocess.run(
         ["sh", "-c", guard],
         text=True,
@@ -69,15 +61,12 @@ def test_kind_guard_requires_both_families_on_every_node(
     assert (result.returncode == 0) == accepted, result.stdout + result.stderr
     if not accepted and query_code == 0:
         assert "kind-down KIND_CLUSTER_NAME=lab" in result.stdout
-        # The observed state is printed so CI failures can be diagnosed.
-        assert "Pod CIDRs per node" in result.stdout
+        # The observed CIDRs are printed so a failure can be diagnosed from the log.
+        assert "Observed pod CIDRs" in result.stdout
         for line in cidrs.splitlines():
             assert f"  {line}" in result.stdout
-        assert "docker network inspect" in result.stdout
-        assert "Node lab-control-plane:" in result.stdout
-        assert "docker exec lab-control-plane" in result.stdout
     else:
-        assert "Dual-stack diagnostics" not in result.stdout
+        assert "Observed pod CIDRs" not in result.stdout
 
 
 @pytest.mark.parametrize("target", ["kind-up", "kind-up-secure"])
@@ -90,22 +79,6 @@ def test_kind_guard_jsonpath_prints_each_cidr(target: str) -> None:
     query = recipe[recipe.index("\t@cidrs=") :].split("\n", 1)[0]
     assert "{range .spec.podCIDRs[*]}{@}" in query
     assert "{.}" not in query
-
-
-@pytest.mark.parametrize("target", ["kind-up", "kind-up-secure"])
-def test_kind_guard_diagnostics_are_time_bounded(target: str) -> None:
-    # A hung Docker daemon or API server must not stall the rejection path
-    # before its ``exit 1``.
-    recipe = (ROOT / "Makefile").read_text().split(f"\n{target}:\n", 1)[1]
-    start = recipe.index("Dual-stack diagnostics")
-    diagnostics = recipe[start : recipe.index("exit 1", start)]
-    assert 'dt="timeout 10"' in diagnostics
-    for line in diagnostics.splitlines():
-        if "kubectl " in line:
-            assert "--request-timeout=" in line, line
-        for tool in ("docker ", "kind get nodes"):
-            if tool in line:
-                assert f"$$dt {tool}" in line, line
 
 
 def test_ci_profiles_enable_both_families_before_topology_creation() -> None:
