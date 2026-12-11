@@ -97,19 +97,14 @@
  */
 
 /*
- * @nvidia/foundations-css/base.css declares these same faces with src URLs on the
- * NVIDIA brand CDN. Declaring them again here, after that import in globals.css,
- * makes the browser use these local copies and never contact the CDN. The files
- * are the CDN's JetBrains Mono 1.0.0 woff2 files, unmodified; the Foundations
- * fallback faces that have no URL are not repeated.
- *
- * If a Foundations upgrade adds, removes, or changes JetBrains Mono faces, update
- * this file and the files in ./fonts/ to match. The "no requests to the NVIDIA
- * CDN" check in tests/e2e/foundationsStyles.spec.ts fails when a used face is missed.
+ * These are the unmodified JetBrains Mono 1.0.0 WOFF2 files from the NVIDIA
+ * brand CDN. The app's monospace stack uses a distinct CSS family so browsers
+ * fall back to installed fonts for missing glyphs without trying the
+ * CDN-backed family supplied by Foundations.
  */
 
 @font-face {
-  font-family: "JetBrains Mono";
+  font-family: "JetBrains Mono Local";
   font-style: normal;
   font-weight: 300;
   font-display: swap;
@@ -117,7 +112,7 @@
 }
 
 @font-face {
-  font-family: "JetBrains Mono";
+  font-family: "JetBrains Mono Local";
   font-style: italic;
   font-weight: 300;
   font-display: swap;
@@ -125,7 +120,7 @@
 }
 
 @font-face {
-  font-family: "JetBrains Mono";
+  font-family: "JetBrains Mono Local";
   font-style: normal;
   font-weight: 400;
   font-display: swap;
@@ -133,7 +128,7 @@
 }
 
 @font-face {
-  font-family: "JetBrains Mono";
+  font-family: "JetBrains Mono Local";
   font-style: italic;
   font-weight: 400;
   font-display: swap;
@@ -141,7 +136,7 @@
 }
 
 @font-face {
-  font-family: "JetBrains Mono";
+  font-family: "JetBrains Mono Local";
   font-style: normal;
   font-weight: 500;
   font-display: swap;
@@ -149,7 +144,7 @@
 }
 
 @font-face {
-  font-family: "JetBrains Mono";
+  font-family: "JetBrains Mono Local";
   font-style: italic;
   font-weight: 500;
   font-display: swap;
@@ -157,7 +152,7 @@
 }
 
 @font-face {
-  font-family: "JetBrains Mono";
+  font-family: "JetBrains Mono Local";
   font-style: normal;
   font-weight: 700;
   font-display: swap;
@@ -165,7 +160,7 @@
 }
 
 @font-face {
-  font-family: "JetBrains Mono";
+  font-family: "JetBrains Mono Local";
   font-style: italic;
   font-weight: 700;
   font-display: swap;

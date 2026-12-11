@@ -351,21 +351,23 @@ test("keeps both column filters when their debounced updates run together", asyn
   });
 });
 
-test("keeps bookmarked Completed and Hide completed filters editable without a conflict message", async ({ browser, baseURL }) => {
+test("shows a single active filter for a conflicting bookmark and re-enables Hide completed when cleared", async ({ browser, baseURL }) => {
   await withWorkflowPage(browser, baseURL, async (page) => {
     await page.goto("/workflows?status=COMPLETED&hidecompleted=true");
     const checkbox = page.getByRole("checkbox", { name: "Hide completed workflows", exact: true });
-    await expect(checkbox).toBeChecked();
-    await expect(checkbox).toBeEnabled();
-    await expect(filterCount(page, 2)).toBeVisible();
-    await expect(table(page).getByText("No results.", { exact: true })).toBeVisible();
-    await expect(page.getByText(/hidden by status filter|turn off hide completed|conflicts with status/i)).toHaveCount(0);
-    await checkbox.uncheck();
     await expectParam(page, "hidecompleted", null);
     await expectParam(page, "status", "COMPLETED");
+    await expect(checkbox).not.toBeChecked();
     await expect(checkbox).toBeDisabled();
     await expect(filterCount(page, 1)).toBeVisible();
-    await expect(table(page).getByText("No results.", { exact: true })).toHaveCount(0);
+    await expect(page.getByText(/hidden by status filter|turn off hide completed|conflicts with status/i)).toHaveCount(0);
+
+    await clearFilters(page).click();
+    await expectParam(page, "status", null);
+    await expectEmptyFilters(page);
+    await checkbox.check();
+    await expectParam(page, "hidecompleted", "true");
+    await expect(filterCount(page, 1)).toBeVisible();
   });
 });
 

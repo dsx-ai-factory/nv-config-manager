@@ -246,7 +246,10 @@ test.describe("Workflow Detail Page", () => {
     await expect(
       page.getByText("PENDING_APPROVAL", { exact: true }).last()
     ).toBeVisible();
-    await expect(page.getByRole("button", { name: "Approve" })).toBeVisible();
+    const approve = page.getByRole("button", { name: "Approve", exact: true });
+    await expect(approve).toBeVisible();
+    await expect(approve).toHaveCSS("color", "rgb(17, 24, 17)");
+    await expect(approve).toHaveCSS("background-color", "rgb(141, 198, 63)");
     await expect(page.getByRole("button", { name: "Reject" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Terminate" })).toBeEnabled();
   });

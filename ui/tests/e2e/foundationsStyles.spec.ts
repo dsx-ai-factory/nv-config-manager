@@ -48,17 +48,16 @@ for (const theme of ["light", "dark"] as const) {
       "border-top-color", theme === "light" ? "rgb(226, 229, 223)" : "rgb(46, 53, 43)",
     );
     const appearance = await page.locator("body").evaluate(async (body) => {
-      // Render some monospace text so the browser loads the face the page really uses.
-      // document.fonts.load() would also try the shadowed Foundations @font-face rules
-      // that still point at the brand CDN, which the page itself never requests.
+      // The Latin digit loads the bundled face and the Japanese text exercises
+      // glyph fallback, which can otherwise trigger a CDN request in Firefox.
       const probe = document.createElement("span");
-      probe.style.fontFamily = '"JetBrains Mono"';
-      probe.textContent = "0";
+      probe.className = "text-mono-md";
+      probe.textContent = "0 日本語";
       document.body.append(probe);
       probe.getBoundingClientRect();
       await document.fonts.ready;
       probe.remove();
-      const mono = [...document.fonts].filter((font) => font.family.replaceAll('"', "") === "JetBrains Mono");
+      const mono = [...document.fonts].filter((font) => font.family.replaceAll('"', "") === "JetBrains Mono Local");
       const style = getComputedStyle(body);
       return {
         theme: style.getPropertyValue("--nv-current-theme").trim(),

@@ -334,7 +334,7 @@ export const WorkflowClientComponent: React.FC<
       return (
         <div className="flex flex-wrap gap-density-xl">
           <Button
-            className="w-32 text-white"
+            className="w-32"
             variant="approval"
             disabled={isLoading || isReviewed}
             onClick={() => handleApprove()}

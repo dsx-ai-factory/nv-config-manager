@@ -1,6 +1,5 @@
 @import "@nvidia/foundations-css/base.css";
 @import "@nvidia/foundations-css/components.css";
-/* Keep after the Foundations CSS so these local faces win over its CDN ones. */
 @import "./fonts.css";
 @import "@nvidia/foundations-tailwind-plugin/tailwind-theme.css";
 @config "../../tailwind.config.ts";
@@ -15,6 +14,8 @@
 }
 
 :root {
+  --font-mono: "JetBrains Mono Local", "JetBrains Mono Fallback", ui-monospace, monospace,
+    "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
   --app-page: #f4f5f3;
   --app-table-hover: #f4f5f3;
   --app-accent-subtle: #e9f5d2;
