@@ -14,6 +14,8 @@
 kind: Cluster
 apiVersion: kind.x-k8s.io/v1alpha4
 networking:
+  # Keep IPv4 primary while making IPv6 available to demo and integration pods.
+  ipFamily: dual
   # Bind API server to all interfaces so it's accessible from outside the DinD container
   apiServerAddress: "0.0.0.0"
 kubeadmConfigPatches:

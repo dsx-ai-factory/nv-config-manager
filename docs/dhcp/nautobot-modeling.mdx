@@ -137,6 +137,42 @@ You define DHCP options with config contexts. Config contexts can target devices
 
 **Multiple contexts can apply** to the same device, and are merged together. Contexts have weights; a lower weight value means that context has higher priority when resolving conflicts.
 
+### Address family scope
+
+The existing `dhcp.options.interface_names`, `interface_roles`, and
+`client_id_template` settings apply to DHCPv4. DHCPv6 uses the corresponding
+settings under `dhcp.options.ipv6`. It does not inherit IPv4 boot-file or vendor
+options, so adding IPv6 reservations does not require an IPv6 ZTP server.
+Only configure options valid in Kea's DHCPv6 option space in this section.
+For example:
+
+```json
+{
+  "dhcp": {
+    "options": {
+      "ipv6": {
+        "interface_roles": {
+          "management": {
+            "reservation_options": {
+              "dns-servers": "2001:db8::53"
+            }
+          }
+        }
+      }
+    }
+  }
+}
+```
+
+For IPv6 reservations identified by serial number, supply a
+`dhcp.options.ipv6.client_id_template` that renders the client's actual DUID
+in colon-separated hexadecimal bytes. The IPv4 serial encoding is not reused.
+An explicit IPv6 DUID template also takes precedence over a MAC identifier when
+both are present and the device has a serial number. Devices without a serial
+retain the MAC identifier fallback. This lets demo data carry deterministic DUIDs without changing
+its IPv4 MAC reservations. Static `Dhcp6` configuration data remains explicitly
+scoped to IPv6.
+
 ### Interface Filtering
 
 Within a config context's `dhcp.options` section, you can specify DHCP options that apply to specific interfaces or interface roles:

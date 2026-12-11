@@ -77,6 +77,7 @@ def load_prebuilt_config(
         return config_model(
             topology_path="",
             mock_blueprint="air_superpod",
+            ipv6_enabled=True,
             deployment_name="demo",
             simulation_name="nv-config-manager-superpod-demo",
             oob_server_name="oob-mgmt-server",

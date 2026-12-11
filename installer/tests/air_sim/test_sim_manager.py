@@ -23,7 +23,7 @@ import subprocess
 from datetime import UTC, datetime
 from io import StringIO
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import MagicMock, Mock
 
 import pytest
 
@@ -156,6 +156,26 @@ def test_configure_nat_rules_enables_dhcp_relay(monkeypatch: pytest.MonkeyPatch)
         oob_gateway="10.100.0.1",
         relay_return_networks=["10.100.0.0/16"],
         internal_iface="eth1",
+    )
+
+    assert not any(
+        "-A POSTROUTING -d 172.18.0.0/16 -j MASQUERADE" in command for command in commands
+    )
+    assert any("-D POSTROUTING -d 172.18.0.0/16 -j MASQUERADE" in command for command in commands)
+    accepts = [command for command in commands if "-I DOCKER-USER" in command]
+    assert len(accepts) == 4
+    assert all(
+        "-d 172.18.255." in command or "--ctstate ESTABLISHED,RELATED" in command
+        for command in accepts
+    )
+    assert any(
+        "-d 172.18.255.201 -p tcp -m multiport --dports 80,443,2222" in command
+        for command in accepts
+    )
+    assert any("-d 172.18.255.202 -p udp --dport 67" in command for command in accepts)
+    assert any("-d 172.18.255.202 -p tcp --dport 80" in command for command in accepts)
+    assert any(
+        "-p udp --dport 67 -j SNAT --to-source 172.18.255.202" in command for command in commands
     )
 
     relay_config = next(command for command in commands if "/etc/default/isc-dhcp-relay" in command)
@@ -632,3 +652,50 @@ def test_temporal_rollout_deadline_is_independent_of_retry_delay(monkeypatch, ro
     assert f"--timeout={rollout_timeout}s" in command
     assert timeout == rollout_timeout + 15
     assert sleeps == [2]
+
+
+def test_cloud_init_reuses_one_global_node_config_across_simulations():
+    manager = AirSimulationManager.__new__(AirSimulationManager)
+    manager.client = MagicMock()
+    manager.org_id = "test-org"
+    node = SimpleNamespace(name="oob-mgmt-server", set_cloud_init_assignment=Mock())
+    shared = SimpleNamespace(name="oob-mgmt-server-cloud-init", id="shared", update=Mock())
+    manager.client.nodes.list.return_value = [node]
+    manager.client.user_configs.list.return_value = [shared]
+    manager.attach_cloud_init("first-simulation", node.name, "#first")
+    manager.attach_cloud_init("second-simulation", node.name, "#second")
+    assert [call.kwargs["content"] for call in shared.update.call_args_list] == [
+        "#first",
+        "#second",
+    ]
+    assert all(
+        call.args == ({"user_data": "shared"},)
+        for call in node.set_cloud_init_assignment.call_args_list
+    )
+    assert node.set_cloud_init_assignment.call_count == 2
+    manager.client.user_configs.create.assert_not_called()
+    manager.client.user_configs.delete.assert_not_called()
+
+
+def test_cloud_init_creates_global_node_config_when_missing():
+    manager = AirSimulationManager.__new__(AirSimulationManager)
+    manager.client = MagicMock()
+    manager.org_id = "test-org"
+    node = SimpleNamespace(name="oob-mgmt-server", set_cloud_init_assignment=Mock())
+    manager.client.nodes.list.return_value = [node]
+    manager.client.user_configs.list.return_value = []
+    manager.client.user_configs.create.return_value = SimpleNamespace(id="shared")
+    manager.attach_cloud_init("simulation", node.name, "#cloud-config")
+    assert (
+        manager.client.user_configs.create.call_args.kwargs["name"] == "oob-mgmt-server-cloud-init"
+    )
+    node.set_cloud_init_assignment.assert_called_once_with({"user_data": "shared"})
+
+
+def test_simulation_deletion_preserves_shared_cloud_init():
+    manager = AirSimulationManager.__new__(AirSimulationManager)
+    manager.client = MagicMock()
+    manager.delete_simulation("simulation")
+    manager.client.simulations.delete.assert_called_once_with("simulation")
+    manager.client.user_configs.list.assert_not_called()
+    manager.client.user_configs.delete.assert_not_called()

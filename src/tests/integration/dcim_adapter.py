@@ -21,10 +21,16 @@ an adapter instead of leaking provider GraphQL schemas into common tests.
 
 from __future__ import annotations
 
+import logging
+from collections.abc import Iterator
+from contextlib import AbstractContextManager, contextmanager
 from importlib import import_module
 from typing import Any, Protocol
+from uuid import uuid4
 
 import requests
+
+logger = logging.getLogger(__name__)
 
 
 class DCIMIntegrationAdapter(Protocol):
@@ -40,6 +46,8 @@ class DCIMIntegrationAdapter(Protocol):
     token_environment_variable: str
 
     def __init__(self, server: str, token: str): ...
+
+    def temporary_dhcp_subnet(self, subnet: dict[str, Any]) -> AbstractContextManager[None]: ...
 
     def list_devices(
         self,
@@ -84,6 +92,56 @@ class NautobotIntegrationAdapter:
             {"Authorization": f"Token {token}", "Content-Type": "application/json"}
         )
         self.session.verify = False
+
+    @contextmanager
+    def temporary_dhcp_subnet(self, subnet: dict[str, Any]) -> Iterator[None]:
+        """Publish test-only desired DHCP data and remove it even on failure."""
+        schemas = self.session.get(
+            f"{self.server}/api/extras/config-context-schemas/",
+            params={"name": "nv-config-manager-kea-static-data"},
+            timeout=30,
+        )
+        schemas.raise_for_status()
+        matches = schemas.json()["results"]
+        assert len(matches) == 1, "Expected the Kea static-data config context schema"
+        context_name = f"nvcm-pagination-scale-{uuid4().hex}"
+        contexts_url = f"{self.server}/api/extras/config-contexts/"
+        try:
+            response = self.session.post(
+                contexts_url,
+                json={
+                    "name": context_name,
+                    "schema": matches[0]["id"],
+                    "is_active": True,
+                    "weight": 10000,
+                    "data": {"Dhcp4": {"subnet4": [subnet]}},
+                },
+                timeout=30,
+            )
+            response.raise_for_status()
+            context_id = response.json()["id"]
+        except Exception:
+            # The server may have committed before a timeout or invalid response.
+            # Use the unique name when no reliable context ID reached the client.
+            try:
+                lookup = self.session.get(contexts_url, params={"name": context_name}, timeout=30)
+                lookup.raise_for_status()
+                for context in lookup.json()["results"]:
+                    if context.get("name") == context_name:
+                        deleted = self.session.delete(f"{contexts_url}{context['id']}/", timeout=30)
+                        deleted.raise_for_status()
+            except Exception:
+                logger.warning(
+                    "Failed to clean up temporary DHCP context %s", context_name, exc_info=True
+                )
+            raise
+        try:
+            yield
+        finally:
+            deleted = self.session.delete(
+                f"{self.server}/api/extras/config-contexts/{context_id}/", timeout=30
+            )
+            deleted.raise_for_status()
 
     def _graphql(self, query: str) -> dict[str, Any]:
         response = self.session.post(
