@@ -638,11 +638,8 @@ test.describe("workflow page docs screenshots", () => {
     await page.goto("/workflows");
     await page.waitForLoadState("networkidle");
 
-    await page.getByRole("button", { name: "User roles" }).click();
-    const popout = page
-      .locator("[data-radix-popper-content-wrapper] > div")
-      .filter({ hasText: "Username" })
-      .first();
+    await page.getByRole("button", { name: "User roles", exact: true }).click();
+    const popout = page.getByRole("dialog", { name: "User roles", exact: true });
     await expect(popout).toBeVisible();
     await expect(popout.getByText("demo", { exact: true })).toBeVisible();
     await expect(

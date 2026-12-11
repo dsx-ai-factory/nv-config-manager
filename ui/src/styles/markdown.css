@@ -4,6 +4,17 @@
     color: var(--text-color-primary);
     overflow-wrap: anywhere;
 
+    & a[href] {
+        text-decoration-line: underline;
+        text-decoration-style: dotted;
+        text-decoration-color: var(--app-link);
+        text-underline-offset: 0.2em;
+    }
+
+    & a[href]:hover {
+        text-decoration-style: solid;
+    }
+
     & pre {
         max-width: 100%;
         overflow-x: auto;

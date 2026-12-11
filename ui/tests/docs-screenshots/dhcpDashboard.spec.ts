@@ -127,7 +127,7 @@ test("captures the DHCP lease dashboard", async ({ page }) => {
   await page.goto("/dhcp");
   const dashboard = page.getByTestId("dhcp-dashboard");
   await expect(
-    dashboard.getByRole("heading", { name: "DHCP lease activity" })
+    page.getByRole("heading", { name: "DHCP leases", exact: true })
   ).toBeVisible();
   await expect(dashboard.getByText("SPINE1-GP1-CIN3-PDX01")).toBeVisible();
   await expect(dashboard.getByText("4m", { exact: true })).toBeVisible();

@@ -42,6 +42,10 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ### Changed
 
+- Migrated shared UI components to NVIDIA Foundations (Kaizen), including
+  navigation, form controls, tables, and dialogs. The UI uses a green-tinted
+  palette in both light and dark modes.
+
 - Air simulations preserve native DHCP retries without signaling DHCP clients
   or resetting switches/ZTP after deployment. This avoids terminating management
   DHCP clients and interrupting in-flight provisioning. Legacy saved settings
@@ -175,15 +179,6 @@ The promotion workflow extracts GitHub release notes from that commit.
   same PostgreSQL schema versions, so no database migration is needed.
 
 ### Fixed
-
-- Workflow pickers now honor permission changes and Escape settings, retain
-  keyboard focus during date entry, and recover when an active option is removed.
-  Date filters validate after editing, and selecting Completed clears Hide completed.
-  Loading accordions preserve their IDs during hydration, and custom popover
-  offsets apply with native CSS anchor positioning.
-- Foundations styles reuse verified local output for offline development and
-  builds. Use `node scripts/fetch-kui-styles.mjs --force` from `ui/` to refresh
-  downloads. Failed lock updates preserve the previous stylesheet.
 
 - The workflow detail page no longer leaves Approve and Reject disabled for
   later approval stages. After you reviewed one stage, the buttons stayed

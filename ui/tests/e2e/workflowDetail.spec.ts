@@ -201,9 +201,16 @@ test.describe("Workflow Detail Page", () => {
     await expect(page.getByRole("button", { name: /^(Approve|Reject|Retry|Terminate)$/ }).and(page.locator(":enabled"))).toHaveCount(0);
     await loadIntended.click();
     await expect(loadIntended).toHaveAttribute("aria-pressed", "true");
-    await expect(output.getByRole("link", { name: "7ff67cec-4009-44d8-8f28-25e8a26764ec/startup.yaml", exact: true })).toHaveAttribute(
+    const configLink = output.getByRole("link", { name: "7ff67cec-4009-44d8-8f28-25e8a26764ec/startup.yaml", exact: true });
+    await expect(configLink).toHaveAttribute(
       "href", "https://config-manager.example.com/device/7ff67cec-4009-44d8-8f28-25e8a26764ec/startup.yaml?file_type=intended",
     );
+    await expect(configLink).toHaveCSS("text-decoration-line", "underline");
+    await expect(configLink).toHaveCSS("text-decoration-style", "dotted");
+    await configLink.hover();
+    await expect(configLink).toHaveCSS("text-decoration-style", "solid");
+    await loadIntended.hover();
+    await expect(configLink).toHaveCSS("text-decoration-style", "dotted");
     await expect(output.locator("pre")).toHaveCount(0);
     await compare.click();
     await expect(diff).toContainText("+          mtu: 9216");
