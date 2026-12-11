@@ -1432,8 +1432,26 @@ renderService:
 # =============================================================================
 # Service: Network ZTP
 # =============================================================================
+# ExternalDNS itself is managed by the platform. Opt in only after verifying
+# Route53 alias A/AAAA support (ExternalDNS >=0.22.0) and configuring
+# --annotation-prefix=external-dns.alpha.kubernetes.io/ for our annotations.
+# Required only when setting a hostname on an IPv6 NLB; otherwise manage DNS
+# explicitly. IPv4 hostname annotations retain their legacy behavior by default.
+externalDns:
+  aliasRecordTypesSupported: false
+
 networkZtp:
   enabled: true
+  # Empty selects :: when IPv6 is enabled, otherwise 0.0.0.0.
+  # Wildcards only: localhost SFTP probes must reach the same listener.
+  listenHost: ""
+  ipv6:
+    enabled: false
+    # Configure one provider independently from the existing IPv4 ingress.
+    # Example: metallb: {staticIP: "2001:db8::10"}
+    # NLB: use a distinct name, target_type: ip, and IPv6-capable subnets.
+    # Optional NLB ipv6_addresses selects one IPv6 frontend address per subnet.
+    ingress: {}
   # Gateway routing - subdomain based
   gateway:
     # Hostname: ztp.<baseHostname> (OIDC+JWT, browser access)
@@ -1465,6 +1483,9 @@ networkZtp:
     #   sg: "sg-xxxxxxxxx,sg-yyyyyyyyy"
     #   subnets: "subnet-xxxxxxxx,subnet-yyyyyyyy"
     #   ips: "10.x.x.x,10.y.y.y"
+    #   # Optional: ask the controller to manage backend SG rules.
+    #   # Otherwise maintain backend rules yourself, as in existing deployments.
+    #   # manage_backend_security_group_rules: true
     #   cross_zone_load_balancing_enabled: true  # Set false to disable cross-zone load balancing
     #   dns_name: "ztp-ext.config-manager.example.com"
 
@@ -1655,6 +1676,21 @@ networkZtp:
 # =============================================================================
 networkDhcp:
   enabled: true
+  # Rendered into [dhcp.sync] in every INI provider. Keep overrides in your
+  # Helm values so upgrades preserve them; legacy CONFIG_SYNC_* env inputs
+  # apply only when the corresponding INI option is absent.
+  sync:
+    redisTimeout: 10
+    keaTimeout: 15
+    startupApplyAttempts: 30
+    heartbeatMaxAge: 90
+  dhcp6:
+    enabled: false
+    # Configure one provider independently from the existing IPv4 ingress.
+    # Example: metallb: {staticIP: "2001:db8::10"}
+    # NLB: use a distinct name, target_type: ip, and IPv6-capable subnets.
+    # Optional NLB ipv6_addresses selects one IPv6 frontend address per subnet.
+    ingress: {}
   # Gateway routing - subdomain based
   gateway:
     # Hostname: dhcp.<baseHostname> (OIDC+JWT, browser access)
@@ -1671,7 +1707,8 @@ networkDhcp:
   # ---------------------------------------------------------------------------
   # LoadBalancer Configuration (for network device access)
   # ---------------------------------------------------------------------------
-  # The LoadBalancer exposes DHCP (UDP 67) and healthcheck (9090) to devices.
+  # IPv4 exposes DHCP UDP 67 and healthcheck TCP 80 -> 9090.
+  # The optional IPv6 Service exposes UDP 547 and the same healthcheck.
   # NOTE: The API is NOT exposed on LoadBalancer - only via Ingress for users.
   # This is SEPARATE from the Ingress/Gateway which provides user/SSO access.
   # Choose ONE provider: nlb (AWS), cilium, or metallb.
@@ -1687,6 +1724,9 @@ networkDhcp:
     #   sg: "sg-xxxxxxxxx,sg-yyyyyyyyy"
     #   subnets: "subnet-xxxxxxxx,subnet-yyyyyyyy"
     #   ips: "10.x.x.x,10.y.y.y"
+    #   # Optional: ask the controller to manage backend SG rules.
+    #   # Otherwise maintain backend rules yourself, as in existing deployments.
+    #   # manage_backend_security_group_rules: true
     #   cross_zone_load_balancing_enabled: true  # Set false to disable cross-zone load balancing
     #   dns_name: "dhcp-ext.config-manager.example.com"
 
@@ -1845,6 +1885,8 @@ networkDhcp:
           topologyKey: kubernetes.io/hostname
   # Kea configuration
   kea:
+    # Pod interface receiving DHCP traffic; rendered into [dhcp.kea] interface.
+    interface: eth0
     storkAgentPort: 9457
     # Empty values keep Kea's current settings: thread-pool-size 0 and
     # packet-queue-size 64. Set sizeFromCpuRequest to size the pool from
@@ -2551,10 +2593,16 @@ networkPolicy:
   allowFromGatewayNamespace: true
   gatewayNamespace: envoy-gateway-system
   # Allow ingress from LoadBalancer provider namespace
-  # Set to true if using MetalLB, Cilium LB, or AWS NLB
-  # Namespace defaults: metallb-system (MetalLB), kube-system (Cilium/NLB)
+  # Covers traffic from controller pods, not external load-balancer health checks.
+  # Namespace defaults: metallb-system (MetalLB), kube-system (Cilium)
   allowFromLBNamespace: false
   lbNamespace: metallb-system
+  # External LB health-check sources are distinct from device source ranges.
+  # For AWS NLB, supply the private IPv4/IPv6 CIDRs of its subnets as applicable.
+  # Only TCP 9090 (DHCP) / 8000 (ZTP) is admitted, never DHCP or SFTP traffic.
+  loadBalancerHealthCheckPrefixes:
+    dhcp: []
+    ztp: []
   # Additional namespaces to allow ingress from
   # Useful for: cnpg-system (CNPG operator needs HTTP to instance status port 8000),
   # monitoring (prometheus), logging, or other platform services

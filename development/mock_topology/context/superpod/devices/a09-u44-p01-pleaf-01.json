@@ -77,6 +77,21 @@
                             "record-types": ""
                         }
                     ]
+                },
+                "dhcp": {
+                    "options": {
+                        "ipv6": {
+                            "client_id_template": "00:03:00:01:2c:5e:ab:12:5a:68",
+                            "interface_names": {
+                                "eth0": {
+                                    "subnet_config": {
+                                        "reservations-global": true,
+                                        "reservations-in-subnet": false
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             },
             "nvlink_domain": [],
@@ -256,6 +271,12 @@
                                     }
                                 }
                             }
+                        },
+                        {
+                            "address": "fd00:6e76:636d:1::189/64",
+                            "mask_length": 64,
+                            "ip_version": 6,
+                            "dhcp_reserve": true
                         }
                     ],
                     "connected_interface": {
@@ -4206,7 +4227,8 @@
                     "connected_interface": null
                 }
             ],
-            "console_server_ports": []
+            "console_server_ports": [],
+            "primary_ip6_interface": "eth0"
         },
         "vxlans": [
             {

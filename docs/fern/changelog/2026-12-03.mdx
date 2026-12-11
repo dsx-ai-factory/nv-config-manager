@@ -1,10 +1,19 @@
 ---
-tags: ["deployment", "workflows"]
+tags: ["deployment", "workflows", "dhcp", "provisioning", "networking"]
 ---
 
 ## Unreleased
 
 ### Added
+
+- Opt-in DHCPv6 serving and dual-stack DHCP/ZTP load balancers. Enable
+  `networkDhcp.dhcp6.enabled` after configuring IPv6-capable cluster networking,
+  load balancer addresses, allowed prefixes, and firewall rules. See the
+  [DHCPv6 configuration guide](../../dhcp/index.mdx#enable-dhcpv6-and-dual-stack-services)
+  and [firewall requirements](../../firewall-ports/index.mdx). As of Cumulus
+  Linux 5.19, ZTP over DHCP remains IPv4-only; DHCPv6 can allocate switch
+  addresses outside bringup with the NVUE client enabled. Device IPv6 options
+  use `dhcp.options.ipv6` so IPv4 boot options do not leak into Kea6 configuration.
 
 - Added opt-in RuntimeClass selection for chart-owned application Deployments
   and hook Jobs through `global.runtimeClassName` and per-component
@@ -76,6 +85,119 @@ tags: ["deployment", "workflows"]
   - **Downgrade:** before rolling back to a release without this setting, set
     `distributeSchedules: false`, let the new scheduler finish reconciling, and
     only then roll back. An older scheduler does not undo existing offsets.
+
+- Air simulations preserve native DHCP retries without signaling DHCP clients
+  or resetting switches/ZTP after deployment. This avoids terminating management
+  DHCP clients and interrupting in-flight provisioning. Legacy saved settings
+  `no_aggressive_dhcp` and `no_reset_before_dhcp` remain accepted as deprecated
+  no-ops until 2.0. Post-deploy exceptions now mark the UI step failed;
+  DHCP refresh rollout failures remain logged without failing the step.
+
+- Chart ZTP listeners must use a wildcard address so localhost SFTP probes
+  remain reachable. `networkZtp.listenHost` accepts empty (automatic),
+  `0.0.0.0`, or `::`; IPv6 requires automatic or `::`.
+
+- External load-balancer health-check source CIDRs can be admitted separately
+  with `networkPolicy.loadBalancerHealthCheckPrefixes.dhcp` and `.ztp`, limited
+  to their health ports. NLB deployments with NetworkPolicy must configure
+  these sources as well as device prefixes. The SFTP function and CLI both
+  default to port 2222.
+
+- DHCPv6 bootstrap and sync reject an interface that does not own the supplied
+  pod IPv6 address. Installer cache refresh names now follow chart naming for
+  custom releases as well as the default release.
+
+- DHCPv4 and DHCPv6 now use separate serving and refresh Deployments,
+  family-specific control endpoints, and independent readiness/liveness checks.
+  Enabling IPv6 adds a second set of pods using the configured replica/resource
+  settings. Kea interfaces use `[dhcp.kea] interface` (Helm
+  `networkDhcp.kea.interface`, default `eth0`) consistently at bootstrap and sync.
+- IPv6 boot URL substitution preserves other addresses with the same prefix
+  and keeps explicitly templated ports outside address brackets. ZTP device
+  request metrics now increment their counter for each eligible request.
+
+- Local Kind profiles now require host IPv6 support and dual-stack pod networking.
+  Existing IPv4-only local clusters must be recreated with `make kind-down`
+  followed by the target that created them: `make kind-up`, `make kind-up-sec`,
+  or `make kind-up-sec-kgateway`; deleting the cluster removes its local data.
+  Pass the original `KIND_CLUSTER_NAME` and profile overrides to both commands
+  when using a custom cluster, so the same cluster is deleted and recreated.
+  For a custom `KIND_CONFIG`, set `networking.ipFamily: dual` in that file
+  before recreating the cluster and pass its path to the creation target.
+  Update explicit `podSubnet` and `serviceSubnet` values to include both IP
+  families, or remove those overrides to use Kind's dual-stack defaults.
+  The guard requires both IPv4 and IPv6 pod CIDRs on every node.
+
+- Air lab setup preserves device/relay source IPs by removing the legacy
+  destination masquerade rule and admitting only OOB device ports to the Kind
+  load-balancer pool through Docker bridge isolation.
+
+- DHCP and ZTP use separate IPv4 and optional IPv6 external Services across
+  AWS NLB, Cilium, and MetalLB. Existing IPv4 Service names are retained; IPv6
+  adds `-v6`. Configure `networkDhcp.dhcp6.ingress` and
+  `networkZtp.ipv6.ingress` separately, with family-matched VIPs and source
+  ranges; installer IPv6 VIPs reject interface scope identifiers, and source
+  prefixes are normalized to network addresses. Local traffic
+  routing and same-family targets preserve client IPs;
+  publish A records from IPv4 and AAAA records from IPv6. IPv6 NLB hostname
+  automation requires explicit confirmation of DNS alias-family support in
+  chart values; manually managed DNS remains supported. Backend security-group
+  rule management remains an explicit per-ingress choice.
+
+- The built-in Air trial and SuperPOD demos now include IPv6 management IPAM
+  data, primary IPv6 assignments, and DUID templates through their normal topology
+  job. Both presets enable IPv6 services by default, including management gateways,
+  IPv6 BGP service routes, and Kind return routes through the Docker network's
+  configured IPv6 gateway. CI uses the same data path;
+  the separate IPv6 lab directory and post-deployment seed scripts are removed.
+  Seeded external BGP peerings retain IPv4 transport on dual-stack interfaces.
+  Air templates configure IPv4 and IPv6 BGP neighbors and management routes
+  independently, including IPv6-only links. Numbered IPv6 peers skip link-local
+  addresses when selecting their transport address.
+  Air refresh restarts and log monitoring cover both DHCP family Deployments.
+  Air package setup refreshes metadata on each bounded install/upgrade retry;
+  failed cloud-init setup is reported as a failed launch, not successful completion.
+  Failed post-deploy jobs report their stored traceback in installer logs.
+
+- DHCPv6 startup, DHCP/ZTP listeners, bootstrap Kea endpoints, reconciliation
+  timing, and family-specific state paths use the shared INI. Released Kea
+  endpoint and `CONFIG_SYNC_*` environment inputs remain compatibility fallbacks
+  for container-only upgrades when the corresponding INI option is absent.
+  These variables are deprecated for removal in the next major release (2.0).
+  New charts emit configuration through the INI; pod IPs remain runtime metadata.
+
+- DHCP sync validates a positive, finite `heartbeat_max_age` before starting.
+  Heartbeat CLI help describes INI-first settings and legacy environment
+  fallbacks; explicit heartbeat CLI options retain precedence.
+
+- Chart-generated `[dhcp.sync]` values override the corresponding legacy
+  environment variables. Before upgrading, migrate custom numeric settings to
+  persistent Helm values under `networkDhcp.sync`; manual edits to the generated
+  INI are overwritten by Helm. Upgrades using `--reuse-values` retain historical
+  defaults when the old values omit the sync map or individual settings.
+  The mappings and defaults are:
+
+  | INI setting | Default | Legacy environment variable | Helm value under `networkDhcp.sync` |
+  | --- | --- | --- | --- |
+  | `redis_timeout` | `10` | `CONFIG_SYNC_REDIS_TIMEOUT` | `redisTimeout` |
+  | `kea_timeout` | `15` | `CONFIG_SYNC_KEA_TIMEOUT` | `keaTimeout` |
+  | `startup_apply_attempts` | `30` | `CONFIG_SYNC_STARTUP_APPLY_ATTEMPTS` | `startupApplyAttempts` |
+  | `heartbeat_max_age` | `90` | `CONFIG_SYNC_HEARTBEAT_MAX_AGE` | `heartbeatMaxAge` |
+
+  The chart also sets `heartbeat_file_v4 = /tmp/config-sync-v4.heartbeat` and
+  `heartbeat_file_v6 = /tmp/config-sync-v6.heartbeat`, overriding
+  `CONFIG_SYNC_HEARTBEAT_FILE`. It sets `expected_hash_file_v4` and
+  `expected_hash_file_v6` to `/tmp/nv-config-manager-dhcp-state/expected-config-hash-v4`
+  and `/tmp/nv-config-manager-dhcp-state/expected-config-hash-v6`, overriding
+  `CONFIG_SYNC_EXPECTED_HASH_FILE`. Review custom state-path overrides before
+  upgrading; chart deployments use these shared, family-specific paths.
+  Legacy variables remain fallbacks for older INIs that omit these settings.
+
+- DHCP sync and refresh containers now pass `--watch`, which images built before
+  this release do not support. Before upgrading the chart, update pinned service
+  image tags and `global.images.nvConfigManager.digest` to an image from this
+  release or newer. A digest takes precedence over a tag. Alternatively, remove
+  both pins to use the chart's `appVersion` default, which upgrades with the chart.
 
 ### Fixed
 

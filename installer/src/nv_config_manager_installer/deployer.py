@@ -3243,13 +3243,14 @@ class Deployer:
         assert self._k8s is not None
         step = self._start_step("refresh-cache")
         ns = self.config.cluster.namespace
-        release = self.config.cluster.release_name
 
         restarts: list[str] = []
         if self.config.services.config_store:
-            restarts.append(f"{release}-config-store-cache-refresh")
+            restarts.append(f"{self._test_component_name('config-store')}-cache-refresh")
         if self.config.services.dhcp:
-            restarts.append(f"{release}-dhcp-refresh")
+            restarts.append(f"{self._test_component_name('dhcp')}-refresh")
+            if self.config.services.dhcp6:
+                restarts.append(f"{self._test_component_name('dhcp')}-v6-refresh")
 
         if not restarts:
             step.output.append("No cache services to refresh")
