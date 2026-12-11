@@ -1265,6 +1265,69 @@ async def test_delete_reverifies_ownership_from_the_latest_description(
     assert fake.deleted == []
 
 
+def undecodable_owner_memo() -> common_pb.Memo:
+    """Return a memo whose ownership field uses a codec the converter cannot decode."""
+    return common_pb.Memo(
+        fields={
+            "nv_config_manager_scheduler": Payload(
+                metadata={"encoding": b"unknown/codec"},
+                data=b"opaque",
+            )
+        }
+    )
+
+
+_OCCUPIED_MESSAGE = (
+    "Backup schedule backup-device-1 is no longer scheduler-owned; leaving it unchanged."
+)
+_UNCLASSIFIED_MESSAGE = (
+    "Backup schedule backup-device-1 ownership could not be classified; leaving it unchanged."
+)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("operation", ["update", "delete"])
+@pytest.mark.parametrize(
+    ("memos", "expected"),
+    [
+        ({"backup-device-1": undecodable_owner_memo()}, _UNCLASSIFIED_MESSAGE),
+        (
+            {"backup-device-1": ownership_memo("someone.else")},
+            _OCCUPIED_MESSAGE,
+        ),
+        ({}, _OCCUPIED_MESSAGE),
+    ],
+    ids=["unclassified", "other-owner", "unmarked-unrelated"],
+)
+async def test_mutation_guards_distinguish_unclassified_from_occupied_ownership(
+    caplog: pytest.LogCaptureFixture,
+    configured_runtimes: None,
+    client: Mock,
+    operation: str,
+    memos: dict[str, common_pb.Memo],
+    expected: str,
+) -> None:
+    schedule_id = "backup-device-1"
+    # Without a memo, a foreign action signature is confirmed non-managed.
+    schedule = legacy_schedule() if memos else legacy_schedule(workflow_name="UserWorkflow")
+    fake = FakeSchedules(client, {schedule_id: schedule}, memos=memos)
+    scheduler = BackupScheduler()
+
+    with caplog.at_level(logging.WARNING, logger=backup_module.__name__):
+        if operation == "update":
+            assert await scheduler.realign_device("device-1", client) is False
+        else:
+            await scheduler.unschedule_device("device-1", client)
+
+    assert fake.described == [schedule_id]
+    assert fake.requests == []
+    assert fake.deleted == []
+    warnings = [
+        record.getMessage() for record in caplog.records if record.levelno >= logging.WARNING
+    ]
+    assert warnings == [expected]
+
+
 @pytest.mark.asyncio
 async def test_unschedule_treats_not_found_ownership_description_as_already_deleted(
     caplog: pytest.LogCaptureFixture,

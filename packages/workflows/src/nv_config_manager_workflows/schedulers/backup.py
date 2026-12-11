@@ -140,8 +140,11 @@ class BackupScheduler:
     def spec_for(cls, device_uuid: str, *, distribute: bool) -> ScheduleSpec:
         """Return the device's backup cadence in the selected distribution mode.
 
-        Offsets leave room for the full jitter and execution timeout, so every
-        interval-driven backup that starts on time finishes inside its 12-hour UTC window.
+        The managed interval leaves room for the full jitter and the Temporal workflow
+        execution timeout, so an on-time interval-driven backup workflow execution is
+        bounded inside its 12-hour UTC window. That timeout bounds the workflow, not
+        synchronous device reads: an activity can keep running after the workflow closes
+        until its own activity or device timeout.
         """
         offset = timedelta()
         if distribute:
@@ -197,6 +200,23 @@ class BackupScheduler:
         if self._legacy_action_is_managed(description.raw_description.schedule):
             return _Ownership.MANAGED_LEGACY
         return _Ownership.OCCUPIED
+
+    def _log_mutation_skipped(self, schedule_id: str, ownership: _Ownership) -> None:
+        """Explain why an unmanaged schedule is left unchanged.
+
+        Only a confirmed non-managed owner is reported as no longer scheduler-owned;
+        an ownership marker that could not be decoded is reported as unclassified.
+        """
+        if ownership is _Ownership.UNCLASSIFIED:
+            self.logger.warning(
+                "Backup schedule %s ownership could not be classified; leaving it unchanged.",
+                schedule_id,
+            )
+        else:
+            self.logger.warning(
+                "Backup schedule %s is no longer scheduler-owned; leaving it unchanged.",
+                schedule_id,
+            )
 
     async def schedule_inventory(self, temporal_client: Client) -> ScheduleInventory:
         """Classify reserved backup IDs as scheduler-managed or occupied.
@@ -398,8 +418,8 @@ class BackupScheduler:
         """Move one existing backup schedule to the device's timing and execution timeout.
 
         Temporal enforces the execution timeout stored on each schedule, and the
-        offset only keeps backups inside their window if that timeout is
-        ``EXECUTION_TIMEOUT``. Returns whether the schedule differed, and updates
+        offset only leaves room for the workflow execution inside the window if that
+        timeout is ``EXECUTION_TIMEOUT``. Returns whether the schedule differed, and updates
         it only when ``update`` is true.
         """
         outcome = await self._realign_device(device_uuid, temporal_client, update=update)
@@ -413,10 +433,7 @@ class BackupScheduler:
             description = await temporal_client.get_schedule_handle(schedule_id).describe()
             ownership = await self._description_ownership(description)
             if not ownership.is_managed:
-                self.logger.warning(
-                    "Backup schedule %s is no longer scheduler-owned; leaving it unchanged.",
-                    schedule_id,
-                )
+                self._log_mutation_skipped(schedule_id, ownership)
                 self._forget_schedule(schedule_id)
                 return _Realignment.OWNERSHIP_LOST
             schedule = self.realigned_schedule(
@@ -537,10 +554,7 @@ class BackupScheduler:
             description = await temporal_client.get_schedule_handle(schedule_id).describe()
             ownership = await self._description_ownership(description)
             if not ownership.is_managed:
-                self.logger.warning(
-                    "Backup schedule %s is no longer scheduler-owned; leaving it unchanged.",
-                    schedule_id,
-                )
+                self._log_mutation_skipped(schedule_id, ownership)
                 self._forget_schedule(schedule_id)
                 return
             # The SDK handle retries deletes; a fresh ownership check must

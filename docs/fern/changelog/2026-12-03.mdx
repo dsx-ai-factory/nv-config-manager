@@ -37,8 +37,10 @@ tags: ["deployment", "workflows", "dhcp", "provisioning", "networking"]
   The default is `false` and preserves the previous cadence: the 12-hour epoch
   interval plus one-hour jitter. When enabled, each device's backup schedule
   is offset by up to 10.5 hours, derived from a hash of its device ID. That
-  leaves room for the one-hour jitter and the 30-minute execution timeout, so
-  an interval-driven backup that starts on time finishes inside its window.
+  leaves room for the one-hour jitter and the 30-minute Temporal workflow
+  execution timeout. The timeout bounds the workflow, not synchronous device
+  reads: a read activity can continue after the workflow closes until its own
+  activity or device timeout.
   Calendar times do not shift, but still receive the schedule-wide jitter.
   - **Existing schedules:** on its first successful reconciliation after
     startup, the backup scheduler moves owned `backup-<device-id>` schedules
@@ -74,12 +76,15 @@ tags: ["deployment", "workflows", "dhcp", "provisioning", "networking"]
     reconciliation, because Temporal can acknowledge and then drop an update.
     A non-transient Temporal error during realignment, such as permission
     denied, stops the scheduler so Kubernetes restarts it.
-  - **Scheduler rollout:** the scheduler Deployment now sets an explicit
-    `RollingUpdate` strategy with `maxSurge: 0` and `maxUnavailable: 1`, so the
-    old scheduler ReplicaSet is scaled down before its replacement is scaled
-    up, with no overlapping surge pod. The old pod can still be shutting down.
-    The strategy type does not change, so Argo CD server-side apply needs no
-    opt-out. Other Deployments keep their strategies. See
+  - **Scheduler rollout:** the scheduler Deployment now uses the `Recreate`
+    strategy, so Kubernetes waits for the old scheduler pod to stop before it
+    creates the replacement and two revisions do not reconcile opposite
+    distribution modes at once. The chart sets `rollingUpdate: null` and
+    annotates only this Deployment with
+    `argocd.argoproj.io/sync-options: ServerSideApply=false`, so Argo CD can
+    drop the live `rollingUpdate` block on upgrade. The scheduler is briefly
+    unavailable during a rollout; existing Temporal schedules keep firing.
+    Other Deployments keep their strategies. See
     [Backup schedule distribution](../../temporal/temporal-deployment.mdx#backup-schedule-distribution)
     for the escaped `--set` key and the downgrade steps.
   - **Downgrade:** before rolling back to a release without this setting, set

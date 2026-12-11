@@ -439,50 +439,50 @@ def test_set_retry_window_rejects_more_than_365_days(
     assert _TOO_LARGE in result.stderr
 
 
-_SERIALIZED_SCHEDULER_STRATEGY = {
-    "type": "RollingUpdate",
-    "rollingUpdate": {"maxSurge": 0, "maxUnavailable": 1},
-}
+_SCHEDULER_SYNC_OPTIONS = "ServerSideApply=false"
+_SYNC_OPTIONS_ANNOTATION = "argocd.argoproj.io/sync-options"
 
 
 @pytest.mark.parametrize("distribute", ["false", "true"])
 @pytest.mark.parametrize(
-    "global_strategy",
+    ("global_strategy", "expected_worker_strategy"),
     [
-        (),
+        ((), None),
         (
-            "global.deploymentStrategy.type=RollingUpdate",
-            "global.deploymentStrategy.rollingUpdate.maxSurge=1",
+            (
+                "global.deploymentStrategy.type=RollingUpdate",
+                "global.deploymentStrategy.rollingUpdate.maxSurge=1",
+            ),
+            {"type": "RollingUpdate", "rollingUpdate": {"maxSurge": 1, "maxUnavailable": 0}},
         ),
-        ("global.deploymentStrategy.type=Recreate",),
+        (("global.deploymentStrategy.type=Recreate",), {"type": "Recreate"}),
     ],
     ids=["unset", "rolling-surge", "recreate"],
 )
-def test_scheduler_serializes_revisions_without_changing_other_deployment_strategies(
+def test_scheduler_recreates_without_changing_other_deployment_strategies(
     distribute: str,
     global_strategy: tuple[str, ...],
+    expected_worker_strategy: dict[str, Any] | None,
 ) -> None:
     rendered = _render(f"{_BACKUP_DISTRIBUTE}={distribute}", *global_strategy)
     deployment = _scheduler_deployment(rendered)
     assert deployment is not None
-    # An explicit RollingUpdate keeps the API-default strategy type, so server-side
-    # apply never has to drop the live rollingUpdate field. maxSurge 0 prevents a
-    # second scheduler pod from starting beside the old one.
-    assert deployment["spec"]["strategy"] == _SERIALIZED_SCHEDULER_STRATEGY
-    assert "annotations" not in deployment["metadata"]
+    # Recreate waits for the old pod to terminate before creating its replacement.
+    # The explicit null and client-side apply annotation make the transition from
+    # the live RollingUpdate strategy safe under Argo CD. This asserts the manifest,
+    # not runtime behavior; the exclusivity itself is Kubernetes Recreate semantics.
+    assert deployment["spec"]["strategy"] == {"type": "Recreate", "rollingUpdate": None}
+    assert deployment["metadata"]["annotations"] == {
+        _SYNC_OPTIONS_ANNOTATION: _SCHEDULER_SYNC_OPTIONS
+    }
     (worker,) = [
         document
         for document in _documents(rendered)
         if document.get("kind") == "Deployment"
         and document["metadata"]["name"].endswith("-nv-config-manager-worker")
     ]
-    assert worker["spec"].get("strategy") != _SERIALIZED_SCHEDULER_STRATEGY
-    assert "argocd.argoproj.io/sync-options" not in worker["metadata"].get("annotations", {})
-    if global_strategy and "RollingUpdate" in global_strategy[0]:
-        assert worker["spec"]["strategy"] == {
-            "type": "RollingUpdate",
-            "rollingUpdate": {"maxSurge": 1, "maxUnavailable": 0},
-        }
+    assert worker["spec"].get("strategy") == expected_worker_strategy
+    assert _SYNC_OPTIONS_ANNOTATION not in worker["metadata"].get("annotations", {})
 
 
 def test_scheduler_deployment_can_be_disabled() -> None:
