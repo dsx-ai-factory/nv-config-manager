@@ -211,7 +211,8 @@ manifests from the exact audited digests, without resolving the tags again.
 | `NVCM_VALUES_REPO_PATH` | Downstream values repository path |
 | `NV_CONFIG_MANAGER_VALUES_REPO_URL` | Optional full downstream values repo override |
 | `NVCM_MIRROR_API_TOKEN` | Project access token (Reporter, `read_api`) used to verify the source pipeline/job and artifact jobs; protected + masked |
-| `NVCM_TEST_ENV_TARGETS` | One record per env: `env\|env_branch\|namespace\|release_name\|baseline_values\|state_dir\|argocd_application[\|shared_values]`. The optional eighth field supplies a shared overlay (see `scripts/test_env_config.sh`). |
+| `NVCM_TEST_ENV_TARGETS` | One record per env: `env\|env_branch\|namespace\|release_name\|baseline_values\|state_dir\|argocd_application[\|shared_values]`. The optional eighth field supplies a shared overlay (see `scripts/test_env_config.sh`). Only environments with a record can be promoted, rolled back or released, so this variable is the non-production allowlist. |
+| `NVCM_PR_PROMOTION_ENVS` | Space-separated environments that accept PR builds, each with an `NVCM_TEST_ENV_TARGETS` record. The request pipeline generates one **promote-to-&lt;env&gt;** button per entry, up to 100. Protected, scope `*` (the request and button pipelines have no GitLab environment). |
 | `NVCM_CHART_REPO` | Helm repo URL ArgoCD reads the promoted chart from, e.g. `https://helm.ngc.nvidia.com/nvidian/cfa` (must match the `ngc` target in `NVCM_CHART_TARGETS`); written into deploy-state as `chartRepo` |
 | `NVCM_ARGOCD_SERVER` | ArgoCD API base URL used by the post-deployment health gate |
 | `NVCM_ARGOCD_AUTH_TOKEN` | Protected, masked, and hidden token for a read-only ArgoCD role allowed to `get` only the allowlisted Applications; disable **Expand variable reference** and confirm the saved variable remains masked |
@@ -249,13 +250,8 @@ Runbooks:
 
 - **Deploy a PR**: a vetted `pull-request/<n>` mirror sync automatically starts
   the no-secrets build and a protected `main` request pipeline named for the
-  PR. Select **promote-to-test**, **promote-to-test01**, or
-  **promote-to-demo01** (shown only when `NVCM_DEMO_PROMOTION_READY=true`).
-  PR builds cannot target `kiwi-qa`, which stays locked to main and RC builds
-  during QA cycles. A request pipeline runs the configuration of the commit it
-  was created on, so request pipelines from before that change keep a working
-  **promote-to-kiwi-qa** button; cancel them to close the gap sooner than
-  their artifacts expire (3 days). There is no separate
+  PR. That pipeline generates a child pipeline with one **promote-to-&lt;env&gt;**
+  button per environment in `NVCM_PR_PROMOTION_ENVS`; select one. There is no separate
   **Run pipeline** step and no variables to enter. The runnerless button creates
   a same-project child pipeline, which waits for the build if necessary. The
   request validator does not occupy a runner while the PR build runs, and the
@@ -281,14 +277,15 @@ Runbooks:
   - The run refuses a closed PR, and **fails closed if GitHub can't be reached**
     to confirm the PR is open. Set `NVCM_PROMOTE_ALLOW_UNVERIFIED_PR_STATE=true`
     to override during a GitHub outage.
-- **Rollback** (run a pipeline on the default branch): set only
+- **Rollback** (run a pipeline on the default branch, as a role allowed to set
+  pipeline variables): set only
   `NVCM_PROMOTE_ENV`, start `test-rollback-env`. Without
   `NVCM_ROLLBACK_TO` it lists recent deploy-states and fails; re-run with
   `NVCM_ROLLBACK_TO=<env-branch commit sha>` to restore that exact snapshot -
   chart version, digests, and the baseline values that state was rendered
   against. Both the deploy-state and the baseline snapshot are taken from that
   one commit, so the restore does not depend on the values repo's `main`.
-- **Free a slot** (run a pipeline on the default branch): set only
+- **Free a slot** (run a pipeline on the default branch, as above): set only
   `NVCM_PROMOTE_ENV`, start `test-release-env`. It
   resets the env's deploy-state, overrides and baseline snapshot to the
   canonicals on the values repo's `main`.
@@ -325,14 +322,60 @@ Project settings required (GitLab UI):
 - On GitLab Self-Managed, the administrator must allow webhook requests to the
   instance's own hostname (Settings > Network > Outbound requests), or add that
   hostname to the local-request allowlist.
-- Protect the `test`, `test01`, and `kiwi-qa` GitLab environments and grant deploy access
-  only to the people or groups allowed to use the promotion buttons.
+- Protect the GitLab environment of every `NVCM_TEST_ENV_TARGETS` record,
+  including environments that take no PR builds, and grant deploy access only
+  to the people or groups allowed to promote, roll back or release it.
+- Set **Minimum role to use pipeline variables** to Maintainer or Owner.
+  Pipeline variables outrank project variables, so anyone allowed to set them
+  on a default-branch pipeline could supply their own `NVCM_PROMOTE_ENV` and
+  `NVCM_TEST_ENV_TARGETS` and point rollback or release at another
+  environment's branch, outside that environment's deploy access list. Do not
+  select No one: rollback and release are started by setting
+  `NVCM_PROMOTE_ENV` on a new pipeline.
 - The **values repo** (`NVCM_VALUES_REPO_PATH`) must allow this project in its
   inbound **job token allowlist**. `test-promote-chart` reads the baseline and
   overrides with `CI_JOB_TOKEN` rather than the push token, since it only reads;
   without the allowlist entry that clone fails with an auth error. Only the
   deploy-state / rollback / release jobs use
   `NV_CONFIG_MANAGER_VALUES_PUSH_TOKEN`, and only they write.
+
+### Adding or removing an environment
+
+Each path reads its environments from a different place:
+
+| Path | Environments come from |
+| ---- | ---------------------- |
+| PR promotion | `NVCM_PR_PROMOTION_ENVS`; each entry also needs a record |
+| Rollback and release | The `NVCM_TEST_ENV_TARGETS` records |
+| Main and RC promotion | The buttons in `deploy-main-test-envs.yml` and the list in `scripts/prepare_main_promotion.sh`; each also needs a record |
+
+An environment added only to the variables therefore gets PR, rollback and
+release jobs, but no main or RC button.
+
+To add an environment, first make its ApplicationSet read the env branch, seed
+the branch and configure its ArgoCD connection. Then add its record, and list
+it in `NVCM_PR_PROMOTION_ENVS` if it accepts PR builds. Nothing checks
+readiness before a write: the record alone enables rollback and release, and
+the convergence check of a PR promotion runs only after the values push.
+
+To stop PR promotion to an environment, remove it from
+`NVCM_PR_PROMOTION_ENVS`. The promotion validator rereads the variable, so
+generated buttons that already exist are then rejected. Request pipelines
+created before buttons were generated have fixed buttons that do not read the
+variable, so cancel those pipelines as well. Do not rely on their artifacts
+expiring after 3 days: when the project keeps artifacts from the most recent
+successful jobs, the latest one stays usable until a newer default-branch
+pipeline succeeds.
+
+To remove an environment, remove it from `NVCM_PR_PROMOTION_ENVS` and delete
+its record, which disables rollback and release. A PR entry with an invalid
+name, no record or a malformed record gets no button and is rejected by the
+validator; the button generator logs a warning and the other environments are
+unaffected.
+
+A default-branch pipeline started with any `NVCM_PROMOTE_ENV` value skips the
+regular build, test and scan jobs. A mistyped name therefore offers no
+rollback or release job and does not rebuild or republish images.
 
 ### Deploy a main build
 
@@ -348,9 +391,10 @@ Every target needs a protected environment with the existing operator ACL,
 a protected `NVCM_TEST_ENV_TARGETS` record, and a seeded env branch in the values
 repository. Demo uses target `demo01`; adopt its ApplicationSet into the state
 flow and configure its demo-scoped ArgoCD connection before setting the protected
-`NVCM_DEMO_PROMOTION_READY=true` variable to expose its button. Scope the flag to
-all environments (`*`): the request, build and validation jobs that read it have
-no GitLab environment, so a `demo01`-scoped flag never reaches them. Main promotions preserve overrides and use the
+`NVCM_DEMO_PROMOTION_READY=true` variable to expose its main and RC buttons. The
+flag gates only those two buttons; it does not gate PR promotion, rollback or
+release. Scope it to all environments (`*`) so the button rules can read it.
+Main promotions preserve overrides and use the
 same rendering, hold, rollback, and ArgoCD convergence checks as PR promotions.
 CI configuration changes also rebuild artifacts so their pipeline can offer the
 buttons. Documentation-only commits continue to skip artifact builds.
@@ -373,8 +417,7 @@ Stable release tags and other prerelease names do not expose these RC buttons.
 The child preparation job must run as the operator who started its parent
 button. Another operator retrying only that child job is rejected. To take over,
 start the target's parent promotion button yourself so GitLab records matching
-operator provenance. Demo's readiness flag gates rollback/reset jobs as well as
-main and RC promotion buttons.
+operator provenance.
 
 ### Upstream release-tag trust
 
