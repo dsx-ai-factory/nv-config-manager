@@ -367,10 +367,15 @@ expiring after 3 days: when the project keeps artifacts from the most recent
 successful jobs, the latest one stays usable until a newer default-branch
 pipeline succeeds.
 
-To remove an environment, remove it from `NVCM_PR_PROMOTION_ENVS` first and
-then delete its record, which disables rollback and release. An entry without
-a record, or with a malformed one, fails button generation and validation for
-every environment.
+To remove an environment, remove it from `NVCM_PR_PROMOTION_ENVS` and delete
+its record, which disables rollback and release. A PR entry with an invalid
+name, no record or a malformed record gets no button and is rejected by the
+validator; the button generator logs a warning and the other environments are
+unaffected.
+
+A default-branch pipeline started with any `NVCM_PROMOTE_ENV` value skips the
+regular build, test and scan jobs. A mistyped name therefore offers no
+rollback or release job and does not rebuild or republish images.
 
 ### Deploy a main build
 

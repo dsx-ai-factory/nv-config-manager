@@ -57,6 +57,9 @@ fi
 while IFS= read -r raw_record; do
   record="$(trim "$raw_record")"
   [[ -z "$record" || "$record" == \#* ]] && continue
+  # Check only the requested record, so another environment's malformed
+  # record cannot stop this one from resolving.
+  [[ "$(trim "${record%%|*}")" == "$requested_env" ]] || continue
 
   separators="${record//[!|]/}"
   if (( ${#separators} != 6 && ${#separators} != 7 )); then

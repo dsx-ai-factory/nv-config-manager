@@ -39,9 +39,9 @@ esac
 [[ -n "${NVCM_TEST_ENV_TARGETS:-}" ]] \
     || fail "NVCM_TEST_ENV_TARGETS is empty or unset (protected variable; only available on protected refs)"
 
-valid_name() {
+name_ok() {
     # Names become job names, environment names and YAML values downstream.
-    [[ "$1" =~ ^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$ ]] || fail "invalid environment name '$1'"
+    [[ "$1" =~ ^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$ ]]
 }
 
 targets=()
@@ -50,7 +50,6 @@ while IFS= read -r record; do
     [[ -z "$record" || "$record" == \#* ]] && continue
     env="${record%%|*}"
     env="${env%"${env##*[![:space:]]}"}"
-    valid_name "$env"
     targets+=("$env")
 done <<<"$NVCM_TEST_ENV_TARGETS"
 
@@ -70,22 +69,41 @@ listed() {
     return 1
 }
 
+# Print why a PR entry cannot be used, or nothing when it can. The whole record
+# is resolved here, so a malformed one is caught before any image or chart is
+# published rather than in the chart job.
+pr_entry_problem() {
+    if ! name_ok "$1"; then
+        echo "invalid environment name '$1'"
+    elif ! has_target "$1"; then
+        echo "'$1' is in NVCM_PR_PROMOTION_ENVS but has no NVCM_TEST_ENV_TARGETS record"
+    elif ! bash "$(dirname "${BASH_SOURCE[0]}")/test_env_config.sh" "$1" >/dev/null; then
+        echo "the NVCM_TEST_ENV_TARGETS record for '$1' does not resolve"
+    fi
+}
+
 envs=()
 if [[ "$scope" == "pr" ]]; then
     for env in ${NVCM_PR_PROMOTION_ENVS:-}; do
-        valid_name "$env"
+        # One unusable entry must not block the others: a check looks only at
+        # the requested environment, and a listing skips the entry.
+        [[ "$mode" == "check" && "$env" != "$requested" ]] && continue
         listed "$env" && continue
-        has_target "$env" || fail "'${env}' is in NVCM_PR_PROMOTION_ENVS but has no NVCM_TEST_ENV_TARGETS record"
-        # Resolve the whole record now, so a malformed one fails before any
-        # image or chart is published rather than in the chart job.
-        bash "$(dirname "${BASH_SOURCE[0]}")/test_env_config.sh" "$env" >/dev/null \
-            || fail "the NVCM_TEST_ENV_TARGETS record for '${env}' does not resolve"
+        problem="$(pr_entry_problem "$env")"
+        if [[ -n "$problem" ]]; then
+            [[ "$mode" == "check" ]] && fail "$problem"
+            echo "WARNING: promotion environments: skipping entry: ${problem}" >&2
+            continue
+        fi
         envs+=("$env")
     done
     # validate_promote_request.sh reads one page of 100 button bridges.
     (( ${#envs[@]} <= 100 )) || fail "NVCM_PR_PROMOTION_ENVS lists ${#envs[@]} environments; the maximum is 100"
 else
-    envs=(${targets[@]+"${targets[@]}"})
+    for env in ${targets[@]+"${targets[@]}"}; do
+        name_ok "$env" || fail "invalid environment name '${env}'"
+        envs+=("$env")
+    done
 fi
 
 if [[ "$mode" == "list" ]]; then
