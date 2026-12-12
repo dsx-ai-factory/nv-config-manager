@@ -48,7 +48,7 @@ import {
 } from "./shared/workflowFormTests";
 
 const PATH = formPath("DevicePasswordRotationWorkflow");
-const TITLE = "New Device Password Rotation Workflow";
+const TITLE = "New Device Password Rotation workflow";
 const ENDPOINT = "/v1/workflow/ngc/device_password_rotation";
 const SELECT_SECRET = "Select a Secret to Rotate...";
 const SITE = SITES_LIST.rno1;

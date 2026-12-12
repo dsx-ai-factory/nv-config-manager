@@ -197,7 +197,10 @@ const entry = (name: string): WorkflowCatalogEntry =>
   ({
     name,
     display_name: name,
+    description: `Runs ${name}.`,
     endpoint: `/${name.toLowerCase()}`,
+    read_roles: ["all"],
+    execute_roles: ["all"],
   } as WorkflowCatalogEntry);
 
 const renderForm = async (
@@ -216,6 +219,22 @@ const renderForm = async (
   );
   await act(async () => {});
 };
+
+it("forwards a permission lock to RJSF and closes an already open widget", async () => {
+  const form = structuredClone(WORKFLOW_FORM_FIXTURES.BackupWorkflow);
+  const frame = (disabled: boolean) => <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+    <WorkflowRjsfForm entry={entry("BackupWorkflow")} form={form} searchParams={null} disabled={disabled} />
+  </SWRConfig>;
+  const { rerender } = render(frame(false));
+  await act(async () => {});
+  const picker = screen.getByRole("combobox", { name: /^Site:/ });
+  fireEvent.click(picker);
+  expect(screen.getByRole("listbox")).toBeTruthy();
+  rerender(frame(true));
+  expect(lastProps().disabled).toBe(true);
+  expect((picker as HTMLButtonElement).disabled).toBe(true);
+  await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+});
 
 const submitButton = () =>
   screen.getByRole("button", { name: /submit|create pkey/i });
@@ -268,10 +287,7 @@ describe("initial state and RJSF agreement", () => {
   it("renders with schema defaults and passes the shared default-state behavior", async () => {
     await renderForm(WORKFLOW_FORM_FIXTURES.DeployWorkflow);
 
-    const card = screen.getByRole("heading").parentElement?.parentElement;
-    expect(card?.classList).toContain("h-full");
-    expect(card?.classList).toContain("justify-center");
-    expect(card?.classList).toContain("max-w-3xl");
+    expect(screen.getByRole("main").contains(screen.getByRole("heading", { level: 1 }))).toBe(true);
     expect(rendered.props[0].formData).toEqual({ commit_confirm: true });
     expect(formData()).toEqual({ commit_confirm: true });
     for (const props of rendered.props) {
@@ -330,9 +346,9 @@ describe("initial state and RJSF agreement", () => {
       "This workflow is destructive. It will replace all existing configuration on " +
         "the device with the intended configuration."
     );
-    expect(warning.className).toContain("border-destructive/50");
-    expect(warning.className).toContain("bg-destructive/10");
-    expect(warning.className).toContain("text-destructive");
+    expect(warning.className).toContain("border-feedback-danger");
+    expect(warning.className).toContain("bg-feedback-danger");
+    expect(warning.className).toContain("text-feedback-danger");
     expect(warning.parentElement?.textContent).toContain("Device");
 
     cleanup();
@@ -340,8 +356,8 @@ describe("initial state and RJSF agreement", () => {
     expect(screen.queryByRole("alert")).toBeNull();
     const help = screen.getByText(/Rollback if device becomes unreachable/);
     expect(help.tagName).toBe("P");
-    expect(help.className).toContain("text-sm");
-    expect(help.className).toContain("text-muted-foreground");
+    expect(help.className).toContain("text-body-regular-md");
+    expect(help.className).toContain("text-secondary");
     const label = screen.getByText("Use commit-confirm", {
       selector: "label",
     });
@@ -349,11 +365,11 @@ describe("initial state and RJSF agreement", () => {
   });
 
   it.each([
-    ["info", "border-blue-500/50", "text-blue-700"],
-    ["success", "border-emerald-500/50", "text-emerald-700"],
-    ["warning", "border-amber-500/50", "text-amber-700"],
-    ["destructive", "border-destructive/50", "text-destructive"],
-  ])("renders the %s help variant", async (variant, border, text) => {
+    ["info", "border-feedback-info", "bg-feedback-info", "text-primary"],
+    ["success", "border-feedback-success", "bg-feedback-success", "text-primary"],
+    ["warning", "border-feedback-warning", "bg-feedback-warning", "text-feedback-warning"],
+    ["destructive", "border-feedback-danger", "bg-feedback-danger", "text-feedback-danger"],
+  ])("renders the %s help variant", async (variant, border, background, text) => {
     const form = structuredClone(WORKFLOW_FORM_FIXTURES.DeployWorkflow);
     const help = form.ui_schema.commit_confirm as Record<string, unknown>;
     help["ui:helpVariant"] = variant;
@@ -363,6 +379,7 @@ describe("initial state and RJSF agreement", () => {
 
     const alert = screen.getByRole("alert");
     expect(alert.className).toContain(border);
+    expect(alert.className).toContain(background);
     expect(alert.className).toContain(text);
   });
 
@@ -393,7 +410,7 @@ describe("initial state and RJSF agreement", () => {
     expect(devicePicker.getAttribute("role")).toBe("combobox");
     expect(devicePicker.getAttribute("aria-label")).toMatch(/^Device:/);
     expect(devicePicker.getAttribute("aria-required")).toBe("true");
-    expect(devicePicker.getAttribute("aria-haspopup")).toBe("dialog");
+    expect(devicePicker.getAttribute("aria-haspopup")).toBe("listbox");
     expect(labels("Device")[0].textContent).toBe("Device");
     expect(devicePicker.getAttribute("aria-describedby")).not.toContain(
       `${devicePicker.id}__label`
@@ -408,7 +425,7 @@ describe("initial state and RJSF agreement", () => {
       const controlled = document.getElementById(
         sitePicker.getAttribute("aria-controls") ?? ""
       );
-      expect(controlled?.getAttribute("role")).toBe("dialog");
+      expect(controlled?.getAttribute("role")).toBe("listbox");
     });
   });
 
@@ -1025,6 +1042,29 @@ describe("submission errors", () => {
     await waitFor(() => expect(formData().device_id).toBe("d1"));
   };
 
+  it("disables Cancel during submission and restores navigation after a failure", async () => {
+    const cancelLink = () => screen.getByRole("link", { name: "Cancel" });
+    await ready();
+    expect(cancelLink().getAttribute("href")).toBe("/workflows");
+
+    holdIf = (url) => url.pathname === "/v1/workflow/testworkflow";
+    override = (_url, init) =>
+      init?.method === "post"
+        ? { status: 500, body: { error: "Workflow could not start" } }
+        : undefined;
+    fireEvent.click(submitButton());
+    await waitFor(() => expect(held).toHaveLength(1));
+    const cancel = screen.getByRole("button", {
+      name: "Cancel",
+    }) as HTMLButtonElement;
+    expect(cancel.disabled).toBe(true);
+    expect(cancel.type).toBe("button");
+    expect(screen.queryByRole("link", { name: "Cancel" })).toBeNull();
+
+    await release();
+    expect(cancelLink().getAttribute("href")).toBe("/workflows");
+  });
+
   it("shows a 422 field error inline and clears it when the field changes", async () => {
     override = (url, init) =>
       init?.method === "post"
@@ -1113,6 +1153,68 @@ describe("submission errors", () => {
 });
 
 describe("variant rows", () => {
+  it("labels native mode radios and keeps per-mode drafts out of the inactive payload", async () => {
+    await renderForm(WORKFLOW_FORM_FIXTURES.IBPKeyMemberAddWorkflow);
+    const group = screen.getByRole("radiogroup", { name: "Input method" });
+    const interfaces = screen.getByRole("radio", { name: "By Interfaces" }) as HTMLInputElement;
+    const guids = screen.getByRole("radio", { name: "By GUIDs" }) as HTMLInputElement;
+    expect(group.getAttribute("aria-labelledby")).toBe(labels("Input method")[0].id);
+    expect(interfaces.tagName).toBe("INPUT");
+    expect(interfaces.type).toBe("radio");
+    expect(interfaces.name).toBeTruthy();
+    expect(interfaces.name).toBe(guids.name);
+    expect(interfaces.checked).toBe(true);
+    expect(guids.checked).toBe(false);
+    expect(interfaces.required || guids.required).toBe(false);
+
+    fireEvent.change(screen.getByRole("textbox", { name: "UFM Host" }), { target: { value: "ufm-1.lab" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "PKey" }), { target: { value: "0x8001" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Device 1" }), { target: { value: "hca01" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Interface 1" }), { target: { value: "mlx5_0" } });
+    const membership = () => screen.getByRole("combobox", { name: "Membership Type for row 1" });
+    fireEvent.keyDown(membership(), { key: "l" });
+    expect(membership().textContent).toBe("limited");
+    fireEvent.click(guids);
+    fireEvent.change(screen.getByRole("textbox", { name: "GUID 1" }), { target: { value: "0x0011223344556677" } });
+    fireEvent.keyDown(membership(), { key: "f" });
+    fireEvent.click(interfaces);
+    expect((screen.getByRole("textbox", { name: "Device 1" }) as HTMLInputElement).value).toBe("hca01");
+    expect(membership().textContent).toBe("limited");
+    fireEvent.click(guids);
+    expect((screen.getByRole("textbox", { name: "GUID 1" }) as HTMLInputElement).value).toBe("0x0011223344556677");
+    expect(membership().textContent).toBe("full");
+    fireEvent.click(screen.getByRole("button", { name: "Add Members" }));
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0].body).toEqual({ host: "ufm-1.lab", pkey: "0x8001", guids: ["0x0011223344556677"], guid_memberships: ["full"] });
+  });
+
+  it.each(["ui:disabled", "ui:readonly"])("locks native variant controls for %s", async (setting) => {
+    const form = structuredClone(WORKFLOW_FORM_FIXTURES.IBPKeyMemberAddWorkflow);
+    form.ui_schema.interfaces = { ...(form.ui_schema.interfaces as object), [setting]: true };
+    await renderForm(form);
+    const interfaces = screen.getByRole("radio", { name: "By Interfaces" }) as HTMLInputElement;
+    const guids = screen.getByRole("radio", { name: "By GUIDs" }) as HTMLInputElement;
+    expect(interfaces.disabled && guids.disabled).toBe(true);
+    expect((screen.getByRole("combobox", { name: "Membership Type for row 1" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(guids);
+    expect(interfaces.checked).toBe(true);
+    expect(guids.checked).toBe(false);
+    expect(screen.queryByRole("textbox", { name: "GUID 1" })).toBeNull();
+  });
+
+  it("leaves missing native row selections to schema validation", async () => {
+    await renderForm(WORKFLOW_FORM_FIXTURES.IBPKeyMemberAddWorkflow);
+    fireEvent.change(screen.getByRole("textbox", { name: "Device 1" }), { target: { value: "hca01" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Interface 1" }), { target: { value: "mlx5_0" } });
+    const membership = screen.getByRole("combobox", { name: "Membership Type for row 1" });
+    expect(membership.hasAttribute("required")).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Add Members" }));
+    await waitFor(() => expect(membership.getAttribute("aria-invalid")).toBe("true"));
+    expect(await screen.findByText("Membership Type is required in row 1.")).toBeTruthy();
+    expect(membership.getAttribute("aria-describedby")).toContain("__error");
+    expect(posts).toEqual([]);
+  });
+
   const config: VariantRowsFieldOptions = {
     ownedProperties: ["interfaces"],
     modes: [
@@ -1291,19 +1393,19 @@ describe("form-only minItems on an optional list", () => {
     fireEvent.click(active[0]);
     await waitFor(() => expect(formData().status).toEqual([]));
     for (const checkbox of active) {
-      expect(checkbox.getAttribute("aria-checked")).toBe("false");
+      expect((checkbox as HTMLInputElement).checked).toBe(false);
     }
 
     fireEvent.click(active[1]);
     await waitFor(() => expect(formData().status).toEqual(["Active"]));
     for (const checkbox of active) {
-      expect(checkbox.getAttribute("aria-checked")).toBe("true");
+      expect((checkbox as HTMLInputElement).checked).toBe(true);
     }
 
     fireEvent.click(screen.getByRole("button", { name: "Select all" }));
     await waitFor(() => expect(formData().status).toEqual(["Active", "Planned"]));
     for (const checkbox of screen.getAllByRole("checkbox")) {
-      expect(checkbox.getAttribute("aria-checked")).toBe("true");
+      expect((checkbox as HTMLInputElement).checked).toBe(true);
     }
     const selectAll = screen.getByRole("button", { name: "Select all" });
     expect((selectAll as HTMLButtonElement).disabled).toBe(true);
@@ -1346,7 +1448,7 @@ describe("launcher load errors", () => {
   it("shows an unavailable plugin form's generic diagnostic with Return to Workflows and no Try again", () => {
     render(
       <FormUnavailable
-        title="New Acme Workflow"
+        title="New Acme workflow"
         error={{
           kind: "unavailable",
           message: "The form failed validation.",
@@ -1368,7 +1470,7 @@ describe("launcher load errors", () => {
   it("offers Try again only for transient failures", () => {
     render(
       <FormUnavailable
-        title="New Acme Workflow"
+        title="New Acme workflow"
         error={{ kind: "http_error", status: 500, message: "HTTP 500" }}
         onRetry={() => {}}
       />
@@ -1378,7 +1480,7 @@ describe("launcher load errors", () => {
 
     render(
       <FormUnavailable
-        title="New Acme Workflow"
+        title="New Acme workflow"
         error={{ kind: "unsupported", message: "Upgrade the UI." }}
         onRetry={() => {}}
       />

@@ -16,16 +16,21 @@
  * limitations under the License.
  */
 
-import { Suspense, use } from "react";
+import { Suspense, useEffect, useState, type ReactNode } from "react";
+import { PageContainer } from "@/components/layout/page-container";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { shouldEnableMocksFromGlobals } from "@/mocks/shouldEnableMocks";
 
-const mockingEnabledPromise =
-  typeof globalThis.window !== "undefined" &&
-  !globalThis.window.BYPASS_MSW &&
-  process.env.NODE_ENV === 'development'
+type MockStartup = "starting" | "ready" | "failed";
+
+const mockingStartupPromise: Promise<MockStartup> | null =
+  shouldEnableMocksFromGlobals()
     ? Promise.all([
         import("@/mocks/browser"),
         import("@/mocks/handlers"),
-      ]).then(async ([{ worker }, { handlers }]) => {
+      ]).then(async ([{ worker }, { handlers }]): Promise<MockStartup> => {
+        worker.use(...handlers);
         await worker.start({
           onUnhandledRequest(request, print) {
             if (request.url.includes("_next")) {
@@ -34,29 +39,55 @@ const mockingEnabledPromise =
             print.warning();
           },
         });
-        worker.use(...handlers);
+        return "ready";
+      }).catch((error: unknown) => {
+        console.warn("Development mocks could not start", error);
+        return "failed" as const;
       })
-    : Promise.resolve();
+    : null;
 
 export function MSWProvider({
   children,
 }: Readonly<{
-  children: React.ReactNode;
+  children: ReactNode;
 }>) {
-  // If MSW is enabled, we need to wait for the worker to start,
-  // so we wrap the children in a Suspense boundary until it's ready.
-  return (
-    <Suspense fallback={null}>
-      <MSWProviderWrapper>{children}</MSWProviderWrapper>
-    </Suspense>
+  // Use the same initial state on the server and during hydration. Mount the
+  // development app once the browser is ready to make API requests.
+  const [startup, setStartup] = useState<MockStartup>(
+    process.env.NODE_ENV === "development" ? "starting" : "ready",
   );
-}
 
-function MSWProviderWrapper({
-  children,
-}: Readonly<{
-  children: React.ReactNode;
-}>) {
-  use(mockingEnabledPromise);
-  return children;
+  useEffect(() => {
+    if (mockingStartupPromise) {
+      void mockingStartupPromise.then(setStartup);
+    } else {
+      setStartup("ready");
+    }
+  }, []);
+
+  if (startup === "ready") {
+    return <Suspense fallback={null}>{children}</Suspense>;
+  }
+
+  return (
+    <PageContainer as="main">
+      {startup === "starting" ? (
+        <p role="status">Starting development mocks…</p>
+      ) : (
+        <Alert variant="destructive">
+          <AlertTitle>Development mocks could not start</AlertTitle>
+          <AlertDescription>
+            <p>
+              Allow service workers for this site, then reload. To use the
+              configured APIs, restart the development server with{" "}
+              <code>NEXT_PUBLIC_BYPASS_MSW=true</code>.
+            </p>
+            <Button className="mt-3" type="button" onClick={() => window.location.reload()}>
+              Reload page
+            </Button>
+          </AlertDescription>
+        </Alert>
+      )}
+    </PageContainer>
+  );
 }

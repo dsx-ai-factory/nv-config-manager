@@ -23,7 +23,6 @@ import {
   CircleHelp,
   Clock3,
   Database,
-  Network,
   RefreshCw,
   Search,
   ShieldCheck,
@@ -71,7 +70,14 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+  segmentedTabsListClassName,
+  segmentedTabTriggerClassName,
+} from "@/components/ui/tabs";
 import {
   Tooltip,
   TooltipContent,
@@ -171,11 +177,11 @@ function Metric({
   return (
     <fieldset
       aria-label={label}
-      className="rounded-lg border bg-background/60 p-4"
+      className="rounded-lg border bg-surface-base p-4 border-base"
     >
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-1.5">
-          <p className="text-sm font-medium text-muted-foreground">{label}</p>
+          <p className="text-body-regular-md text-secondary">{label}</p>
           {tooltip && (
             <TooltipProvider delayDuration={0}>
               <Tooltip>
@@ -183,7 +189,7 @@ function Metric({
                   <button
                     type="button"
                     aria-label={`About ${label.toLowerCase()}`}
-                    className="cursor-help text-muted-foreground hover:text-foreground"
+                    className="cursor-help text-secondary hover:text-primary"
                   >
                     <CircleHelp className="h-3.5 w-3.5" />
                   </button>
@@ -195,17 +201,17 @@ function Metric({
             </TooltipProvider>
           )}
         </div>
-        <div className="rounded-md bg-primary/10 p-2 text-primary">{icon}</div>
+        <div className="rounded-lg bg-[var(--app-accent-subtle)] p-2 text-[color:var(--app-link)]">{icon}</div>
       </div>
       <p
         className={cn(
-          "mt-3 text-2xl font-semibold tracking-tight",
+          "mt-3 text-body-semibold-2xl",
           valueClassName,
         )}
       >
         {value}
       </p>
-      <p className="mt-1 text-xs text-muted-foreground">{detail}</p>
+      <p className="mt-1 text-body-regular-sm text-secondary">{detail}</p>
     </fieldset>
   );
 }
@@ -213,7 +219,7 @@ function Metric({
 /** Render a consistent empty state for a dashboard tab. */
 function EmptyState({ message }: Readonly<{ message: string }>) {
   return (
-    <div className="flex min-h-32 items-center justify-center rounded-md border border-dashed p-6 text-sm text-muted-foreground">
+    <div className="flex min-h-32 items-center justify-center rounded-md border border-dashed p-6 text-body-regular-md text-secondary border-base">
       {message}
     </div>
   );
@@ -222,7 +228,7 @@ function EmptyState({ message }: Readonly<{ message: string }>) {
 /** Render a compact loading state for a lazily fetched dashboard tab. */
 function CollectionLoading() {
   return (
-    <div className="space-y-3 rounded-md border p-4">
+    <div className="flex flex-col gap-density-lg rounded-md border border-base p-density-xl">
       {[0, 1, 2].map((item) => (
         <Skeleton key={item} className="h-10 w-full" />
       ))}
@@ -258,10 +264,10 @@ function formatConfigSyncAge(ageSeconds: number | null): string {
 function getConfigSyncAgeClassName(ageSeconds: number | null): string {
   if (ageSeconds == null) return "";
   if (ageSeconds > CONFIG_SYNC_ERROR_AGE_SECONDS) {
-    return "text-red-600 dark:text-red-400";
+    return "text-feedback-danger";
   }
   if (ageSeconds > CONFIG_SYNC_WARNING_AGE_SECONDS) {
-    return "text-yellow-600 dark:text-yellow-400";
+    return "text-feedback-warning";
   }
   return "";
 }
@@ -359,11 +365,11 @@ function InfiniteScrollStatus({
     <output
       ref={sentinelRef}
       aria-live="polite"
-      className="mt-4 block border-t pt-4 text-center text-sm"
+      className="mt-4 block border-t pt-4 text-center text-body-regular-md border-base"
     >
-      <span className="block text-xs text-muted-foreground">{summary}</span>
+      <span className="block text-body-regular-sm text-secondary">{summary}</span>
       {loadErrorMessage && (
-        <span className="mt-1 block text-xs text-destructive">
+        <span className="mt-1 block text-body-regular-sm text-feedback-danger">
           {loadErrorMessage}
         </span>
       )}
@@ -411,10 +417,10 @@ function DashboardError({
 
   return (
     <Card className="border-dashed" data-testid="dhcp-dashboard-error">
-      <CardHeader className="flex-row items-start justify-between space-y-0">
-        <div className="space-y-1.5">
-          <CardTitle className="flex items-center gap-2 text-xl">
-            <Network className="h-5 w-5" /> DHCP leases
+      <CardHeader className="flex-row flex-wrap items-start gap-density-xl">
+        <div className="flex flex-col gap-density-sm">
+          <CardTitle className="flex items-center gap-2 text-title-md">
+            Unable to load DHCP data
           </CardTitle>
           <CardDescription>{description}</CardDescription>
         </div>
@@ -426,7 +432,7 @@ function DashboardError({
   );
 }
 
-/** Render the dashboard title, reload action, and summary metrics. */
+/** Render the dashboard actions and summary metrics. */
 function DashboardHeader({
   configSyncTimestamp,
   data,
@@ -442,39 +448,29 @@ function DashboardHeader({
   const reloadIconClassName = `mr-2 h-4 w-4${isReloading ? " animate-spin" : ""}`;
 
   return (
-    <CardHeader className="border-b bg-card/70">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-        <div>
-          <CardTitle className="flex items-center gap-2 text-2xl">
-            <Network className="h-6 w-6 text-primary" /> DHCP lease activity
-          </CardTitle>
-          <CardDescription className="mt-2">
-            Live address allocations, configured reservations, and address pools.
-          </CardDescription>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {grafanaUrl && (
-            <Button variant="outline" size="sm" asChild>
-              <a href={grafanaUrl} target="_blank" rel="noreferrer">
-                <BarChart3 className="mr-2 h-4 w-4" />
-                View Grafana
-              </a>
-            </Button>
-          )}
-          <Button
-            aria-label="Reload DHCP data"
-            title="Re-fetch the latest data shown here. This does not run the background DHCP config sync."
-            variant="outline"
-            size="sm"
-            onClick={onReload}
-            disabled={isReloading}
-          >
-            <RefreshCw className={reloadIconClassName} />
-            Reload data
+    <CardHeader className="border-b bg-surface-raised border-base">
+      <div className="flex w-full flex-wrap gap-2 sm:justify-end">
+        {grafanaUrl && (
+          <Button variant="outline" size="sm" asChild>
+            <a href={grafanaUrl} target="_blank" rel="noreferrer">
+              <BarChart3 className="mr-2 h-4 w-4" />
+              View Grafana
+            </a>
           </Button>
-        </div>
+        )}
+        <Button
+          aria-label="Reload DHCP data"
+          title="Re-fetch the latest data shown here. This does not run the background DHCP config sync."
+          variant="outline"
+          size="sm"
+          onClick={onReload}
+          disabled={isReloading}
+        >
+          <RefreshCw className={reloadIconClassName} />
+          Reload data
+        </Button>
       </div>
-      <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="mt-4 grid w-full gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Metric
           icon={<Activity className="h-4 w-4" />}
           label="Active leases"
@@ -512,7 +508,7 @@ function LeaseSubnet({ subnet }: Readonly<{ subnet?: string | null }>) {
 
   return (
     <span
-      className="text-sm text-muted-foreground"
+      className="text-body-regular-md text-secondary"
       title="This lease's subnet ID is not present in the current DHCP configuration."
     >
       Removed
@@ -554,11 +550,11 @@ function LeasesTab({
         <TableBody>
           {leases.map((lease) => (
             <TableRow key={lease.ip_address}>
-              <TableCell className="font-mono font-medium">
+              <TableCell className="text-mono-md">
                 {lease.ip_address}
               </TableCell>
               <TableCell>{lease.hostname || "Unknown device"}</TableCell>
-              <TableCell className="font-mono text-xs">
+              <TableCell className="text-mono-sm">
                 {lease.hw_address || lease.client_id || lease.duid || "—"}
               </TableCell>
               <TableCell>
@@ -575,7 +571,7 @@ function LeasesTab({
                   size="icon"
                   onClick={() => onClearLease(lease)}
                 >
-                  <Trash2 className="h-4 w-4 text-destructive" />
+                  <Trash2 className="h-4 w-4 text-feedback-danger" />
                 </Button>
               </TableCell>
             </TableRow>
@@ -646,12 +642,12 @@ function ReservationsTab({
             <TableRow
               key={`${reservation.ip_address || "reservation"}-${index}`}
             >
-              <TableCell className="font-mono font-medium">
+              <TableCell className="text-mono-md">
                 {reservation.ip_address || "—"}
               </TableCell>
               <TableCell>{reservation.hostname || "—"}</TableCell>
               <TableCell>{reservation.identifier_type || "—"}</TableCell>
-              <TableCell className="font-mono text-xs">
+              <TableCell className="text-mono-sm">
                 {reservation.identifier || "—"}
               </TableCell>
               <TableCell>{reservation.subnet || "Global"}</TableCell>
@@ -718,8 +714,8 @@ function PoolsTab({
         <TableBody>
           {pools.map((pool) => (
             <TableRow key={`${pool.subnet}-${pool.pool}`}>
-              <TableCell className="font-medium">{pool.subnet}</TableCell>
-              <TableCell className="font-mono text-xs">{pool.pool}</TableCell>
+              <TableCell className="text-body-regular-md">{pool.subnet}</TableCell>
+              <TableCell className="text-mono-sm">{pool.pool}</TableCell>
             </TableRow>
           ))}
         </TableBody>
@@ -764,7 +760,7 @@ function ClearLeaseDialog({
           <DialogTitle>Clear DHCP lease?</DialogTitle>
           <DialogDescription>
             Delete the lease for{" "}
-            <span className="font-mono font-medium text-foreground">
+            <span className="text-mono-md text-primary">
               {lease?.ip_address}
             </span>
             {". The address can be assigned again immediately."}
@@ -941,7 +937,7 @@ export function LeaseDashboard({ dhcpUrl, grafanaUrl }: LeaseDashboardProps) {
       <CardContent className="p-6">
         <div className="relative mb-4 max-w-xl">
           <Search
-            className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+            className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-secondary"
             aria-hidden="true"
           />
           <Input
@@ -954,10 +950,10 @@ export function LeaseDashboard({ dhcpUrl, grafanaUrl }: LeaseDashboardProps) {
           />
         </div>
         <Tabs value={activeTab} onValueChange={setActiveTab}>
-          <TabsList className="grid w-full grid-cols-3 sm:w-auto">
-            <TabsTrigger value="leases">Active leases</TabsTrigger>
-            <TabsTrigger value="reservations">Reservations</TabsTrigger>
-            <TabsTrigger value="pools">Pools</TabsTrigger>
+          <TabsList className={`grid w-full grid-cols-3 sm:w-auto ${segmentedTabsListClassName}`}>
+            <TabsTrigger value="leases" className={segmentedTabTriggerClassName}>Active leases</TabsTrigger>
+            <TabsTrigger value="reservations" className={segmentedTabTriggerClassName}>Reservations</TabsTrigger>
+            <TabsTrigger value="pools" className={segmentedTabTriggerClassName}>Pools</TabsTrigger>
           </TabsList>
 
           <LeasesTab

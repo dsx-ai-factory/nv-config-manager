@@ -46,7 +46,7 @@ import {
 } from "./shared/workflowFormTests";
 
 const PATH = formPath("InfinibandCableValidationWorkflow");
-const TITLE = "New InfiniBand Cable Validation Workflow";
+const TITLE = "New InfiniBand Cable Validation workflow";
 const ENDPOINT = "/v1/workflow/ngc/infiniband_cable_validation";
 const SELECT_SWITCHES = "Select Device IDs...";
 const SITE = SITES_LIST.pdx01;
@@ -129,7 +129,7 @@ test.describe("InfiniBand Cable Validation Form", () => {
     await expect(picker(page, SITE_FIRST)).toHaveCount(2);
   });
 
-  test("shows a forbidden switch in the failure toast", async ({ page }) => {
+  test("shows a forbidden UFM device in the failure toast", async ({ page }) => {
     const forbiddenUfm = DEVICES_LIST[FORBIDDEN_SITE_ID].find((d) => d.platform === "UFM")!;
     const forbiddenSwitch = DEVICES_LIST[FORBIDDEN_SITE_ID].find(
       (d) => d.id === FORBIDDEN_DEVICE_IDS.MLNX
@@ -138,7 +138,40 @@ test.describe("InfiniBand Cable Validation Form", () => {
     await choose(page, SELECT_DEVICE, forbiddenUfm.name);
     await pickSwitches(page, forbiddenSwitch.name);
     await submit(page);
-    await expectFailureToast(page, "Forbidden: You do not have permission");
+    await expectFailureToast(
+      page,
+      "Forbidden: You do not have permission to use this UFM device"
+    );
+  });
+
+  test("shows a forbidden switch in the failure toast for an allowed UFM device", async ({ page }) => {
+    const forbiddenSwitch = DEVICES_LIST[FORBIDDEN_SITE_ID].find(
+      (device) => device.id === FORBIDDEN_DEVICE_IDS.MLNX
+    )!;
+    await page.route(
+      (url) =>
+        url.pathname.endsWith("/v1/parameter/device") &&
+        url.searchParams.get("site") === SITE &&
+        url.searchParams.get("platform") === "MLNX-OS",
+      (route) => route.fulfill({
+        json: [{ ...forbiddenSwitch, platform: "mlnx-os" }],
+      })
+    );
+
+    await choose(page, SELECT_SITE, SITE);
+    await choose(page, SELECT_DEVICE, UFM[0].name);
+    await pickSwitches(page, forbiddenSwitch.name);
+
+    const post = nextPost(page, ENDPOINT);
+    await submit(page);
+    expect((await post).postDataJSON()).toEqual({
+      ufm_device_id: UFM[0].id,
+      switch_device_ids: [forbiddenSwitch.id],
+    });
+    await expectFailureToast(
+      page,
+      "Forbidden: You do not have permission to use one or more switch devices"
+    );
   });
 
   test("shows a 422 on a switch item inline", async ({ page }) => {

@@ -18,6 +18,7 @@
 
 import { useEffect, useState, useMemo } from "react";
 import { StagesList } from "@/components/stage-details";
+import { PageHeader } from "@/components/layout/page-header";
 import { Badge } from "@/components/ui/badge";
 import {
   Accordion,
@@ -47,6 +48,7 @@ import {
 } from "@/components/ui/resizable";
 import WorkflowSummary from "@/components/stage-details/workflow-summary";
 import WorkflowInputDisplay from "@/components/stage-details/workflow-input-display";
+import { StageOutput } from "@/components/stage-details/stage-output";
 import { WorkflowClientComponentProps } from "@/types/workflow-page.types";
 import { StateHistory, WorkflowStage } from "@/types/data-table.types";
 import { Button } from "@/components/ui/button";
@@ -59,6 +61,10 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import {
+  WorkflowDetailFrame,
+  workflowStagesDefaultSize,
+} from "@/components/stage-details/workflow-detail-frame";
 import { useToast } from "@/components/ui/use-toast";
 import {
   cn,
@@ -66,11 +72,7 @@ import {
   sanitizeUrl,
   getInitialStage,
 } from "@/lib/utils";
-import { ErrorTracebackViewer } from "@/components/error-traceback";
-import Markdown, { defaultUrlTransform } from "react-markdown";
-import remarkGfm from "remark-gfm";
 import { Layers } from "lucide-react";
-import "@/styles/markdown.css";
 
 function getWorkflowStatusBadgeState(
   status: string
@@ -153,55 +155,6 @@ const terminateWorkflow = async (workflowId: string) => {
   }
 
   return response;
-};
-
-function customUrlTransform(url: string) {
-  // Allow CSV and Excel data URLs
-  if (
-    url.startsWith("data:text/csv") ||
-    url.startsWith(
-      "data:application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-    )
-  ) {
-    return url;
-  }
-  return sanitizeUrl(defaultUrlTransform(url));
-}
-
-const StageOutput = ({ stage }: { stage: WorkflowStage }) => {
-  const stageOutput = stage?.output as { display?: string } | null | undefined;
-  const output = stageOutput?.display;
-
-  if (stage.state === "FAILED") {
-    return (
-      <div className="space-y-4">
-        {output && (
-          <Markdown
-            className="stageMarkdown"
-            remarkPlugins={[remarkGfm]}
-            urlTransform={customUrlTransform}
-          >
-            {output}
-          </Markdown>
-        )}
-        <ErrorTracebackViewer error={{ traceback: stage.traceback || "" }} />
-      </div>
-    );
-  }
-
-  if (!output) {
-    return <div>No output to display</div>;
-  }
-
-  return (
-    <Markdown
-      className="stageMarkdown"
-      remarkPlugins={[remarkGfm]}
-      urlTransform={customUrlTransform}
-    >
-      {output}
-    </Markdown>
-  );
 };
 
 export const WorkflowClientComponent: React.FC<
@@ -379,7 +332,7 @@ export const WorkflowClientComponent: React.FC<
     if (state == "PENDING_APPROVAL") {
       const isReviewed = reviewedStage === stage?.name;
       return (
-        <div className="space-x-4">
+        <div className="flex flex-wrap gap-density-xl">
           <Button
             className="w-32"
             variant="approval"
@@ -401,7 +354,7 @@ export const WorkflowClientComponent: React.FC<
     } else if (state == "FAILED") {
       if (!stage!.retryable || workflow.status !== "RUNNING") {
         return (
-          <span className="text-sm text-muted-foreground">
+          <span className="text-body-regular-md text-secondary">
             This failed stage cannot be retried.
           </span>
         );
@@ -416,28 +369,32 @@ export const WorkflowClientComponent: React.FC<
   };
 
   return (
-    <div className="h-screen">
-      <ResizablePanelGroup className="h-full" direction="horizontal">
-        <ResizablePanel defaultSize={25} className="flex flex-col">
-          <div className="flex flex-col items-center my-3 flex-shrink-0">
-            <h1 className="text-center font-semibold text-2xl">
-              Workflow Details
-            </h1>
-            {workflow.workflow_type && (
-              <h2 className="text-center text-lg text-muted-foreground">
-                {workflow.workflow_type}
-              </h2>
-            )}
+    <WorkflowDetailFrame>
+      <PageHeader
+        title="Workflow details"
+        descriptionAs="div"
+        description={workflow.workflow_type ? (
+          <h2 className="text-body-regular-md [overflow-wrap:anywhere]">{workflow.workflow_type}</h2>
+        ) : undefined}
+      />
+      <ResizablePanelGroup className="min-h-0 flex-1" orientation="horizontal">
+        <ResizablePanel
+          value="stages"
+          aria-label="Workflow stages"
+          defaultSize={workflowStagesDefaultSize}
+          minSize="200px"
+        >
+          <div className="mb-density-lg flex min-w-0 shrink-0 flex-col items-start px-density-xs sm:px-density-xl">
             <Badge
               className={cn(
-                "mt-3",
+                "max-w-full whitespace-normal [overflow-wrap:anywhere]",
                 handleBadgeClassName(workflowStatusBadgeState)
               )}
             >
               {workflow.status}
             </Badge>
             {canShowTerminate && (
-              <div className="mt-3 flex flex-col items-center gap-1">
+              <div className="mt-3 flex flex-col items-start gap-1">
                 <Button
                   variant="destructive"
                   size="sm"
@@ -447,12 +404,12 @@ export const WorkflowClientComponent: React.FC<
                   {isTerminating ? <LoadingSpinner /> : "Terminate"}
                 </Button>
                 {terminateOutcome === "success" && (
-                  <span className="text-sm text-red-600">
+                  <span className="text-body-regular-md text-feedback-danger">
                     Workflow was successfully terminated.
                   </span>
                 )}
                 {terminateOutcome === "failed" && (
-                  <span className="text-sm text-red-600">
+                  <span className="text-body-regular-md text-feedback-danger">
                     Terminate failed. Check logs for details.
                   </span>
                 )}
@@ -460,28 +417,26 @@ export const WorkflowClientComponent: React.FC<
             )}
           </div>
           <WorkflowSummary workflow={workflow} />
-          <div className="flex flex-col items-center overflow-hidden flex-1 mt-4">
-            <span className="font-bold text-lg mb-2 flex-shrink-0">Stages</span>
-            <div className="w-full overflow-y-auto">
-              <StagesList
-                stages={visibleStages}
-                selectedStageName={stage?.name ?? null}
-                handleClick={setStage}
-              />
-            </div>
-          </div>
+          <section className="mt-4">
+            <h2 className="mb-2 px-density-xs text-body-bold-lg sm:px-density-xl">Stages</h2>
+            <StagesList
+              stages={visibleStages}
+              selectedStageName={stage?.name ?? null}
+              handleClick={setStage}
+            />
+          </section>
         </ResizablePanel>
         <ResizableHandle />
-        <ResizablePanel>
-          <div className="flex w-full h-full items-center justify-center p-6">
+        <ResizablePanel value="details" aria-label="Stage details" minSize="240px">
+          <div className="flex h-full w-full min-w-0 items-center justify-center pl-6 [[data-stacked]_&]:pl-0 [[data-stacked]_&]:pt-4">
             {stage ? (
               <Card
-                className="w-full h-full justify-center overflow-auto"
+                className="h-full w-full min-h-0 min-w-0 justify-start overflow-auto"
                 key={stage.name}
               >
-                <CardHeader>
-                  <CardTitle>{stage.description}</CardTitle>
-                  <div className="flex space-x-2">
+                <CardHeader className="p-6">
+                  <CardTitle className="leading-6 [overflow-wrap:anywhere]">{stage.description}</CardTitle>
+                  <div className="flex flex-wrap gap-density-md">
                     <Badge
                       className={handleBadgeClassName(
                         stage.state as StateHistory["state"]
@@ -495,9 +450,9 @@ export const WorkflowClientComponent: React.FC<
                       )}
                   </div>
                 </CardHeader>
-                <CardContent>
+                <CardContent className="min-w-0 px-6 text-body-regular-lg">
                   <>
-                    <span className="font-bold">Description:</span>
+                    <span className="text-body-bold-lg">Description:</span>
                     <span className="ml-2">{stage.description}</span>
                   </>
                   <Accordion type="multiple" defaultValue={["item-2"]}>
@@ -544,7 +499,7 @@ export const WorkflowClientComponent: React.FC<
                     </AccordionItem>
                   </Accordion>
                 </CardContent>
-                <CardFooter>
+                <CardFooter className="px-6">
                   {handleStageFooterButtons(
                     stage.state as StateHistory["state"]
                   )}
@@ -552,15 +507,15 @@ export const WorkflowClientComponent: React.FC<
               </Card>
             ) : (
               <Card className="w-full h-fit">
-                <CardContent className="flex flex-col items-center justify-center py-16 px-6 space-y-4">
-                  <div className="rounded-full bg-muted p-4">
-                    <Layers className="h-8 w-8 text-muted-foreground" />
+                <CardContent className="flex flex-col items-center justify-center px-density-2xl py-density-5xl gap-density-xl">
+                  <div className="rounded-full bg-background-subtle p-4">
+                    <Layers className="h-8 w-8 text-secondary" />
                   </div>
-                  <div className="text-center space-y-2">
-                    <h3 className="text-lg font-semibold text-foreground">
+                  <div className="flex flex-col gap-density-md text-center">
+                    <h3 className="text-title-md text-primary">
                       No Stages Available
                     </h3>
-                    <p className="text-sm text-muted-foreground max-w-sm">
+                    <p className="text-body-regular-md text-secondary max-w-sm">
                       All workflow stages are currently unreachable.
                     </p>
                   </div>
@@ -576,7 +531,7 @@ export const WorkflowClientComponent: React.FC<
             <DialogTitle>Terminate Workflow?</DialogTitle>
             <DialogDescription>
               This will terminate {workflow.workflow_type || "this workflow"}{" "}
-              <span className="font-semibold text-foreground">{workflow.id}</span>.
+              <span className="text-body-semibold-md text-primary">{workflow.id}</span>.
               Current status: {workflow.status}. This action cannot be undone.
             </DialogDescription>
           </DialogHeader>
@@ -598,6 +553,6 @@ export const WorkflowClientComponent: React.FC<
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+    </WorkflowDetailFrame>
   );
 };

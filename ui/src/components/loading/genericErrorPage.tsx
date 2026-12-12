@@ -16,8 +16,10 @@
  * limitations under the License.
  */
 
-import { AlertCircle, ArrowLeft } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { PageContainer } from "@/components/layout/page-container";
+import { PageHeader } from "@/components/layout/page-header";
 import { useRouter } from "next/navigation";
 
 export type ErrorType = {
@@ -73,38 +75,31 @@ export function ErrorPage({
   };
 
   return (
-    <div className="flex h-[calc(100vh-4rem)] items-center justify-center p-5 w-full">
-      <div className="text-center">
-        <div className="inline-flex rounded-full bg-red-100 p-4">
-          <div className="rounded-full stroke-red-600 bg-red-200 p-4">
-            <AlertCircle className="w-16 h-16 text-red-600" />
-          </div>
-        </div>
-        <h1 className="mt-5 text-[36px] font-bold text-slate-800 lg:text-[50px]">
-          {error.status} - {error.title}
-        </h1>
-        <p className="text-slate-600 mt-5 lg:text-lg">{error.message}</p>
-        <div className="mt-8 flex items-center justify-center gap-4">
-          {showBackButton && (
-            <Button
-              onClick={handleBack}
-              variant="outline"
-              className="flex items-center gap-2"
-            >
-              <ArrowLeft className="w-4 h-4" />
-              Go Back
-            </Button>
-          )}
-          {error.actionText && error.actionHref && (
-            <Button
-              onClick={() => router.push(error.actionHref!)}
-              className="flex items-center gap-2"
-            >
-              {error.actionText}
-            </Button>
-          )}
-        </div>
+    <PageContainer as="main" className="flex flex-col gap-8">
+      <PageHeader
+        title={`${error.status} - ${error.title}`}
+        description={error.message}
+      />
+      <div className="flex flex-wrap items-center gap-4">
+        {showBackButton && (
+          <Button
+            onClick={handleBack}
+            variant="outline"
+            className="flex items-center gap-2"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            Go Back
+          </Button>
+        )}
+        {error.actionText && error.actionHref && (
+          <Button
+            onClick={() => router.push(error.actionHref!)}
+            className="flex items-center gap-2"
+          >
+            {error.actionText}
+          </Button>
+        )}
       </div>
-    </div>
+    </PageContainer>
   );
 }

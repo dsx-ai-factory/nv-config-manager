@@ -18,14 +18,19 @@
 
 import { useRuntimeConfig } from "@/config/runtime";
 import { siteConfig } from "@/config/site";
+import { pageFrameClassName } from "@/components/layout/page-container";
+import { cn } from "@/lib/utils";
 
 export function SiteFooter() {
   const { config } = useRuntimeConfig();
   const version = config?.version;
 
   return (
-    <footer className="border-t py-4">
-      <div className="container flex h-10 items-center justify-between text-sm text-muted-foreground">
+    <footer className="border-t bg-surface-navigation py-4 border-base">
+      <div className={cn(
+        "flex h-10 w-full items-center justify-between text-body-regular-md leading-5 text-secondary",
+        pageFrameClassName,
+      )}>
         <span>{siteConfig.name}</span>
         {version && <span>v{version}</span>}
       </div>

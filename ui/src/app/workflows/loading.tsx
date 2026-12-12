@@ -23,18 +23,14 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Skeleton } from "@/components/ui/skeleton";
+import { PageContainer } from "@/components/layout/page-container";
+import { PageHeader } from "@/components/layout/page-header";
 
 const WorkflowsListSkeleton = () => {
   return (
-    <div className="w-full px-8 py-6">
-      <div className="mb-4 flex flex-row items-center justify-between">
-        <div className="space-y-4">
-          <Skeleton className="h-8 w-36" />
-          <Skeleton className="h-5 w-48" />
-        </div>
-        <Skeleton className="h-10 w-32" />
-      </div>
-      <div className="mb-4 mt-2 rounded-md border border-border/70 bg-card p-2 shadow-sm">
+    <PageContainer as="main" aria-busy="true" aria-label="Loading workflows">
+      <PageHeader title="Workflows" className="mb-8" />
+      <div className="mb-4 mt-2 rounded-md border border-base bg-surface-raised p-2 shadow-sm">
         <div className="flex flex-wrap items-center justify-end gap-1.5">
           <Skeleton className="h-9 w-36" />
           <Skeleton className="h-9 w-[32rem] max-w-full" />
@@ -44,7 +40,7 @@ const WorkflowsListSkeleton = () => {
         </div>
       </div>
       <SkeletonDataTable />
-    </div>
+    </PageContainer>
   );
 };
 
@@ -53,7 +49,7 @@ const SkeletonDataTable = () => {
   const rows = ["Row 1", "Row 2", "Row 3", "Row 4", "Row 5"];
 
   return (
-    <div className="rounded-md border">
+    <div className="rounded-md border border-base">
       <Table>
       <TableHeader>
         <TableRow>

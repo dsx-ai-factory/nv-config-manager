@@ -27,7 +27,7 @@ const isReprovisionable = (device: { platform: string }) =>
 runWorkflowFormTests({
   workflow: "ReprovisionWorkflow",
   legacySlug: "reprovisionworkflow",
-  formTitle: "New Reprovision Workflow",
+  formTitle: "New Reprovision workflow",
   endpoint: "/v1/workflow/ngc/reprovision",
   deviceFilter: (devices) => devices.find(isReprovisionable)!,
   forbiddenFilter: (devices) => devices.find(isReprovisionable)!,

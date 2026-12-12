@@ -39,14 +39,14 @@ const VPC_DATA = {
   site: SITES_LIST.pdx01,
 };
 
-test.describe("New SpX Overlay Deletion Workflow", () => {
+test.describe("New SpX Overlay Deletion workflow", () => {
   test.beforeEach(async ({ page }) => {
     await page.goto(FORM_PATH);
   });
 
   test("renders form with correct title", async ({ page }) => {
     const title = await page.getByRole("heading", {
-      name: "New SpX Overlay Deletion Workflow",
+      name: "New SpX Overlay Deletion workflow",
     });
     await expect(title).toBeVisible({ timeout: TEST_TIMEOUT });
   });
@@ -199,7 +199,7 @@ test.describe("New SpX Overlay Deletion Workflow - URL Parameters", () => {
 
     // Wait for navigation to confirm submission completed
     await expect(
-      page.getByRole("heading", { name: "Workflow Details" })
+      page.getByRole("heading", { name: "Workflow details" })
     ).toBeVisible({ timeout: TEST_TIMEOUT });
   });
 
@@ -227,7 +227,7 @@ test.describe("New SpX Overlay Deletion Workflow - URL Parameters", () => {
     await page.getByRole("dialog").getByText(SITES_LIST.rno1).click();
     // Click outside to close any dropdown that might be open
     await page
-      .getByRole("heading", { name: "New SpX Overlay Deletion Workflow" })
+      .getByRole("heading", { name: "New SpX Overlay Deletion workflow" })
       .click();
 
     // Change the overlay ID
@@ -259,7 +259,7 @@ test.describe("New SpX Overlay Deletion Workflow - URL Parameters", () => {
 
     // Wait for navigation to confirm submission completed
     await expect(
-      page.getByRole("heading", { name: "Workflow Details" })
+      page.getByRole("heading", { name: "Workflow details" })
     ).toBeVisible({ timeout: TEST_TIMEOUT });
   });
 });
@@ -281,7 +281,7 @@ test.describe("New SpX Overlay Deletion Workflow - Standard Tests", () => {
     await page.getByRole("dialog").getByText(SITES_LIST.pdx01).click();
     // Click outside to close any dropdown that might be open
     await page
-      .getByRole("heading", { name: "New SpX Overlay Deletion Workflow" })
+      .getByRole("heading", { name: "New SpX Overlay Deletion workflow" })
       .click();
 
     await page.getByRole("combobox", { name: "Overlay ID" }).click();
@@ -307,7 +307,7 @@ test.describe("New SpX Overlay Deletion Workflow - Standard Tests", () => {
 
     // Wait for navigation to confirm submission completed
     await expect(
-      page.getByRole("heading", { name: "Workflow Details" })
+      page.getByRole("heading", { name: "Workflow details" })
     ).toBeVisible({ timeout: TEST_TIMEOUT });
   });
 
@@ -317,7 +317,7 @@ test.describe("New SpX Overlay Deletion Workflow - Standard Tests", () => {
     await page.getByRole("dialog").getByText(SITES_LIST.pdx01).click();
     // Click outside to close any dropdown that might be open
     await page
-      .getByRole("heading", { name: "New SpX Overlay Deletion Workflow" })
+      .getByRole("heading", { name: "New SpX Overlay Deletion workflow" })
       .click();
 
     await page.getByRole("combobox", { name: "Overlay ID" }).click();
@@ -365,12 +365,12 @@ test.describe("New SpX Overlay Deletion Workflow - Standard Tests", () => {
     await page.getByRole("button", { name: "Submit" }).click();
 
     // NOTE: While not ideal, firefox has a weird bug where the toast notification is not visible unless we force a viewport adjustment.
-    const errorTitle = page.locator("div.text-sm.font-semibold", {
-      hasText: "Workflow Failed",
-    });
-    const errorMessage = page.locator("div.text-sm.opacity-90", {
-      hasText: "Forbidden: You do not have permission to run this workflow",
-    });
+    const notifications = page.getByRole("region", { name: "Notifications (F8)", exact: true });
+    const errorTitle = notifications.getByText("Workflow Failed", { exact: true });
+    const errorMessage = notifications.getByText(
+      "Forbidden: You do not have permission to run this workflow",
+      { exact: true }
+    );
 
     await expect(errorTitle).toHaveText("Workflow Failed", {
       timeout: TEST_TIMEOUT,
@@ -424,7 +424,7 @@ test.describe("New SpX Overlay Deletion Workflow - URL Parameters 2", () => {
 
     // Wait for navigation to confirm submission completed
     await expect(
-      page.getByRole("heading", { name: "Workflow Details" })
+      page.getByRole("heading", { name: "Workflow details" })
     ).toBeVisible({ timeout: TEST_TIMEOUT });
   });
 

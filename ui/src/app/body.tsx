@@ -21,6 +21,7 @@ import { ThemeProvider } from "@/components/theme";
 import { Toaster } from "@/components/ui/toaster";
 import { useMemo, useState } from "react";
 import { HeaderContext } from "./contexts/header";
+import { MSWProvider } from "./contexts/msw";
 
 
 interface BodyProps {
@@ -36,18 +37,21 @@ export default function Body({ children }: Readonly<BodyProps>) {
     return (
       <body
         className={cn(
-          "min-h-screen bg-background font-sans antialiased"
+          "min-h-screen bg-[var(--app-page)] text-body-regular-md text-primary"
         )}
       >
-        <ThemeProvider attribute="class" defaultTheme="system" enableSystem>
-          <div className="relative flex min-h-screen flex-col">
-            <HeaderContext.Provider value={headerContextValue}>
-              <SiteHeader />
-              <Toaster />
-              <div className="flex-1">{children}</div>
-              <SiteFooter />
-            </HeaderContext.Provider>
-          </div>
+        <ThemeProvider attribute="class" defaultTheme="system" enableSystem
+          value={{ light: "nv-light", dark: "nv-dark" }}>
+          <MSWProvider>
+            <div className="relative flex min-h-screen flex-col">
+              <HeaderContext.Provider value={headerContextValue}>
+                <SiteHeader />
+                <Toaster />
+                <div className="flex-1">{children}</div>
+                <SiteFooter />
+              </HeaderContext.Provider>
+            </div>
+          </MSWProvider>
         </ThemeProvider>
       </body>
     );

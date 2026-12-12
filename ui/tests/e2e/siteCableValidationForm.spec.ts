@@ -63,7 +63,7 @@ test.describe("Site Cable Validation Form", () => {
 
   test("renders form with correct title", async ({ page }) => {
     const title = await page.getByRole("heading", {
-      name: "New Site Cable Validation Workflow",
+      name: "New Site Cable Validation workflow",
     });
     await expect(title).toBeVisible({ timeout: TEST_TIMEOUT });
   });
@@ -236,7 +236,7 @@ test.describe("Site Cable Validation Form", () => {
 
     // Wait for navigation to confirm submission completed
     await expect(
-      page.getByRole("heading", { name: "Workflow Details" })
+      page.getByRole("heading", { name: "Workflow details" })
     ).toBeVisible({ timeout: TEST_TIMEOUT });
   });
 
@@ -269,7 +269,7 @@ test.describe("Site Cable Validation Form", () => {
     await page.getByRole("dialog").getByText(SITES_LIST.rno1).click();
     // Click outside to close any dropdown that might be open
     await page
-      .getByRole("heading", { name: "New Site Cable Validation Workflow" })
+      .getByRole("heading", { name: "New Site Cable Validation workflow" })
       .click();
 
     // Add another role
@@ -279,7 +279,7 @@ test.describe("Site Cable Validation Form", () => {
     await page.getByRole("dialog").getByText(ROLES_LIST.spine).click();
     // Click outside to close any dropdown that might be open
     await page
-      .getByRole("heading", { name: "New Site Cable Validation Workflow" })
+      .getByRole("heading", { name: "New Site Cable Validation workflow" })
       .click();
 
     // Change the tenant
@@ -287,7 +287,7 @@ test.describe("Site Cable Validation Form", () => {
     await page.getByRole("dialog").getByText(TENANT_LIST.ngc).click();
     // Click outside to close any dropdown that might be open
     await page
-      .getByRole("heading", { name: "New Site Cable Validation Workflow" })
+      .getByRole("heading", { name: "New Site Cable Validation workflow" })
       .click();
 
     // Submit the form with the modified values
@@ -307,7 +307,7 @@ test.describe("Site Cable Validation Form", () => {
 
     // Wait for navigation to confirm submission completed
     await expect(
-      page.getByRole("heading", { name: "Workflow Details" })
+      page.getByRole("heading", { name: "Workflow details" })
     ).toBeVisible({ timeout: TEST_TIMEOUT });
   });
 
@@ -320,7 +320,7 @@ test.describe("Site Cable Validation Form", () => {
     await page.getByRole("dialog").getByText(ROLES_LIST.spine).click();
     // Click outside to close any dropdown that might be open
     await page
-      .getByRole("heading", { name: "New Site Cable Validation Workflow" })
+      .getByRole("heading", { name: "New Site Cable Validation workflow" })
       .click();
 
     await expect(
@@ -336,7 +336,7 @@ test.describe("Site Cable Validation Form", () => {
     await page.getByRole("dialog").getByText(STATUS_LIST.staged).click();
     // Click outside to close any dropdown that might be open
     await page
-      .getByRole("heading", { name: "New Site Cable Validation Workflow" })
+      .getByRole("heading", { name: "New Site Cable Validation workflow" })
       .click();
 
     await expect(
@@ -363,7 +363,7 @@ test.describe("Site Cable Validation Form", () => {
     await page.getByRole("dialog").getByText(SITES_LIST.pdx01).click();
     // Click outside to close any dropdown that might be open
     await page
-      .getByRole("heading", { name: "New Site Cable Validation Workflow" })
+      .getByRole("heading", { name: "New Site Cable Validation workflow" })
       .click();
 
     await page.locator("form").getByRole("combobox", { name: "Roles" }).click();
@@ -371,21 +371,21 @@ test.describe("Site Cable Validation Form", () => {
     await page.getByRole("dialog").getByText(ROLES_LIST.spine).click();
     // Click outside to close any dropdown that might be open
     await page
-      .getByRole("heading", { name: "New Site Cable Validation Workflow" })
+      .getByRole("heading", { name: "New Site Cable Validation workflow" })
       .click();
 
     await openStatusSelect(page);
     await page.getByRole("dialog").getByText(STATUS_LIST.planned).click();
     // Click outside to close any dropdown that might be open
     await page
-      .getByRole("heading", { name: "New Site Cable Validation Workflow" })
+      .getByRole("heading", { name: "New Site Cable Validation workflow" })
       .click();
 
     await page.getByRole("combobox", { name: "Tenant" }).click();
     await page.getByRole("dialog").getByText(TENANT_LIST.tenant_a).click();
     // Click outside to close any dropdown that might be open
     await page
-      .getByRole("heading", { name: "New Site Cable Validation Workflow" })
+      .getByRole("heading", { name: "New Site Cable Validation workflow" })
       .click();
 
     await page.getByRole("button", { name: "Submit" }).click();
@@ -407,7 +407,7 @@ test.describe("Site Cable Validation Form", () => {
 
     // Wait for navigation to confirm submission completed with a 30-second timeout
     await expect(
-      page.getByRole("heading", { name: "Workflow Details" })
+      page.getByRole("heading", { name: "Workflow details" })
     ).toBeVisible({ timeout: TEST_TIMEOUT });
   });
 
@@ -425,7 +425,7 @@ test.describe("Site Cable Validation Form", () => {
     await page.getByRole("combobox", { name: "Site" }).click();
     await page.getByRole("dialog").getByText(SITES_LIST.pdx01).click();
     await page
-      .getByRole("heading", { name: "New Site Cable Validation Workflow" })
+      .getByRole("heading", { name: "New Site Cable Validation workflow" })
       .click();
 
     await page
@@ -508,7 +508,7 @@ test.describe("Site Cable Validation Form", () => {
     await page.getByRole("dialog").getByText(SITES_LIST.pdx01).click();
     // Click outside to close any dropdown that might be open
     await page
-      .getByRole("heading", { name: "New Site Cable Validation Workflow" })
+      .getByRole("heading", { name: "New Site Cable Validation workflow" })
       .click();
 
     await page.locator("form").getByRole("combobox", { name: "Roles" }).click();
@@ -516,21 +516,21 @@ test.describe("Site Cable Validation Form", () => {
     await page.getByRole("dialog").getByText(ROLES_LIST.spine).click();
     // Click outside to close any dropdown that might be open
     await page
-      .getByRole("heading", { name: "New Site Cable Validation Workflow" })
+      .getByRole("heading", { name: "New Site Cable Validation workflow" })
       .click();
 
     await openStatusSelect(page);
     await page.getByRole("dialog").getByText(STATUS_LIST.planned).click();
     // Click outside to close any dropdown that might be open
     await page
-      .getByRole("heading", { name: "New Site Cable Validation Workflow" })
+      .getByRole("heading", { name: "New Site Cable Validation workflow" })
       .click();
 
     await page.getByRole("combobox", { name: "Tenant" }).click();
     await page.getByRole("dialog").getByText(TENANT_LIST.tenant_a).click();
     // Click outside to close any dropdown that might be open
     await page
-      .getByRole("heading", { name: "New Site Cable Validation Workflow" })
+      .getByRole("heading", { name: "New Site Cable Validation workflow" })
       .click();
 
     await page.getByRole("button", { name: "Submit" }).click();
@@ -567,7 +567,7 @@ test.describe("Site Cable Validation Form", () => {
 
     releaseSubmission();
     await expect(
-      page.getByRole("heading", { name: "Workflow Details" })
+      page.getByRole("heading", { name: "Workflow details" })
     ).toBeVisible({ timeout: TEST_TIMEOUT });
   });
 
@@ -582,7 +582,7 @@ test.describe("Site Cable Validation Form", () => {
     await page.locator("form").getByRole("combobox", { name: "Roles" }).click();
     await page.getByRole("dialog").getByText(ROLES_LIST.leaf).click();
     await page
-      .getByRole("heading", { name: "New Site Cable Validation Workflow" })
+      .getByRole("heading", { name: "New Site Cable Validation workflow" })
       .click();
 
     await page.getByRole("combobox", { name: "Tenant" }).click();
@@ -591,12 +591,12 @@ test.describe("Site Cable Validation Form", () => {
     await page.getByRole("button", { name: "Submit" }).click();
 
     // NOTE: While not ideal, firefox has a weird bug where the toast notification is not visible unless we force a viewport adjustment.
-    const errorTitle = page.locator("div.text-sm.font-semibold", {
-      hasText: "Workflow Failed",
-    });
-    const errorMessage = page.locator("div.text-sm.opacity-90", {
-      hasText: "Forbidden: You do not have permission to run this workflow",
-    });
+    const notifications = page.getByRole("region", { name: "Notifications (F8)", exact: true });
+    const errorTitle = notifications.getByText("Workflow Failed", { exact: true });
+    const errorMessage = notifications.getByText(
+      "Forbidden: You do not have permission to run this workflow",
+      { exact: true }
+    );
 
     await expect(errorTitle).toHaveText("Workflow Failed", {
       timeout: TEST_TIMEOUT,

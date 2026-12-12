@@ -14,33 +14,36 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+"use client";
+
 import * as React from "react";
+import {
+  Button as FoundationsButton,
+  type ButtonProps as FoundationsButtonProps,
+} from "@nvidia/foundations-react-core/Button";
 import { Slot } from "@radix-ui/react-slot";
 import { cva, type VariantProps } from "class-variance-authority";
 
 import { cn } from "@/lib/utils";
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center whitespace-nowrap rounded-md text-sm font-medium ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50",
+  "nv-button",
   {
     variants: {
       variant: {
-        default: "bg-primary text-primary-foreground hover:bg-primary/90",
-        destructive:
-          "bg-destructive text-destructive-foreground hover:bg-destructive/90",
-        approval: "bg-green-500 text-white hover:bg-green-600",
-        outline:
-          "border border-input bg-background text-foreground hover:bg-accent hover:text-accent-foreground",
-        secondary:
-          "bg-secondary text-secondary-foreground hover:bg-secondary/80",
-        ghost: "hover:bg-accent hover:text-accent-foreground",
-        link: "text-primary underline-offset-4 hover:underline",
+        default: "nv-button--kind-primary nv-button--color-brand",
+        destructive: "nv-button--kind-primary nv-button--color-danger",
+        approval: "nv-button--kind-primary nv-button--color-brand",
+        outline: "nv-button--kind-secondary nv-button--color-neutral",
+        secondary: "nv-button--kind-secondary nv-button--color-neutral",
+        ghost: "nv-button--kind-tertiary nv-button--color-neutral",
+        link: "nv-button--kind-tertiary nv-button--color-brand",
       },
       size: {
-        default: "h-10 px-4 py-2",
-        sm: "h-9 rounded-md px-3",
-        lg: "h-11 rounded-md px-8",
-        icon: "h-10 w-10",
+        default: "nv-button--size-medium",
+        sm: "nv-button--size-small",
+        lg: "nv-button--size-large",
+        icon: "nv-button--size-medium aspect-square px-0",
       },
     },
     defaultVariants: {
@@ -56,15 +59,48 @@ export interface ButtonProps
   asChild?: boolean;
 }
 
+const foundationsVariants = {
+  default: { kind: "primary", color: "brand" },
+  destructive: { kind: "primary", color: "danger" },
+  approval: { kind: "primary", color: "brand" },
+  outline: { kind: "secondary", color: "neutral" },
+  secondary: { kind: "secondary", color: "neutral" },
+  ghost: { kind: "tertiary", color: "neutral" },
+  link: { kind: "tertiary", color: "brand" },
+} satisfies Record<
+  NonNullable<ButtonProps["variant"]>,
+  Pick<FoundationsButtonProps, "kind" | "color">
+>;
+
+const foundationsSizes = {
+  default: "medium",
+  sm: "small",
+  lg: "large",
+  icon: "medium",
+} satisfies Record<
+  NonNullable<ButtonProps["size"]>,
+  FoundationsButtonProps["size"]
+>;
+
 const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
-  ({ className, variant, size, asChild = false, ...props }, ref) => {
-    const Comp = asChild ? Slot : "button";
+  ({ className, variant, size, asChild = false, type, children, ...props }, ref) => {
+    const isNativeButton =
+      !asChild || (React.isValidElement(children) && children.type === "button");
+
     return (
-      <Comp
-        className={cn(buttonVariants({ variant, size, className }))}
-        ref={ref}
+      <FoundationsButton
         {...props}
-      />
+        {...foundationsVariants[variant ?? "default"]}
+        size={foundationsSizes[size ?? "default"]}
+        asChild={asChild}
+        className={cn(size === "icon" && "aspect-square px-0", className)}
+        ref={ref}
+        // Preserve native implicit submission; links must not receive a button type.
+        type={type ?? (isNativeButton ? "submit" : undefined)}
+      >
+        {/* Radix Slot preserves child/parent event composition for prevented events. */}
+        {asChild ? <Slot>{children}</Slot> : children}
+      </FoundationsButton>
     );
   }
 );

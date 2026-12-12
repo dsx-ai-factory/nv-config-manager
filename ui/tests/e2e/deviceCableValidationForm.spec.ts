@@ -26,7 +26,7 @@ import { formPath, nextPost, runWorkflowFormTests, selected, submit } from "./sh
 runWorkflowFormTests({
   workflow: "DeviceCableValidationWorkflow",
   legacySlug: "devicecablevalidationworkflow",
-  formTitle: "New Device Cable Validation Workflow",
+  formTitle: "New Device Cable Validation workflow",
   endpoint: "/v1/workflow/ngc/device_cable_validation",
   forbiddenFilter: (devices) => devices.find((device) => device.id === FORBIDDEN_DEVICE_IDS.ARISTA)!,
 });

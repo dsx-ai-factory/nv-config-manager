@@ -54,47 +54,44 @@ export const StagesList: React.FC<StagesListProps> = ({
           stages.map((stage) => (
             <TableRow
               key={stage.name}
-              className={`${
-                selectedName === stage.name
-                  ? "bg-blue-100 dark:bg-blue-700"
-                  : ""
-              }`}
+              data-state={selectedName === stage.name ? "selected" : undefined}
+              className="data-[state=selected]:shadow-[inset_3px_0_0_var(--border-color-brand)]"
             >
-              <TableCell className="p-0 text-center">
+              <TableCell className="p-0 text-left">
                 <div className="relative">
                   <button
                     type="button"
-                    className="absolute inset-0 w-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                    className="absolute inset-0 w-full cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[var(--border-color-brand)] focus-visible:ring-offset-2"
                     aria-label={`Select ${stage.description}`}
                     aria-pressed={selectedName === stage.name}
                     onClick={() => handleSelect(stage)}
                   />
-                  <div className="pointer-events-none relative py-4">
-                    <div className="space-y-3">
+                  <div className="pointer-events-none relative px-density-xs py-density-xl sm:px-density-xl">
+                    <div className="flex min-w-0 flex-col gap-density-lg">
                       <div>
-                        <h3 className="font-semibold text-base text-foreground">
+                        <h3 className="text-[14px] font-[500] leading-5 text-primary [overflow-wrap:anywhere]">
                           {stage.description}
                         </h3>
                       </div>
                       <div>
-                        <p className="text-sm text-muted-foreground">
+                        <p className="text-body-regular-sm text-secondary [overflow-wrap:anywhere] sm:text-body-regular-md">
                           {formatTimestamp(
                             stage.state_history[stage.state_history.length - 1]
                               .time,
                           )}
                         </p>
                       </div>
-                      <div className="flex space-x-2 justify-center">
+                      <div className="flex flex-wrap gap-density-md">
                         <Badge
-                          className={handleBadgeClassName(
+                          className={`${handleBadgeClassName(
                             stage.state as StateHistory["state"],
-                          )}
+                          )} max-w-full whitespace-normal [overflow-wrap:anywhere]`}
                         >
                           {stage.state}
                         </Badge>
                         {stage.requires_approval &&
                           stage.state == "PENDING_APPROVAL" && (
-                            <Badge>Requires Approval</Badge>
+                            <Badge className="max-w-full whitespace-normal [overflow-wrap:anywhere]">Requires Approval</Badge>
                           )}
                       </div>
                     </div>

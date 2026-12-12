@@ -1,0 +1,1454 @@
+[
+  {
+    "name": "BackupWorkflow",
+    "source": "packages/workflows/src/nv_config_manager_workflows/workflows/backup.py",
+    "stages": [
+      {
+        "name": "load_running_configuration",
+        "description": "Load the running configuration from the device.",
+        "requires_approval": false,
+        "depends_on": [],
+        "source_line": 161
+      },
+      {
+        "name": "check_drift",
+        "description": "Check for configuration drift.",
+        "requires_approval": false,
+        "depends_on": [],
+        "source_line": 167
+      },
+      {
+        "name": "persist_backup",
+        "description": "Persist Running Configuration to the Config Store and NVIDIA Config Manager plugin.",
+        "requires_approval": false,
+        "depends_on": [
+          "load_running_configuration",
+          "check_drift"
+        ],
+        "source_line": 173
+      }
+    ]
+  },
+  {
+    "name": "RedfishProvisioningWorkflow",
+    "source": "packages/workflows/src/nv_config_manager_workflows/workflows/bmc.py",
+    "stages": [
+      {
+        "name": "get_bmc_switches",
+        "description": "Get BMC devices from the DCIM",
+        "requires_approval": false,
+        "depends_on": [],
+        "source_line": 156
+      },
+      {
+        "name": "discover_hosts",
+        "description": "Find online hosts",
+        "requires_approval": false,
+        "depends_on": [
+          "get_bmc_switches"
+        ],
+        "source_line": 162
+      },
+      {
+        "name": "set_host_password",
+        "description": "Provision redfish passwords",
+        "requires_approval": false,
+        "depends_on": [
+          "discover_hosts"
+        ],
+        "source_line": 168
+      },
+      {
+        "name": "power_on_host",
+        "description": "Power on the hosts",
+        "requires_approval": false,
+        "depends_on": [
+          "set_host_password"
+        ],
+        "source_line": 174
+      },
+      {
+        "name": "wait_for_power_on",
+        "description": "Wait 5 minutes for hosts to power on",
+        "requires_approval": false,
+        "depends_on": [
+          "power_on_host"
+        ],
+        "source_line": 180
+      },
+      {
+        "name": "discover_addl_hosts",
+        "description": "Find any newly online Redfish hosts",
+        "requires_approval": false,
+        "depends_on": [
+          "wait_for_power_on"
+        ],
+        "source_line": 186
+      },
+      {
+        "name": "set_addl_host_password",
+        "description": "Provision Redfish passwords on new hosts",
+        "requires_approval": false,
+        "depends_on": [
+          "discover_addl_hosts"
+        ],
+        "source_line": 192
+      },
+      {
+        "name": "power_on_addl_hosts",
+        "description": "Power on new hosts",
+        "requires_approval": false,
+        "depends_on": [
+          "set_addl_host_password"
+        ],
+        "source_line": 198
+      },
+      {
+        "name": "wait_for_addl_power_on",
+        "description": "Wait 5 minutes for additional hosts to power on",
+        "requires_approval": false,
+        "depends_on": [
+          "power_on_addl_hosts"
+        ],
+        "source_line": 204
+      },
+      {
+        "name": "discover_host_details",
+        "description": "Discover details of hosts",
+        "requires_approval": false,
+        "depends_on": [
+          "wait_for_addl_power_on"
+        ],
+        "source_line": 210
+      },
+      {
+        "name": "update_dpu_mapping",
+        "description": "Update Server to DPU mapping",
+        "requires_approval": false,
+        "depends_on": [
+          "discover_host_details"
+        ],
+        "source_line": 216
+      },
+      {
+        "name": "write_to_dcim",
+        "description": "Update the DCIM with discovered host data",
+        "requires_approval": false,
+        "depends_on": [
+          "update_dpu_mapping"
+        ],
+        "source_line": 222
+      },
+      {
+        "name": "approve_factory_reset",
+        "description": "Approval to Factory reset all host BMCs",
+        "requires_approval": true,
+        "depends_on": [
+          "write_to_dcim"
+        ],
+        "source_line": 228
+      },
+      {
+        "name": "factory_reset_hosts",
+        "description": "Factory reset all host BMCs",
+        "requires_approval": false,
+        "depends_on": [
+          "approve_factory_reset"
+        ],
+        "source_line": 235
+      }
+    ]
+  },
+  {
+    "name": "SiteCableValidationWorkflow",
+    "source": "packages/workflows/src/nv_config_manager_workflows/workflows/cable_validation.py",
+    "stages": [
+      {
+        "name": "get_devices_to_validate",
+        "description": "Get the list of devices to validate for this site",
+        "requires_approval": false,
+        "depends_on": [],
+        "source_line": 324
+      },
+      {
+        "name": "validate_devices",
+        "description": "Validate all devices",
+        "requires_approval": false,
+        "depends_on": [
+          "get_devices_to_validate"
+        ],
+        "source_line": 330
+      },
+      {
+        "name": "format_result",
+        "description": "Generate cable validation report",
+        "requires_approval": false,
+        "depends_on": [
+          "validate_devices"
+        ],
+        "source_line": 336
+      }
+    ]
+  },
+  {
+    "name": "DeviceCableValidationWorkflow",
+    "source": "packages/workflows/src/nv_config_manager_workflows/workflows/cable_validation.py",
+    "stages": [
+      {
+        "name": "get_device_data",
+        "description": "Get the device data if not provided already",
+        "requires_approval": false,
+        "depends_on": [],
+        "source_line": 676
+      },
+      {
+        "name": "validate_device_hostname",
+        "description": "Ensure device hostnames match the DCIM",
+        "requires_approval": false,
+        "depends_on": [
+          "get_device_data"
+        ],
+        "source_line": 682
+      },
+      {
+        "name": "get_device_intended_neighbors",
+        "description": "Get the list of intended connected interfaces from the DCIM",
+        "requires_approval": false,
+        "depends_on": [
+          "validate_device_hostname"
+        ],
+        "source_line": 688
+      },
+      {
+        "name": "get_device_actual_neighbors",
+        "description": "Get the list of the actual connected interfaces from the device",
+        "requires_approval": false,
+        "depends_on": [
+          "validate_device_hostname"
+        ],
+        "source_line": 694
+      },
+      {
+        "name": "get_device_mac_table",
+        "description": "Get the MAC addresses from the device FDB",
+        "requires_approval": false,
+        "depends_on": [
+          "validate_device_hostname"
+        ],
+        "source_line": 700
+      },
+      {
+        "name": "validate_connections",
+        "description": "Validate the intended vs actual connections",
+        "requires_approval": false,
+        "depends_on": [
+          "get_device_intended_neighbors",
+          "get_device_actual_neighbors",
+          "get_device_mac_table"
+        ],
+        "source_line": 706
+      }
+    ]
+  },
+  {
+    "name": "ConfigDiffWorkflow",
+    "source": "packages/workflows/src/nv_config_manager_workflows/workflows/config_diff.py",
+    "stages": [
+      {
+        "name": "get_device_data",
+        "description": "Get the device data if not provided already.",
+        "requires_approval": false,
+        "depends_on": [],
+        "source_line": 116
+      },
+      {
+        "name": "load_intended_configuration",
+        "description": "Load the latest intended configuration from the Config Store.",
+        "requires_approval": false,
+        "depends_on": [
+          "get_device_data"
+        ],
+        "source_line": 122
+      },
+      {
+        "name": "perform_configuration_diff",
+        "description": "Compare the intended configuration against the live device.",
+        "requires_approval": false,
+        "depends_on": [
+          "load_intended_configuration"
+        ],
+        "source_line": 128
+      }
+    ]
+  },
+  {
+    "name": "ConnectedHostMetadataWorkflow",
+    "source": "packages/workflows/src/nv_config_manager_workflows/workflows/connected_host.py",
+    "stages": [
+      {
+        "name": "get_device_mac_table",
+        "description": "Get the MAC addresses from the device FDB",
+        "requires_approval": false,
+        "depends_on": [],
+        "source_line": 156
+      },
+      {
+        "name": "get_device_neighbors",
+        "description": "Get the LLDP neighbor data from the device",
+        "requires_approval": false,
+        "depends_on": [],
+        "source_line": 162
+      },
+      {
+        "name": "get_connected_host_data",
+        "description": "Get the host data from the DCIM",
+        "requires_approval": false,
+        "depends_on": [
+          "get_device_mac_table",
+          "get_device_neighbors"
+        ],
+        "source_line": 168
+      }
+    ]
+  },
+  {
+    "name": "ValidateHardwareWorkflow",
+    "source": "packages/workflows/src/nv_config_manager_workflows/workflows/cumulus_hardware_validation.py",
+    "stages": [
+      {
+        "name": "get_devices_to_validate",
+        "description": "Query devices based on filtering criteria",
+        "requires_approval": false,
+        "depends_on": [],
+        "source_line": 361
+      },
+      {
+        "name": "get_device_info",
+        "description": "Get device information from the DCIM",
+        "requires_approval": false,
+        "depends_on": [
+          "get_devices_to_validate"
+        ],
+        "source_line": 367
+      },
+      {
+        "name": "get_platform",
+        "description": "Get platform information from device",
+        "requires_approval": false,
+        "depends_on": [
+          "get_device_info"
+        ],
+        "source_line": 373
+      },
+      {
+        "name": "get_environment_fan",
+        "description": "Get fan information from device",
+        "requires_approval": false,
+        "depends_on": [
+          "get_device_info"
+        ],
+        "source_line": 379
+      },
+      {
+        "name": "get_environment_led",
+        "description": "Get LED information from device",
+        "requires_approval": false,
+        "depends_on": [
+          "get_device_info"
+        ],
+        "source_line": 385
+      },
+      {
+        "name": "get_environment_psu",
+        "description": "Get PSU information from device",
+        "requires_approval": false,
+        "depends_on": [
+          "get_device_info"
+        ],
+        "source_line": 391
+      },
+      {
+        "name": "get_environment_voltage",
+        "description": "Get voltage information from device",
+        "requires_approval": false,
+        "depends_on": [
+          "get_device_info"
+        ],
+        "source_line": 397
+      },
+      {
+        "name": "get_inventory",
+        "description": "Get inventory information from device",
+        "requires_approval": false,
+        "depends_on": [
+          "get_device_info"
+        ],
+        "source_line": 403
+      },
+      {
+        "name": "generate_consolidated_report",
+        "description": "Generate consolidated Excel report with all validation data",
+        "requires_approval": false,
+        "depends_on": [
+          "get_platform",
+          "get_environment_fan",
+          "get_environment_led",
+          "get_environment_psu",
+          "get_environment_voltage",
+          "get_inventory"
+        ],
+        "source_line": 409
+      }
+    ]
+  },
+  {
+    "name": "DeployWorkflow",
+    "source": "packages/workflows/src/nv_config_manager_workflows/workflows/deploy.py",
+    "stages": [
+      {
+        "name": "load_intended_configuration",
+        "description": "Load the latest intended configuration from the Config Store.",
+        "requires_approval": false,
+        "depends_on": [],
+        "source_line": 160
+      },
+      {
+        "name": "perform_configuration_diff",
+        "description": "Retrieve the configuration diff.",
+        "requires_approval": true,
+        "depends_on": [
+          "load_intended_configuration"
+        ],
+        "source_line": 167
+      },
+      {
+        "name": "apply_configuration",
+        "description": "Apply the configuration to the device.",
+        "requires_approval": false,
+        "depends_on": [
+          "perform_configuration_diff"
+        ],
+        "source_line": 175
+      },
+      {
+        "name": "perform_backup",
+        "description": "Run the backup workflow for the device..",
+        "requires_approval": false,
+        "depends_on": [
+          "perform_configuration_diff"
+        ],
+        "source_line": 182
+      }
+    ]
+  },
+  {
+    "name": "TenantDeployWorkflow",
+    "source": "packages/workflows/src/nv_config_manager_workflows/workflows/deploy.py",
+    "stages": [
+      {
+        "name": "load_tenant_configuration",
+        "description": "Load the latest tenant configuration from config store.",
+        "requires_approval": false,
+        "depends_on": [],
+        "source_line": 538
+      },
+      {
+        "name": "perform_configuration_diff",
+        "description": "Retrieve the configuration diff.",
+        "requires_approval": false,
+        "depends_on": [
+          "load_tenant_configuration"
+        ],
+        "source_line": 545
+      },
+      {
+        "name": "validate_configuration_diff",
+        "description": "Validate the diff matches the tenant configuration.",
+        "requires_approval": false,
+        "depends_on": [
+          "perform_configuration_diff"
+        ],
+        "source_line": 552
+      },
+      {
+        "name": "apply_configuration",
+        "description": "Apply the configuration to the device.",
+        "requires_approval": false,
+        "depends_on": [
+          "validate_configuration_diff"
+        ],
+        "source_line": 559
+      },
+      {
+        "name": "perform_backup",
+        "description": "Run the backup workflow for the device..",
+        "requires_approval": false,
+        "depends_on": [
+          "perform_configuration_diff"
+        ],
+        "source_line": 566
+      }
+    ]
+  },
+  {
+    "name": "DevicePasswordRotationWorkflow",
+    "source": "packages/workflows/src/nv_config_manager_workflows/workflows/device_password_rotation.py",
+    "stages": [
+      {
+        "name": "load_intended_configuration",
+        "description": "Load the latest intended configuration and validate password mappings.",
+        "requires_approval": false,
+        "depends_on": [],
+        "source_line": 140
+      },
+      {
+        "name": "perform_configuration_diff",
+        "description": "Validate and auto-approve password only changes.",
+        "requires_approval": true,
+        "depends_on": [
+          "load_intended_configuration"
+        ],
+        "source_line": 147
+      },
+      {
+        "name": "apply_configuration",
+        "description": "Apply the approved configuration to the device.",
+        "requires_approval": false,
+        "depends_on": [
+          "perform_configuration_diff"
+        ],
+        "source_line": 155
+      },
+      {
+        "name": "perform_backup",
+        "description": "Run the backup workflow for the device.",
+        "requires_approval": false,
+        "depends_on": [
+          "perform_configuration_diff"
+        ],
+        "source_line": 162
+      }
+    ]
+  },
+  {
+    "name": "DiagnosticsWorkflow",
+    "source": "packages/workflows/src/nv_config_manager_workflows/workflows/diagnostics.py",
+    "stages": [
+      {
+        "name": "validate_ticket",
+        "description": "Confirm the ticket exists before running any device work",
+        "requires_approval": false,
+        "depends_on": [],
+        "source_line": 417
+      },
+      {
+        "name": "resolve_devices",
+        "description": "Fetch NetworkDeviceData for each requested device ID from the DCIM",
+        "requires_approval": false,
+        "depends_on": [
+          "validate_ticket"
+        ],
+        "source_line": 423
+      },
+      {
+        "name": "run_diagnostics",
+        "description": "Run diagnostic commands across all devices in parallel",
+        "requires_approval": false,
+        "depends_on": [
+          "resolve_devices"
+        ],
+        "source_line": 429
+      },
+      {
+        "name": "collect_tech_support",
+        "description": "Collect tech-support bundles from all devices (optional)",
+        "requires_approval": false,
+        "depends_on": [
+          "resolve_devices"
+        ],
+        "source_line": 435
+      },
+      {
+        "name": "assemble_output",
+        "description": "Merge all device diagnostic outputs into a single text file",
+        "requires_approval": false,
+        "depends_on": [
+          "run_diagnostics"
+        ],
+        "source_line": 441
+      },
+      {
+        "name": "upload_attachment",
+        "description": "Upload the diagnostics text file as a direct ticket attachment",
+        "requires_approval": false,
+        "depends_on": [
+          "assemble_output"
+        ],
+        "source_line": 447
+      },
+      {
+        "name": "upload_tech_support",
+        "description": "Upload each tech-support bundle as a ticket attachment (optional)",
+        "requires_approval": false,
+        "depends_on": [
+          "collect_tech_support"
+        ],
+        "source_line": 453
+      },
+      {
+        "name": "post_comment",
+        "description": "Post a summary comment on the ticket",
+        "requires_approval": false,
+        "depends_on": [
+          "upload_attachment"
+        ],
+        "source_line": 459
+      }
+    ]
+  },
+  {
+    "name": "HelloWorld",
+    "source": "packages/workflows/src/nv_config_manager_workflows/workflows/hello_world.py",
+    "stages": [
+      {
+        "name": "hello_world",
+        "description": "Hello world",
+        "depends_on": [],
+        "requires_approval": false,
+        "source_line": 69
+      }
+    ]
+  },
+  {
+    "name": "HelloWorldRunning",
+    "source": "packages/workflows/src/nv_config_manager_workflows/workflows/hello_world.py",
+    "stages": [
+      {
+        "name": "running",
+        "description": "Long-running non-approval latency fixture",
+        "depends_on": [],
+        "requires_approval": false,
+        "source_line": 108
+      }
+    ]
+  },
+  {
+    "name": "HelloWorldApproval",
+    "source": "packages/workflows/src/nv_config_manager_workflows/workflows/hello_world.py",
+    "stages": [
+      {
+        "name": "prompt",
+        "description": "Ask the user if they want to be greeted",
+        "requires_approval": true,
+        "depends_on": [],
+        "source_line": 167
+      },
+      {
+        "name": "greet",
+        "description": "Greet the user.",
+        "requires_approval": false,
+        "depends_on": [
+          "prompt"
+        ],
+        "source_line": 174
+      },
+      {
+        "name": "goodbye",
+        "description": "Say goodbye to the user",
+        "requires_approval": false,
+        "depends_on": [
+          "prompt"
+        ],
+        "source_line": 180
+      }
+    ]
+  },
+  {
+    "name": "IBPKeyCreationWorkflow",
+    "source": "packages/workflows/src/nv_config_manager_workflows/workflows/ib_pkey_creation.py",
+    "stages": [
+      {
+        "name": "resolve_context",
+        "description": "Resolve Site from host via the DCIM (skipped when site is provided)",
+        "requires_approval": false,
+        "depends_on": [],
+        "source_line": 190
+      },
+      {
+        "name": "validate_pkey",
+        "description": "Validate PKey availability on UFM",
+        "requires_approval": false,
+        "depends_on": [
+          "resolve_context"
+        ],
+        "source_line": 196
+      },
+      {
+        "name": "create_pkey",
+        "description": "Create PKey partition on UFM",
+        "requires_approval": false,
+        "depends_on": [
+          "validate_pkey"
+        ],
+        "source_line": 202
+      },
+      {
+        "name": "verify_pkey",
+        "description": "Verify PKey was propagated by the SM",
+        "requires_approval": false,
+        "depends_on": [
+          "create_pkey"
+        ],
+        "source_line": 208
+      },
+      {
+        "name": "record_dcim",
+        "description": "Record PKey in the DCIM",
+        "requires_approval": false,
+        "depends_on": [
+          "verify_pkey"
+        ],
+        "source_line": 214
+      }
+    ]
+  },
+  {
+    "name": "IBPKeyMemberAddWorkflow",
+    "source": "packages/workflows/src/nv_config_manager_workflows/workflows/ib_pkey_member_add.py",
+    "stages": [
+      {
+        "name": "resolve_context",
+        "description": "Resolve site, overlay, and canonical pkey from the DCIM",
+        "requires_approval": false,
+        "depends_on": [],
+        "source_line": 234
+      },
+      {
+        "name": "resolve_guids",
+        "description": "Resolve IB GUIDs for interfaces from the DCIM",
+        "requires_approval": false,
+        "depends_on": [
+          "resolve_context"
+        ],
+        "source_line": 240
+      },
+      {
+        "name": "add_members",
+        "description": "Add GUIDs to PKey partition on UFM",
+        "requires_approval": false,
+        "depends_on": [
+          "resolve_guids"
+        ],
+        "source_line": 246
+      },
+      {
+        "name": "verify_members",
+        "description": "Verify GUIDs are present in PKey on UFM",
+        "requires_approval": false,
+        "depends_on": [
+          "add_members"
+        ],
+        "source_line": 252
+      },
+      {
+        "name": "record_assignments",
+        "description": "Record OverlayAssignment entries in the DCIM",
+        "requires_approval": false,
+        "depends_on": [
+          "verify_members"
+        ],
+        "source_line": 258
+      }
+    ]
+  },
+  {
+    "name": "IBPKeyMemberDeleteWorkflow",
+    "source": "packages/workflows/src/nv_config_manager_workflows/workflows/ib_pkey_member_delete.py",
+    "stages": [
+      {
+        "name": "resolve_context",
+        "description": "Resolve site, overlay, and canonical pkey from the DCIM",
+        "requires_approval": false,
+        "depends_on": [],
+        "source_line": 198
+      },
+      {
+        "name": "resolve_guids",
+        "description": "Resolve IB GUIDs for interfaces from the DCIM",
+        "requires_approval": false,
+        "depends_on": [
+          "resolve_context"
+        ],
+        "source_line": 204
+      },
+      {
+        "name": "remove_members",
+        "description": "Remove GUIDs from PKey partition on UFM",
+        "requires_approval": false,
+        "depends_on": [
+          "resolve_guids"
+        ],
+        "source_line": 210
+      },
+      {
+        "name": "verify_removed",
+        "description": "Verify GUIDs are no longer present in PKey on UFM",
+        "requires_approval": false,
+        "depends_on": [
+          "remove_members"
+        ],
+        "source_line": 216
+      },
+      {
+        "name": "remove_assignments",
+        "description": "Delete OverlayAssignment records in the DCIM",
+        "requires_approval": false,
+        "depends_on": [
+          "verify_removed"
+        ],
+        "source_line": 222
+      },
+      {
+        "name": "cleanup_partition",
+        "description": "Delete the DCIM PKey/Overlay if the partition is now empty",
+        "requires_approval": false,
+        "depends_on": [
+          "remove_assignments"
+        ],
+        "source_line": 228
+      }
+    ]
+  },
+  {
+    "name": "IBPKeyMemberUpdateWorkflow",
+    "source": "packages/workflows/src/nv_config_manager_workflows/workflows/ib_pkey_member_update.py",
+    "stages": [
+      {
+        "name": "resolve_context",
+        "description": "Resolve site, overlay, and canonical pkey from the DCIM",
+        "requires_approval": false,
+        "depends_on": [],
+        "source_line": 315
+      },
+      {
+        "name": "resolve_desired",
+        "description": "Resolve desired interfaces to IB GUIDs from the DCIM",
+        "requires_approval": false,
+        "depends_on": [
+          "resolve_context"
+        ],
+        "source_line": 321
+      },
+      {
+        "name": "query_current",
+        "description": "Fetch current OverlayAssignments from the DCIM and compute diff",
+        "requires_approval": false,
+        "depends_on": [
+          "resolve_desired"
+        ],
+        "source_line": 327
+      },
+      {
+        "name": "validate_diff",
+        "description": "Review membership changes \u2014 approval required when members are removed",
+        "requires_approval": true,
+        "depends_on": [
+          "query_current"
+        ],
+        "source_line": 333
+      },
+      {
+        "name": "update_dcim",
+        "description": "Sync OverlayAssignment records in the DCIM",
+        "requires_approval": false,
+        "depends_on": [
+          "validate_diff"
+        ],
+        "source_line": 340
+      },
+      {
+        "name": "update_ufm",
+        "description": "Remove stale and add new GUIDs on UFM",
+        "requires_approval": false,
+        "depends_on": [
+          "update_dcim"
+        ],
+        "source_line": 346
+      },
+      {
+        "name": "verify_ufm",
+        "description": "Verify final UFM GUID membership matches desired set",
+        "requires_approval": false,
+        "depends_on": [
+          "update_ufm"
+        ],
+        "source_line": 352
+      }
+    ]
+  },
+  {
+    "name": "IBPortGuidDiscoveryWorkflow",
+    "source": "packages/workflows/src/nv_config_manager_workflows/workflows/ib_port_guid_discovery.py",
+    "stages": [
+      {
+        "name": "resolve_ufm",
+        "description": "Resolve UFM hostname and site from the DCIM.",
+        "requires_approval": false,
+        "depends_on": [],
+        "source_line": 151
+      },
+      {
+        "name": "discover",
+        "description": "Fetch UFM ports and DCIM topology and compute mappings.",
+        "requires_approval": false,
+        "depends_on": [
+          "resolve_ufm"
+        ],
+        "source_line": 157
+      },
+      {
+        "name": "sync",
+        "description": "Sync ib_guid on each resolved interface.",
+        "requires_approval": false,
+        "depends_on": [
+          "discover"
+        ],
+        "source_line": 163
+      }
+    ]
+  },
+  {
+    "name": "InfinibandCableValidationWorkflow",
+    "source": "packages/workflows/src/nv_config_manager_workflows/workflows/infiniband_cable_validation.py",
+    "stages": [
+      {
+        "name": "get_ufm_device",
+        "description": "Get UFM device information from the DCIM.",
+        "requires_approval": false,
+        "depends_on": [],
+        "source_line": 142
+      },
+      {
+        "name": "get_ib_ports_from_ufm",
+        "description": "Get ports information from UFM API.",
+        "requires_approval": false,
+        "depends_on": [
+          "get_ufm_device"
+        ],
+        "source_line": 148
+      },
+      {
+        "name": "get_switch_data",
+        "description": "Get switch information from the DCIM.",
+        "requires_approval": false,
+        "depends_on": [],
+        "source_line": 154
+      },
+      {
+        "name": "get_intended_neighbors",
+        "description": "Get intended neighbor information from the DCIM.",
+        "requires_approval": false,
+        "depends_on": [
+          "get_switch_data"
+        ],
+        "source_line": 160
+      },
+      {
+        "name": "compare_states",
+        "description": "Compare live state with desired state from the DCIM.",
+        "requires_approval": false,
+        "depends_on": [
+          "get_ib_ports_from_ufm",
+          "get_intended_neighbors"
+        ],
+        "source_line": 166
+      }
+    ]
+  },
+  {
+    "name": "InfinibandGetUnhealthyPortsWorkflow",
+    "source": "packages/workflows/src/nv_config_manager_workflows/workflows/infiniband_get_unhealthy_ports.py",
+    "stages": [
+      {
+        "name": "validate_fabric_health",
+        "description": "Validate and report unhealthy ports in the network fabric.",
+        "requires_approval": false,
+        "depends_on": [],
+        "source_line": 95
+      }
+    ]
+  },
+  {
+    "name": "InfinibandMlnxOSUpgradeWorkflow",
+    "source": "packages/workflows/src/nv_config_manager_workflows/workflows/infiniband_mlnx_os_upgrade.py",
+    "stages": [
+      {
+        "name": "get_intended_os_version",
+        "description": "Get intended OS version.",
+        "requires_approval": false,
+        "depends_on": [],
+        "source_line": 218
+      },
+      {
+        "name": "get_device_info",
+        "description": "Get device information from the DCIM.",
+        "requires_approval": false,
+        "depends_on": [],
+        "source_line": 224
+      },
+      {
+        "name": "get_current_os_versions",
+        "description": "Get current OS image versions on the device.",
+        "requires_approval": false,
+        "depends_on": [
+          "get_device_info"
+        ],
+        "source_line": 230
+      },
+      {
+        "name": "approve_upgrade",
+        "description": "Review and approve OS upgrade.",
+        "requires_approval": true,
+        "depends_on": [
+          "get_current_os_versions"
+        ],
+        "source_line": 236
+      },
+      {
+        "name": "download_os",
+        "description": "Download OS image.",
+        "requires_approval": false,
+        "depends_on": [
+          "approve_upgrade"
+        ],
+        "source_line": 243
+      },
+      {
+        "name": "upgrade_partition_1",
+        "description": "Upgrade first partition and reload.",
+        "requires_approval": false,
+        "depends_on": [
+          "download_os"
+        ],
+        "source_line": 249
+      },
+      {
+        "name": "upgrade_partition_2",
+        "description": "Upgrade second partition and reload.",
+        "requires_approval": false,
+        "depends_on": [
+          "upgrade_partition_1"
+        ],
+        "source_line": 255
+      },
+      {
+        "name": "cleanup_os",
+        "description": "Clean up OS images.",
+        "requires_approval": false,
+        "depends_on": [
+          "upgrade_partition_2"
+        ],
+        "source_line": 261
+      }
+    ]
+  },
+  {
+    "name": "PortLLDPInfoWorkflow",
+    "source": "packages/workflows/src/nv_config_manager_workflows/workflows/lldp.py",
+    "stages": [
+      {
+        "name": "get_switch_port",
+        "description": "Load the switch port by MAC address from the DCIM",
+        "requires_approval": false,
+        "depends_on": [],
+        "source_line": 138
+      },
+      {
+        "name": "get_interface_neighbor_data",
+        "description": "Get Switch Port Neighbor Data",
+        "requires_approval": false,
+        "depends_on": [
+          "get_switch_port"
+        ],
+        "source_line": 144
+      }
+    ]
+  },
+  {
+    "name": "BatchDeployWorkflow",
+    "source": "packages/workflows/src/nv_config_manager_workflows/workflows/multi_deploy.py",
+    "stages": [
+      {
+        "name": "review_shared_diff",
+        "description": "Review the shared configuration diff for this batch.",
+        "requires_approval": true,
+        "depends_on": [],
+        "source_line": 275
+      },
+      {
+        "name": "apply_configurations",
+        "description": "Apply configurations to all devices in the batch.",
+        "requires_approval": false,
+        "depends_on": [
+          "review_shared_diff"
+        ],
+        "source_line": 283
+      },
+      {
+        "name": "perform_backups",
+        "description": "Perform backups for all devices in the batch.",
+        "requires_approval": false,
+        "depends_on": [
+          "apply_configurations"
+        ],
+        "source_line": 290
+      }
+    ]
+  },
+  {
+    "name": "MultiDeployWorkflow",
+    "source": "packages/workflows/src/nv_config_manager_workflows/workflows/multi_deploy.py",
+    "stages": [
+      {
+        "name": "discover_devices",
+        "description": "Discover devices by role from the DCIM.",
+        "requires_approval": false,
+        "depends_on": [],
+        "source_line": 654
+      },
+      {
+        "name": "collect_diffs",
+        "description": "Collect configuration diffs from all devices.",
+        "requires_approval": false,
+        "depends_on": [
+          "discover_devices"
+        ],
+        "source_line": 661
+      },
+      {
+        "name": "group_and_batch",
+        "description": "Group devices by shared diffs and create batches.",
+        "requires_approval": false,
+        "depends_on": [
+          "collect_diffs"
+        ],
+        "source_line": 668
+      },
+      {
+        "name": "execute_batches",
+        "description": "Execute batch deployments via child workflows.",
+        "requires_approval": false,
+        "depends_on": [
+          "group_and_batch"
+        ],
+        "source_line": 675
+      }
+    ]
+  },
+  {
+    "name": "NVLinkSwitchFirmwareUpgradeWorkflow",
+    "source": "packages/workflows/src/nv_config_manager_workflows/workflows/nvlinkswitch_firmware_upgrade.py",
+    "stages": [
+      {
+        "name": "get_current_state",
+        "description": "Get current OS and firmware versions from device.",
+        "requires_approval": false,
+        "depends_on": [],
+        "source_line": 156
+      },
+      {
+        "name": "compare_versions",
+        "description": "Compare running vs desired firmware versions.",
+        "requires_approval": false,
+        "depends_on": [
+          "get_current_state"
+        ],
+        "source_line": 163
+      },
+      {
+        "name": "perform_backup",
+        "description": "Run the backup workflow for the device.",
+        "requires_approval": false,
+        "depends_on": [
+          "compare_versions"
+        ],
+        "source_line": 170
+      },
+      {
+        "name": "update_context_and_validate",
+        "description": "Update device context and validate render/files.",
+        "requires_approval": false,
+        "depends_on": [
+          "perform_backup"
+        ],
+        "source_line": 177
+      },
+      {
+        "name": "execute_firmware_upgrade",
+        "description": "Execute factory reset and wait for ZTP completion.",
+        "requires_approval": false,
+        "depends_on": [
+          "update_context_and_validate"
+        ],
+        "source_line": 184
+      },
+      {
+        "name": "validate_firmware_upgrade",
+        "description": "Check final firmware versions and reboot if needed.",
+        "requires_approval": false,
+        "depends_on": [
+          "execute_firmware_upgrade"
+        ],
+        "source_line": 191
+      }
+    ]
+  },
+  {
+    "name": "SwitchOSUpgradeWorkflow",
+    "source": "packages/workflows/src/nv_config_manager_workflows/workflows/os_upgrade.py",
+    "stages": [
+      {
+        "name": "approve_upgrade",
+        "description": "Review and approve firmware upgrade.",
+        "requires_approval": true,
+        "depends_on": [],
+        "source_line": 132
+      },
+      {
+        "name": "perform_backup",
+        "description": "Run the backup workflow for the device.",
+        "requires_approval": false,
+        "depends_on": [
+          "approve_upgrade"
+        ],
+        "source_line": 140
+      },
+      {
+        "name": "update_device_configuration",
+        "description": "Update device configuration for new firmware.",
+        "requires_approval": false,
+        "depends_on": [
+          "perform_backup"
+        ],
+        "source_line": 147
+      },
+      {
+        "name": "perform_upgrade",
+        "description": "Execute firmware upgrade and validate success.",
+        "requires_approval": false,
+        "depends_on": [
+          "update_device_configuration"
+        ],
+        "source_line": 154
+      }
+    ]
+  },
+  {
+    "name": "ReprovisionWorkflow",
+    "source": "packages/workflows/src/nv_config_manager_workflows/workflows/reprovision.py",
+    "stages": [
+      {
+        "name": "pre_reprovision_backup",
+        "description": "Back up the device and validate the intended configuration.",
+        "requires_approval": false,
+        "depends_on": [],
+        "source_line": 133
+      },
+      {
+        "name": "execute_ztp",
+        "description": "Execute ZTP and wait for completion.",
+        "requires_approval": false,
+        "depends_on": [
+          "pre_reprovision_backup"
+        ],
+        "source_line": 140
+      },
+      {
+        "name": "perform_backup",
+        "description": "Run the backup workflow for the device.",
+        "requires_approval": false,
+        "depends_on": [
+          "execute_ztp"
+        ],
+        "source_line": 147
+      }
+    ]
+  },
+  {
+    "name": "SiteBackupWorkflow",
+    "source": "packages/workflows/src/nv_config_manager_workflows/workflows/site_backup.py",
+    "stages": [
+      {
+        "name": "get_devices",
+        "description": "Get the list of devices to back up for this site.",
+        "requires_approval": false,
+        "depends_on": [],
+        "source_line": 201
+      },
+      {
+        "name": "perform_backups",
+        "description": "Back up configurations for all selected devices.",
+        "requires_approval": false,
+        "depends_on": [
+          "get_devices"
+        ],
+        "source_line": 207
+      },
+      {
+        "name": "format_result",
+        "description": "Summarize site backup results.",
+        "requires_approval": false,
+        "depends_on": [
+          "perform_backups"
+        ],
+        "source_line": 213
+      }
+    ]
+  },
+  {
+    "name": "SitePasswordRotationWorkflow",
+    "source": "packages/workflows/src/nv_config_manager_workflows/workflows/site_password_rotation.py",
+    "stages": [
+      {
+        "name": "get_devices",
+        "description": "Get list of devices for password rotation from the site.",
+        "requires_approval": false,
+        "depends_on": [],
+        "source_line": 224
+      },
+      {
+        "name": "rotate_passwords",
+        "description": "Execute password rotation on all devices.",
+        "requires_approval": false,
+        "depends_on": [
+          "get_devices"
+        ],
+        "source_line": 230
+      },
+      {
+        "name": "format_result",
+        "description": "Format the result of the password rotation.",
+        "requires_approval": false,
+        "depends_on": [
+          "rotate_passwords"
+        ],
+        "source_line": 236
+      }
+    ]
+  },
+  {
+    "name": "SpXOverlayCreationWorkflow",
+    "source": "packages/workflows/src/nv_config_manager_workflows/workflows/spx_overlay.py",
+    "stages": [
+      {
+        "name": "create_spx_overlay",
+        "description": "Assign an RD and create VRF.",
+        "requires_approval": false,
+        "depends_on": [],
+        "source_line": 233
+      }
+    ]
+  },
+  {
+    "name": "SpXOverlayDeletionWorkflow",
+    "source": "packages/workflows/src/nv_config_manager_workflows/workflows/spx_overlay.py",
+    "stages": [
+      {
+        "name": "delete_spx_overlay",
+        "description": "Validate and delete DCIM VRFs tied to the SpX overlay.",
+        "requires_approval": false,
+        "depends_on": [],
+        "source_line": 402
+      }
+    ]
+  },
+  {
+    "name": "SpXOverlayAssignmentWorkflow",
+    "source": "packages/workflows/src/nv_config_manager_workflows/workflows/spx_overlay.py",
+    "stages": [
+      {
+        "name": "get_device_and_vrf",
+        "description": "Get device and VRF information from the DCIM.",
+        "requires_approval": false,
+        "depends_on": [],
+        "source_line": 597
+      },
+      {
+        "name": "assign_vrf_to_device",
+        "description": "Ensure the target VRF is assigned to the device when requested.",
+        "requires_approval": false,
+        "depends_on": [
+          "get_device_and_vrf"
+        ],
+        "source_line": 603
+      },
+      {
+        "name": "assign_vrf_to_ports",
+        "description": "Set or clear the VRF on specified ports and clean up stale associations.",
+        "requires_approval": false,
+        "depends_on": [
+          "assign_vrf_to_device"
+        ],
+        "source_line": 609
+      }
+    ]
+  },
+  {
+    "name": "SpXOverlayTenantChangeWorkflow",
+    "source": "packages/workflows/src/nv_config_manager_workflows/workflows/spx_overlay.py",
+    "stages": [
+      {
+        "name": "get_device",
+        "description": "Get device information from the DCIM",
+        "requires_approval": false,
+        "depends_on": [],
+        "source_line": 999
+      },
+      {
+        "name": "assign_spx_overlay",
+        "description": "Assign SpX overlay to device and ports",
+        "requires_approval": false,
+        "depends_on": [
+          "get_device"
+        ],
+        "source_line": 1006
+      },
+      {
+        "name": "determine_deployment_action",
+        "description": "Determine whether the tenant change needs deployment",
+        "requires_approval": false,
+        "depends_on": [
+          "assign_spx_overlay"
+        ],
+        "source_line": 1013
+      },
+      {
+        "name": "render_tenant_config",
+        "description": "Render tenant configuration",
+        "requires_approval": false,
+        "depends_on": [
+          "determine_deployment_action"
+        ],
+        "source_line": 1020
+      },
+      {
+        "name": "wait_for_render",
+        "description": "Wait for tenant render to be updated",
+        "requires_approval": false,
+        "depends_on": [
+          "render_tenant_config"
+        ],
+        "source_line": 1027
+      },
+      {
+        "name": "deploy",
+        "description": "Deploy tenant configuration to device",
+        "requires_approval": false,
+        "depends_on": [
+          "wait_for_render"
+        ],
+        "source_line": 1034
+      }
+    ]
+  }
+]

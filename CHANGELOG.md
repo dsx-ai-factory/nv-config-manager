@@ -42,6 +42,10 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ### Changed
 
+- Migrated shared UI components to NVIDIA Foundations (Kaizen), including
+  navigation, form controls, tables, and dialogs. The UI uses a green-tinted
+  palette in both light and dark modes.
+
 - Air simulations preserve native DHCP retries without signaling DHCP clients
   or resetting switches/ZTP after deployment. This avoids terminating management
   DHCP clients and interrupting in-flight provisioning. Legacy saved settings

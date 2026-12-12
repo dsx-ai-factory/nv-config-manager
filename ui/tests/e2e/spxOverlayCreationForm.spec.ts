@@ -44,7 +44,7 @@ import {
 } from "./shared/workflowFormTests";
 
 const PATH = formPath("SpXOverlayCreationWorkflow");
-const TITLE = "New SpX Overlay Creation Workflow";
+const TITLE = "New SpX Overlay Creation workflow";
 const ENDPOINT = "/v1/workflow/ngc/spx_overlay_creation";
 const SELECT_TENANT = "Select a Tenant...";
 const rdMin = (page: Page) => page.getByRole("spinbutton", { name: "RD Min" });
@@ -61,6 +61,7 @@ const fillRequired = async (page: Page, site: string = SITES_LIST.pdx01) => {
   await choose(page, SELECT_SITE, site);
   await page.getByLabel("Overlay ID").fill("test-overlay");
   await choose(page, SELECT_TENANT, TENANT_LIST.ngc);
+  await expect(page.getByLabel("Overlay ID")).toHaveValue("test-overlay");
 };
 
 test.beforeEach(async ({ page }) => {
@@ -68,7 +69,7 @@ test.beforeEach(async ({ page }) => {
   await mockTypedLocationsEndpoint(page);
 });
 
-test.describe("New SpX Overlay Creation Workflow", () => {
+test.describe("New SpX Overlay Creation workflow", () => {
   test.beforeEach(async ({ page }) => {
     await page.goto(PATH);
     await expect(page.getByRole("heading", { name: TITLE })).toBeVisible({
@@ -184,7 +185,7 @@ test("filters tenants by contiguous text and ranks an exact match first", async 
   await expect(
     tenantDialog.getByText("Engineering Cloud", { exact: true })
   ).toBeHidden();
-  await expect(tenantDialog.locator("[cmdk-item]:visible")).toHaveCount(3);
+  await expect(tenantDialog.getByRole("option")).toHaveCount(3);
 
   await tenantSearch.press("Enter");
   await expect(selected(page, "NGC")).toBeVisible();

@@ -17,10 +17,9 @@
  */
 
 import * as React from "react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import useSWRInfinite from "swr/infinite";
 import {
-  Column,
   ColumnDef,
   ColumnFiltersState,
   flexRender,
@@ -32,6 +31,24 @@ import {
   useReactTable,
 } from "@tanstack/react-table";
 import { Columns3, RefreshCw } from "lucide-react";
+import { TableToolbar } from "@nvidia/foundations-react-core/Table";
+import { Button } from "@nvidia/foundations-react-core/Button";
+import { Checkbox } from "@nvidia/foundations-react-core/Checkbox";
+import { Flex } from "@nvidia/foundations-react-core/Flex";
+import { PortalProvider } from "@nvidia/foundations-react-core/PortalProvider";
+import {
+  PopoverContent,
+  PopoverRoot,
+  PopoverTrigger,
+} from "@nvidia/foundations-react-core/Popover";
+import { ColumnFilter } from "@/components/data-table/column-filter";
+import { DateTimeColumnFilter } from "@/components/data-table/date-filter";
+import {
+  WorkflowFilterSummary,
+  type WorkflowFilterSummaryItem,
+} from "@/components/data-table/workflow-filter-summary";
+import { usePopoverPosition } from "@/hooks/usePopoverPosition";
+import { NativeSelect } from "@/components/ui/native-select";
 import { fetcher } from "@/lib/fetcher";
 import { TokenError } from "@/lib/errors";
 import { useRuntimeConfig } from "@/config/runtime";
@@ -44,28 +61,12 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import {
   DataTableProps,
   Workflow,
   WorkflowListResponse,
   WORKFLOW_STATUS,
 } from "@/types/data-table.types";
-import { DebouncedInput } from "@/components/ui/debounced-input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
 import { useHeaderContext } from "@/app/contexts/header";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 
@@ -73,6 +74,7 @@ declare module "@tanstack/react-table" {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars -- required by module augmentation contract
   interface ColumnMeta<TData extends RowData, TValue> {
     className?: string;
+    grow?: boolean;
     columnLabel?: string;
     filterOptions?: { label: string; value: string }[];
     filterVariant?: "select";
@@ -131,6 +133,12 @@ const workflowApiFilterParams: Record<string, string> = {
 
 const normalizeWorkflowStatusFilterValue = (value: string): string =>
   value.trim().replaceAll("-", "_").replaceAll(" ", "_").toUpperCase();
+
+const hasCompletedStatusFilter = (filters: ColumnFiltersState): boolean =>
+  filters.some(({ id, value }) =>
+    id === "status" &&
+    normalizeWorkflowStatusFilterValue(String(value)) === WORKFLOW_STATUS.completed
+  );
 
 const getWorkflowApiFilterString = (columnFilters: ColumnFiltersState): string => {
   const params = new URLSearchParams();
@@ -283,6 +291,19 @@ const getColumnFiltersFromSearchParams = (
   );
 };
 
+const getFilterStateFromSearchParams = (
+  searchParams: { get: (name: string) => string | null } | null
+): { columnFilters: ColumnFiltersState; hideCompleted: boolean } => {
+  const columnFilters = getColumnFiltersFromSearchParams(searchParams);
+
+  return {
+    columnFilters,
+    hideCompleted:
+      searchParams?.get("hidecompleted")?.toLowerCase() === "true" &&
+      !hasCompletedStatusFilter(columnFilters),
+  };
+};
+
 const areColumnFiltersEqual = (
   left: ColumnFiltersState,
   right: ColumnFiltersState
@@ -297,60 +318,34 @@ const areColumnFiltersEqual = (
   );
 };
 
-function Filter({ column }: { column: Column<Workflow, unknown> }) {
-  const columnFilterValue = (column.getFilterValue() ?? "") as string;
-  const { filterOptions, filterVariant, placeholder } = column.columnDef.meta ?? {};
-  const selectValues = filterOptions?.map((option) => option.value) ?? [];
-
-  const handleSelect = (value: string) => {
-    if (value == "all") {
-      column.setFilterValue("");
-    } else if (selectValues.includes(value)) {
-      column.setFilterValue(value);
-    }
-  };
-
-  return filterVariant == "select" ? (
-    <Select
-      onValueChange={handleSelect}
-      value={selectValues.includes(columnFilterValue) ? columnFilterValue : ""}
-    >
-      <SelectTrigger className="w-full">
-        <SelectValue placeholder={placeholder ?? "Select"} />
-      </SelectTrigger>
-      <SelectContent>
-        <SelectItem value="all">All</SelectItem>
-        {filterOptions?.map((option) => (
-          <SelectItem key={option.value} value={option.value}>
-            {option.label}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
-  ) : (
-    <DebouncedInput
-      type="text"
-      value={columnFilterValue}
-      onChange={(value) => column.setFilterValue(value)}
-      placeholder={`Search...`}
-      className="h-9 w-full min-w-0 rounded border shadow"
-    />
-  );
-}
-
 function ColumnVisibilityMenu({
   table,
 }: Readonly<{ table: TanstackTable<Workflow> }>) {
+  const [open, setOpen] = React.useState(false);
+  const triggerRef = React.useRef<HTMLButtonElement>(null);
+  const contentRef = React.useRef<HTMLDivElement>(null);
+  const popoverStyle = usePopoverPosition({ open, triggerRef, contentRef, align: "end", constrainToViewport: true });
   return (
-    <Popover>
+    <PopoverRoot open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button className="gap-2" size="sm" variant="outline">
+        <Button ref={triggerRef} className="gap-2" size="small" kind="secondary">
           <Columns3 size={16} />
           Columns
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-64">
-        <div className="space-y-2">
+      {open && <PopoverContent
+        ref={contentRef}
+        style={popoverStyle}
+        aria-label="Visible workflow columns"
+        align="end"
+        className="w-64 max-h-[70vh] overflow-y-auto"
+        tabIndex={-1}
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          contentRef.current?.focus({ preventScroll: true });
+        }}
+      >
+        <div className="flex flex-col gap-2">
           {table
             .getAllLeafColumns()
             .filter((column) => column.getCanHide())
@@ -358,24 +353,19 @@ function ColumnVisibilityMenu({
               const columnLabel = column.columnDef.meta?.columnLabel ?? column.id;
 
               return (
-                <label
-                  className="flex items-center gap-2 rounded-sm px-2 py-1.5 text-sm hover:bg-accent"
+                <Checkbox
+                  className="rounded-sm px-2 py-1.5 text-label-regular-sm hover:bg-interaction-hover"
                   key={column.id}
-                >
-                  <Checkbox
-                    aria-label={`Toggle ${columnLabel} column`}
-                    checked={column.getIsVisible()}
-                    onCheckedChange={(checked) =>
-                      column.toggleVisibility(checked === true)
-                    }
-                  />
-                  <span>{columnLabel}</span>
-                </label>
+                  aria-label={`Toggle ${columnLabel} column`}
+                  slotLabel={columnLabel}
+                  checked={column.getIsVisible()}
+                  onCheckedChange={(checked) => column.toggleVisibility(checked === true)}
+                />
               );
             })}
         </div>
-      </PopoverContent>
-    </Popover>
+      </PopoverContent>}
+    </PopoverRoot>
   );
 }
 
@@ -385,7 +375,6 @@ export function DataTable<TData, TValue>({
   const { config } = useRuntimeConfig();
   const apiURL = config?.workflowApiUrl;
   const pathname = usePathname();
-  const router = useRouter();
   const searchParams = useSearchParams();
   const searchParamString = React.useMemo(
     () => searchParams?.toString() ?? "",
@@ -393,10 +382,10 @@ export function DataTable<TData, TValue>({
   );
   const [appliedSearchParamString, setAppliedSearchParamString] =
     React.useState(searchParamString);
+  const writtenSearchParamString = React.useRef<string | null>(null);
 
-  const [columnFilters, setColumnFilters] = React.useState<ColumnFiltersState>(
-    () => getColumnFiltersFromSearchParams(searchParams)
-  );
+  const [{ columnFilters, hideCompleted: isHideCompletedChecked }, setFilters] =
+    React.useState(() => getFilterStateFromSearchParams(searchParams));
   const [workflowStartDate, setWorkflowStartDate] = React.useState<string>(() =>
     getDateTimePartsFromSearchParam(searchParams?.get("start_time") ?? null).date
   );
@@ -412,10 +401,6 @@ export function DataTable<TData, TValue>({
   const [columnVisibility, setColumnVisibility] = React.useState<VisibilityState>(
     defaultColumnVisibility
   );
-  const [isHideCompletedChecked, setIsHideCompletedChecked] =
-    React.useState<boolean>(
-      () => searchParams?.get("hidecompleted")?.toLowerCase() == "true"
-    );
 
   const { refreshPaused, setRefreshPaused } = useHeaderContext();
   const [pendingPageIndex, setPendingPageIndex] = React.useState<number | null>(
@@ -425,6 +410,7 @@ export function DataTable<TData, TValue>({
     pageIndex: 0,
     pageSize: getStoredWorkflowPageSize(),
   });
+  const hideCompletedRef = React.useRef<HTMLInputElement>(null);
   const apiFilterString = React.useMemo(() => {
     const params = new URLSearchParams(getWorkflowApiFilterString(columnFilters));
     const startTime = getIsoFromDateTimeParts(
@@ -520,17 +506,31 @@ export function DataTable<TData, TValue>({
   );
   const lastWorkflowPage = workflowPages?.[workflowPages.length - 1];
   const hasMoreData = Boolean(lastWorkflowPage?.next_page_token);
+  const countScope = JSON.stringify([apiURL, apiFilterString]);
+  const [confirmedCount, setConfirmedCount] = React.useState<{
+    scope: string;
+    total: number;
+  } | null>(null);
+  const responseTotal = lastWorkflowPage?.total_count;
+  const totalWorkflowCount = responseTotal ?? (
+    confirmedCount?.scope === countScope ? confirmedCount.total : undefined
+  );
+
+  React.useEffect(() => {
+    if (responseTotal === undefined) return;
+
+    setConfirmedCount((current) =>
+      current?.scope === countScope && current.total === responseTotal
+        ? current
+        : { scope: countScope, total: responseTotal }
+    );
+  }, [countScope, responseTotal]);
 
   React.useEffect(() => {
     if (workflowError instanceof TokenError) {
       setRefreshPaused(true);
     }
   }, [workflowError, setRefreshPaused]);
-
-  React.useEffect(() => {
-    const queryParam = searchParams?.get("hidecompleted")?.toLowerCase();
-    setIsHideCompletedChecked(queryParam == "true");
-  }, [searchParams]);
 
   const tableData = workflowData;
 
@@ -547,15 +547,19 @@ export function DataTable<TData, TValue>({
         | ColumnFiltersState
         | ((old: ColumnFiltersState) => ColumnFiltersState)
     ) => {
-      setColumnFilters((currentFilters) => {
+      setFilters((current) => {
         const nextFilters =
-          typeof updater === "function" ? updater(currentFilters) : updater;
-
-        if (areColumnFiltersEqual(currentFilters, nextFilters)) {
-          return currentFilters;
+          typeof updater === "function" ? updater(current.columnFilters) : updater;
+        const hideCompleted =
+          current.hideCompleted && !hasCompletedStatusFilter(nextFilters);
+        if (
+          hideCompleted === current.hideCompleted &&
+          areColumnFiltersEqual(current.columnFilters, nextFilters)
+        ) {
+          return current;
         }
 
-        return nextFilters;
+        return { columnFilters: nextFilters, hideCompleted };
       });
     },
     []
@@ -579,8 +583,21 @@ export function DataTable<TData, TValue>({
   });
 
   React.useEffect(() => {
+    // A newer history update can precede React's search-parameter snapshot.
+    if (searchParamString !== new URLSearchParams(window.location.search).toString()) {
+      return;
+    }
+
+    setAppliedSearchParamString(searchParamString);
+    if (writtenSearchParamString.current === searchParamString) {
+      writtenSearchParamString.current = null;
+      return;
+    }
+    writtenSearchParamString.current = null;
+
     const nextSearchParams = new URLSearchParams(searchParamString);
-    const nextFilters = getColumnFiltersFromSearchParams(nextSearchParams);
+    const { columnFilters: nextFilters, hideCompleted } =
+      getFilterStateFromSearchParams(nextSearchParams);
     const nextStartTime = getDateTimePartsFromSearchParam(
       nextSearchParams.get("start_time")
     );
@@ -592,15 +609,12 @@ export function DataTable<TData, TValue>({
     setWorkflowStartClock(nextStartTime.time);
     setWorkflowEndDate(nextEndTime.date);
     setWorkflowEndClock(nextEndTime.time);
-    setAppliedSearchParamString(searchParamString);
-
-    setColumnFilters((currentFilters) => {
-      if (areColumnFiltersEqual(currentFilters, nextFilters)) {
-        return currentFilters;
-      }
-
-      return nextFilters;
-    });
+    setFilters((current) =>
+      hideCompleted === current.hideCompleted &&
+      areColumnFiltersEqual(current.columnFilters, nextFilters)
+        ? current
+        : { columnFilters: nextFilters, hideCompleted }
+    );
   }, [searchParamString]);
 
   React.useEffect(() => {
@@ -610,16 +624,22 @@ export function DataTable<TData, TValue>({
     if (searchParamString == routeFilterString) {
       return;
     }
+    if (searchParamString !== new URLSearchParams(window.location.search).toString()) {
+      return;
+    }
 
-    router.replace(
-      routeFilterString ? `${pathname}?${routeFilterString}` : pathname,
-      { scroll: false }
+    // Next supports native history updates for client-only search parameters.
+    // Unlike an RSC navigation, this cannot restore an older filter response.
+    writtenSearchParamString.current = routeFilterString;
+    window.history.replaceState(
+      null,
+      "",
+      routeFilterString ? `${pathname}?${routeFilterString}` : pathname
     );
   }, [
     appliedSearchParamString,
     pathname,
     routeFilterString,
-    router,
     searchParamString,
   ]);
 
@@ -647,20 +667,16 @@ export function DataTable<TData, TValue>({
   }, [pagination.pageSize, pendingPageIndex, tableData.length]);
 
   const handleToggleHideCompleted = (checked: boolean | "indeterminate") => {
-    setIsHideCompletedChecked(checked === true);
+    setFilters((current) => ({ ...current, hideCompleted: checked === true }));
   };
 
   const handleClearFilters = () => {
-    setColumnFilters([]);
+    setFilters({ columnFilters: [], hideCompleted: false });
     setWorkflowStartDate("");
     setWorkflowStartClock("");
     setWorkflowEndDate("");
     setWorkflowEndClock("");
-    setIsHideCompletedChecked(false);
     resetWorkflowFetchState();
-    if (searchParamString) {
-      router.replace(pathname, { scroll: false });
-    }
   };
 
   const handleRefresh = () => {
@@ -683,17 +699,22 @@ export function DataTable<TData, TValue>({
   const hasLoadedNextPage =
     tableData.length > nextPageIndex * pagination.pageSize;
   const hasNextPage = hasMoreData || hasLoadedNextPage;
-  const totalWorkflowCount = lastWorkflowPage?.total_count ?? tableData.length;
   const totalPageCount =
-    lastWorkflowPage?.page_count ??
-    (hasNextPage ? nextPageIndex + 1 : pagination.pageIndex + 1);
+    totalWorkflowCount === undefined
+      ? lastWorkflowPage?.page_count ??
+        (hasNextPage ? nextPageIndex + 1 : pagination.pageIndex + 1)
+      : Math.ceil(totalWorkflowCount / pagination.pageSize);
+  const countLoading = totalWorkflowCount === undefined && isLoading;
   const pageLabel =
-    totalPageCount === 0
-      ? "Page 0 of 0"
-      : `Page ${table.getState().pagination.pageIndex + 1} of ${totalPageCount}`;
-  const workflowCountLabel = `${totalWorkflowCount.toLocaleString()} ${
-    totalWorkflowCount === 1 ? "workflow" : "workflows"
-  }`;
+    countLoading
+      ? "Loading pages…"
+      : totalPageCount === 0
+        ? "Page 0 of 0"
+        : `Page ${table.getState().pagination.pageIndex + 1} of ${totalPageCount}`;
+  const displayedWorkflowCount = totalWorkflowCount ?? tableData.length;
+  const workflowCountLabel = countLoading
+    ? "Loading workflows…"
+    : `${displayedWorkflowCount.toLocaleString()} ${displayedWorkflowCount === 1 ? "workflow" : "workflows"}`;
 
   const handleNextPage = () => {
     if (hasLoadedNextPage) {
@@ -714,99 +735,152 @@ export function DataTable<TData, TValue>({
   };
 
   const isFetchingNextPage = pendingPageIndex !== null;
+  const completedStatusSelected = hasCompletedStatusFilter(columnFilters);
+  const filters: WorkflowFilterSummaryItem[] = columnFilters
+    .filter((filter) => String(filter.value ?? "").trim())
+    .map((filter) => {
+      const column = table.getColumn(filter.id);
+      const value = String(filter.value);
+      return {
+        id: filter.id,
+        label: column?.columnDef.meta?.columnLabel ?? filter.id,
+        value: column?.columnDef.meta?.filterOptions?.find(
+          (option) => option.value === value
+        )?.label ?? value,
+        hidden: column?.getIsVisible() === false,
+        onRemove: () => setFilters((current) => ({
+          ...current,
+          columnFilters: current.columnFilters.filter((item) => item.id !== filter.id),
+        })),
+      };
+    });
+
+  if (isHideCompletedChecked) {
+    filters.push({
+      id: "hide-completed",
+      label: "Hide completed",
+      value: "On",
+      onRemove: () => handleToggleHideCompleted(false),
+    });
+  }
+  const addTimeFilter = (
+    label: "Start" | "End",
+    date: string,
+    time: string,
+    fallback: string,
+    onDateChange: (value: string) => void,
+    onTimeChange: (value: string) => void,
+    columnId: string
+  ) => {
+    if (!date && !time) return;
+    filters.push({
+      id: `${label.toLowerCase()}-time`,
+      label: `${label} Time`,
+      value: date ? `${date} ${time || fallback}` : `${time} — date required`,
+      applied: getIsoFromDateTimeParts(date, time, fallback) !== null,
+      hidden: !table.getColumn(columnId)?.getIsVisible(),
+      onRemove: () => {
+        onDateChange("");
+        onTimeChange("");
+      },
+    });
+  };
+  addTimeFilter(
+    "Start", workflowStartDate, workflowStartClock, "00:00",
+    setWorkflowStartDate, setWorkflowStartClock, "start_time"
+  );
+  addTimeFilter(
+    "End", workflowEndDate, workflowEndClock, "23:59",
+    setWorkflowEndDate, setWorkflowEndClock, "close_time"
+  );
+  const visibleColumns = table.getVisibleLeafColumns();
+  // Preserve compact columns while giving descriptive columns the spare width.
+  const minimumTableWidth = visibleColumns.reduce((width, column) => width + column.getSize(), 0);
+  const growingColumnCount = visibleColumns.filter((column) => column.columnDef.meta?.grow).length;
 
   return (
-    <>
-      <div className="mb-4 mt-2 rounded-md border border-border/70 bg-card p-2 shadow-sm">
-        <div className="flex w-full flex-wrap items-center justify-end gap-1.5">
-          <label className="flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-input bg-background px-2 text-sm font-medium shadow-sm">
-            <Checkbox
-              aria-label="Hide completed workflows"
-              onCheckedChange={handleToggleHideCompleted}
-              checked={isHideCompletedChecked}
-            />
-            <span>Hide Completed</span>
-          </label>
-          <div className="flex max-w-full flex-wrap items-center justify-end gap-x-1.5 gap-y-2">
-            <div className="flex items-center gap-1.5">
-              <span className="text-xs font-medium text-muted-foreground">
-                Start
-              </span>
-              <Input
-                aria-label="Start date"
-                className="h-9 w-36 shrink-0 bg-background px-2 shadow-sm"
-                onChange={(event) => setWorkflowStartDate(event.target.value)}
-                type="date"
-                value={workflowStartDate}
+    <PortalProvider>
+      <div
+        data-testid="workflow-table-card"
+        className="relative mt-2 rounded-md border border-base bg-surface-raised shadow-sm"
+      >
+        <TableToolbar
+          aria-label="Workflow filters"
+          className="h-auto min-h-14 rounded-t-md border-b border-base bg-surface-raised px-3 py-2 [&>.nv-table-toolbar-content]:h-auto [&>.nv-table-toolbar-content]:[translate:none]"
+        >
+          <Flex className="w-full flex-wrap items-center justify-between gap-2">
+            <Flex align="center" className="flex-wrap gap-2">
+              <Checkbox
+                ref={hideCompletedRef}
+                aria-label="Hide completed workflows"
+                onCheckedChange={handleToggleHideCompleted}
+                checked={isHideCompletedChecked}
+                disabled={completedStatusSelected && !isHideCompletedChecked}
+                slotLabel="Hide completed"
               />
-              <Input
-                aria-label="Start time"
-                className="h-9 w-28 shrink-0 bg-background px-2 shadow-sm"
-                onChange={(event) => setWorkflowStartClock(event.target.value)}
-                type="time"
-                value={workflowStartClock}
+              <WorkflowFilterSummary filters={filters} fallbackFocusRef={hideCompletedRef} />
+              <Button
+                aria-label="Clear filters"
+                disabled={filters.length === 0}
+                onClick={handleClearFilters}
+                size="small"
+                kind="secondary"
+              >
+                Clear filters
+              </Button>
+            </Flex>
+            <Flex align="center" className="ml-auto gap-2">
+              <Button
+                aria-label="Refresh workflows"
+                className="gap-2"
+                disabled={isValidating}
+                onClick={handleRefresh}
+                size="small"
+                kind="secondary"
+              >
+                <RefreshCw
+                  className={isValidating ? "animate-spin" : ""}
+                  size={16}
+                />
+                Refresh
+              </Button>
+              <ColumnVisibilityMenu table={table} />
+            </Flex>
+          </Flex>
+        </TableToolbar>
+        <Table
+          style={{ tableLayout: "fixed", minWidth: minimumTableWidth }}
+          density="compact"
+          cellHeight="dense"
+          aria-label="Workflow executions"
+          containerProps={{
+            "data-testid": "workflow-table-scroll",
+            className: "[container-type:inline-size]",
+          }}
+        >
+          <colgroup>
+            {visibleColumns.map((column) => (
+              <col
+                key={column.id}
+                style={{
+                  width: column.columnDef.meta?.grow
+                    ? `calc(${column.getSize()}px + max(0px, 100cqw - ${minimumTableWidth}px) / ${growingColumnCount})`
+                    : column.getSize(),
+                }}
               />
-            </div>
-            <div className="flex items-center gap-1.5">
-              <span className="text-xs font-medium text-muted-foreground">
-                End
-              </span>
-              <Input
-                aria-label="End date"
-                className="h-9 w-36 shrink-0 bg-background px-2 shadow-sm"
-                onChange={(event) => setWorkflowEndDate(event.target.value)}
-                type="date"
-                value={workflowEndDate}
-              />
-              <Input
-                aria-label="End time"
-                className="h-9 w-28 shrink-0 bg-background px-2 shadow-sm"
-                onChange={(event) => setWorkflowEndClock(event.target.value)}
-                type="time"
-                value={workflowEndClock}
-              />
-            </div>
-          </div>
-
-          <Button
-            aria-label="Clear All Filters"
-            onClick={handleClearFilters}
-            size="sm"
-            title="Clear all filters"
-            variant="outline"
-          >
-            Clear
-          </Button>
-          <Button
-            aria-label="Refresh workflows"
-            className="gap-2"
-            disabled={isValidating}
-            onClick={handleRefresh}
-            size="sm"
-            variant="outline"
-          >
-            <RefreshCw
-              className={isValidating ? "animate-spin" : ""}
-              size={16}
-            />
-            Refresh
-          </Button>
-          <ColumnVisibilityMenu table={table} />
-        </div>
-      </div>
-      <div className="overflow-hidden rounded-md border border-border/70 bg-card shadow-sm">
-        <Table>
-          <TableHeader className="bg-muted/40">
+            ))}
+          </colgroup>
+          <TableHeader className="relative z-20">
             {table.getHeaderGroups().map((headerGroup) => (
               <TableRow
-                className="border-border/70 hover:bg-transparent"
+                className="border-base hover:bg-transparent"
                 key={headerGroup.id}
               >
                 {headerGroup.headers.map((header) => {
                   return (
                     <TableHead
                       className={cn(
-                        "border-r border-border/50 px-3 pb-4 pt-3 align-top last:border-r-0",
+                        "relative z-20 border-r border-base bg-background-subtle px-3 pb-4 pt-3 align-top last:border-r-0",
                         header.column.columnDef.meta?.className
                       )}
                       key={header.id}
@@ -816,14 +890,44 @@ export function DataTable<TData, TValue>({
                           {header.isPlaceholder
                             ? null
                             : flexRender(
-                                header.column.columnDef.header,
-                                header.getContext()
-                              )}
+                              header.column.columnDef.header,
+                              header.getContext()
+                            )}
                         </div>
                         {header.column.getCanFilter() && (
-                          <div>
-                            <Filter column={header.column} />
+                          <div className="max-w-sm">
+                            <ColumnFilter column={header.column} />
                           </div>
+                        )}
+                        {header.column.id === "start_time" && (
+                          <DateTimeColumnFilter
+                            label="Start"
+                            date={workflowStartDate}
+                            time={workflowStartClock}
+                            onApply={(date, time) => {
+                              setWorkflowStartDate(date);
+                              setWorkflowStartClock(time);
+                              if (date === workflowStartDate && time === workflowStartClock) {
+                                handleRefresh();
+                              }
+                            }}
+                            fallbackTime="00:00"
+                          />
+                        )}
+                        {header.column.id === "close_time" && (
+                          <DateTimeColumnFilter
+                            label="End"
+                            date={workflowEndDate}
+                            time={workflowEndClock}
+                            onApply={(date, time) => {
+                              setWorkflowEndDate(date);
+                              setWorkflowEndClock(time);
+                              if (date === workflowEndDate && time === workflowEndClock) {
+                                handleRefresh();
+                              }
+                            }}
+                            fallbackTime="23:59"
+                          />
                         )}
                       </div>
                     </TableHead>
@@ -832,9 +936,9 @@ export function DataTable<TData, TValue>({
               </TableRow>
             ))}
           </TableHeader>
-          <TableBody className="bg-card">
+          <TableBody>
             {isLoading &&
-            table.getState().pagination.pageIndex *
+              table.getState().pagination.pageIndex *
               table.getState().pagination.pageSize >=
               tableData.length ? (
               <TableRow>
@@ -850,14 +954,14 @@ export function DataTable<TData, TValue>({
             ) : table.getRowModel().rows?.length ? (
               table.getRowModel().rows.map((row) => (
                 <TableRow
-                  className="border-border/60 odd:bg-background/35 even:bg-muted/10 hover:bg-muted/30"
+                  className="group/row border-base"
                   key={row.id}
                   data-state={row.getIsSelected() && "selected"}
                 >
                   {row.getVisibleCells().map((cell) => (
                     <TableCell
                       className={cn(
-                        "overflow-hidden border-r border-border/30 px-3 py-3 last:border-r-0",
+                        "overflow-hidden border-r border-base px-3 py-1 last:border-r-0",
                         cell.column.columnDef.meta?.className
                       )}
                       key={cell.id}
@@ -882,56 +986,56 @@ export function DataTable<TData, TValue>({
             )}
           </TableBody>
         </Table>
-        <div className="flex items-center justify-between w-full border-t border-border/70 bg-muted/20 p-4">
-          <div className="flex items-center space-x-2">
-            <Select
+        <div
+          data-testid="workflow-table-pagination"
+          className="flex w-full flex-wrap items-center justify-between gap-3 rounded-b-md border-t border-base bg-background-subtle p-4 sm:grid sm:grid-cols-[1fr_auto_1fr]"
+        >
+          <div className="flex items-center gap-2">
+            <NativeSelect
+              aria-label="Rows per page"
+              size="small"
+              className="w-32"
+              dismissible={false}
               value={String(table.getState().pagination.pageSize)}
               onValueChange={handlePageSizeChange}
-            >
-              <SelectTrigger className="w-full">
-                <SelectValue placeholder="Rows per page" />
-              </SelectTrigger>
-              <SelectContent>
-                {workflowPageSizeOptions.map((pageSize) => (
-                  <SelectItem key={pageSize} value={String(pageSize)}>
-                    {pageSize} Rows
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+              items={workflowPageSizeOptions.map((pageSize) => ({
+                value: String(pageSize),
+                children: `${pageSize} Rows`,
+              }))}
+            />
           </div>
 
-          <div className="flex flex-grow flex-col items-center text-center">
-            <div className="text-sm font-medium">
-              {pageLabel}
+          <div className="contents">
+            <div className="order-last flex w-full flex-col items-center text-center sm:order-none sm:w-auto">
+              <div className="text-body-regular-md">
+                {pageLabel}
+              </div>
+              <div className="text-body-regular-sm text-secondary">
+                {workflowCountLabel}
+              </div>
             </div>
-            <div className="text-xs text-muted-foreground">
-              {workflowCountLabel}
-            </div>
-          </div>
 
-          <div className="flex items-center space-x-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => table.previousPage()}
-              disabled={!table.getCanPreviousPage()}
-              className="px-4 py-2 border rounded"
-            >
-              Previous
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={handleNextPage}
-              disabled={isFetchingNextPage || !hasNextPage}
-              className="px-4 py-2 border rounded"
-            >
-              {isFetchingNextPage ? "Loading..." : "Next"}
-            </Button>
+            <div className="flex items-center gap-2 sm:justify-self-end">
+              <Button
+                kind="secondary"
+                size="small"
+                onClick={() => table.previousPage()}
+                disabled={!table.getCanPreviousPage()}
+              >
+                Previous
+              </Button>
+              <Button
+                kind="secondary"
+                size="small"
+                onClick={handleNextPage}
+                disabled={isFetchingNextPage || !hasNextPage}
+              >
+                {isFetchingNextPage ? "Loading..." : "Next"}
+              </Button>
+            </div>
           </div>
         </div>
       </div>
-    </>
+    </PortalProvider>
   );
 }

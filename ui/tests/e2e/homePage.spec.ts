@@ -22,11 +22,11 @@ test.describe("Home Page (Splash Page)", () => {
     await page.goto("/");
   });
 
-  test("renders the NVIDIA Config Manager home page with correct title", async ({
+  test("renders the home page with correct title", async ({
     page,
   }) => {
     await expect(
-      page.getByRole("heading", { name: "NVIDIA Config Manager", level: 1 })
+      page.getByRole("heading", { name: "Explore", level: 1 })
     ).toBeVisible({ timeout: TEST_TIMEOUT });
 
     await expect(
@@ -37,7 +37,7 @@ test.describe("Home Page (Splash Page)", () => {
   test("displays links to the primary user interfaces", async ({ page }) => {
     // Check section heading
     await expect(
-      page.getByRole("heading", { name: "User Interfaces", level: 2 })
+      page.getByRole("heading", { name: "User interfaces", level: 2 })
     ).toBeVisible({ timeout: TEST_TIMEOUT });
 
     // Check Workflows card exists (look for card with heading, not nav link)
@@ -59,7 +59,7 @@ test.describe("Home Page (Splash Page)", () => {
     page,
   }) => {
     await expect(
-      page.getByRole("heading", { name: "External Services", level: 2 })
+      page.getByRole("heading", { name: "External services", level: 2 })
     ).toBeVisible({ timeout: TEST_TIMEOUT });
 
     // Check Nautobot card (external link)
@@ -75,7 +75,7 @@ test.describe("Home Page (Splash Page)", () => {
     page,
   }) => {
     await expect(
-      page.getByRole("heading", { name: "API Documentation", level: 2 })
+      page.getByRole("heading", { name: "API documentation", level: 2 })
     ).toBeVisible({ timeout: TEST_TIMEOUT });
 
     // Check API cards are visible (use heading role for card titles)
@@ -126,7 +126,7 @@ test.describe("Home Page (Splash Page)", () => {
     await page.waitForURL("**/dhcp");
     await expect(page).toHaveURL(/\/dhcp$/);
     await expect(
-      page.getByRole("heading", { name: "DHCP lease activity" })
+      page.getByRole("heading", { name: "DHCP lease activity", level: 1, exact: true })
     ).toBeVisible();
   });
 });

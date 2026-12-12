@@ -68,7 +68,6 @@ Key dependencies include:
 - Ajv (MIT License) - https://github.com/ajv-validator/ajv
 - Lucide React (ISC License) - https://github.com/lucide-icons/lucide
 - SWR (MIT License) - https://github.com/vercel/swr
-- date-fns (MIT License) - https://github.com/date-fns/date-fns
 
 Go Dependencies
 ---------------

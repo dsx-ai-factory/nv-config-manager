@@ -26,7 +26,7 @@ import { formPath, nextPost, runWorkflowFormTests, selected, submit } from "./sh
 runWorkflowFormTests({
   workflow: "SwitchOSUpgradeWorkflow",
   legacySlug: "switchosupgradeworkflow",
-  formTitle: "New Switch OS Upgrade Workflow",
+  formTitle: "New Switch OS Upgrade workflow",
   endpoint: "/v1/workflow/ngc/switch_os_upgrade",
   forbiddenFilter: (devices) => devices.find((device) => device.id === FORBIDDEN_DEVICE_IDS.ARISTA)!,
 });

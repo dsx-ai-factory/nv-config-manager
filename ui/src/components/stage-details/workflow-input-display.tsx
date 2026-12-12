@@ -26,14 +26,14 @@ const WorkflowInputDisplay: React.FC<WorkflowInputDisplayProps> = ({
 }) => {
   if (!workflow?.workflow_input || Object.keys(workflow.workflow_input).length === 0) {
     return (
-      <div className="text-sm text-muted-foreground p-4 text-center">
+      <div className="text-body-regular-md text-secondary p-4 text-center">
         No input parameters available
       </div>
     );
   }
 
   return (
-    <pre className="text-xs bg-muted p-4 rounded overflow-x-auto max-w-full whitespace-pre-wrap">
+    <pre className="max-w-full overflow-x-auto whitespace-pre-wrap rounded-md border border-base bg-surface-sunken p-density-xl text-mono-sm text-primary [overflow-wrap:anywhere]">
       {JSON.stringify(workflow.workflow_input, null, 2)}
     </pre>
   );

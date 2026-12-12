@@ -15,7 +15,7 @@
  * limitations under the License.
  */
 import { expect } from "@playwright/test";
-import { test, TEST_TIMEOUT } from "./shared/utils";
+import { test } from "./shared/utils";
 import { Page } from "@playwright/test";
 
 const mockWorkflowWithUnreachableStages = {
@@ -206,7 +206,7 @@ test.describe("Stage List - UNREACHABLE State Filtering", () => {
 
     // Wait for the page to load
     await expect(
-      page.getByRole("heading", { name: "Workflow Details" })
+      page.getByRole("heading", { name: "Workflow details" })
     ).toBeVisible();
 
     // Check that visible stages are displayed
@@ -264,7 +264,7 @@ test.describe("Stage List - UNREACHABLE State Filtering", () => {
 
     // Wait for the page to load
     await expect(
-      page.getByRole("heading", { name: "Workflow Details" })
+      page.getByRole("heading", { name: "Workflow details" })
     ).toBeVisible();
 
     // Check that "No Stages" message is displayed in the left panel
@@ -292,7 +292,7 @@ test.describe("Stage List - UNREACHABLE State Filtering", () => {
 
     // Wait for the page to load
     await expect(
-      page.getByRole("heading", { name: "Workflow Details" })
+      page.getByRole("heading", { name: "Workflow details" })
     ).toBeVisible();
 
     // Wait for initial selection to be applied (should be IN_PROGRESS stage based on getInitialStage priority)
@@ -304,9 +304,8 @@ test.describe("Stage List - UNREACHABLE State Filtering", () => {
       .filter({ has: inProgressStageCell });
 
     // Verify initial selection is on IN_PROGRESS stage
-    await page.waitForTimeout(500);
-    const initialRowClasses = await inProgressStageRow.getAttribute("class");
-    expect(initialRowClasses).toContain("bg-blue-100");
+    await expect(inProgressStageRow).toHaveAttribute("data-state", "selected");
+    await expect(inProgressStageRow.getByRole("button")).toHaveAttribute("aria-pressed", "true");
 
     // Click on the Failed stage
     const failedStageCell = page.getByRole("cell", {
@@ -314,21 +313,16 @@ test.describe("Stage List - UNREACHABLE State Filtering", () => {
     });
     await failedStageCell.click();
 
-    // Wait for the selection to update
-    await page.waitForTimeout(200);
-
-    // Verify that the clicked stage has the selected styling (blue background)
+    // Verify that the clicked stage has the selected styling
     const failedStageRow = page
       .getByRole("row")
       .filter({ has: failedStageCell });
-    const failedRowClasses = await failedStageRow.getAttribute("class");
-    expect(failedRowClasses).toContain("bg-blue-100");
+    await expect(failedStageRow).toHaveAttribute("data-state", "selected");
+    await expect(failedStageRow.getByRole("button")).toHaveAttribute("aria-pressed", "true");
 
     // Verify previous selection is no longer highlighted
-    const inProgressRowClassesAfter = await inProgressStageRow.getAttribute(
-      "class"
-    );
-    expect(inProgressRowClassesAfter).not.toContain("bg-blue-100");
+    await expect(inProgressStageRow).not.toHaveAttribute("data-state", "selected");
+    await expect(inProgressStageRow.getByRole("button")).toHaveAttribute("aria-pressed", "false");
 
     // Click on the Complete stage
     const completeStageCell = page.getByRole("cell", {
@@ -336,19 +330,16 @@ test.describe("Stage List - UNREACHABLE State Filtering", () => {
     });
     await completeStageCell.click();
 
-    // Wait for the selection to update
-    await page.waitForTimeout(200);
-
     // Verify selection moved to the complete stage
     const completeStageRow = page
       .getByRole("row")
       .filter({ has: completeStageCell });
-    const completeRowClasses = await completeStageRow.getAttribute("class");
-    expect(completeRowClasses).toContain("bg-blue-100");
+    await expect(completeStageRow).toHaveAttribute("data-state", "selected");
+    await expect(completeStageRow.getByRole("button")).toHaveAttribute("aria-pressed", "true");
 
     // Verify previous selection is no longer highlighted
-    const failedRowClassesAfter = await failedStageRow.getAttribute("class");
-    expect(failedRowClassesAfter).not.toContain("bg-blue-100");
+    await expect(failedStageRow).not.toHaveAttribute("data-state", "selected");
+    await expect(failedStageRow.getByRole("button")).toHaveAttribute("aria-pressed", "false");
   });
 
   test("should correctly count only visible stages", async ({ page }) => {
@@ -360,7 +351,7 @@ test.describe("Stage List - UNREACHABLE State Filtering", () => {
 
     // Wait for the page to load
     await expect(
-      page.getByRole("heading", { name: "Workflow Details" })
+      page.getByRole("heading", { name: "Workflow details" })
     ).toBeVisible();
 
     // Count the number of stage rows (should be 3, not 5)
@@ -385,11 +376,22 @@ test.describe("Stage List - UNREACHABLE State Filtering", () => {
 
     // Wait for the page to load
     await expect(
-      page.getByRole("heading", { name: "Workflow Details" })
+      page.getByRole("heading", { name: "Workflow details" })
     ).toBeVisible();
 
-    // Verify the right panel shows details of a visible stage, not an UNREACHABLE one
-    const rightPanel = page.locator(".justify-center.p-6");
+    const rightPanel = page.getByRole("group", { name: "Stage details", exact: true });
+    await expect(rightPanel).toBeVisible();
+
+    await expect(
+      rightPanel.getByRole("heading", {
+        name: "Visible Stage 3 - In Progress",
+        exact: true,
+      })
+    ).toBeVisible();
+    const stateBadge = rightPanel.locator(".nv-badge");
+    await expect(stateBadge).toHaveCount(1);
+    await expect(stateBadge).toHaveText("IN_PROGRESS");
+    await expect(stateBadge).toBeVisible();
 
     // Check that the right panel doesn't contain UNREACHABLE stage descriptions
     await expect(rightPanel).not.toContainText(
@@ -399,11 +401,19 @@ test.describe("Stage List - UNREACHABLE State Filtering", () => {
       "Another UNREACHABLE Stage - Should be Hidden"
     );
 
-    // Verify that the state badge in the right panel is not UNREACHABLE
-    const stateBadges = rightPanel.locator(".badge");
-    for (const badge of await stateBadges.all()) {
-      const text = await badge.textContent();
-      expect(text).not.toBe("UNREACHABLE");
-    }
+    await page.getByRole("button", {
+      name: "Select Visible Stage 2 - Failed",
+      exact: true,
+    }).click();
+    await expect(
+      rightPanel.getByRole("heading", {
+        name: "Visible Stage 2 - Failed",
+        exact: true,
+      })
+    ).toBeVisible();
+    await expect(stateBadge).toHaveCount(1);
+    await expect(stateBadge).toHaveText("FAILED");
+    await expect(stateBadge).toBeVisible();
+    await expect(rightPanel).not.toContainText("UNREACHABLE");
   });
 });

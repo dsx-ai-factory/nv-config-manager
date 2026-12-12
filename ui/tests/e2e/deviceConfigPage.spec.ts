@@ -15,12 +15,16 @@
  * limitations under the License.
  */
 import { expect } from "@playwright/test";
+import { HISTORY_URL, mockDisclosureHistory } from "./shared/disclosureFixtures";
 import { test, TEST_TIMEOUT } from "./shared/utils";
+
+const devicePath = "/device/device-uuid-1";
+const filePath = `${devicePath}/running-config.txt?file_type=intended`;
 
 test.describe("Config File Page", () => {
   test.beforeEach(async ({ page }) => {
     // Navigate directly to config file page
-    await page.goto("/device/device-uuid-1/running-config.txt?file_type=intended");
+    await page.goto(filePath);
   });
 
   test("renders config file page with Download button", async ({ page }) => {
@@ -46,4 +50,109 @@ test.describe("Config File Page", () => {
     ]);
     expect(download.suggestedFilename()).toBe("spine-001_running-config.txt");
   });
+});
+
+for (const { path, loadingText, emptyText, errorTitle, readyText } of [
+  {
+    path: `${devicePath}?file_type=intended`,
+    loadingText: "Loading device configs...",
+    emptyText: "No configuration files found for this device",
+    errorTitle: "Error Loading Configs",
+    readyText: "running-config.txt",
+  },
+  {
+    path: filePath,
+    loadingText: "Loading config file...",
+    emptyText: "Config Not Found",
+    errorTitle: "Error Loading Config",
+    readyText: "File Content",
+  },
+]) {
+  test.describe(`Runtime configuration on ${path}`, () => {
+    test("shows loading, not an empty state, until runtime configuration loads", async ({
+      page,
+    }) => {
+      let releaseConfig!: () => void;
+      const gate = new Promise<void>((resolve) => { releaseConfig = resolve; });
+      await page.route("**/api/config", async (route) => {
+        await gate;
+        await route.fallback();
+      });
+
+      await page.goto(path);
+      await expect(page.getByText(loadingText, { exact: true })).toBeVisible({
+        timeout: TEST_TIMEOUT,
+      });
+      await expect(page.getByText(emptyText, { exact: true })).toHaveCount(0);
+
+      releaseConfig();
+      await expect(page.getByText(readyText, { exact: true }).first()).toBeVisible({
+        timeout: TEST_TIMEOUT,
+      });
+      await expect(page.getByText(emptyText, { exact: true })).toHaveCount(0);
+    });
+
+    test("shows an error when runtime configuration fails to load", async ({ page }) => {
+      await page.route("**/api/config", (route) => route.fulfill({ status: 500 }));
+
+      await page.goto(path);
+      await expect(page.getByText(errorTitle, { exact: true })).toBeVisible({
+        timeout: TEST_TIMEOUT,
+      });
+      await expect(page.getByText(emptyText, { exact: true })).toHaveCount(0);
+    });
+  });
+}
+
+for (const { path, title, panelTitle } of [
+  { path: `${devicePath}?file_type=intended`, title: "spine-001", panelTitle: "Configuration Files" },
+  { path: filePath, title: "running-config.txt", panelTitle: "File Content" },
+  { path: HISTORY_URL, title: "Version history: running-config.txt", panelTitle: "All Versions" },
+]) {
+  test(`${title} matches the app layout on phones and wide screens`, async ({ page }) => {
+    await mockDisclosureHistory(page);
+    await page.setViewportSize({ width: 390, height: 900 });
+    await page.goto(path);
+    const main = page.getByRole("main");
+    const heading = main.getByRole("heading", { name: title, exact: true, level: 1 });
+    const panel = main.locator(".nv-card-root").filter({
+      has: page.getByRole("heading", { name: panelTitle, exact: true }),
+    });
+    const brand = page.getByRole("banner").getByRole("link", { name: "NVIDIA Config Manager", exact: true });
+    await expect(heading).toBeVisible();
+    await expect(panel).toBeVisible();
+    await expect(heading).toHaveCSS("font-size", "36px");
+
+    for (const [width, gutter] of [[390, 16], [767, 16], [768, 24], [991, 24], [992, 32], [1024, 32], [1400, 32], [1920, 32], [2560, 32], [4000, 32]]) {
+      await test.step(`${width}px viewport`, async () => {
+        await page.setViewportSize({ width, height: 900 });
+        const viewportWidth = await page.evaluate(() => document.documentElement.clientWidth);
+        // One fluid frame: no maximum width, so content spans the viewport between the gutters.
+        const contentWidth = viewportWidth - gutter * 2;
+        await expect.poll(async () => (await heading.boundingBox())?.x).toBeCloseTo(gutter, 1);
+        expect((await brand.boundingBox())?.x).toBeCloseTo(gutter, 1);
+        expect((await panel.boundingBox())?.x).toBeCloseTo(gutter, 1);
+        expect((await panel.boundingBox())?.width).toBeCloseTo(contentWidth, 1);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(viewportWidth);
+      });
+    }
+  });
+}
+
+test.describe("Configs navigation", () => {
+  for (const path of [
+    "/configs",
+    "/device/device-uuid-1",
+    "/device/device-uuid-1/running-config.txt?file_type=intended",
+    "/device/device-uuid-1/running-config.txt/history?file_type=intended",
+  ]) {
+    test(`marks Configs as the current navigation item on ${path}`, async ({ page }) => {
+      await page.goto(path);
+      const nav = page.getByRole("banner");
+      await expect(nav.getByRole("link", { name: "Configs", exact: true })).toHaveAttribute("aria-current", "page", {
+        timeout: TEST_TIMEOUT,
+      });
+      await expect(nav.getByRole("link", { name: "DHCP", exact: true })).not.toHaveAttribute("aria-current", "page");
+    });
+  }
 });

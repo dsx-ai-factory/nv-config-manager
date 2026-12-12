@@ -155,11 +155,11 @@ export const Picker = ({
     error ? ` ${loadErrorId}` : ""
   }`;
   return (
-    <div className="space-y-2" data-testid={`picker-${id}`}>
+    <div className="flex flex-col gap-2" data-testid={`picker-${id}`}>
       <Label id={labelId} htmlFor={id}>
         {label}
       </Label>
-      <div className="flex items-center space-x-2">
+      <div className="flex items-center gap-2">
         <SelectBox
           id={id}
           accessibleLabel={label}
@@ -182,21 +182,21 @@ export const Picker = ({
         {busy ? <LoadingSpinner /> : null}
       </div>
       {description ? (
-        <p id={descriptionId(id)} className="text-sm text-muted-foreground">
+        <p id={descriptionId(id)} className="text-body-regular-md text-secondary">
           {description}
         </p>
       ) : null}
       {validationErrors && validationErrors.length > 0 ? (
-        <div id={validationErrorId} className="space-y-1">
+        <div id={validationErrorId} className="flex flex-col gap-1">
           {validationErrors.map((validationError, index) => (
-            <p key={index} className="text-sm font-medium text-destructive">
+            <p key={index} className="text-body-regular-md text-feedback-danger">
               {validationError}
             </p>
           ))}
         </div>
       ) : null}
       {error ? (
-        <p id={loadErrorId} className="text-sm text-destructive">
+        <p id={loadErrorId} className="text-body-regular-md text-feedback-danger">
           {error}
         </p>
       ) : null}

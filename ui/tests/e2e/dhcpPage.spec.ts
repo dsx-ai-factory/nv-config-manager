@@ -29,8 +29,9 @@ test.describe("DHCP Dashboard Page", () => {
   }) => {
     const dashboard = page.getByTestId("dhcp-dashboard");
     await expect(
-      dashboard.getByRole("heading", { name: "DHCP lease activity" })
+      page.getByRole("heading", { name: "DHCP lease activity", level: 1, exact: true })
     ).toBeVisible({ timeout: TEST_TIMEOUT });
+    await expect(dashboard.getByRole("heading")).toHaveCount(0);
     const activeLeasesMetric = dashboard.getByRole("group", {
       name: "Active leases",
     });
@@ -113,27 +114,27 @@ test.describe("DHCP Dashboard Page", () => {
     });
     await expect(
       configAgeMetric.getByText("10m", { exact: true })
-    ).not.toHaveClass(/text-(?:yellow|red)-600/);
+    ).not.toHaveClass(/text-feedback-(?:warning|danger)/);
 
     ageSeconds = 11 * 60;
     await dashboard.getByRole("button", { name: "Reload DHCP data" }).click();
     await expect(configAgeMetric.getByText("11m", { exact: true })).toHaveClass(
-      /text-yellow-600/
+      /text-feedback-warning/
     );
 
     ageSeconds = 30 * 60;
     await dashboard.getByRole("button", { name: "Reload DHCP data" }).click();
     await expect(configAgeMetric.getByText("30m", { exact: true })).toHaveClass(
-      /text-yellow-600/
+      /text-feedback-warning/
     );
     await expect(
       configAgeMetric.getByText("30m", { exact: true })
-    ).not.toHaveClass(/text-red-600/);
+    ).not.toHaveClass(/text-feedback-danger/);
 
     ageSeconds = 31 * 60;
     await dashboard.getByRole("button", { name: "Reload DHCP data" }).click();
     await expect(configAgeMetric.getByText("31m", { exact: true })).toHaveClass(
-      /text-red-600/
+      /text-feedback-danger/
     );
   });
 

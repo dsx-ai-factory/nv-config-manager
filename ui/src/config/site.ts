@@ -71,12 +71,17 @@ export const siteConfig = {
   description: "Network automation and configuration management.",
   mainNav: [
     {
+      title: "Explore",
+      href: "/"
+    },
+    {
       title: "Workflows",
       href: "/workflows",
     },
     {
       title: "Configs",
       href: "/configs",
+      activePaths: ["/device"],
     },
     {
       title: "DHCP",
