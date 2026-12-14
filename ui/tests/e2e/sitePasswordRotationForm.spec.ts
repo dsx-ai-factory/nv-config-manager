@@ -39,7 +39,7 @@ test.describe("Site Password Rotation Form", () => {
 
   test("renders form with correct title", async ({ page }) => {
     await expect(
-      page.getByRole("heading", { name: "New Site Password Rotation Workflow" })
+      page.getByRole("heading", { name: "New Site Password Rotation workflow" })
     ).toBeVisible();
   });
 

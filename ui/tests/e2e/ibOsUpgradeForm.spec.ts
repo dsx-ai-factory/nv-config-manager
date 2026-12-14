@@ -28,7 +28,7 @@ const isMlnx = (device: { platform: string }) => device.platform === "MLNX-OS";
 runWorkflowFormTests({
   workflow: "InfinibandMlnxOSUpgradeWorkflow",
   legacySlug: "infinibandmlnxosupgradeworkflow",
-  formTitle: "New InfiniBand MLNX-OS Upgrade Workflow",
+  formTitle: "New InfiniBand MLNX-OS Upgrade workflow",
   endpoint: "/v1/workflow/ngc/infiniband_mlnx_os_upgrade",
   deviceFilter: (devices) => devices.find(isMlnx)!,
   forbiddenFilter: (devices) => devices.find(isMlnx)!,

@@ -48,7 +48,7 @@ import {
 } from "./shared/workflowFormTests";
 
 const PATH = formPath("PortLLDPInfoWorkflow");
-const TITLE = "New Port LLDP Info Workflow";
+const TITLE = "New Port LLDP Info workflow";
 const ENDPOINT = "/v1/workflow/ngc/port_lldp_info";
 const MAC = "00:11:22:33:44:55";
 const INTERFACE = "Ethernet1/1";
