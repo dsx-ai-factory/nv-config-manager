@@ -10,7 +10,7 @@ metadata:
   namespace: {{ .Values.global.namespace }}
   labels:
     app: {{ $configStoreName }}
-    component: config-store-api
+    component: api
     app.kubernetes.io/name: nv-config-manager
     app.kubernetes.io/component: config-store
 spec:
@@ -18,13 +18,13 @@ spec:
   selector:
     matchLabels:
       app: {{ $configStoreName }}
-      component: config-store-api
+      component: api
   {{- include "nv-config-manager.deploymentStrategy" (dict "root" .) | nindent 2 }}
   template:
     metadata:
       labels:
         app: {{ $configStoreName }}
-        component: config-store-api
+        component: api
         {{- include "nv-config-manager.spiffe.podLabels" . | nindent 8 }}
         {{- include "nv-config-manager.customPodLabels" . | nindent 8 }}
       annotations:
@@ -174,7 +174,7 @@ metadata:
   namespace: {{ .Values.global.namespace }}
   labels:
     app: {{ $configStoreName }}
-    component: config-store-api
+    component: api
 spec:
   type: ClusterIP
   ports:
@@ -184,7 +184,7 @@ spec:
     name: http
   selector:
     app: {{ $configStoreName }}
-    component: config-store-api
+    component: api
 ---
 # Config Store Cache Refresh Service
 {{- if .Values.configStore.cacheRefresh.enabled }}

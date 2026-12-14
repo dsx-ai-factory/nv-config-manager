@@ -448,7 +448,7 @@ spec:
   selector:
     matchLabels:
       app: {{ $configStoreName }}
-      component: config-store-api
+      component: api
   podMetricsEndpoints:
     - port: http
       path: /metrics
@@ -659,7 +659,7 @@ spec:
   selector:
     matchLabels:
       app: {{ $temporalName }}
-      component: config-manager-worker
+      component: worker
       app.kubernetes.io/component: nv-config-manager-worker
   podMetricsEndpoints:
     - port: metrics
@@ -728,7 +728,7 @@ spec:
   selector:
     matchLabels:
       app: {{ $temporalName }}
-      component: temporal-api
+      component: api
   podMetricsEndpoints:
     - port: http
       path: /metrics
