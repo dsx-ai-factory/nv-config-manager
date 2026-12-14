@@ -153,6 +153,11 @@ _CONNECTION_NAME_PARTS: Final = (
     "NoValidConnectionsError",
     "NoServersError",
     "TransportError",
+    # requests raises these as ConnectionError subclasses, which a workflow
+    # cannot see: it receives the name of the class alone.
+    "SSLError",
+    "SSLCertVerificationError",
+    "ProxyError",
 )
 _MISCONFIGURATION_NAME_PARTS: Final = ("NotConfiguredError", "RuntimeConfigurationError")
 # HTTP statuses a device, BMC or service answers with when it refuses credentials.

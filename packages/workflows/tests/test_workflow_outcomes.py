@@ -23,6 +23,7 @@ import asyncio
 import errno
 import logging
 import socket
+import ssl
 from collections.abc import Awaitable, Callable, Iterable, Sequence
 from types import SimpleNamespace
 from typing import Any
@@ -218,6 +219,9 @@ def _child_workflow_failure(child_error: BaseException) -> ChildWorkflowError:
     [
         TimeoutError("timed out"),
         requests.exceptions.ConnectTimeout("connect"),
+        requests.exceptions.SSLError("handshake failed"),
+        requests.exceptions.ProxyError("proxy refused"),
+        ssl.SSLCertVerificationError("self-signed certificate"),
         ConnectionRefusedError("refused"),
         OSError(errno.EHOSTUNREACH, "No route to host"),
         socket.gaierror("Name or service not known"),
@@ -241,6 +245,23 @@ def test_workflow_and_activity_agree_on_the_error_class(raised: BaseException) -
     """Both counters report one reason for an error, on either side of Temporal."""
     delivered = _through_temporal(raised)
     assert classify_error(delivered, converted=True) is classify_error(raised)
+
+
+@pytest.mark.parametrize(
+    "raised",
+    [
+        requests.exceptions.SSLError("handshake failed"),
+        requests.exceptions.ProxyError("proxy refused"),
+        ssl.SSLCertVerificationError("self-signed certificate"),
+    ],
+    ids=lambda raised: type(raised).__name__,
+)
+def test_tls_and_proxy_failures_are_connection_errors_on_both_counters(
+    raised: BaseException,
+) -> None:
+    """Seen on a lab switch: the activity said connection and the workflow said internal."""
+    assert classify_error(raised) is ErrorClass.CONNECTION
+    assert classify_error(_through_temporal(raised), converted=True) is ErrorClass.CONNECTION
 
 
 def test_failure_type_that_names_no_loaded_class_is_internal() -> None:
