@@ -2,22 +2,23 @@
 # =============================================================================
 # Protected promote pipeline for the SHARED NON-PRODUCTION ENVIRONMENTS ONLY
 # =============================================================================
-# Promotes a PR build to test / test01 / demo01 by publishing immutable artifacts and
-# committing a deployment-state file to the env's branch in the downstream
-# ArgoCD values repository. This pipeline can NOT target production: every
-# rule requires NVCM_PROMOTE_ENV to be an explicitly allowlisted target (prod stays
-# on the tag-driven release flow in release.yml).
+# Promotes a PR build to a shared non-production environment by publishing
+# immutable artifacts and committing a deployment-state file to the env's
+# branch in the downstream ArgoCD values repository. This pipeline can NOT
+# target production: every promotion is checked against the environments in
+# protected CI/CD variables (promotion_envs.sh), and prod stays on the
+# tag-driven release flow in release.yml.
 #
 # How to deploy a PR:
 #   A push webhook for the vetted pull-request/<n> mirror sync creates a trusted
-#   default-branch request pipeline. Start promote-to-test or
-#   promote-to-test01 there; its child pipeline waits for the PR build if
-#   necessary, and no variables are entered. promote-to-demo01 appears only when
-#   NVCM_DEMO_PROMOTION_READY is "true". kiwi-qa takes only main and RC builds
-#   (deploy-main-test-envs.yml) so it stays stable during QA cycles.
+#   default-branch request pipeline. It generates a child pipeline with one
+#   promote-to-<env> button per environment in NVCM_PR_PROMOTION_ENVS.
+#   Start one; its child pipeline waits for the PR build if necessary, and no
+#   variables are entered.
 #
 # How to rollback / free a test env (manual jobs):
-#   Run pipeline on the default branch with only NVCM_PROMOTE_ENV set, then
+#   Run pipeline on the default branch with only NVCM_PROMOTE_ENV set (any
+#   allowlisted environment), then
 #   start test-rollback-env (optionally NVCM_ROLLBACK_TO=<env-branch sha>) or
 #   test-release-env from the pipeline view.
 #
@@ -29,14 +30,15 @@
 # image audit clears its environment and isolates execution of the Node binary.
 #
 # Required protected CI/CD variables (see .gitlab/ci/README.md):
-#   NVCM_MIRROR_API_TOKEN, NVCM_TEST_ENV_TARGETS, NVCM_CHART_REPO,
+#   NVCM_MIRROR_API_TOKEN, NVCM_TEST_ENV_TARGETS, NVCM_PR_PROMOTION_ENVS,
+#   NVCM_CHART_REPO,
 #   NVCM_ARGOCD_SERVER, NVCM_ARGOCD_AUTH_TOKEN, NVCM_ARGOCD_PROJECT,
 #   NV_CONFIG_MANAGER_VALUES_PUSH_TOKEN, NVCM_VALUES_REPO_PATH,
 #   plus the existing image/chart target variables.
 # =============================================================================
 
 .test-promote-rules: &test-promote-rules
-  - if: $CI_PIPELINE_SOURCE == "parent_pipeline" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $NVCM_PROMOTE_PR && $NVCM_PROMOTE_PR_SHA && $NVCM_PROMOTE_BUILD_PIPELINE_ID && ($NVCM_PROMOTE_ENV =~ /^(test|test01)$/ || ($NVCM_PROMOTE_ENV == "demo01" && $NVCM_DEMO_PROMOTION_READY == "true")) && $NVCM_PROMOTE_SOURCE_PIPELINE_ID && $NVCM_PROMOTE_SOURCE_REF && $NVCM_PROMOTE_SOURCE_SHA
+  - if: $CI_PIPELINE_SOURCE == "parent_pipeline" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $NVCM_PROMOTE_PR && $NVCM_PROMOTE_PR_SHA && $NVCM_PROMOTE_BUILD_PIPELINE_ID && $NVCM_PROMOTE_ENV =~ /^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$/ && $NVCM_PROMOTE_SOURCE_PIPELINE_ID && $NVCM_PROMOTE_SOURCE_REF && $NVCM_PROMOTE_SOURCE_SHA
     when: on_success
   - when: never
 
@@ -47,14 +49,13 @@
     when: always
   - when: never
 
-.test-promote-button-rules: &test-promote-button-rules
+.test-promote-buttons-rules: &test-promote-buttons-rules
   - if: $CI_PIPELINE_SOURCE == "trigger" && $CI_PIPELINE_TRIGGERED == "true" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
-    when: manual
-    allow_failure: true
+    when: on_success
   - when: never
 
 .test-env-ops-rules: &test-env-ops-rules
-  - if: ($CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api") && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && ($NVCM_PROMOTE_ENV =~ /^(test|test01|kiwi-qa)$/ || ($NVCM_PROMOTE_ENV == "demo01" && $NVCM_DEMO_PROMOTION_READY == "true")) && $NVCM_PROMOTE_PR == null
+  - if: ($CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api") && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $NVCM_PROMOTE_ENV =~ /^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$/ && $NVCM_PROMOTE_PR == null
     when: manual
     allow_failure: true
   - when: never
@@ -99,59 +100,45 @@ test-promote-request-validate:
       - promote-request.env
     expire_in: 3 days
 
-# Fixed-target buttons run only from the protected default-branch
-# configuration. Each is a runnerless parent-child trigger, so no API token is
-# needed and untrusted pull-request pipelines never receive an operator token.
-.promote-request-button:
+# The buttons live in a generated child pipeline because environment names
+# are not in this repository. The generator writes the verified request
+# identity from the validator's file artifact into the button definitions, and
+# each button is a runnerless parent-child trigger, so no API token is needed
+# to start a promotion and untrusted pull-request pipelines never receive an
+# operator token.
+test-promote-buttons-generate:
+  stage: deploy
+  <<: *test-promote-runner
+  needs:
+    - job: test-promote-request-validate
+      artifacts: true
+  image: $NVCM_CI_IMAGE_ALPINE
+  timeout: 5m
+  rules: *test-promote-buttons-rules
+  before_script:
+    - apk add --no-cache bash
+  script:
+    - bash .gitlab/ci/scripts/generate_promote_buttons.sh promote-request.env > promote-buttons.yml
+  artifacts:
+    paths:
+      - promote-buttons.yml
+    expire_in: 3 days
+
+test-promote-buttons:
   stage: deploy
   inherit:
     variables: false
   needs:
-    - job: test-promote-request-validate
+    - job: test-promote-buttons-generate
       artifacts: true
-  variables:
-    NVCM_PROMOTE_PR: $VERIFIED_PROMOTE_PR
-    NVCM_PROMOTE_PR_SHA: $VERIFIED_PROMOTE_PR_SHA
-    NVCM_PROMOTE_BUILD_PIPELINE_ID: $VERIFIED_PROMOTE_BUILD_PIPELINE_ID
-    NVCM_PROMOTE_SOURCE_PIPELINE_ID: $CI_PIPELINE_ID
-    NVCM_PROMOTE_SOURCE_REF: $CI_COMMIT_REF_NAME
-    NVCM_PROMOTE_SOURCE_SHA: $CI_COMMIT_SHA
-  rules: *test-promote-button-rules
+  rules: *test-promote-buttons-rules
   trigger:
     include:
-      - local: .gitlab/ci/promote-test-envs-child.yml
+      - artifact: promote-buttons.yml
+        job: test-promote-buttons-generate
     forward:
-      yaml_variables: true
+      yaml_variables: false
       pipeline_variables: false
-
-promote-to-test:
-  extends: .promote-request-button
-  variables:
-    NVCM_PROMOTE_ENV: test
-  environment:
-    name: test
-    action: prepare
-
-promote-to-test01:
-  extends: .promote-request-button
-  variables:
-    NVCM_PROMOTE_ENV: test01
-  environment:
-    name: test01
-    action: prepare
-
-promote-to-demo01:
-  extends: .promote-request-button
-  # Enable only after the demo-scoped ArgoCD connection has been verified.
-  rules:
-    - if: $NVCM_DEMO_PROMOTION_READY != "true"
-      when: never
-    - *test-promote-button-rules
-  variables:
-    NVCM_PROMOTE_ENV: demo01
-  environment:
-    name: demo01
-    action: prepare
 
 # -----------------------------------------------------------------------------
 # 1) Resolve PR HEAD and consume its automatic no-secrets build pipeline.
