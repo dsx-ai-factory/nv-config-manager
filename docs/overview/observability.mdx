@@ -100,7 +100,7 @@ Scraping adds the pod's Kubernetes namespace to each series. Use the `namespace`
 The SDK's Temporal namespace tag becomes `exported_namespace`, matching the Temporal server metrics.
 Workflow results include `workflow_type`.
 
-The worker counter `nv_config_manager_workflow_device_outcomes` records
+The worker counter `nv_config_manager_workflow_device_outcomes_total` records
 device results separately from workflow close status. Group by `operation`
 and `outcome`. For `deploy`, compare `applied` and `failed` for approved
 changes. Single-device runs also report `no_change`, and both single and batch

@@ -20,7 +20,7 @@ from temporalio import workflow
 def record_device_outcomes(operation: str, **counts: int) -> None:
     """Use fixed operation and outcome names only. Never attach device or workflow IDs."""
     counter = workflow.metric_meter().create_counter(
-        "nv_config_manager_workflow_device_outcomes",
+        "nv_config_manager_workflow_device_outcomes_total",
         description="Observed device outcomes from workflow stages",
     )
     for outcome, count in counts.items():

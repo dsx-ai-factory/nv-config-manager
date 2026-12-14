@@ -1831,6 +1831,10 @@ async def test_device_apply_outcomes(expected: str) -> None:
                 await unwrap(DeployWorkflow.run)(run, data)
         else:
             assert await unwrap(DeployWorkflow.run)(run, data) is approved
+    # Counters keep the name they are given, so the suffix is part of it.
+    assert meter.return_value.create_counter.call_args.args == (
+        "nv_config_manager_workflow_device_outcomes_total",
+    )
     meter.return_value.create_counter.return_value.add.assert_called_once_with(
         1, {"operation": "deploy", "outcome": expected}
     )

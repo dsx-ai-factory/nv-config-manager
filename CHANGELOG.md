@@ -16,7 +16,7 @@ The promotion workflow extracts GitHub release notes from that commit.
   The new `nv_config_manager_queued_render_attempts_total` counter reports
   updates, unchanged renders, skips and failures, including redeliveries.
   Temporal workers report per-device apply, batch backup and site cable
-  validation results through `nv_config_manager_workflow_device_outcomes`
+  validation results through `nv_config_manager_workflow_device_outcomes_total`
   when SDK metrics are enabled. Workflow close status and approvals are unchanged.
 
 - Opt-in DHCPv6 serving, configuration synchronization, and dual-stack DHCP/ZTP
