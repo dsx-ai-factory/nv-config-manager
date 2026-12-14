@@ -202,7 +202,9 @@ async def test_queued_filter_exception_is_recorded_without_retrying():
         (None, "unknown", FilterException("input"), "failed"),
     ],
 )
-async def test_queued_render_outcomes(origin, source, result, outcome):
+async def test_queued_render_outcomes(
+    origin: str | None, source: str, result: list[object] | Exception | None, outcome: str
+) -> None:
     """Only matching, completed renders contribute to latency."""
     dispatcher = EventDispatcher(SyntheticRenderEventProvider())
     message = {
@@ -233,7 +235,7 @@ async def test_queued_render_outcomes(origin, source, result, outcome):
 
 
 @pytest.mark.asyncio
-async def test_unexpected_failure_still_reaches_consumer():
+async def test_unexpected_failure_still_reaches_consumer() -> None:
     """Recording an unexpected failure must not acknowledge the delivery."""
     dispatcher = EventDispatcher(SyntheticRenderEventProvider())
     with (

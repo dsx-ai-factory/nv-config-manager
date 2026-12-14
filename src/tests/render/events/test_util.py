@@ -15,6 +15,7 @@
 """Tests for provider-backed render event utility functions."""
 
 import json
+from collections.abc import Callable
 from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -304,7 +305,9 @@ async def test_queue_render_does_not_report_skipped_duplicate_as_published(
 
 
 @pytest.mark.asyncio
-async def test_enqueue_preserves_render_source(mock_dcim_client, custom_ini):
+async def test_enqueue_preserves_render_source(
+    mock_dcim_client: AsyncMock, custom_ini: Callable[[str], None]
+) -> None:
     """The consumer can separate bulk jobs from provider changes."""
     custom_ini("[nats]\n")
     _enable_device(mock_dcim_client)

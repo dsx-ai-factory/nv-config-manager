@@ -111,7 +111,7 @@ QUEUED_RENDER_OUTCOMES = Counter(
 )
 NAUTOBOT_CHANGE_END_TO_END_TIME = Histogram(
     "nv_config_manager_nautobot_change_message_end_to_end_time",
-    "End-to-end time from Nautobot message publish to config store persistence in seconds",
+    "Seconds from DCIM event or batch request to completed render, including queue wait",
     ["instance", "namespace", "source"],
     buckets=END_TO_END_HISTOGRAM_BUCKETS,
 )

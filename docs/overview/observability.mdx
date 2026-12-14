@@ -70,7 +70,9 @@ Each render consumer polls the state of its exact durable consumer and publishes
 ### Render Queue Latency
 
 `nv_config_manager_nautobot_change_message_end_to_end_time` measures seconds
-from publication through a completed render, including queue wait. The
+from the DCIM event or batch request to render completion. Devices in one
+batch share a start time, so the interval includes time spent waiting for
+publication as well as time in the queue. The
 `source` label separates provider changes (`dcim`), explicit bulk or batch API
 requests (`bulk`) and older or unrecognized messages (`unknown`). Include
 series without the label when querying across an upgrade. A single change
