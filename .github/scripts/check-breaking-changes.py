@@ -64,6 +64,7 @@ COLLAPSE_AFTER_ROWS = 10
 MAX_TABLE_ROWS = 100
 # GitHub rejects issue comments over 65,536 characters.
 MAX_MARKDOWN_CHARS = 60000
+MAX_NOTE_CHARS = 1000
 GIT_LOCATION_VARIABLES = frozenset(
     {
         "GIT_ALTERNATE_OBJECT_DIRECTORIES",
@@ -134,7 +135,13 @@ class Tree:
             text=True,
             check=False,
         )
-        return result.stdout if result.returncode == 0 else None
+        if result.returncode == 0:
+            return result.stdout
+        # Only a path that the revision does not contain is a missing file; any
+        # other failure must not look like a removal or an unchanged file.
+        if not git(self.root, "ls-tree", "--name-only", self.rev, "--", path):
+            return None
+        raise CheckError(f"git show {self.rev}:{path} failed: {result.stderr.strip()}")
 
     def list_specs(self) -> list[str]:
         if self.rev is None:
@@ -246,30 +253,53 @@ def check_openapi(base: Tree, head: Tree, report: Report) -> None:
                 )
 
 
+def assigns_plugins(node: ast.AST) -> bool:
+    """Return whether the statement assigns to or mutates the name PLUGINS."""
+    targets: list[ast.expr] = []
+    if isinstance(node, ast.Assign):
+        targets = node.targets
+    elif isinstance(node, (ast.AnnAssign, ast.AugAssign)):
+        targets = [node.target]
+    elif isinstance(node, ast.Delete):
+        targets = node.targets
+    elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+        targets = [node.func.value]
+    return any(isinstance(target, ast.Name) and target.id == "PLUGINS" for target in targets)
+
+
 def plugin_list(source: str | None) -> list[str] | None:
-    """Return the string entries of the module-level PLUGINS list."""
+    """Return the apps in the module-level PLUGINS list.
+
+    Returns None when the final value cannot be read from the source: a list
+    with an element that is not a string literal, or PLUGINS changed anywhere
+    other than by a module-level assignment.
+    """
     if source is None:
         return None
     try:
         module = ast.parse(source)
     except SyntaxError:
         return None
+    found = False
+    plugins: list[str] | None = None
     for node in module.body:
-        if isinstance(node, ast.Assign):
-            targets, value = node.targets, node.value
-        elif isinstance(node, ast.AnnAssign) and node.value is not None:
-            targets, value = [node.target], node.value
-        else:
+        if not assigns_plugins(node):
             continue
-        if any(
-            isinstance(target, ast.Name) and target.id == "PLUGINS" for target in targets
-        ) and isinstance(value, (ast.List, ast.Tuple)):
-            return [
-                element.value
-                for element in value.elts
-                if isinstance(element, ast.Constant) and isinstance(element.value, str)
-            ]
-    return None
+        value = node.value if isinstance(node, (ast.Assign, ast.AnnAssign)) else None
+        if value is None and isinstance(node, ast.AnnAssign):
+            continue  # A bare annotation does not change the value.
+        if not isinstance(value, (ast.List, ast.Tuple)):
+            return None
+        plugins = []
+        for element in value.elts:
+            if not (isinstance(element, ast.Constant) and isinstance(element.value, str)):
+                return None
+            plugins.append(element.value)
+        found = True
+    top_level = {id(node) for node in module.body}
+    if any(id(node) not in top_level and assigns_plugins(node) for node in ast.walk(module)):
+        return None
+    return plugins if found else None
 
 
 def configmap_plugins(source: str | None) -> list[str] | None:
@@ -412,6 +442,12 @@ def release_policy_link() -> str:
     return f"[RELEASE.md]({server}/{repository}/blob/main/{RELEASE_POLICY})"
 
 
+def shorten_note(note: str) -> str:
+    if len(note) <= MAX_NOTE_CHARS:
+        return note
+    return f"{note[:MAX_NOTE_CHARS]}… (truncated; the job log has the full note)"
+
+
 def render_markdown(report: Report, policy: str | None, enforcing: bool = False) -> str:
     """Render the report, showing fewer table rows until it fits in a PR comment."""
     max_rows = MAX_TABLE_ROWS
@@ -419,6 +455,9 @@ def render_markdown(report: Report, policy: str | None, enforcing: bool = False)
     while len(markdown) > MAX_MARKDOWN_CHARS and max_rows > 0:
         max_rows //= 2
         markdown = render_markdown_rows(report, policy, enforcing, max_rows)
+    if len(markdown) > MAX_MARKDOWN_CHARS:
+        ending = "\n\nThe report was truncated; the job log has the full report.\n"
+        markdown = markdown[: MAX_MARKDOWN_CHARS - len(ending)] + ending
     return markdown
 
 
@@ -457,7 +496,7 @@ def render_markdown_rows(report: Report, policy: str | None, enforcing: bool, ma
     if policy:
         lines += ["", policy]
     if report.notes:
-        lines += ["", "Notes:", "", *(f"- {note}" for note in report.notes)]
+        lines += ["", "Notes:", "", *(f"- {shorten_note(note)}" for note in report.notes)]
     return "\n".join(lines) + "\n"
 
 

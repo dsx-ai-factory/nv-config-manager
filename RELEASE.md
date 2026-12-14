@@ -60,6 +60,10 @@ Run both tagging workflows from `main`; their inputs select the source.
    uv run python .github/scripts/check-breaking-changes.py --release X.Y.Z-rc.N --head "$COMMIT"
    ```
 
+   The check picks its baseline from your local tags, so a stable tag that
+   exists only locally changes it. Confirm that the `Compared ... with` line
+   names the same tag as the workflow log before you rely on the preflight.
+
    Then start the run with `rc_tag` set to the same `X.Y.Z-rc.N`, so the
    workflow does not compute a different version, and with
    `allow_breaking_changes_commit` set to `$COMMIT`, so it fails if the source

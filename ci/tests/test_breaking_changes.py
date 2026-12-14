@@ -16,6 +16,7 @@
 
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -54,6 +55,18 @@ with open(os.environ["FAKE_OASDIFF_OUTPUT"], encoding="utf-8") as handle:
 sys.exit(int(os.environ.get("FAKE_OASDIFF_EXIT", "0")))
 """
 
+GIT_LOCATION_VARIABLES = frozenset(
+    {
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_COMMON_DIR",
+        "GIT_DIR",
+        "GIT_INDEX_FILE",
+        "GIT_NAMESPACE",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_WORK_TREE",
+    }
+)
+
 Git = Callable[..., str]
 
 
@@ -80,7 +93,7 @@ def fake_oasdiff(tmp_path: Path) -> Callable[[object, int], dict[str, str]]:
     def configure(changes: object, exit_code: int = 0) -> dict[str, str]:
         output.write_text(json.dumps(changes), encoding="utf-8")
         return {
-            "OASDIFF": f"{sys.executable} {stub}",
+            "OASDIFF": shlex.join([sys.executable, str(stub)]),
             "FAKE_OASDIFF_OUTPUT": str(output),
             "FAKE_OASDIFF_EXIT": str(exit_code),
             "FAKE_OASDIFF_CALL": str(tmp_path / "oasdiff-call.json"),
@@ -95,6 +108,8 @@ def make_git(repo: Path) -> Git:
             ["git", "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false", *args],
             cwd=repo,
             text=True,
+            # Keep fixture commands in the temporary repository.
+            env={k: v for k, v in os.environ.items() if k not in GIT_LOCATION_VARIABLES},
         ).strip()
 
     return git
@@ -477,6 +492,81 @@ def test_unexpected_error_is_not_reported_as_breaking(
 
     assert result.returncode == 2, result.stdout
     assert "Traceback" in result.stderr
+
+
+def test_long_note_fits_in_a_pr_comment(
+    repo: Path, tmp_path: Path, fake_oasdiff: Callable[[object, int], dict[str, str]]
+) -> None:
+    write(repo, {SPEC: '{"openapi": "3.1.0", "paths": {"/v1/x": {}}}\n'})
+    markdown = tmp_path / "report.md"
+
+    result = run(
+        repo, "--base", "base", "--markdown", str(markdown), env=fake_oasdiff("x" * 70000, 2)
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "x" * 70000 in result.stdout
+    report = markdown.read_text(encoding="utf-8")
+    assert len(report) <= 60000
+    assert "truncated; the job log has the full note" in report
+
+
+@pytest.mark.parametrize(
+    "base_config,head_config,expected_exit,expected_text",
+    [
+        # A later assignment replaces the list.
+        (
+            None,
+            BASE_FILES[NAUTOBOT_CONFIG] + 'PLUGINS = ["nv_config_manager"]\n',
+            1,
+            "`nautobot_firewall_models` was removed",
+        ),
+        # A list that is not all string literals cannot be compared.
+        (
+            'PLUGINS = ["nv_config_manager", "nautobot_" + "firewall_models"]\n',
+            'PLUGINS = ["nv_config_manager"]\n',
+            2,
+            "The baseline Nautobot app list",
+        ),
+        (
+            None,
+            BASE_FILES[NAUTOBOT_CONFIG] + 'PLUGINS.remove("nautobot_firewall_models")\n',
+            2,
+            f"The Nautobot app list in `{NAUTOBOT_CONFIG}` could not be parsed.",
+        ),
+        (
+            None,
+            BASE_FILES[NAUTOBOT_CONFIG] + 'if True:\n    PLUGINS = ["nv_config_manager"]\n',
+            2,
+            f"The Nautobot app list in `{NAUTOBOT_CONFIG}` could not be parsed.",
+        ),
+    ],
+)
+def test_plugins_list_must_be_read_completely(
+    repo: Path, base_config: str | None, head_config: str, expected_exit: int, expected_text: str
+) -> None:
+    if base_config is not None:
+        write(repo, {NAUTOBOT_CONFIG: base_config})
+        commit(repo, "Change the baseline app list")
+        make_git(repo)("tag", "--force", "base")
+    write(repo, {NAUTOBOT_CONFIG: head_config})
+
+    result = run(repo, "--base", "base", "--fail-on-breaking")
+
+    assert result.returncode == expected_exit, result.stdout + result.stderr
+    assert expected_text in result.stdout
+
+
+def test_failed_git_read_is_an_error_not_a_missing_file(repo: Path) -> None:
+    git = make_git(repo)
+    blob = git("rev-parse", f"base:{SPEC}")
+    (repo / ".git" / "objects" / blob[:2] / blob[2:]).unlink()
+    write(repo, {SPEC: '{"openapi": "3.1.0", "paths": {"/v1/x": {}}}\n'})
+
+    result = run(repo, "--base", "base", "--fail-on-breaking")
+
+    assert result.returncode == 2, result.stdout
+    assert f"error: git show base:{SPEC} failed" in result.stderr
 
 
 def test_invalid_base_is_an_error(repo: Path) -> None:
