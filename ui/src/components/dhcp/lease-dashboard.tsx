@@ -16,7 +16,7 @@
  * limitations under the License.
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Activity,
   BarChart3,
@@ -24,7 +24,6 @@ import {
   Clock3,
   Database,
   RefreshCw,
-  Search,
   ShieldCheck,
   Trash2,
 } from "lucide-react";
@@ -61,18 +60,9 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Input } from "@/components/ui/input";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { TableCell, TableHead, TableRow } from "@/components/ui/table";
 import {
   Tabs,
-  TabsContent,
   TabsList,
   TabsTrigger,
   segmentedTabsListClassName,
@@ -86,6 +76,8 @@ import {
 } from "@/components/ui/tooltip";
 import { useToast } from "@/components/ui/use-toast";
 import { cn } from "@/lib/utils";
+import { TableTab, type TableTabStatusProps } from "./table-tab";
+import { DhcpSearch } from "./dhcp-search";
 
 const CONFIG_SYNC_WARNING_AGE_SECONDS = 10 * 60;
 const CONFIG_SYNC_ERROR_AGE_SECONDS = 30 * 60;
@@ -104,18 +96,6 @@ interface MetricProps {
   readonly valueClassName?: string;
 }
 
-interface InfiniteScrollStatusProps {
-  readonly completeLabel?: string;
-  readonly hasMore: boolean;
-  readonly hasLoadError?: boolean;
-  readonly isValidating: boolean;
-  readonly itemCount: number;
-  readonly loadErrorMessage?: string;
-  readonly onLoadMore: () => Promise<unknown>;
-  readonly resourceLabel: string;
-  readonly totalCount?: number;
-}
-
 interface DashboardHeaderProps {
   readonly configSyncTimestamp?: number | null;
   readonly data: DhcpSummary;
@@ -124,37 +104,23 @@ interface DashboardHeaderProps {
   readonly onReload: () => Promise<void>;
 }
 
-interface LeasesTabProps {
+interface CollectionStateProps extends TableTabStatusProps {
   readonly activeSearchQuery: string;
-  readonly hasMore: boolean;
-  readonly isValidating: boolean;
-  readonly leases: DhcpLease[];
-  readonly loadMore: () => Promise<unknown>;
-  readonly onClearLease: (lease: DhcpLease) => void;
   readonly searchQuery: string;
 }
 
-interface ReservationsTabProps {
-  readonly activeSearchQuery: string;
-  readonly error: unknown;
-  readonly hasMore: boolean;
-  readonly isLoading: boolean;
-  readonly isValidating: boolean;
-  readonly loadMore: () => Promise<unknown>;
+interface LeasesTabProps extends CollectionStateProps {
+  readonly leases: DhcpLease[];
+  readonly onClearLease: (lease: DhcpLease) => void;
+}
+
+interface ReservationsTabProps extends CollectionStateProps {
   readonly reservations: DhcpReservation[];
-  readonly searchQuery: string;
   readonly totalCount: number;
 }
 
-interface PoolsTabProps {
-  readonly activeSearchQuery: string;
-  readonly error: unknown;
-  readonly hasMore: boolean;
-  readonly isLoading: boolean;
-  readonly isValidating: boolean;
-  readonly loadMore: () => Promise<unknown>;
+interface PoolsTabProps extends CollectionStateProps {
   readonly pools: DhcpPool[];
-  readonly searchQuery: string;
   readonly totalCount: number;
 }
 
@@ -216,26 +182,6 @@ function Metric({
   );
 }
 
-/** Render a consistent empty state for a dashboard tab. */
-function EmptyState({ message }: Readonly<{ message: string }>) {
-  return (
-    <div className="flex min-h-32 items-center justify-center rounded-md border border-dashed p-6 text-body-regular-md text-secondary border-base">
-      {message}
-    </div>
-  );
-}
-
-/** Render a compact loading state for a lazily fetched dashboard tab. */
-function CollectionLoading() {
-  return (
-    <div className="flex flex-col gap-density-lg rounded-md border border-base p-density-xl">
-      {[0, 1, 2].map((item) => (
-        <Skeleton key={item} className="h-10 w-full" />
-      ))}
-    </div>
-  );
-}
-
 /** Format a nullable lease expiry for the operator's locale. */
 function formatExpiry(expiresAt?: string | null): string {
   if (!expiresAt) return "Never";
@@ -270,124 +216,6 @@ function getConfigSyncAgeClassName(ageSeconds: number | null): string {
     return "text-feedback-warning";
   }
   return "";
-}
-
-/** Build the pagination status without nested conditionals or templates. */
-function getInfiniteScrollSummary({
-  completeLabel,
-  hasMore,
-  itemCount,
-  resourceLabel,
-  totalCount,
-}: Pick<
-  InfiniteScrollStatusProps,
-  "completeLabel" | "hasMore" | "itemCount" | "resourceLabel" | "totalCount"
->): string {
-  const loadedCount = itemCount.toLocaleString();
-  if (totalCount !== undefined) {
-    return `Loaded ${loadedCount} of ${totalCount.toLocaleString()} ${resourceLabel}`;
-  }
-
-  const loadedSummary = `Loaded ${loadedCount} ${resourceLabel}`;
-  if (hasMore) return loadedSummary;
-
-  const completionSummary = completeLabel ?? `All ${resourceLabel} loaded`;
-  return `${loadedSummary} · ${completionSummary}`;
-}
-
-/** Load the next cursor page when the shared collection footer enters view. */
-function InfiniteScrollStatus({
-  completeLabel,
-  hasMore,
-  hasLoadError = false,
-  isValidating,
-  itemCount,
-  loadErrorMessage,
-  onLoadMore,
-  resourceLabel,
-  totalCount,
-}: InfiniteScrollStatusProps) {
-  const sentinelRef = useRef<HTMLOutputElement | null>(null);
-  const loadRequestedRef = useRef(false);
-
-  const requestLoadMore = useCallback(() => {
-    if (loadRequestedRef.current) return;
-    loadRequestedRef.current = true;
-    onLoadMore().then(
-      () => {
-        loadRequestedRef.current = false;
-      },
-      () => {
-        loadRequestedRef.current = true;
-      },
-    );
-  }, [onLoadMore]);
-
-  const requestLoadMoreManually = useCallback(() => {
-    loadRequestedRef.current = false;
-    requestLoadMore();
-  }, [requestLoadMore]);
-
-  useEffect(() => {
-    const sentinel = sentinelRef.current;
-    if (
-      !sentinel ||
-      !hasMore ||
-      hasLoadError ||
-      isValidating ||
-      typeof IntersectionObserver === "undefined"
-    ) {
-      return;
-    }
-
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (!entry.isIntersecting) return;
-        requestLoadMore();
-      },
-      { rootMargin: "200px" },
-    );
-    observer.observe(sentinel);
-    return () => observer.disconnect();
-  }, [hasLoadError, hasMore, isValidating, requestLoadMore]);
-
-  if (itemCount === 0) return null;
-
-  const summary = getInfiniteScrollSummary({
-    completeLabel,
-    hasMore,
-    itemCount,
-    resourceLabel,
-    totalCount,
-  });
-
-  return (
-    <output
-      ref={sentinelRef}
-      aria-live="polite"
-      className="mt-4 block border-t pt-4 text-center text-body-regular-md border-base"
-    >
-      <span className="block text-body-regular-sm text-secondary">{summary}</span>
-      {loadErrorMessage && (
-        <span className="mt-1 block text-body-regular-sm text-feedback-danger">
-          {loadErrorMessage}
-        </span>
-      )}
-      {hasMore && (
-        <Button
-          className="mt-2"
-          variant="ghost"
-          size="sm"
-          aria-label={`Load more ${resourceLabel}`}
-          onClick={requestLoadMoreManually}
-          disabled={isValidating}
-        >
-          {isValidating && <RefreshCw className="mr-2 h-4 w-4 animate-spin" />}
-          {isValidating ? "Loading more" : "Load more"}
-        </Button>
-      )}
-    </output>
-  );
 }
 
 /** Render the dashboard skeleton while its required collections load. */
@@ -516,228 +344,159 @@ function LeaseSubnet({ subnet }: Readonly<{ subnet?: string | null }>) {
   );
 }
 
-/** Render the active lease table and its pagination status. */
+/** Render the active leases columns and rows. */
 function LeasesTab({
   activeSearchQuery,
-  hasMore,
-  isValidating,
-  leases,
-  loadMore,
-  onClearLease,
   searchQuery,
+  leases,
+  onClearLease,
+  ...state
 }: LeasesTabProps) {
-  let content: React.ReactNode;
-  if (leases.length === 0) {
-    const message = activeSearchQuery
-      ? `No active leases match “${searchQuery.trim()}”.`
-      : "No active leases.";
-    content = <EmptyState message={message} />;
-  } else {
-    content = (
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>IP address</TableHead>
-            <TableHead>Device</TableHead>
-            <TableHead>MAC / client ID</TableHead>
-            <TableHead>Subnet</TableHead>
-            <TableHead>Expires</TableHead>
-            <TableHead className="w-14">
-              <span className="sr-only">Actions</span>
-            </TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {leases.map((lease) => (
-            <TableRow key={lease.ip_address}>
-              <TableCell className="text-mono-md">
-                {lease.ip_address}
-              </TableCell>
-              <TableCell>{lease.hostname || "Unknown device"}</TableCell>
-              <TableCell className="text-mono-sm">
-                {lease.hw_address || lease.client_id || lease.duid || "—"}
-              </TableCell>
-              <TableCell>
-                <LeaseSubnet subnet={lease.subnet} />
-              </TableCell>
-              <TableCell className="whitespace-nowrap">
-                {formatExpiry(lease.expires_at)}
-              </TableCell>
-              <TableCell>
-                <Button
-                  aria-label={`Clear lease ${lease.ip_address}`}
-                  title={`Clear lease ${lease.ip_address}`}
-                  variant="ghost"
-                  size="icon"
-                  onClick={() => onClearLease(lease)}
-                >
-                  <Trash2 className="h-4 w-4 text-feedback-danger" />
-                </Button>
-              </TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
-    );
-  }
-
-  const resourceLabel = activeSearchQuery
-    ? "matching active leases"
-    : "active leases";
-  const completeLabel = activeSearchQuery
-    ? "All matches loaded"
-    : "All active leases loaded";
-
   return (
-    <TabsContent value="leases" className="mt-4">
-      {content}
-      <InfiniteScrollStatus
-        completeLabel={completeLabel}
-        hasMore={hasMore}
-        isValidating={isValidating}
-        itemCount={leases.length}
-        onLoadMore={loadMore}
-        resourceLabel={resourceLabel}
-      />
-    </TabsContent>
+    <TableTab
+      {...state}
+      value="leases"
+      itemCount={leases.length}
+      resourceLabel={
+        activeSearchQuery ? "matching active leases" : "active leases"
+      }
+      emptyMessage={
+        activeSearchQuery
+          ? `No active leases match “${searchQuery.trim()}”.`
+          : "No active leases."
+      }
+      errorMessage="Lease data is unavailable."
+      completeLabel={
+        activeSearchQuery ? "All matches loaded" : "All active leases loaded"
+      }
+      headers={
+        <TableRow>
+          <TableHead>IP address</TableHead>
+          <TableHead>Device</TableHead>
+          <TableHead>MAC / client ID</TableHead>
+          <TableHead>Subnet</TableHead>
+          <TableHead>Expires</TableHead>
+          <TableHead className="w-14">
+            <span className="sr-only">Actions</span>
+          </TableHead>
+        </TableRow>
+      }
+    >
+      {leases.map((lease) => (
+        <TableRow key={lease.ip_address}>
+          <TableCell className="text-mono-md">{lease.ip_address}</TableCell>
+          <TableCell>{lease.hostname || "Unknown device"}</TableCell>
+          <TableCell className="text-mono-sm">
+            {lease.hw_address || lease.client_id || lease.duid || "—"}
+          </TableCell>
+          <TableCell>
+            <LeaseSubnet subnet={lease.subnet} />
+          </TableCell>
+          <TableCell className="whitespace-nowrap">
+            {formatExpiry(lease.expires_at)}
+          </TableCell>
+          <TableCell>
+            <Button
+              aria-label={`Clear lease ${lease.ip_address}`}
+              title={`Clear lease ${lease.ip_address}`}
+              variant="ghost"
+              size="icon"
+              onClick={() => onClearLease(lease)}
+            >
+              <Trash2 className="h-4 w-4 text-feedback-danger" />
+            </Button>
+          </TableCell>
+        </TableRow>
+      ))}
+    </TableTab>
   );
 }
 
-/** Render the static reservation table and its pagination status. */
+/** Render the reservations columns and rows. */
 function ReservationsTab({
   activeSearchQuery,
-  error,
-  hasMore,
-  isLoading,
-  isValidating,
-  loadMore,
-  reservations,
   searchQuery,
+  reservations,
   totalCount,
+  ...state
 }: ReservationsTabProps) {
-  let content: React.ReactNode;
-  if (isLoading) {
-    content = <CollectionLoading />;
-  } else if (error && reservations.length === 0) {
-    content = <EmptyState message="Reservation data is unavailable." />;
-  } else if (reservations.length === 0) {
-    const message = activeSearchQuery
-      ? `No reservations match “${searchQuery.trim()}”.`
-      : "No reservations are configured.";
-    content = <EmptyState message={message} />;
-  } else {
-    content = (
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>IP address</TableHead>
-            <TableHead>Hostname</TableHead>
-            <TableHead>Identifier type</TableHead>
-            <TableHead>Identifier</TableHead>
-            <TableHead>Subnet</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {reservations.map((reservation, index) => (
-            <TableRow
-              key={`${reservation.ip_address || "reservation"}-${index}`}
-            >
-              <TableCell className="text-mono-md">
-                {reservation.ip_address || "—"}
-              </TableCell>
-              <TableCell>{reservation.hostname || "—"}</TableCell>
-              <TableCell>{reservation.identifier_type || "—"}</TableCell>
-              <TableCell className="text-mono-sm">
-                {reservation.identifier || "—"}
-              </TableCell>
-              <TableCell>{reservation.subnet || "Global"}</TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
-    );
-  }
-
-  const resourceLabel = activeSearchQuery
-    ? "matching reservations"
-    : "reservations";
   return (
-    <TabsContent value="reservations" className="mt-4">
-      {content}
-      <InfiniteScrollStatus
-        hasMore={hasMore}
-        hasLoadError={Boolean(error)}
-        isValidating={isValidating}
-        itemCount={reservations.length}
-        loadErrorMessage={
-          error ? "Reservation data is unavailable." : undefined
-        }
-        onLoadMore={loadMore}
-        resourceLabel={resourceLabel}
-        totalCount={totalCount}
-      />
-    </TabsContent>
+    <TableTab
+      {...state}
+      value="reservations"
+      itemCount={reservations.length}
+      resourceLabel={
+        activeSearchQuery ? "matching reservations" : "reservations"
+      }
+      emptyMessage={
+        activeSearchQuery
+          ? `No reservations match “${searchQuery.trim()}”.`
+          : "No reservations are configured."
+      }
+      errorMessage="Reservation data is unavailable."
+      totalCount={totalCount}
+      headers={
+        <TableRow>
+          <TableHead>IP address</TableHead>
+          <TableHead>Hostname</TableHead>
+          <TableHead>Identifier type</TableHead>
+          <TableHead>Identifier</TableHead>
+          <TableHead>Subnet</TableHead>
+        </TableRow>
+      }
+    >
+      {reservations.map((reservation, index) => (
+        <TableRow key={`${reservation.ip_address || "reservation"}-${index}`}>
+          <TableCell className="text-mono-md">
+            {reservation.ip_address || "—"}
+          </TableCell>
+          <TableCell>{reservation.hostname || "—"}</TableCell>
+          <TableCell>{reservation.identifier_type || "—"}</TableCell>
+          <TableCell className="text-mono-sm">
+            {reservation.identifier || "—"}
+          </TableCell>
+          <TableCell>{reservation.subnet || "Global"}</TableCell>
+        </TableRow>
+      ))}
+    </TableTab>
   );
 }
 
-/** Render the configured pool table and its pagination status. */
+/** Render the pools columns and rows. */
 function PoolsTab({
   activeSearchQuery,
-  error,
-  hasMore,
-  isLoading,
-  isValidating,
-  loadMore,
-  pools,
   searchQuery,
+  pools,
   totalCount,
+  ...state
 }: PoolsTabProps) {
-  let content: React.ReactNode;
-  if (isLoading) {
-    content = <CollectionLoading />;
-  } else if (error && pools.length === 0) {
-    content = <EmptyState message="Pool data is unavailable." />;
-  } else if (pools.length === 0) {
-    const message = activeSearchQuery
-      ? `No pools match “${searchQuery.trim()}”.`
-      : "No address pools are configured.";
-    content = <EmptyState message={message} />;
-  } else {
-    content = (
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>Subnet</TableHead>
-            <TableHead>Pool</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {pools.map((pool) => (
-            <TableRow key={`${pool.subnet}-${pool.pool}`}>
-              <TableCell className="text-body-regular-md">{pool.subnet}</TableCell>
-              <TableCell className="text-mono-sm">{pool.pool}</TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
-    );
-  }
-
-  const resourceLabel = activeSearchQuery ? "matching pools" : "pools";
   return (
-    <TabsContent value="pools" className="mt-4">
-      {content}
-      <InfiniteScrollStatus
-        hasMore={hasMore}
-        hasLoadError={Boolean(error)}
-        isValidating={isValidating}
-        itemCount={pools.length}
-        loadErrorMessage={error ? "Pool data is unavailable." : undefined}
-        onLoadMore={loadMore}
-        resourceLabel={resourceLabel}
-        totalCount={totalCount}
-      />
-    </TabsContent>
+    <TableTab
+      {...state}
+      value="pools"
+      itemCount={pools.length}
+      resourceLabel={activeSearchQuery ? "matching pools" : "pools"}
+      emptyMessage={
+        activeSearchQuery
+          ? `No pools match “${searchQuery.trim()}”.`
+          : "No address pools are configured."
+      }
+      errorMessage="Pool data is unavailable."
+      totalCount={totalCount}
+      headers={
+        <TableRow>
+          <TableHead>Subnet</TableHead>
+          <TableHead>Pool</TableHead>
+        </TableRow>
+      }
+    >
+      {pools.map((pool) => (
+        <TableRow key={`${pool.subnet}-${pool.pool}`}>
+          <TableCell className="text-body-regular-md">{pool.subnet}</TableCell>
+          <TableCell className="text-mono-sm">{pool.pool}</TableCell>
+        </TableRow>
+      ))}
+    </TableTab>
   );
 }
 
@@ -914,13 +673,12 @@ export function LeaseDashboard({ dhcpUrl, grafanaUrl }: LeaseDashboardProps) {
     }
   };
 
-  if (isLoading || areLeasesLoading) {
+  if (isLoading) {
     return <DashboardLoading />;
   }
 
-  if (error || leaseError || !data) {
-    const dashboardError = error || leaseError;
-    return <DashboardError error={dashboardError} onRetry={reloadData} />;
+  if (error || !data) {
+    return <DashboardError error={error} onRetry={reloadData} />;
   }
 
   const isReloading =
@@ -935,20 +693,7 @@ export function LeaseDashboard({ dhcpUrl, grafanaUrl }: LeaseDashboardProps) {
         onReload={reloadData}
       />
       <CardContent className="p-6">
-        <div className="relative mb-4 max-w-xl">
-          <Search
-            className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-secondary"
-            aria-hidden="true"
-          />
-          <Input
-            type="search"
-            aria-label="Filter displayed DHCP data"
-            placeholder="Filter by IP, hostname, MAC address, client ID, or subnet"
-            value={searchQuery}
-            onChange={(event) => setSearchQuery(event.target.value)}
-            className="pl-9"
-          />
-        </div>
+        <DhcpSearch value={searchQuery} onValueChange={setSearchQuery} />
         <Tabs value={activeTab} onValueChange={setActiveTab}>
           <TabsList className={`grid w-full grid-cols-3 sm:w-auto ${segmentedTabsListClassName}`}>
             <TabsTrigger value="leases" className={segmentedTabTriggerClassName}>Active leases</TabsTrigger>
@@ -958,7 +703,9 @@ export function LeaseDashboard({ dhcpUrl, grafanaUrl }: LeaseDashboardProps) {
 
           <LeasesTab
             activeSearchQuery={activeLeaseSearchQuery}
+            error={leaseError}
             hasMore={hasMoreLeases}
+            isLoading={areLeasesLoading}
             isValidating={areLeasesValidating}
             leases={leases}
             loadMore={loadMoreLeases}
