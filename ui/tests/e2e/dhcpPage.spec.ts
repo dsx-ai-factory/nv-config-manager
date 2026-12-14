@@ -420,6 +420,77 @@ test.describe("DHCP Dashboard Page", () => {
     await expect(dashboard.getByText("Unknown", { exact: true })).toBeVisible();
   });
 
+  for (const [tab, path] of [
+    ["Active leases", "lease"],
+    ["Reservations", "reservation"],
+    ["Pools", "pool"],
+  ]) {
+    test(`keeps filter focus while typing with delayed ${tab} results`, async ({ page }) => {
+      const dashboard = page.getByTestId("dhcp-dashboard");
+      await dashboard.getByRole("tab", { name: tab, exact: true }).click();
+      await expect(dashboard.getByRole("table")).toBeVisible();
+      const search = dashboard.getByRole("searchbox", {
+        name: "Filter displayed DHCP data",
+      });
+      await search.focus();
+
+      for (const query of ["z", "zz"]) {
+        let releaseResponse!: () => void;
+        const responseGate = new Promise<void>((resolve) => {
+          releaseResponse = resolve;
+        });
+        await page.route(`**/${path}?*`, async (route) => {
+          if (new URL(route.request().url()).searchParams.get("search") === query) {
+            await responseGate;
+          }
+          await route.fallback();
+        });
+        const matchesQuery = (url: string) => {
+          const parsed = new URL(url);
+          return parsed.pathname === `/${path}` && parsed.searchParams.get("search") === query;
+        };
+        const request = page.waitForRequest((request) => matchesQuery(request.url()));
+        const response = page.waitForResponse((response) => matchesQuery(response.url()));
+        await page.keyboard.type("z");
+        await request;
+        try {
+          await expect(search).toBeFocused();
+          await expect(search).toHaveValue(query);
+          await expect(page.getByTestId("dhcp-dashboard-loading")).toHaveCount(0);
+        } finally {
+          releaseResponse();
+        }
+        await response;
+        await expect(dashboard.getByText(`No ${path === "lease" ? "active leases" : tab.toLowerCase()} match “${query}”.`)).toBeVisible();
+        await expect(search).toBeFocused();
+      }
+
+      await search.fill("");
+      await expect(dashboard.getByRole("table")).toBeVisible();
+      await expect(search).toBeFocused();
+    });
+  }
+
+  test("keeps the filter available after a lease search fails", async ({ page }) => {
+    const dashboard = page.getByTestId("dhcp-dashboard");
+    const search = dashboard.getByRole("searchbox", {
+      name: "Filter displayed DHCP data",
+    });
+    await page.route("**/lease?*", async (route) => {
+      if (new URL(route.request().url()).searchParams.has("search")) {
+        await route.fulfill({ status: 503, json: { detail: "unavailable" } });
+      } else {
+        await route.fallback();
+      }
+    });
+    await search.fill("failed-search");
+    await expect(dashboard.getByText("Lease data is unavailable.")).toBeVisible();
+    await expect(search).toBeFocused();
+    await search.fill("");
+    await expect(dashboard.getByText("leaf-01")).toBeVisible();
+    await expect(search).toBeFocused();
+  });
+
   test("filters displayed DHCP data across tabs", async ({ page }) => {
     const dashboard = page.getByTestId("dhcp-dashboard");
     const search = dashboard.getByRole("searchbox", {
