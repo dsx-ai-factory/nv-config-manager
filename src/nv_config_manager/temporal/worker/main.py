@@ -47,6 +47,7 @@ from nv_config_manager.temporal.workflow_registry import (
     build_workflow_registry,
     log_workflow_registry,
 )
+from nv_config_manager_workflows.activities.hello_world import LOCAL_TEST_ACTIVITIES
 from nv_config_manager_workflows.registration.registry import WorkflowRegistry
 from nv_config_manager_workflows.retry_timeout import FailedStageRetryTimeoutInterceptor
 from nv_config_manager_workflows.workflows import LOCAL_TEST_WORKFLOWS
@@ -90,6 +91,14 @@ def _registered_workflows(registry: WorkflowRegistry) -> list[type[Any]]:
     if _enabled_env_flag("NVCM_ENABLE_LOCAL_TEST_WORKFLOWS"):
         workflows.extend(LOCAL_TEST_WORKFLOWS)
     return workflows
+
+
+def _registered_activities(registry: WorkflowRegistry) -> list[Any]:
+    """Return a copy of the registry's activities, plus the local-test activities when opted in."""
+    activities: list[Any] = list(registry.all_activities)
+    if _enabled_env_flag("NVCM_ENABLE_LOCAL_TEST_WORKFLOWS"):
+        activities.extend(LOCAL_TEST_ACTIVITIES)
+    return activities
 
 
 def _worker_int(option: str, default: int, minimum: int) -> int:
@@ -183,7 +192,7 @@ async def main() -> None:
         client,
         task_queue="default-task-queue",
         workflows=workflows,
-        activities=registry.all_activities,  # type: ignore[arg-type]
+        activities=_registered_activities(registry),
         activity_executor=ThreadPoolExecutor(100),
         workflow_runner=workflow_runner(),
         max_cached_workflows=max_cached_workflows,
