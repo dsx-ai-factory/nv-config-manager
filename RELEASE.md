@@ -60,9 +60,19 @@ Run both tagging workflows from `main`; their inputs select the source.
    uv run python .github/scripts/check-breaking-changes.py --release X.Y.Z-rc.N --head "$COMMIT"
    ```
 
-   The check picks its baseline from your local tags, so a stable tag that
-   exists only locally changes it. Confirm that the `Compared ... with` line
-   names the same tag as the workflow log before you rely on the preflight.
+   The check picks its baseline from your local tags, and the workflow picks
+   its own from the remote's tags when the run starts. Before you start the
+   run, confirm that the tag in the preflight's `Compared ... with` line is the
+   highest stable tag on the remote below your candidate:
+
+   ```bash
+   git ls-remote --tags --refs origin | sed 's#.*refs/tags/##' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V
+   ```
+
+   If it is not, for example because of a tag that exists only locally, fix
+   your tags and repeat the preflight. A stable release published after this
+   check still changes the workflow's baseline, so also compare the
+   `Compared ... with` line in the workflow log.
 
    Then start the run with `rc_tag` set to the same `X.Y.Z-rc.N`, so the
    workflow does not compute a different version, and with

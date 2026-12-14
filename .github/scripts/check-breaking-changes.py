@@ -284,6 +284,10 @@ def binds_plugins_locally(function: ast.AST) -> bool:
         node = pending.pop()
         if isinstance(node, ast.Global) and "PLUGINS" in node.names:
             return False
+        if isinstance(node, ast.comprehension):
+            # A comprehension's targets are local to the comprehension itself.
+            pending.extend([node.iter, *node.ifs])
+            continue
         if writes_plugins(node):
             bound = True
         if not isinstance(node, (*FUNCTION_SCOPES, ast.ClassDef)):
@@ -294,7 +298,15 @@ def binds_plugins_locally(function: ast.AST) -> bool:
 def changes_plugins(node: ast.AST) -> bool:
     """Return whether the code rebinds or mutates the module-level PLUGINS."""
     if isinstance(node, FUNCTION_SCOPES) and binds_plugins_locally(node):
-        return False
+        # The body uses a local PLUGINS, but decorators, defaults and annotations
+        # run in the enclosing scope, and a nested function can declare it global.
+        outer: list[ast.AST] = [node.args, *getattr(node, "decorator_list", [])]
+        returns = getattr(node, "returns", None)
+        if returns is not None:
+            outer.append(returns)
+        return any(changes_plugins(part) for part in outer) or any(
+            isinstance(inner, ast.Global) and "PLUGINS" in inner.names for inner in ast.walk(node)
+        )
     if writes_plugins(node):
         return True
     if isinstance(node, ast.Attribute) and is_plugins(node.value):

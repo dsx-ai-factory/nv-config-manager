@@ -568,6 +568,13 @@ def test_plugins_list_must_be_read_completely(
         "del PLUGINS\n",
         'def trim():\n    global PLUGINS\n    PLUGINS = ["nv_config_manager"]\n',
         'def trim():\n    PLUGINS.remove("nautobot_firewall_models")\n',
+        # A comprehension target does not make the name local to the function.
+        "def trim():\n    unused = [PLUGINS for PLUGINS in ()]\n    PLUGINS.clear()\n",
+        # Defaults and decorators run in the enclosing scope.
+        "def helper(PLUGINS=PLUGINS.clear()):\n    pass\n",
+        "@PLUGINS.append\ndef helper(PLUGINS):\n    pass\n",
+        "def outer():\n    PLUGINS = []\n\n    def inner():\n        global PLUGINS\n"
+        "        PLUGINS = []\n",
     ],
 )
 def test_other_changes_to_plugins_are_incomplete(repo: Path, statement: str) -> None:
