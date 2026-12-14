@@ -487,6 +487,7 @@ test.describe("DHCP Dashboard Page", () => {
     await expect(dashboard.getByText("Lease data is unavailable.")).toBeVisible();
     await expect(search).toBeFocused();
     await search.fill("");
+    await expect(dashboard.getByText("Lease data is unavailable.")).toHaveCount(0);
     await expect(dashboard.getByText("leaf-01")).toBeVisible();
     await expect(search).toBeFocused();
   });
