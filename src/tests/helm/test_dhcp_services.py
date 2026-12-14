@@ -549,6 +549,7 @@ def test_kea_client_timeout_is_written_to_the_shared_ini(secret_method: str, tem
 def test_kea_client_timeout_from_a_values_file_keeps_its_value(
     tmp_path: Path, value: str, rendered: str
 ) -> None:
+    """Decimal and large whole-number values render as written, not in exponent form."""
     values = tmp_path / "timeouts.yaml"
     values.write_text(f"networkDhcp:\n  kea:\n    clientTimeoutSeconds: {value}\n")
 
@@ -562,6 +563,7 @@ def test_unset_kea_client_timeout_renders_the_default() -> None:
 
 @pytest.mark.parametrize("value", ["0", "-1", "soon"])
 def test_invalid_kea_client_timeout_fails_rendering(value: str) -> None:
+    """A zero, negative, or non-numeric client timeout fails the Helm render."""
     result = _render_result(f"networkDhcp.kea.clientTimeoutSeconds={value}", template=_INI_TEMPLATE)
 
     assert result.returncode != 0

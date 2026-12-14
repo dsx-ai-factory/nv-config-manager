@@ -655,6 +655,36 @@ async def test_ini_sync_timeout_sets_client_and_apply_deadlines(
     assert apply.await_args.args[3] == 40.0
 
 
+async def test_sync_redis_reads_keep_the_startup_redis_timeout(
+    mocker: Any, sync_ini: Callable[..., None]
+) -> None:
+    """Every Redis read uses the redis_timeout the recorded heartbeat threshold was built from."""
+    sync_ini(redis_timeout="7")
+    config = {"Dhcp4": {"subnet4": []}}
+    kea_client, redis_client = _make_clients(load_side_effect=[config, config])
+    original_load = cli._load_kea_config_with_timeout
+
+    async def load_then_change_ini(*args: Any) -> dict[str, Any] | None:
+        result = await original_load(*args)
+        sync_ini(redis_timeout="120")
+        return result
+
+    load = mocker.patch.object(
+        cli, "_load_kea_config_with_timeout", side_effect=load_then_change_ini
+    )
+    _patch_sleep_after_one_retry(mocker)
+
+    with (
+        patch.object(cli.KeaClient, "from_config", return_value=kea_client),
+        patch.object(cli.RedisClient, "from_config", return_value=redis_client),
+        pytest.raises(_StopLoop),
+    ):
+        await cli._sync_kea_configuration_async(4, 1, False)
+
+    assert load.await_count >= 2
+    assert {call.args[2] for call in load.await_args_list} == {7.0}
+
+
 @pytest.mark.parametrize(
     ("options", "refresh_interval", "expected"),
     [

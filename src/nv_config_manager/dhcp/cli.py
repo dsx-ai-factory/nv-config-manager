@@ -631,6 +631,11 @@ def _kea_op_timeout(config: ConfigParser) -> float:
     return _positive_seconds(sync_setting(config, "kea_timeout", str(KEA_OP_TIMEOUT_SECONDS)))
 
 
+def _redis_op_timeout(config: ConfigParser) -> float:
+    """Return the config-sync deadline for each bounded Redis read."""
+    return float(sync_setting(config, "redis_timeout", str(REDIS_OP_TIMEOUT_SECONDS)))
+
+
 def _sync_heartbeat_max_age(config: ConfigParser, refresh_interval: int) -> float:
     """Return a staleness threshold longer than the longest gap between two touches.
 
@@ -640,7 +645,7 @@ def _sync_heartbeat_max_age(config: ConfigParser, refresh_interval: int) -> floa
     """
     gap = (
         refresh_interval
-        + float(sync_setting(config, "redis_timeout", str(REDIS_OP_TIMEOUT_SECONDS)))
+        + _redis_op_timeout(config)
         + _KEA_CALLS_PER_SYNC_ITERATION * _kea_op_timeout(config)
         + _HEARTBEAT_SLACK_SECONDS
     )
@@ -651,13 +656,15 @@ def _sync_heartbeat_max_age(config: ConfigParser, refresh_interval: int) -> floa
 
 
 async def _load_kea_config_with_timeout(
-    redis_client: RedisClient, ip_version: int
+    redis_client: RedisClient, ip_version: int, timeout: float | None = None
 ) -> dict[str, Any] | None:
-    """Load the cached Kea config from Redis, bounded so a hung call cannot wedge the loop."""
-    return await asyncio.wait_for(
-        redis_client.load_kea_config(ip_version),
-        timeout=float(sync_setting(load_config(), "redis_timeout", str(REDIS_OP_TIMEOUT_SECONDS))),
-    )
+    """Load the cached Kea config from Redis, bounded so a hung call cannot wedge the loop.
+
+    ``timeout`` defaults to the INI ``redis_timeout``.
+    """
+    if timeout is None:
+        timeout = _redis_op_timeout(load_config())
+    return await asyncio.wait_for(redis_client.load_kea_config(ip_version), timeout=timeout)
 
 
 def _with_pod_unicast_listener(config: dict[str, Any], ip_version: int) -> dict[str, Any]:
@@ -830,6 +837,7 @@ async def _sync_kea_configuration_async(
     # The client's own HTTP timeout must not undercut the asyncio.wait_for
     # deadlines below, or kea_timeout would have no effect.
     kea_client = KeaClient.from_config(ini_config, attached=True, timeout_seconds=kea_timeout)
+    redis_timeout = _redis_op_timeout(ini_config)
     redis_client = RedisClient.from_config(ini_config)
 
     try:
@@ -848,7 +856,7 @@ async def _sync_kea_configuration_async(
                 config = await _track_sync_operation(
                     SyncOperation.REDIS_READ,
                     ip_version,
-                    _load_kea_config_with_timeout(redis_client, ip_version),
+                    _load_kea_config_with_timeout(redis_client, ip_version, redis_timeout),
                 )
             except Exception as exc:
                 # Startup follows the same contract as the monitoring loop: an
@@ -971,7 +979,7 @@ async def _sync_kea_configuration_async(
                     new_config = await _track_sync_operation(
                         SyncOperation.REDIS_READ,
                         ip_version,
-                        _load_kea_config_with_timeout(redis_client, ip_version),
+                        _load_kea_config_with_timeout(redis_client, ip_version, redis_timeout),
                     )
                     if new_config is None:
                         _log_sync_state(
