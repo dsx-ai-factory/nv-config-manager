@@ -557,6 +557,45 @@ def test_plugins_list_must_be_read_completely(
     assert expected_text in result.stdout
 
 
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "PLUGINS[1:] = []\n",
+        "del PLUGINS[1:]\n",
+        'PLUGINS[1] += "_x"\n',
+        'PLUGINS, OTHER = ["nv_config_manager"], 1\n',
+        'PLUGINS += ["x"]\n',
+        "del PLUGINS\n",
+        'def trim():\n    global PLUGINS\n    PLUGINS = ["nv_config_manager"]\n',
+        'def trim():\n    PLUGINS.remove("nautobot_firewall_models")\n',
+    ],
+)
+def test_other_changes_to_plugins_are_incomplete(repo: Path, statement: str) -> None:
+    write(repo, {NAUTOBOT_CONFIG: BASE_FILES[NAUTOBOT_CONFIG] + statement})
+
+    result = run(repo, "--base", "base", "--fail-on-breaking")
+
+    assert result.returncode == 2, result.stdout + result.stderr
+    assert f"The Nautobot app list in `{NAUTOBOT_CONFIG}` could not be parsed." in result.stdout
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "def helper():\n    PLUGINS = []\n    return PLUGINS\n",
+        "def helper(PLUGINS):\n    PLUGINS.clear()\n",
+        "ENABLED = len(PLUGINS)\n",
+    ],
+)
+def test_local_names_and_reads_do_not_affect_the_app_list(repo: Path, statement: str) -> None:
+    write(repo, {NAUTOBOT_CONFIG: BASE_FILES[NAUTOBOT_CONFIG] + statement})
+
+    result = run(repo, "--base", "base", "--fail-on-breaking")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "No breaking changes detected." in result.stdout
+
+
 def test_failed_git_read_is_an_error_not_a_missing_file(repo: Path) -> None:
     git = make_git(repo)
     blob = git("rev-parse", f"base:{SPEC}")

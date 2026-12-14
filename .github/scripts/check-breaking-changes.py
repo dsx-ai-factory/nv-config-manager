@@ -253,26 +253,67 @@ def check_openapi(base: Tree, head: Tree, report: Report) -> None:
                 )
 
 
-def assigns_plugins(node: ast.AST) -> bool:
-    """Return whether the statement assigns to or mutates the name PLUGINS."""
-    targets: list[ast.expr] = []
-    if isinstance(node, ast.Assign):
-        targets = node.targets
-    elif isinstance(node, (ast.AnnAssign, ast.AugAssign)):
-        targets = [node.target]
-    elif isinstance(node, ast.Delete):
-        targets = node.targets
-    elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
-        targets = [node.func.value]
-    return any(isinstance(target, ast.Name) and target.id == "PLUGINS" for target in targets)
+FUNCTION_SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
+
+
+def is_plugins(node: ast.AST) -> bool:
+    return isinstance(node, ast.Name) and node.id == "PLUGINS"
+
+
+def writes_plugins(node: ast.AST) -> bool:
+    return (
+        isinstance(node, ast.Name)
+        and node.id == "PLUGINS"
+        and isinstance(node.ctx, (ast.Store, ast.Del))
+    )
+
+
+def binds_plugins_locally(function: ast.AST) -> bool:
+    """Return whether PLUGINS is a local name in the function, not the module's list."""
+    if isinstance(function, ast.Lambda):
+        body: list[ast.AST] = [function.body]
+    else:
+        assert isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef))
+        body = list(function.body)
+    arguments = function.args
+    names = [*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs]
+    names += [argument for argument in (arguments.vararg, arguments.kwarg) if argument]
+    bound = any(argument.arg == "PLUGINS" for argument in names)
+    pending: list[ast.AST] = list(body)
+    while pending:
+        node = pending.pop()
+        if isinstance(node, ast.Global) and "PLUGINS" in node.names:
+            return False
+        if writes_plugins(node):
+            bound = True
+        if not isinstance(node, (*FUNCTION_SCOPES, ast.ClassDef)):
+            pending.extend(ast.iter_child_nodes(node))
+    return bound
+
+
+def changes_plugins(node: ast.AST) -> bool:
+    """Return whether the code rebinds or mutates the module-level PLUGINS."""
+    if isinstance(node, FUNCTION_SCOPES) and binds_plugins_locally(node):
+        return False
+    if writes_plugins(node):
+        return True
+    if isinstance(node, ast.Attribute) and is_plugins(node.value):
+        return True  # A method call such as PLUGINS.remove(...).
+    if (
+        isinstance(node, ast.Subscript)
+        and is_plugins(node.value)
+        and isinstance(node.ctx, (ast.Store, ast.Del))
+    ):
+        return True
+    return any(changes_plugins(child) for child in ast.iter_child_nodes(node))
 
 
 def plugin_list(source: str | None) -> list[str] | None:
     """Return the apps in the module-level PLUGINS list.
 
     Returns None when the final value cannot be read from the source: a list
-    with an element that is not a string literal, or PLUGINS changed anywhere
-    other than by a module-level assignment.
+    with an element that is not a string literal, or PLUGINS changed in any way
+    other than a plain module-level assignment of a list.
     """
     if source is None:
         return None
@@ -280,14 +321,18 @@ def plugin_list(source: str | None) -> list[str] | None:
         module = ast.parse(source)
     except SyntaxError:
         return None
-    found = False
     plugins: list[str] | None = None
     for node in module.body:
-        if not assigns_plugins(node):
+        if isinstance(node, ast.Assign) and len(node.targets) == 1:
+            target, value = node.targets[0], node.value
+        elif isinstance(node, ast.AnnAssign) and node.value is not None:
+            target, value = node.target, node.value
+        else:
+            target, value = None, None
+        if target is None or value is None or not is_plugins(target):
+            if changes_plugins(node):
+                return None
             continue
-        value = node.value if isinstance(node, (ast.Assign, ast.AnnAssign)) else None
-        if value is None and isinstance(node, ast.AnnAssign):
-            continue  # A bare annotation does not change the value.
         if not isinstance(value, (ast.List, ast.Tuple)):
             return None
         plugins = []
@@ -295,11 +340,7 @@ def plugin_list(source: str | None) -> list[str] | None:
             if not (isinstance(element, ast.Constant) and isinstance(element.value, str)):
                 return None
             plugins.append(element.value)
-        found = True
-    top_level = {id(node) for node in module.body}
-    if any(id(node) not in top_level and assigns_plugins(node) for node in ast.walk(module)):
-        return None
-    return plugins if found else None
+    return plugins
 
 
 def configmap_plugins(source: str | None) -> list[str] | None:
