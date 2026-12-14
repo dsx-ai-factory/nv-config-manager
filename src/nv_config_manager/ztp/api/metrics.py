@@ -19,6 +19,8 @@ from collections.abc import Callable
 from prometheus_client import Counter
 from prometheus_fastapi_instrumentator.metrics import Info
 
+from nv_config_manager.ztp.network import normalize_address
+
 
 def device_http_requests(
     metric_namespace: str = "",
@@ -41,13 +43,14 @@ def device_http_requests(
         if info.request.client is None:
             # No client info available, ignore
             return
-        if info.request.client.host == "127.0.0.1":
+        client_ip = normalize_address(info.request.client.host)
+        if client_ip in ("127.0.0.1", "::1"):
             # HTTPS request from nvproxy, ignore
             return
         device_uuid = info.request.path_params.get("device_uuid")
         if not device_uuid:
             # Not a ZTP start/end related request, ignore
             return
-        METRIC.labels(info.request.client.host, info.request.base_url, device_uuid)
+        METRIC.labels(client_ip, info.request.base_url, device_uuid).inc()
 
     return instrumentation

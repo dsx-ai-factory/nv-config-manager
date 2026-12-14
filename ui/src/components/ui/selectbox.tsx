@@ -15,19 +15,22 @@
  * limitations under the License.
  */
 // NOTE: Component from https://github.com/shadcn-ui/ui/issues/927#issuecomment-2272458201
-import { ArrowUpDownIcon, CheckIcon, XIcon } from "lucide-react";
+"use client";
+
+import { InputShell } from "@nvidia/foundations-react-core/InputShell";
+import {
+  ComboboxRoot,
+  ComboboxListbox,
+  ComboboxItem,
+  useComboboxContext,
+} from "@nvidia/foundations-react-core/Combobox";
+import { Tag } from "@nvidia/foundations-react-core/Tag";
+import { TextInput } from "@nvidia/foundations-react-core/TextInput";
+import { ArrowUpDownIcon, Search, XIcon } from "lucide-react";
 import * as React from "react";
 
 import { cn } from "@/lib/utils";
 
-import {
-  Command,
-  CommandEmpty,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-  CommandList,
-} from "@/components/ui/command";
 import {
   Popover,
   PopoverContent,
@@ -61,13 +64,13 @@ interface SelectBoxProps {
 const filterOption = (
   value: string,
   search: string,
-  keywords: string[] = []
+  keywords: string[] = [],
 ) => {
   const normalizedSearch = search.trim().toLowerCase();
   if (!normalizedSearch) return 1;
 
   const candidates = [value, ...keywords].map((candidate) =>
-    candidate.toLowerCase()
+    candidate.toLowerCase(),
   );
 
   if (candidates.includes(normalizedSearch)) return 1;
@@ -80,6 +83,159 @@ const filterOption = (
 
   return 0;
 };
+
+type SelectBoxOptionsProps = Pick<
+  SelectBoxProps,
+  | "accessibleLabel"
+  | "options"
+  | "searchable"
+  | "inputPlaceholder"
+  | "emptyPlaceholder"
+> & {
+  listId: string;
+  searchTerm: string;
+  setSearchTerm: (value: string) => void;
+};
+
+// Keep chosen options independent from the keyboard-active option.
+const SelectBoxOptions = React.forwardRef<
+  HTMLInputElement,
+  SelectBoxOptionsProps
+>(
+  (
+    {
+      accessibleLabel,
+      options,
+      searchable,
+      inputPlaceholder,
+      emptyPlaceholder,
+      listId,
+      searchTerm,
+      setSearchTerm,
+    },
+    ref,
+  ) => {
+    const {
+      activeDescendantId,
+      handleVirtualFocusKeyDown,
+      listboxRef,
+      disabled,
+    } = useComboboxContext();
+    const filteredOptions = options
+      .map((option) => ({
+        option,
+        rank: filterOption(option.value, searchable ? searchTerm : "", [
+          option.key,
+          option.description ?? "",
+        ]),
+      }))
+      .filter(({ rank }) => rank > 0)
+      .sort((a, b) => b.rank - a.rank);
+    const onKeyDown = (event: React.KeyboardEvent<HTMLElement>) => {
+      if (
+        event.defaultPrevented ||
+        disabled ||
+        event.nativeEvent.isComposing ||
+        event.nativeEvent.keyCode === 229
+      )
+        return;
+      // Other controls, such as Clear search, keep their native keyboard action.
+      if (
+        event.target !== listboxRef.current &&
+        !(event.target instanceof HTMLInputElement)
+      )
+        return;
+      if (event.key === "Enter" || (!searchable && event.key === " ")) {
+        event.preventDefault();
+        const listbox = listboxRef.current;
+        const active = activeDescendantId
+          ? document.getElementById(activeDescendantId)
+          : null;
+        const enabledOption = '[role="option"]:not([disabled]):not([aria-disabled="true"])';
+        const target =
+          active && listbox?.contains(active) && active.matches(enabledOption)
+            ? active
+            : listbox?.querySelector<HTMLElement>(enabledOption);
+        target?.click();
+      } else {
+        handleVirtualFocusKeyDown(event);
+      }
+    };
+
+    return (
+      <div onKeyDown={onKeyDown}>
+        {searchable ? (
+          <div className="relative">
+            <TextInput
+              ref={ref}
+              kind="floating"
+              className="rounded-none border-b border-base"
+              dismissible={false}
+              slotStart={<Search className="size-4" aria-hidden="true" />}
+              attributes={{
+                Input: {
+                  role: "combobox",
+                  "aria-label": `Search ${accessibleLabel}`,
+                  "aria-controls": listId,
+                  "aria-expanded": true,
+                  "aria-autocomplete": "list",
+                  "aria-activedescendant": activeDescendantId,
+                  disabled,
+                  placeholder: inputPlaceholder ?? "Search...",
+                  value: searchTerm,
+                  onChange: (event) => setSearchTerm(event.target.value),
+                  className: "pr-8",
+                },
+              }}
+            />
+            {searchTerm ? (
+              <button
+                type="button"
+                aria-label="Clear search"
+                disabled={disabled}
+                className="absolute inset-y-0 right-0 flex cursor-pointer items-center pr-3 text-secondary hover:text-primary"
+                onClick={() => setSearchTerm("")}
+              >
+                <XIcon className="size-4" aria-hidden="true" />
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+        <ComboboxListbox
+          id={listId}
+          aria-label={accessibleLabel}
+          aria-activedescendant={!searchable ? activeDescendantId : undefined}
+          tabIndex={searchable ? -1 : 0}
+          className="max-h-64 overflow-y-auto"
+          filterMatchFn="disable"
+          data-empty-message={undefined}
+        >
+          {filteredOptions.length === 0 ? (
+            <div className="p-3 text-center text-body-regular-md text-placeholder">
+              {emptyPlaceholder ?? "No results found."}
+            </div>
+          ) : (
+            filteredOptions.map(({ option }) => (
+              <ComboboxItem
+                key={option.value}
+                value={option.value}
+                filterValue={option.key}
+              >
+                <span className="flex flex-col">
+                  <span>{option.key}</span>
+                  {option.description ? (
+                    <span className="text-secondary">{option.description}</span>
+                  ) : null}
+                </span>
+              </ComboboxItem>
+            ))
+          )}
+        </ComboboxListbox>
+      </div>
+    );
+  },
+);
+SelectBoxOptions.displayName = "SelectBoxOptions";
 
 const SelectBox = React.forwardRef<HTMLInputElement, SelectBoxProps>(
   (
@@ -100,65 +256,79 @@ const SelectBox = React.forwardRef<HTMLInputElement, SelectBoxProps>(
       required,
       invalid,
     },
-    ref
+    ref,
   ) => {
     const [searchTerm, setSearchTerm] = React.useState<string>("");
     const [isOpen, setIsOpen] = React.useState(false);
+    const generatedId = React.useId();
+    const open = isOpen && !disabled;
+    React.useEffect(() => {
+      if (disabled) setIsOpen(false);
+    }, [disabled]);
+    const changeSelection = (next: string | string[]) => {
+      if (!disabled) onChange?.(next);
+    };
 
     const handleSelect = (selectedValue: string) => {
+      if (disabled) return;
       if (multiple) {
         const newValue = Array.isArray(value)
           ? value.includes(selectedValue)
             ? value.filter((v) => v !== selectedValue) // Remove if exists
             : [...value, selectedValue] // Add if not exists
           : [selectedValue]; // If value is not an array, create a new array with selectedValue
-        onChange?.(newValue);
+        changeSelection(newValue);
       } else {
-        onChange?.(selectedValue);
+        changeSelection(selectedValue);
         setIsOpen(false);
       }
     };
 
     const handleClear = () => {
-      onChange?.(multiple ? [] : "");
+      changeSelection(multiple ? [] : "");
     };
 
     const selectedLabels = options
       .filter((option) =>
         Array.isArray(value)
           ? value.includes(option.value)
-          : option.value === value
+          : option.value === value,
       )
       .map((option) => option.key);
     const selectionLabel = selectedLabels.length
       ? `${selectedLabels.join(", ")}. Open options`
-      : placeholder ?? "Open options";
+      : (placeholder ?? "Open options");
     const triggerLabel = `${accessibleLabel}: ${selectionLabel}`;
     const hasSelection = Boolean(value && value.length > 0);
-    const optionsId = id ? `${id}__options` : undefined;
+    const optionsId = `${id ?? generatedId}__options`;
 
     let selectedContent: React.ReactNode;
     if (hasSelection && multiple) {
       selectedContent = options
         .filter(
-          (option) => Array.isArray(value) && value.includes(option.value)
+          (option) => Array.isArray(value) && value.includes(option.value),
         )
         .map((option) => (
-          <span
+          <Tag
+            asChild
             key={option.value}
-            className="inline-flex items-center gap-1 rounded-md border py-0.5 pl-2 pr-1 text-xs font-medium text-foreground transition-colors"
+            color="gray"
+            kind="outline"
+            density="compact"
           >
-            <span aria-hidden="true">{option.key}</span>
-            <button
-              type="button"
-              disabled={disabled}
-              aria-label={`Remove ${option.key}`}
-              onClick={() => handleSelect(option.value)}
-              className="pointer-events-auto flex items-center rounded-sm px-[1px] text-muted-foreground/60 hover:bg-accent hover:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <XIcon aria-hidden="true" />
-            </button>
-          </span>
+            <span>
+              <span aria-hidden="true">{option.key}</span>
+              <button
+                type="button"
+                disabled={disabled}
+                aria-label={`Remove ${option.key}`}
+                onClick={() => handleSelect(option.value)}
+                className="pointer-events-auto flex items-center rounded-sm px-[1px] text-secondary hover:bg-interaction-hover hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nv-focus-outline-color,var(--text-color-primary))]"
+              >
+                <XIcon aria-hidden="true" />
+              </button>
+            </span>
+          </Tag>
         ));
     } else if (hasSelection) {
       selectedContent = (
@@ -168,149 +338,109 @@ const SelectBox = React.forwardRef<HTMLInputElement, SelectBoxProps>(
       );
     } else {
       selectedContent = (
-        <span className="mr-auto text-muted-foreground" aria-hidden="true">
+        <span className="mr-auto text-secondary" aria-hidden="true">
           {placeholder}
         </span>
       );
     }
 
     return (
-      <Popover open={isOpen} onOpenChange={setIsOpen}>
-        <div
-          className={cn(
-            "relative flex min-h-[36px] h-full w-full cursor-pointer items-center justify-between rounded-md border border-input bg-background px-3 py-1 text-sm font-medium text-foreground ring-offset-background transition-colors hover:bg-accent hover:text-accent-foreground",
-            isOpen && "border-ring",
-            disabled && "pointer-events-none opacity-50",
-            className
-          )}
+      <ComboboxRoot
+        {...(multiple
+          ? {
+              multiple: true as const,
+              value: Array.isArray(value) ? value : [],
+              onValueChange: changeSelection,
+            }
+          : {
+              multiple: false as const,
+              value: typeof value === "string" ? value : "",
+              onValueChange: changeSelection,
+            })}
+        disabled={disabled}
+        open={open}
+        onOpenChange={(next) => setIsOpen(next && !disabled)}
+        // Preserve the separate search when native items request a text reset.
+        inputValue={searchTerm}
+      >
+        <Popover
+          open={open}
+          onOpenChange={(next) => setIsOpen(next && !disabled)}
         >
-          <PopoverTrigger asChild>
-            <button
-              id={id}
-              type="button"
-              role="combobox"
-              disabled={disabled}
-              aria-label={triggerLabel}
-              aria-controls={optionsId}
-              aria-describedby={describedBy}
-              aria-expanded={isOpen}
-              aria-required={required || undefined}
-              aria-invalid={invalid || undefined}
-              className="absolute inset-0 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-            />
-          </PopoverTrigger>
-          <div
-            className={cn(
-              "pointer-events-none relative z-10 items-center gap-1 overflow-hidden text-sm",
-              multiple
-                ? "flex flex-grow flex-wrap "
-                : "inline-flex whitespace-nowrap"
-            )}
+          <InputShell
+            disableFocusRedirect
+            data-disabled={disabled || undefined}
+            className={cn("nv-selectbox relative justify-between", className)}
           >
-            {selectedContent}
-          </div>
-          <div className="pointer-events-none relative z-10 flex items-center self-stretch pl-1 text-muted-foreground/60 hover:text-foreground">
-            {hasSelection ? (
+            <PopoverTrigger asChild>
               <button
+                id={id}
+                data-input-slot=""
+                data-status={invalid ? "error" : undefined}
                 type="button"
+                role="combobox"
                 disabled={disabled}
-                aria-label="Clear selection"
-                className="pointer-events-auto flex items-center self-stretch focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                onClick={handleClear}
-              >
-                <XIcon className="size-4" aria-hidden="true" />
-              </button>
-            ) : (
-              <div
-                className="flex items-center self-stretch"
-                aria-hidden="true"
-              >
-                <ArrowUpDownIcon className="size-4" />
-              </div>
-            )}
-          </div>
-        </div>
-        <PopoverContent
-          id={optionsId}
-          className="w-[var(--radix-popover-trigger-width)] p-0"
-          align="start"
-        >
-          <Command filter={filterOption}>
-            {searchable ? (
-              <div className="relative">
-                <CommandInput
-                  value={searchTerm}
-                  onValueChange={(e) => setSearchTerm(e)}
-                  ref={ref}
-                  placeholder={inputPlaceholder ?? "Search..."}
-                  className="h-9"
-                />
-                {searchTerm && (
-                  <button
-                    type="button"
-                    aria-label="Clear search"
-                    className="absolute inset-y-0 right-0 flex cursor-pointer items-center pr-3 text-muted-foreground hover:text-foreground"
-                    onClick={() => setSearchTerm("")}
-                  >
-                    <XIcon className="size-4" aria-hidden="true" />
-                  </button>
-                )}
-              </div>
-            ) : null}
-
-            <CommandList className="max-h-64">
-              <CommandEmpty>
-                {emptyPlaceholder ?? "No results found."}
-              </CommandEmpty>
-              <CommandGroup>
-                {options?.map((option) => {
-                  const isSelected =
-                    Array.isArray(value) && value.includes(option.value);
-                  return (
-                    <CommandItem
-                      key={option.value}
-                      value={option.value}
-                      keywords={[option.key, option.description ?? ""]}
-                      onSelect={() => handleSelect(option.value)}
-                    >
-                      {multiple && (
-                        <div
-                          className={cn(
-                            "mr-2 flex h-4 w-4 items-center justify-center rounded-sm border border-primary",
-                            isSelected
-                              ? "bg-primary text-primary-foreground"
-                              : "opacity-50 [&_svg]:invisible"
-                          )}
-                        >
-                          <CheckIcon />
-                        </div>
-                      )}
-                      <span className="flex min-w-0 flex-col">
-                        <span>{option.key}</span>
-                        {option.description ? (
-                          <span className="text-xs font-normal text-muted-foreground">
-                            {option.description}
-                          </span>
-                        ) : null}
-                      </span>
-                      {!multiple && option.value === value && (
-                        <CheckIcon
-                          className={cn(
-                            "ml-auto",
-                            option.value === value ? "opacity-100" : "opacity-0"
-                          )}
-                        />
-                      )}
-                    </CommandItem>
-                  );
-                })}
-              </CommandGroup>
-            </CommandList>
-          </Command>
-        </PopoverContent>
-      </Popover>
+                aria-label={triggerLabel}
+                aria-controls={optionsId}
+                aria-haspopup="listbox"
+                aria-describedby={describedBy}
+                aria-expanded={open}
+                aria-required={required || undefined}
+                aria-invalid={invalid || undefined}
+                className="absolute inset-0 rounded-md"
+              />
+            </PopoverTrigger>
+            <div
+              className={cn(
+                "pointer-events-none relative z-10 min-w-0 items-center gap-1 overflow-hidden pl-[var(--nv-input-padding)]",
+                multiple
+                  ? "flex grow flex-wrap "
+                  : "inline-flex whitespace-nowrap",
+              )}
+            >
+              {selectedContent}
+            </div>
+            <div className="pointer-events-none relative z-10 flex shrink-0 items-center self-stretch pl-1 text-secondary hover:text-primary">
+              {hasSelection ? (
+                <button
+                  type="button"
+                  disabled={disabled}
+                  aria-label="Clear selection"
+                  className="pointer-events-auto flex items-center self-stretch focus-visible:outline-2 focus-visible:outline-[var(--nv-focus-outline-color,var(--text-color-primary))]"
+                  onClick={handleClear}
+                >
+                  <XIcon className="size-4" aria-hidden="true" />
+                </button>
+              ) : (
+                <div
+                  className="flex items-center self-stretch"
+                  aria-hidden="true"
+                >
+                  <ArrowUpDownIcon className="size-4" />
+                </div>
+              )}
+            </div>
+          </InputShell>
+          <PopoverContent
+            className="w-[var(--nvcm-popover-trigger-width)] p-0"
+            align="start"
+          >
+            <SelectBoxOptions
+              ref={ref}
+              accessibleLabel={accessibleLabel}
+              options={options}
+              searchable={searchable}
+              inputPlaceholder={inputPlaceholder}
+              emptyPlaceholder={emptyPlaceholder}
+              listId={optionsId}
+              searchTerm={searchTerm}
+              setSearchTerm={setSearchTerm}
+            />
+          </PopoverContent>
+        </Popover>
+      </ComboboxRoot>
     );
-  }
+  },
 );
 
 SelectBox.displayName = "SelectBox";

@@ -21,6 +21,7 @@ Helm values and config-secrets.ini.
 
 from __future__ import annotations
 
+import ipaddress
 import os
 import re
 from enum import StrEnum
@@ -557,7 +558,9 @@ class ServicesConfig(BaseModel):
 
     render: bool = True
     ztp: bool = True
+    ztp_ipv6: bool = False
     dhcp: bool = True
+    dhcp6: bool = False
     temporal: bool = True
     config_store: bool = True
     nautobot: bool = True
@@ -728,6 +731,9 @@ class LoadBalancerConfig(BaseModel):
     # MetalLB / Cilium fields
     ztp_lb_ip: str = ""
     dhcp_lb_ip: str = ""
+    ztp_lb_ipv6: str = ""
+    dhcp_lb_ipv6: str = ""
+    allowed_ipv6_prefixes: list[str] = Field(default_factory=list)
     ztp_dns_name: str = ""
     dhcp_dns_name: str = ""
     allowed_prefixes: list[str] = Field(default_factory=list)
@@ -736,6 +742,31 @@ class LoadBalancerConfig(BaseModel):
     nlb_gateway: NLBGatewayConfig = Field(default_factory=NLBGatewayConfig)
     nlb_ztp: NLBServiceConfig = Field(default_factory=NLBServiceConfig)
     nlb_dhcp: NLBServiceConfig = Field(default_factory=NLBServiceConfig)
+
+    @field_validator("ztp_lb_ipv6", "dhcp_lb_ipv6")
+    @classmethod
+    def validate_device_ipv6_address(cls, value: str) -> str:
+        """Require a single native IPv6 address when a VIP is configured."""
+        if value:
+            address = ipaddress.ip_address(value)
+            if address.version != 6 or getattr(address, "scope_id", None):
+                raise ValueError("IPv6 load-balancer fields require unscoped IPv6 addresses")
+        return value
+
+    @field_validator("allowed_ipv6_prefixes")
+    @classmethod
+    def validate_device_ipv6_prefixes(cls, values: list[str]) -> list[str]:
+        """Keep device source ranges in the IPv6 address family."""
+        prefixes = []
+        for value in values:
+            if (
+                "%" in value
+                or "/" not in value
+                or ipaddress.ip_network(value, strict=False).version != 6
+            ):
+                raise ValueError("allowed_ipv6_prefixes requires unscoped IPv6 CIDR prefixes")
+            prefixes.append(str(ipaddress.ip_network(value, strict=False)))
+        return prefixes
 
 
 class ZTPOSImage(BaseModel):
@@ -1222,6 +1253,27 @@ class NVConfigManagerInstallConfig(BaseModel):
             )
         return self
 
+    @model_validator(mode="after")
+    def validate_ipv6_device_ingress(self) -> NVConfigManagerInstallConfig:
+        """Reject service combinations the installer cannot render into valid ingress."""
+        lb = self.infrastructure.load_balancer
+        for active, enabled, service, address in (
+            (self.services.ztp, self.services.ztp_ipv6, "ztp", lb.ztp_lb_ipv6),
+            (self.services.dhcp, self.services.dhcp6, "dhcp", lb.dhcp_lb_ipv6),
+        ):
+            if not active or not enabled:
+                continue
+            if lb.provider == LBProvider.NLB:
+                raise ValueError(
+                    f"IPv6 {service} NLB ingress must be configured through direct Helm values; "
+                    "the installer does not yet model separate IPv6 NLB settings"
+                )
+            if lb.provider in (LBProvider.METALLB, LBProvider.CILIUM) and not address:
+                raise ValueError(
+                    f"IPv6 {service} requires infrastructure.load_balancer.{service}_lb_ipv6"
+                )
+        return self
+
     # -- Serialization helpers -----------------------------------------------
 
     def to_yaml(self, path: Path | str) -> None:
@@ -1391,6 +1443,9 @@ def _prune_load_balancer(load_balancer: dict[str, Any]) -> None:
         "ztp_dns_name",
         "dhcp_dns_name",
         "allowed_prefixes",
+        "ztp_lb_ipv6",
+        "dhcp_lb_ipv6",
+        "allowed_ipv6_prefixes",
     }
     nlb_keys = {"nlb_gateway", "nlb_ztp", "nlb_dhcp"}
 

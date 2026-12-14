@@ -18,11 +18,14 @@ import asyncio
 import contextlib
 import logging
 import os
+import secrets
 import signal
 from collections.abc import AsyncIterator, Callable
+from configparser import ConfigParser
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, call, patch
+from urllib.parse import urlunsplit
 
 import click
 import pytest
@@ -607,10 +610,10 @@ async def test_startup_survives_a_redis_outage(mocker: Any) -> None:
 
 
 async def test_sync_client_timeout_follows_kea_op_timeout(mocker: Any) -> None:
-    """The Kea client's HTTP timeout must track CONFIG_SYNC_KEA_TIMEOUT.
+    """The Kea client's HTTP timeout must track the sync kea_timeout.
 
     Otherwise a shorter inner client timeout fires before the asyncio.wait_for
-    deadline and raising CONFIG_SYNC_KEA_TIMEOUT has no effect.
+    deadline and raising kea_timeout has no effect.
     """
     config = {"Dhcp4": {"subnet4": []}}
     kea_client, redis_client = _make_clients(load_side_effect=[config, config])
@@ -629,10 +632,10 @@ async def test_sync_client_timeout_follows_kea_op_timeout(mocker: Any) -> None:
 
 
 async def test_ini_sync_timeout_sets_client_and_apply_deadlines(
-    mocker: Any, kea_ini: Callable[..., None]
+    mocker: Any, sync_ini: Callable[..., None]
 ) -> None:
-    """[dhcp.kea] sync_timeout_seconds overrides the default for every Kea deadline."""
-    kea_ini(sync_timeout_seconds="40")
+    """[dhcp.sync] kea_timeout overrides the default for every Kea deadline."""
+    sync_ini(kea_timeout="40")
     config = {"Dhcp4": {"subnet4": []}}
     kea_client, redis_client = _make_clients(load_side_effect=[config, config])
     mocker.patch.object(cli, "KEA_OP_TIMEOUT_SECONDS", 37.0)
@@ -653,14 +656,37 @@ async def test_ini_sync_timeout_sets_client_and_apply_deadlines(
 
 
 @pytest.mark.parametrize(
-    ("kea_timeout", "refresh_interval", "expected"),
-    [(15.0, 10, 90.0), (60.0, 10, 220.0), (60.0, 60, 270.0), (15.0, 300, 375.0)],
+    ("options", "refresh_interval", "expected"),
+    [
+        ({}, 10, 90.0),
+        ({"kea_timeout": "60"}, 10, 220.0),
+        ({"kea_timeout": "60"}, 60, 270.0),
+        ({}, 300, 375.0),
+        ({"redis_timeout": "40"}, 10, 115.0),
+        ({"heartbeat_max_age": "300"}, 10, 300.0),
+        ({"heartbeat_max_age": "30"}, 10, 85.0),
+    ],
 )
-def test_heartbeat_max_age_covers_one_sync_iteration(
-    kea_timeout: float, refresh_interval: int, expected: float
+def test_sync_heartbeat_max_age_covers_one_sync_iteration(
+    sync_ini: Callable[..., None],
+    options: dict[str, str],
+    refresh_interval: int,
+    expected: float,
 ) -> None:
-    """The threshold keeps 90s by default and covers the sleep plus a long sync iteration."""
-    assert cli._heartbeat_max_age(kea_timeout, refresh_interval) == expected
+    """heartbeat_max_age is a floor, raised to cover the sleep plus a long sync iteration."""
+    sync_ini(**options)
+
+    assert cli._sync_heartbeat_max_age(cli.load_config(), refresh_interval) == expected
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "inf", "nan", "soon"])
+def test_invalid_kea_timeout_is_rejected_before_sync(
+    sync_ini: Callable[..., None], value: str
+) -> None:
+    sync_ini(kea_timeout=value)
+
+    with pytest.raises(click.ClickException, match="kea_timeout"):
+        cli._validate_sync_settings()
 
 
 async def test_startup_survives_a_kea_outage(mocker: Any) -> None:
@@ -826,7 +852,10 @@ async def test_sync_loop_retries_failed_hash_publication(mocker: Any) -> None:
 
     await _run_sync_until_stop(kea_client, redis_client)
 
-    assert write_expected_hash.call_args_list == [call("verified-hash"), call("verified-hash")]
+    assert write_expected_hash.call_args_list == [
+        call("verified-hash", 4),
+        call("verified-hash", 4),
+    ]
 
 
 async def test_sync_loop_does_not_mark_verified_when_hash_unavailable() -> None:
@@ -1443,21 +1472,24 @@ def test_redact_secrets_consumes_a_dsn_password_containing_an_at_sign() -> None:
     and only removes the leading fragment, which defeats the redaction while
     still satisfying a plain ``secret not in text`` assertion.
     """
-    assert (
-        cli._redact_secrets("redis://:P@ssw0rd-x@localhost:6379/0")
-        == "redis://:<redacted>@localhost:6379/0"
-    )
-    assert (
-        cli._redact_secrets("postgresql://kea:p@ss@word@lease-db:5432/kea")
-        == "postgresql://kea:<redacted>@lease-db:5432/kea"
-    )
+    # Generate credentials at runtime: exercise embedded @ characters without
+    # committing static credential-shaped URLs that secret scanners must flag.
+    examples = []
+    expected = []
+    for scheme, user, host, path in (
+        ("redis", "", "localhost:6379", "/0"),
+        ("postgresql", "kea", "lease-db:5432", "/kea"),
+    ):
+        password = f"test@{secrets.token_hex(12)}@value"
+        original = urlunsplit((scheme, f"{user}:{password}@{host}", path, "", ""))
+        redacted = urlunsplit((scheme, f"{user}:<redacted>@{host}", path, "", ""))
+        assert cli._redact_secrets(original) == redacted
+        examples.append(original)
+        expected.append(redacted)
     # No userinfo to redact: the host:port must survive untouched.
     assert cli._redact_secrets("redis://localhost:6379/0") == "redis://localhost:6379/0"
     # Two DSNs in one message are redacted independently.
-    assert (
-        cli._redact_secrets("redis://:a@b@h1/0 postgresql://u:c@d@h2/db")
-        == "redis://:<redacted>@h1/0 postgresql://u:<redacted>@h2/db"
-    )
+    assert cli._redact_secrets(" ".join(examples)) == " ".join(expected)
 
 
 async def test_apply_verification_mismatch_counts_drift() -> None:
@@ -1622,3 +1654,38 @@ async def test_empty_redis_still_recovers_kea_drift(mocker: Any) -> None:
     ]
     metric.labels.return_value.inc.assert_not_called()
     reconciled.assert_called_once()
+
+
+@pytest.mark.parametrize("sync,interval", [(False, 41), (True, 7)])
+def test_watch_uses_ini_interval_and_family_specific_heartbeat(sync, interval):
+    ini = ConfigParser()
+    ini.read_dict({"dhcp.sync": {"refresh_interval": "41", "sync_interval": "7"}})
+    loop_name = "_sync_kea_configuration_async" if sync else "_refresh_loop_async"
+    with (
+        patch.object(cli, "load_config", return_value=ini),
+        patch.object(cli, "_set_config_path"),
+        patch.object(cli, "_start_metrics_server"),
+        patch.object(cli, "restart_on_config_change"),
+        patch.object(cli, loop_name) as loop,
+        patch.object(cli, "_run_until_sigterm", side_effect=lambda coro, **kwargs: coro.close()),
+    ):
+        if sync:
+            cli.sync_kea_configuration.callback(
+                ini_file="/tmp/config.ini",
+                ip_version=6,
+                refresh_interval=0,
+                heartbeat_file=None,
+                debug=True,
+                watch=True,
+            )
+            loop.assert_called_once_with(6, interval, True, "/tmp/config-sync-v6.heartbeat")
+        else:
+            cli.refresh_kea_configuration.callback(
+                ini_file="/tmp/config.ini",
+                ip_version=6,
+                refresh_interval=0,
+                check=False,
+                debug=True,
+                watch=True,
+            )
+            loop.assert_called_once_with(6, False, interval)

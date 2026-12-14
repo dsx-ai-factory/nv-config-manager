@@ -2518,7 +2518,7 @@ A positive networkDhcp.kea timeout in seconds, or the default when unset.
 
 A missing key (such as after helm upgrade --reuse-values from a release that
 predates it), null, or a blank string renders the default.
-Context: (dict "root" . "name" "clientTimeoutSeconds|configSyncTimeoutSeconds" "default" 10)
+Context: (dict "root" . "name" "clientTimeoutSeconds" "default" 10)
 */}}
 {{- define "nv-config-manager.dhcp.keaTimeoutSeconds" -}}
 {{- $kea := .root.Values.networkDhcp.kea | default dict -}}

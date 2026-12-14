@@ -78,14 +78,17 @@ const WorkflowSummary: React.FC<WorkflowClientComponentProps> = ({
     return summaryData;
   };
   return (
-    <div className="p-4">
-      <ul>
-        {getSummaryData(workflow).map((item, index) => (
-          <li key={index}>
-            <span className="font-semibold">{item.label}:</span> {item.value}
-          </li>
+    <div className="min-w-0 px-density-xs py-density-xl text-body-regular-sm sm:p-density-xl sm:text-body-regular-md">
+      <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-density-xl gap-y-density-md">
+        {getSummaryData(workflow).map((item) => (
+          <div key={item.label} className="col-span-2 grid grid-cols-subgrid [overflow-wrap:anywhere]">
+            <dt className="text-body-regular-sm text-secondary sm:text-body-regular-md">
+              {item.label}
+            </dt>
+            <dd className="m-0 font-medium text-primary">{item.value}</dd>
+          </div>
         ))}
-      </ul>
+      </dl>
     </div>
   );
 };
