@@ -32,7 +32,7 @@ _SERVER_WORKER_POD_MONITOR = "test-nv-config-manager-temporal-worker"
 _METRICS_ENV = "TEMPORAL_METRICS_PROMETHEUS_ADDRESS"
 
 
-def _render(*set_args: str) -> list[dict[str, Any]]:
+def _render(*set_args: str, include_workloads: bool = False) -> list[dict[str, Any]]:
     """Render the chart with the CI values plus any ``--set`` overrides."""
     if shutil.which("helm") is None:
         pytest.skip("helm binary not available")
@@ -46,11 +46,12 @@ def _render(*set_args: str) -> list[dict[str, Any]]:
         str(_CHART_DIR),
         "--values",
         str(_CHART_DIR / "values-ci.yaml"),
-        "--show-only",
-        "templates/temporal.yaml",
-        "--show-only",
-        "templates/monitoring.yaml",
     ]
+    templates = ["temporal", "monitoring"]
+    if include_workloads:
+        templates += ["render-service", "config-store", "ztp", "dhcp", "mcp"]
+    for template in templates:
+        command += ["--show-only", f"templates/{template}.yaml"]
     for set_arg in set_args:
         command += ["--set", set_arg]
     result = subprocess.run(command, capture_output=True, text=True, check=False)
@@ -110,6 +111,80 @@ def test_pod_monitor_selects_only_the_config_manager_worker() -> None:
     server_monitor = _find(docs, "PodMonitor", _SERVER_WORKER_POD_MONITOR)
     assert server_monitor is not None
     assert not _selects(server_monitor["spec"]["selector"]["matchLabels"], pod_labels)
+
+
+def test_workload_labels_and_selectors_isolate_pods() -> None:
+    """Verify each workload's labels, Services, and monitors target its own pods."""
+    docs = _render(include_workloads=True)
+    deployments = {
+        doc["metadata"]["name"]: doc["spec"] for doc in docs if doc.get("kind") == "Deployment"
+    }
+    labels_by_name = {
+        name: spec["template"]["metadata"]["labels"] for name, spec in deployments.items()
+    }
+    prefix = "test-nv-config-manager-"
+
+    def selected_by(selector: dict[str, str]) -> set[str]:
+        return {name for name, labels in labels_by_name.items() if _selects(selector, labels)}
+
+    for suffix, component in {
+        "temporal-worker": "temporal-worker",
+        "temporal-nv-config-manager-worker": "nv-config-manager-worker",
+        "temporal-api": "temporal-api",
+        "config-store-api": "config-store-api",
+        "render-api": "render-api",
+        "temporal-web": "temporal-web",
+        "ztp": "network-ztp",
+        "dhcp": "network-dhcp",
+        "dhcp-refresh": "network-dhcp-refresh",
+    }.items():
+        name = prefix + suffix
+        assert selected_by({"app.kubernetes.io/component": component}) == {name}
+
+    for suffix, app, legacy_component in [
+        ("config-store-api", "config-store", "api"),
+        ("render-api", "render", "api"),
+        ("temporal-api", "temporal", "api"),
+        ("temporal-nv-config-manager-worker", "temporal", "worker"),
+    ]:
+        # Upgrades must continue to match the existing immutable selectors.
+        name = prefix + suffix
+        selector = deployments[name]["selector"]["matchLabels"]
+        assert selector == {"app": prefix + app, "component": legacy_component}
+        assert name in selected_by(selector)
+        if legacy_component == "api":
+            service = _find(docs, "Service", name)
+            assert service is not None
+            assert selected_by(service["spec"]["selector"]) == {name}
+
+    for suffix, deployment in {
+        "temporal-worker": "temporal-worker",
+        "temporal-nv-config-manager-worker": "temporal-nv-config-manager-worker",
+        "temporal-api": "temporal-api",
+        "config-store": "config-store-api",
+    }.items():
+        monitor = _find(docs, "PodMonitor", prefix + suffix)
+        assert monitor is not None
+        assert selected_by(monitor["spec"]["selector"]["matchLabels"]) == {prefix + deployment}
+
+
+def test_opt_in_selector_isolates_config_manager_worker_deployment() -> None:
+    """Check that the opt-in selectors match only their respective workers."""
+    docs = _render("temporal.configManagerWorker.isolatedSelector=true")
+    worker = _find(docs, "Deployment", _WORKER_DEPLOYMENT)
+    server = _find(docs, "Deployment", _SERVER_WORKER_POD_MONITOR)
+    monitor = _find(docs, "PodMonitor", _WORKER_POD_MONITOR)
+    assert worker is not None and server is not None and monitor is not None
+    worker_selector = worker["spec"]["selector"]["matchLabels"]
+    server_selector = server["spec"]["selector"]["matchLabels"]
+    worker_labels = worker["spec"]["template"]["metadata"]["labels"]
+    server_labels = server["spec"]["template"]["metadata"]["labels"]
+    assert worker_selector["component"] == "config-manager-worker"
+    assert _selects(worker_selector, worker_labels)
+    assert not _selects(worker_selector, server_labels)
+    assert _selects(server_selector, server_labels)
+    assert not _selects(server_selector, worker_labels)
+    assert _selects(monitor["spec"]["selector"]["matchLabels"], worker_labels)
 
 
 @pytest.mark.parametrize(

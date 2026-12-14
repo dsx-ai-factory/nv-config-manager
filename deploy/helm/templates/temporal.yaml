@@ -335,6 +335,7 @@ spec:
 {{- end }}
 {{- end }}
 # NVIDIA Config Manager Temporal Worker Deployment
+{{- $workerComponent := ternary "config-manager-worker" "worker" (.Values.temporal.configManagerWorker.isolatedSelector | default false) }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -342,19 +343,19 @@ metadata:
   namespace: {{ .Values.global.namespace }}
   labels:
     app: {{ $temporalName }}
-    component: worker
+    component: {{ $workerComponent }}
 spec:
   replicas: {{ .Values.temporal.configManagerWorker.replicas }}
   selector:
     matchLabels:
       app: {{ $temporalName }}
-      component: worker
+      component: {{ $workerComponent }}
   {{- include "nv-config-manager.deploymentStrategy" (dict "root" .) | nindent 2 }}
   template:
     metadata:
       labels:
         app: {{ $temporalName }}
-        component: worker
+        component: {{ $workerComponent }}
         app.kubernetes.io/component: nv-config-manager-worker
         {{- include "nv-config-manager.spiffe.podLabels" . | nindent 8 }}
         {{- include "nv-config-manager.customPodLabels" . | nindent 8 }}
@@ -497,6 +498,7 @@ spec:
       labels:
         app: {{ $temporalName }}
         component: api
+        app.kubernetes.io/component: temporal-api
         {{- include "nv-config-manager.spiffe.podLabels" . | nindent 8 }}
         {{- include "nv-config-manager.customPodLabels" . | nindent 8 }}
       annotations:
@@ -868,6 +870,7 @@ spec:
     metadata:
       labels:
         app: {{ $temporalName }}-web
+        app.kubernetes.io/component: temporal-web
         {{- include "nv-config-manager.spiffe.podLabels" . | nindent 8 }}
       annotations:
         {{- include "nv-config-manager.authIniChecksum" . | nindent 8 }}

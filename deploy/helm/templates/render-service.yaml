@@ -26,6 +26,7 @@ spec:
       labels:
         app: {{ $renderName }}
         component: api
+        app.kubernetes.io/component: render-api
         {{- include "nv-config-manager.spiffe.podLabels" . | nindent 8 }}
         {{- include "nv-config-manager.customPodLabels" . | nindent 8 }}
       annotations:

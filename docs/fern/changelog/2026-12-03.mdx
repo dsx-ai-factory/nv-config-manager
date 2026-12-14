@@ -146,6 +146,15 @@ tags: ["deployment", "dhcp", "provisioning", "networking"]
 
 ### Fixed
 
+- Use `app.kubernetes.io/component` for workload-specific topology spread:
+  `nv-config-manager-worker`, `temporal-worker`, `render-api`,
+  `config-store-api`, `temporal-api`, `network-ztp`, `network-dhcp`,
+  and `temporal-web`. Apply these rules with or after the chart upgrade.
+  The default upgrade preserves existing Deployment selectors.
+  - Enable `temporal.configManagerWorker.isolatedSelector` for a distinct
+    Config Manager worker selector on new installations. On existing
+    installations, coordinate a replacement of that Deployment before
+    enabling the option. Kubernetes cannot update its selector in place.
 - Config Store API pods now apply schema migrations in a `migrate` init
   container before the API container starts. The `config-store-db-init` hook
   Job is removed: it ran only after every chart resource was healthy, so after
