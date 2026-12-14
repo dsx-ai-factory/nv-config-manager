@@ -27,6 +27,7 @@ import pytest
 from pydantic import BaseModel
 from pytest_mock import MockerFixture
 from temporalio import workflow
+from temporalio.common import MetricMeter
 from temporalio.worker.workflow_sandbox import SandboxedWorkflowRunner
 
 from nv_config_manager.temporal.worker import main as worker_main
@@ -59,7 +60,9 @@ class ConflictingHelloWorldWorkflow(WorkflowMetadataMixin, StageMixin):
 def _mock_worker_startup(mocker: MockerFixture) -> Mock:
     """Patch the external dependencies of main() and return the Worker constructor mock."""
     mocker.patch.object(worker_main, "configure_workflow_runtime")
-    mocker.patch.object(worker_main, "setup_telemetry", return_value=mocker.sentinel.runtime)
+    mocker.patch.object(
+        worker_main, "setup_telemetry", return_value=Mock(metric_meter=MetricMeter.noop)
+    )
     mocker.patch.object(worker_main, "temporal_address", return_value="temporal.example:7233")
     mocker.patch.object(worker_main, "client_connect_options", return_value={})
     mocker.patch.object(worker_main, "get_data_converter", return_value=mocker.sentinel.converter)
@@ -123,7 +126,9 @@ async def test_runtime_is_configured_before_worker_construction(mocker: MockerFi
         "configure_workflow_runtime",
         side_effect=lambda: startup_events.append("configure-runtime"),
     )
-    mocker.patch.object(worker_main, "setup_telemetry", return_value=mocker.sentinel.runtime)
+    mocker.patch.object(
+        worker_main, "setup_telemetry", return_value=Mock(metric_meter=MetricMeter.noop)
+    )
     mocker.patch.object(worker_main, "temporal_address", return_value="temporal.example:7233")
     mocker.patch.object(worker_main, "client_connect_options", return_value={})
     mocker.patch.object(worker_main, "get_data_converter", return_value=mocker.sentinel.converter)
@@ -341,6 +346,27 @@ async def test_sigterm_drains_the_worker(mocker: MockerFixture) -> None:
     worker.shutdown.assert_awaited_once()
     options = worker_constructor.call_args.kwargs
     assert options["graceful_shutdown_timeout"] == worker_main.GRACEFUL_SHUTDOWN_TIMEOUT
+
+
+async def test_worker_counts_activity_outcomes_on_the_runtime_meter(
+    mocker: MockerFixture,
+) -> None:
+    """Only the worker runs activities, so only it registers the outcome counter."""
+    worker_constructor = _mock_worker_startup(mocker)
+    meter = Mock(spec=MetricMeter)
+    cast(Mock, worker_main.setup_telemetry).return_value = Mock(metric_meter=meter)
+
+    await worker_main.main()
+
+    (interceptor,) = worker_constructor.call_args.kwargs["interceptors"]
+    assert isinstance(interceptor, worker_main.ActivityOutcomeInterceptor)
+    meter.create_counter.assert_called_once()
+    connect = cast(AsyncMock, worker_main.Client.connect)
+    assert connect.await_args is not None
+    assert not any(
+        isinstance(client_interceptor, worker_main.ActivityOutcomeInterceptor)
+        for client_interceptor in connect.await_args.kwargs["interceptors"]
+    )
 
 
 def _worker_ini(**options: str) -> str:

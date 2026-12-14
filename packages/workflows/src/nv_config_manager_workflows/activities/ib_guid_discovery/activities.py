@@ -31,12 +31,14 @@ from nv_config_manager_workflows.activities.ib_guid_discovery.models import (
     SyncIBGuidInput,
     SyncIBGuidOutput,
 )
+from nv_config_manager_workflows.activity_outcomes import ActivityDependency, activity_dependency
 from nv_config_manager_workflows.runtime import get_dcim_client, get_ufm_client
 
 log = logging.getLogger(__name__)
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.EXTERNAL)
 async def discover_ib_port_guids(
     input: DiscoverIBPortGuidsInput,
 ) -> DiscoverIBPortGuidsOutput:
@@ -109,6 +111,7 @@ async def discover_ib_port_guids(
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.DCIM)
 async def sync_ib_guid_on_interface(input: SyncIBGuidInput) -> SyncIBGuidOutput:
     """Sync the `ib_guid` custom field on one Nautobot interface."""
 

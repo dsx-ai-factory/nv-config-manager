@@ -110,6 +110,36 @@ On that path the scraped names differ from the OTLP names:
 Update dashboards and alerts that use the suffixed names.
 The Temporal API, scheduler, and archive continue exporting SDK metrics over OTLP when observability is enabled.
 
+### Activity outcome metric
+
+The worker also counts every activity attempt in `nv_config_manager_activity_outcomes_total`, exported on the same endpoint as its Temporal SDK metrics.
+Temporal's own activity metrics identify only the activity and workflow type.
+This counter adds what the activity depends on and why an attempt failed, so an alert can tell devices that are powered off from a defect in the platform.
+
+| Label | Values | Meaning |
+| :-- | :-- | :-- |
+| `activity_type`, `workflow_type` | Registered type names | The activity and the workflow that scheduled it. |
+| `outcome` | `success`, `failure`, `timeout`, `cancelled` | How the attempt ended. An attempt that reports anything after its Temporal deadline is a `timeout`, because the server has already discarded it. |
+| `dependency` | `device`, `bmc`, `external`, `dcim`, `internal`, `none`, `unclassified` | What the activity must reach. An activity that touches several declares the first one in this order. `external` covers systems such as UFM, Slack, and ticketing. `unclassified` marks an activity from a workflow package that declares nothing. |
+| `error_class` | `none`, `timeout`, `connection`, `dcim_data`, `validation`, `internal` | Why the attempt did not succeed. `validation` is an error the activity raised on purpose, such as a hostname that does not match the DCIM record. `internal` is an unexpected exception or a missing runtime provider. |
+
+The counter records attempts, not activities: an activity that fails three times before Temporal gives up adds three.
+Each series starts at zero the first time an activity runs for a workflow type, so the first failure of a kind is visible to `rate()` and `increase()`.
+
+For example, alert on failures that the platform owns and leave unreachable devices to a lower-priority rule:
+
+```promql
+sum by (namespace, activity_type) (
+  increase(nv_config_manager_activity_outcomes_total{outcome="failure", error_class="internal"}[15m])
+)
+```
+
+```promql
+sum by (namespace, workflow_type) (
+  increase(nv_config_manager_activity_outcomes_total{outcome!="success", dependency=~"device|bmc"}[15m])
+)
+```
+
 ## Tracing
 
 OpenTelemetry trace export is controlled by a single global Helm toggle, `observability.enabled`. When enabled, the chart injects standard `OTEL_*` environment variables into every instrumented service — no per-pod sidecar.

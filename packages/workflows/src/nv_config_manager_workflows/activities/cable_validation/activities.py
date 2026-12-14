@@ -46,6 +46,7 @@ from nv_config_manager_workflows.activities.cable_validation.models import (
     ValidateDeviceNeighborsInput,
     ValidateDeviceNeighborsResult,
 )
+from nv_config_manager_workflows.activity_outcomes import ActivityDependency, activity_dependency
 from nv_config_manager_workflows.runtime import get_dcim_client
 
 logger = get_logger(__name__, category=LogCategory.TEMPORAL_ACTIVITY)
@@ -84,6 +85,7 @@ async def _cable_status_heartbeats(
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.NONE)
 async def validate_device_neighbors(
     activity_input: ValidateDeviceNeighborsInput,
 ) -> ValidateDeviceNeighborsResult:
@@ -127,6 +129,7 @@ async def validate_device_neighbors(
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.DCIM)
 async def update_cable_statuses(activity_input: UpdateCableStatusesInput) -> None:
     """Persist cable statuses when the selected provider exposes that capability."""
     try:
@@ -180,6 +183,7 @@ async def _persist_cable_statuses(activity_input: UpdateCableStatusesInput) -> N
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.DCIM)
 async def decorate_result(
     activity_input: DecorateResultActivityInput,
 ) -> DecorateResultActivityOutput:
@@ -238,6 +242,7 @@ async def decorate_result(
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.NONE)
 def format_results(activity_input: FormatResultsActivityInput) -> str:
     """Format Cable Validation Results in markdown."""
     results = []
@@ -280,6 +285,7 @@ def format_results(activity_input: FormatResultsActivityInput) -> str:
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.NONE)
 def format_device_validation_result(
     activity_input: FormatDeviceValidationResultInput,
 ) -> str:

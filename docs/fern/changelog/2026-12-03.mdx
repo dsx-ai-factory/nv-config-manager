@@ -1,5 +1,5 @@
 ---
-tags: ["deployment", "dhcp", "provisioning", "networking", "workflows"]
+tags: ["deployment", "dhcp", "provisioning", "networking", "telemetry", "workflows"]
 ---
 
 ## Unreleased
@@ -28,6 +28,16 @@ tags: ["deployment", "dhcp", "provisioning", "networking", "workflows"]
   [Kata enablement guide](../../install/index.mdx#optional-kata-runtime).
   The guide also links the proxy setup required to expose SPIRE's host
   Workload API socket inside Kata guests.
+- The Temporal worker now exports `nv_config_manager_activity_outcomes_total`,
+  which counts each activity attempt by `outcome`, `dependency`, and
+  `error_class`. Every built-in activity declares whether it depends on a
+  device, a BMC, an external system, the DCIM, or only the platform, so an alert
+  can separate failures against unreachable hardware from platform defects
+  without a hand-maintained list of activity names. Workflow packages declare
+  the same with `@activity_dependency`; activities that do not are reported as
+  `unclassified`. See
+  [Activity outcome metric](../../overview/observability.mdx#activity-outcome-metric)
+  for the labels and example queries.
 
 ### Changed
 

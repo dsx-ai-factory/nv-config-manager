@@ -1,0 +1,419 @@
+# SPDX-FileCopyrightText: Copyright (c) 2024-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+"""Tests for the activity outcome counter and its dependency declarations."""
+
+import asyncio
+import dataclasses
+import errno
+import functools
+import socket
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+from typing import Any
+from unittest.mock import Mock, call
+
+import pytest
+import requests
+from nv_config_manager_dcim.errors import (
+    DCIMConnectivityError,
+    DCIMError,
+    DCIMInvalidDataError,
+    DCIMNotFoundError,
+    DCIMProviderConfigurationError,
+    DCIMReadCancelledError,
+)
+from pydantic import BaseModel, ValidationError
+from temporalio import activity
+from temporalio.common import MetricMeter
+from temporalio.exceptions import ApplicationError, CancelledError
+from temporalio.testing import ActivityEnvironment
+from temporalio.worker import ActivityInboundInterceptor, ExecuteActivityInput
+
+from nv_config_manager_workflows.activities.builtin import BUILTIN_ACTIVITIES
+from nv_config_manager_workflows.activities.device import validate_hostname
+from nv_config_manager_workflows.activity_outcomes import (
+    ACTIVITY_OUTCOME_METRIC,
+    UNCLASSIFIED_DEPENDENCY,
+    ActivityDependency,
+    ActivityOutcomeInterceptor,
+    ErrorClass,
+    activity_dependency,
+    classify_error,
+    declared_dependency,
+)
+from nv_config_manager_workflows.registration.contract import activity_name
+from nv_config_manager_workflows.runtime import DeviceConnectionNotConfiguredError
+
+
+class _RunActivity(ActivityInboundInterceptor):
+    """Innermost interceptor: call the activity the way the worker would."""
+
+    def __init__(self) -> None:
+        pass
+
+    async def execute_activity(self, input: ExecuteActivityInput) -> Any:
+        result = input.fn(*input.args)
+        if asyncio.iscoroutine(result):
+            return await result
+        return result
+
+
+class _Recorder:
+    """An interceptor wired to a meter whose counter remembers every sample."""
+
+    def __init__(self) -> None:
+        self.meter = Mock(spec=MetricMeter)
+        self.interceptor = ActivityOutcomeInterceptor(self.meter)
+        self.counter = self.meter.create_counter.return_value
+
+    async def run(self, fn: Callable[..., Any], *, env: ActivityEnvironment | None = None) -> Any:
+        environment = env or _environment()
+        inbound = self.interceptor.intercept_activity(_RunActivity())
+
+        async def invoke() -> Any:
+            return await inbound.execute_activity(
+                ExecuteActivityInput(fn=fn, args=(), executor=None, headers={})
+            )
+
+        return await environment.run(invoke)
+
+    @property
+    def increments(self) -> list[dict[str, str]]:
+        return [sample.args[1] for sample in self.counter.add.call_args_list if sample.args[0] == 1]
+
+    @property
+    def zeroes(self) -> list[dict[str, str]]:
+        return [sample.args[1] for sample in self.counter.add.call_args_list if sample.args[0] == 0]
+
+
+def _environment(
+    activity_type: str = "validate_hostname",
+    workflow_type: str | None = "DeviceCableValidationWorkflow",
+) -> ActivityEnvironment:
+    env = ActivityEnvironment()
+    now = datetime.now(UTC)
+    env.info = dataclasses.replace(
+        env.info,
+        activity_type=activity_type,
+        workflow_type=workflow_type,
+        scheduled_time=now,
+        started_time=now,
+        start_to_close_timeout=timedelta(minutes=1),
+        schedule_to_close_timeout=None,
+    )
+    return env
+
+
+def _past_its_deadline(**overrides: Any) -> ActivityEnvironment:
+    env = _environment()
+    env.info = dataclasses.replace(env.info, **overrides)
+    return env
+
+
+def _labels(outcome: str, error_class: str, dependency: str = "device") -> dict[str, str]:
+    return {
+        "activity_type": "validate_hostname",
+        "workflow_type": "DeviceCableValidationWorkflow",
+        "dependency": dependency,
+        "outcome": outcome,
+        "error_class": error_class,
+    }
+
+
+@activity_dependency(ActivityDependency.DEVICE)
+async def _device_activity() -> str:
+    return "ok"
+
+
+def _raising(error: BaseException) -> Callable[[], Any]:
+    @activity_dependency(ActivityDependency.DEVICE)
+    async def fail() -> None:
+        raise error
+
+    return fail
+
+
+class TestDependencyDeclarations:
+    def test_every_builtin_activity_declares_a_dependency(self) -> None:
+        """A new activity cannot ship without saying what it depends on."""
+        undeclared = sorted(
+            str(activity_name(fn)) for fn in BUILTIN_ACTIVITIES if declared_dependency(fn) is None
+        )
+        assert undeclared == [], (
+            "Declare each with @activity_dependency(ActivityDependency.<...>) "
+            "directly under its @activity.defn"
+        )
+
+    def test_declaration_keeps_the_temporal_definition(self) -> None:
+        assert activity_name(validate_hostname) == "validate_hostname"
+        assert declared_dependency(validate_hostname) is ActivityDependency.DEVICE
+
+    def test_declaration_is_found_through_wrappers_and_bound_methods(self) -> None:
+        class Activities:
+            @activity_dependency(ActivityDependency.BMC)
+            def reset(self) -> None: ...
+
+        @functools.wraps(_device_activity)
+        async def wrapped() -> str:
+            return await _device_activity()
+
+        del wrapped.__dict__["__nvcm_activity_dependency__"]
+
+        assert declared_dependency(Activities().reset) is ActivityDependency.BMC
+        assert declared_dependency(functools.partial(_device_activity)) is ActivityDependency.DEVICE
+        assert declared_dependency(wrapped) is ActivityDependency.DEVICE
+
+    def test_undeclared_callable_has_no_dependency(self) -> None:
+        assert declared_dependency(len) is None
+
+    def test_declaration_rejects_an_unknown_dependency(self) -> None:
+        with pytest.raises(ValueError, match="switch"):
+            activity_dependency("switch")  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
+
+
+def _chained(outer: BaseException, cause: BaseException) -> BaseException:
+    outer.__cause__ = cause
+    return outer
+
+
+class _Model(BaseModel):
+    count: int
+
+
+def _pydantic_error() -> ValidationError:
+    with pytest.raises(ValidationError) as caught:
+        _Model(count="many")  # type: ignore[arg-type]
+    return caught.value
+
+
+class NetmikoTimeoutException(Exception):
+    """Stands in for a client library that this package does not import."""
+
+
+class NoValidConnectionsError(Exception):
+    """Stands in for paramiko's error, which is not a ConnectionError subclass."""
+
+
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [
+        (TimeoutError("timed out"), ErrorClass.TIMEOUT),
+        (requests.exceptions.ConnectTimeout("connect"), ErrorClass.TIMEOUT),
+        (requests.exceptions.ReadTimeout("read"), ErrorClass.TIMEOUT),
+        (NetmikoTimeoutException("ssh"), ErrorClass.TIMEOUT),
+        (ConnectionRefusedError("refused"), ErrorClass.CONNECTION),
+        (requests.exceptions.ConnectionError("pool"), ErrorClass.CONNECTION),
+        (OSError(errno.EHOSTUNREACH, "No route to host"), ErrorClass.CONNECTION),
+        (socket.gaierror("Name or service not known"), ErrorClass.CONNECTION),
+        (NoValidConnectionsError("ssh"), ErrorClass.CONNECTION),
+        (DCIMConnectivityError("unavailable"), ErrorClass.CONNECTION),
+        (DCIMReadCancelledError("cancelled"), ErrorClass.CONNECTION),
+        (DCIMError("GraphQL errors"), ErrorClass.DCIM_DATA),
+        (DCIMNotFoundError("missing"), ErrorClass.DCIM_DATA),
+        (DCIMInvalidDataError("bad record"), ErrorClass.DCIM_DATA),
+        (DCIMProviderConfigurationError("no url"), ErrorClass.INTERNAL),
+        (DeviceConnectionNotConfiguredError("no provider"), ErrorClass.INTERNAL),
+        (ApplicationError("hostname does not match", non_retryable=True), ErrorClass.VALIDATION),
+        (_pydantic_error(), ErrorClass.VALIDATION),
+        (FileNotFoundError(errno.ENOENT, "missing"), ErrorClass.INTERNAL),
+        (KeyError("device"), ErrorClass.INTERNAL),
+        (ValueError("unexpected"), ErrorClass.INTERNAL),
+    ],
+    ids=lambda value: type(value).__name__ if isinstance(value, BaseException) else value.value,
+)
+def test_classify_error(error: BaseException, expected: ErrorClass) -> None:
+    assert classify_error(error) is expected
+
+
+def test_classify_error_reads_the_cause_behind_a_generic_wrapper() -> None:
+    """Activities re-raise provider errors as ApplicationError; the cause still decides."""
+    wrapped = _chained(
+        ApplicationError("GraphQL errors", non_retryable=True), DCIMError("GraphQL errors")
+    )
+    assert classify_error(wrapped) is ErrorClass.DCIM_DATA
+
+
+def test_classify_error_prefers_the_outermost_specific_error() -> None:
+    wrapped = _chained(DCIMConnectivityError("unavailable"), KeyError("payload"))
+    assert classify_error(wrapped) is ErrorClass.CONNECTION
+
+
+def test_classify_error_survives_a_cyclic_chain() -> None:
+    first = RuntimeError("first")
+    second = RuntimeError("second")
+    first.__cause__ = second
+    second.__cause__ = first
+    assert classify_error(first) is ErrorClass.INTERNAL
+
+
+class TestActivityOutcomeInterceptor:
+    def test_counter_is_created_once_with_the_published_name(self) -> None:
+        recorder = _Recorder()
+        recorder.meter.create_counter.assert_called_once()
+        assert recorder.meter.create_counter.call_args.args[0] == ACTIVITY_OUTCOME_METRIC
+
+    async def test_success(self) -> None:
+        recorder = _Recorder()
+        assert await recorder.run(_device_activity) == "ok"
+        assert recorder.increments == [_labels("success", "none")]
+
+    async def test_sync_activity(self) -> None:
+        @activity_dependency(ActivityDependency.NONE)
+        def format_report() -> int:
+            return 3
+
+        recorder = _Recorder()
+        assert await recorder.run(format_report) == 3
+        assert recorder.increments == [_labels("success", "none", dependency="none")]
+
+    async def test_failure_is_classified_and_reraised(self) -> None:
+        recorder = _Recorder()
+        error = requests.exceptions.ConnectionError("No route to host")
+        with pytest.raises(requests.exceptions.ConnectionError) as caught:
+            await recorder.run(_raising(error))
+        assert caught.value is error
+        assert recorder.increments == [_labels("failure", "connection")]
+
+    async def test_server_timeout(self) -> None:
+        env = _environment()
+
+        @activity_dependency(ActivityDependency.DEVICE)
+        async def hang() -> None:
+            env.cancel(activity.ActivityCancellationDetails(timed_out=True))
+            await asyncio.sleep(3600)
+
+        recorder = _Recorder()
+        with pytest.raises(asyncio.CancelledError):
+            await recorder.run(hang, env=env)
+        assert recorder.increments == [_labels("timeout", "timeout")]
+
+    async def test_server_timeout_raised_into_a_sync_activity_thread(self) -> None:
+        """The SDK raises its own CancelledError inside threaded activities."""
+        env = _environment()
+
+        @activity_dependency(ActivityDependency.DEVICE)
+        def blocked_on_a_socket() -> None:
+            env.cancel(activity.ActivityCancellationDetails(timed_out=True))
+            raise CancelledError("Cancelled") from TimeoutError("timed out")
+
+        recorder = _Recorder()
+        with pytest.raises(CancelledError):
+            await recorder.run(blocked_on_a_socket, env=env)
+        assert recorder.increments == [_labels("timeout", "timeout")]
+
+    @pytest.mark.parametrize(
+        "overrides",
+        [
+            {"started_time": datetime.now(UTC) - timedelta(minutes=2)},
+            {
+                "start_to_close_timeout": None,
+                "schedule_to_close_timeout": timedelta(minutes=5),
+                "scheduled_time": datetime.now(UTC) - timedelta(minutes=6),
+            },
+            # The SDK hands out aware datetimes; a naive one is read as UTC.
+            {"started_time": datetime.now(UTC).replace(tzinfo=None) - timedelta(minutes=2)},
+        ],
+        ids=["start_to_close", "schedule_to_close", "naive_start"],
+    )
+    async def test_result_after_the_deadline_is_a_timeout(self, overrides: dict[str, Any]) -> None:
+        """The server discards a late result, so the workflow saw a timeout."""
+        recorder = _Recorder()
+        assert await recorder.run(_device_activity, env=_past_its_deadline(**overrides)) == "ok"
+        assert recorder.increments == [_labels("timeout", "timeout")]
+
+    async def test_error_after_the_deadline_is_a_timeout(self) -> None:
+        """A client library that gives up after the deadline did not cause the failure."""
+        recorder = _Recorder()
+        env = _past_its_deadline(started_time=datetime.now(UTC) - timedelta(minutes=2))
+        with pytest.raises(requests.exceptions.ConnectionError):
+            await recorder.run(_raising(requests.exceptions.ConnectionError("gone")), env=env)
+        assert recorder.increments == [_labels("timeout", "timeout")]
+
+    async def test_no_deadline_is_never_a_timeout(self) -> None:
+        env = _past_its_deadline(
+            start_to_close_timeout=None,
+            schedule_to_close_timeout=None,
+            started_time=datetime.now(UTC) - timedelta(days=1),
+        )
+        recorder = _Recorder()
+        await recorder.run(_device_activity, env=env)
+        assert recorder.increments == [_labels("success", "none")]
+
+    async def test_requested_cancellation(self) -> None:
+        env = _environment()
+
+        @activity_dependency(ActivityDependency.DEVICE)
+        async def hang() -> None:
+            env.cancel()
+            await asyncio.sleep(3600)
+
+        recorder = _Recorder()
+        with pytest.raises(asyncio.CancelledError):
+            await recorder.run(hang, env=env)
+        assert recorder.increments == [_labels("cancelled", "none")]
+
+    async def test_undeclared_activity_is_unclassified(self) -> None:
+        async def third_party() -> None: ...
+
+        recorder = _Recorder()
+        await recorder.run(third_party)
+        assert recorder.increments == [
+            _labels("success", "none", dependency=UNCLASSIFIED_DEPENDENCY)
+        ]
+
+    async def test_activity_without_a_workflow(self) -> None:
+        recorder = _Recorder()
+        await recorder.run(_device_activity, env=_environment(workflow_type=None))
+        assert recorder.increments[0]["workflow_type"] == "none"
+
+    async def test_every_series_starts_at_zero_once(self) -> None:
+        """The first failure must be an increase from zero, not a new series."""
+        recorder = _Recorder()
+        await recorder.run(_device_activity)
+        await recorder.run(_device_activity)
+
+        assert recorder.zeroes == [
+            _labels("success", "none"),
+            _labels("cancelled", "none"),
+            _labels("timeout", "timeout"),
+            _labels("failure", "timeout"),
+            _labels("failure", "connection"),
+            _labels("failure", "dcim_data"),
+            _labels("failure", "validation"),
+            _labels("failure", "internal"),
+        ]
+        # Zeroes are exported before the first real sample.
+        assert recorder.counter.add.call_args_list[8] == call(1, _labels("success", "none"))
+        assert len(recorder.increments) == 2
+
+    async def test_series_start_at_zero_per_workflow_type(self) -> None:
+        recorder = _Recorder()
+        await recorder.run(_device_activity)
+        await recorder.run(_device_activity, env=_environment(workflow_type="BackupWorkflow"))
+        assert {labels["workflow_type"] for labels in recorder.zeroes} == {
+            "DeviceCableValidationWorkflow",
+            "BackupWorkflow",
+        }
+
+    async def test_recording_failure_does_not_change_the_result(self) -> None:
+        recorder = _Recorder()
+        recorder.counter.add.side_effect = RuntimeError("exporter is gone")
+        assert await recorder.run(_device_activity) == "ok"
+
+    async def test_recording_failure_does_not_mask_the_activity_error(self) -> None:
+        recorder = _Recorder()
+        recorder.counter.add.side_effect = RuntimeError("exporter is gone")
+        with pytest.raises(KeyError):
+            await recorder.run(_raising(KeyError("device")))

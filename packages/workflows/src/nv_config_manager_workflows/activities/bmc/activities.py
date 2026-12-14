@@ -47,6 +47,7 @@ from nv_config_manager_workflows.activities.bmc.models import (
     UpdateDpuDataActivityInput,
     UpdateDpuDataActivityOutput,
 )
+from nv_config_manager_workflows.activity_outcomes import ActivityDependency, activity_dependency
 from nv_config_manager_workflows.clients.redfish.bluefield import Bluefield3RedfishConnection
 from nv_config_manager_workflows.runtime import get_dcim_client, get_redfish_connection
 
@@ -55,6 +56,7 @@ logger.setLevel(logging.INFO)
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.BMC)
 async def discover_redfish_hosts(
     activity_input: DiscoverHostsInput,
 ) -> DiscoverHostsOutput:
@@ -127,6 +129,7 @@ async def discover_redfish_hosts(
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.NONE)
 async def populate_redfish_macs(
     activity_input: PopulateRedfishMacsInput,
 ) -> PopulateRedfishMacsOutput:
@@ -140,6 +143,7 @@ async def populate_redfish_macs(
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.BMC)
 def set_redfish_password(
     activity_input: RedfishHostInput,
 ) -> RedfishHostOutput:
@@ -174,6 +178,7 @@ def set_redfish_password(
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.BMC)
 def power_on_host(
     activity_input: RedfishHostInput,
 ) -> RedfishHostOutput:
@@ -190,6 +195,7 @@ def power_on_host(
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.BMC)
 def factory_reset_bmc(
     activity_input: RedfishHostInput,
 ) -> RedfishHostOutput:
@@ -204,6 +210,7 @@ def factory_reset_bmc(
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.BMC)
 def get_server_details(
     activity_input: GetServerDetailsActivityInput,
 ) -> GetServerDetailsActivityOutput:
@@ -222,6 +229,7 @@ def get_server_details(
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.BMC)
 def get_dpu_details(
     activity_input: GetDpuDetailsActivityInput,
 ) -> GetDpuDetailsActivityOutput:
@@ -258,6 +266,7 @@ def get_dpu_details(
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.DCIM)
 async def update_dpu_data(
     activity_input: UpdateDpuDataActivityInput,
 ) -> UpdateDpuDataActivityOutput:

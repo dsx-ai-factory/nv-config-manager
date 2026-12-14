@@ -36,6 +36,7 @@ from nv_config_manager_workflows.activities.nvlinkswitch_firmware.models import 
     ValidateRenderTargetsInput,
     ValidateTargetFilesInput,
 )
+from nv_config_manager_workflows.activity_outcomes import ActivityDependency, activity_dependency
 from nv_config_manager_workflows.runtime import (
     RuntimeConfigurationError,
     get_config_store_runtime,
@@ -46,6 +47,7 @@ from nv_config_manager_workflows.runtime import (
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.DEVICE)
 def get_running_firmware(
     activity_input: GetRunningFirmwareInput,
 ) -> GetRunningFirmwareOutput:
@@ -67,6 +69,7 @@ def get_running_firmware(
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.NONE)
 async def compare_running_desired(
     activity_input: CompareRunningDesiredInput,
 ) -> CompareRunningDesiredOutput:
@@ -103,6 +106,7 @@ async def compare_running_desired(
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.DCIM)
 async def update_device_context(activity_input: UpdateDeviceContextInput) -> None:
     """Update the device's provider-owned firmware intent."""
     try:
@@ -123,6 +127,7 @@ async def update_device_context(activity_input: UpdateDeviceContextInput) -> Non
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.INTERNAL)
 async def validate_render_targets(activity_input: ValidateRenderTargetsInput) -> None:
     """Poll until rendered firmware commands contain all expected target files."""
     try:
@@ -185,6 +190,7 @@ async def validate_render_targets(activity_input: ValidateRenderTargetsInput) ->
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.INTERNAL)
 async def validate_target_files(activity_input: ValidateTargetFilesInput) -> None:
     """Validate that target firmware files exist on the ZTP server."""
     try:
@@ -212,6 +218,7 @@ async def validate_target_files(activity_input: ValidateTargetFilesInput) -> Non
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.DEVICE)
 def reboot_device(activity_input: RebootDeviceInput) -> RebootDeviceOutput:
     """Reboot the device through its management API."""
     device = get_device_connection(activity_input.device_data)
