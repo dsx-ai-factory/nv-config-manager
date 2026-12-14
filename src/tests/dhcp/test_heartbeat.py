@@ -218,6 +218,7 @@ def test_check_sync_heartbeat_missing_exits_nonzero(tmp_path) -> None:
 
 
 def _age_heartbeat(hb: str | Path, seconds: float) -> None:
+    """Backdate the heartbeat file's mtime by ``seconds``."""
     old = time.time() - seconds
     os.utime(hb, (old, old))
 
@@ -237,6 +238,7 @@ def test_record_heartbeat_max_age_survives_touches(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("contents", ["", "abc", "0", "-5", "inf", "nan"])
 def test_recorded_heartbeat_max_age_ignores_invalid_contents(tmp_path: Path, contents: str) -> None:
+    """Empty, non-numeric, non-positive, and non-finite contents are not used as a threshold."""
     hb = tmp_path / "hb"
     hb.write_text(contents)
 
