@@ -177,10 +177,12 @@ async def main() -> None:
         max_concurrent_workflow_tasks=max_concurrent_workflow_tasks,
         graceful_shutdown_timeout=GRACEFUL_SHUTDOWN_TIMEOUT,
         # Worker-only: both counters are recorded where activities and
-        # workflows run, on the same exporter as the SDK's own metrics.
+        # workflows run, on the same exporter as the SDK's own metrics. The
+        # workflow counter exports its zeros for every registered workflow
+        # here, before the worker polls for its first task.
         interceptors=[
             ActivityOutcomeInterceptor(runtime.metric_meter),
-            WorkflowOutcomeInterceptor(runtime.metric_meter, registry.all_activities),
+            WorkflowOutcomeInterceptor(runtime.metric_meter, registry.all_activities, workflows),
         ],
     )
 

@@ -32,6 +32,7 @@ termination, are not counted here.
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import Callable, Iterable
 from enum import StrEnum
 from typing import Any, Final
@@ -54,7 +55,7 @@ from nv_config_manager_workflows.activity_outcomes import (
     declared_dependency,
     exception_chain,
 )
-from nv_config_manager_workflows.registration.contract import activity_name
+from nv_config_manager_workflows.registration.contract import activity_name, workflow_type_name
 
 __all__ = [
     "WORKFLOW_OUTCOME_METRIC",
@@ -63,6 +64,8 @@ __all__ = [
 ]
 
 WORKFLOW_OUTCOME_METRIC: Final = "nv_config_manager_workflow_outcomes_total"
+
+logger = logging.getLogger(__name__)
 
 # A run that did not fail, and a failure that no activity caused.
 _NO_DEPENDENCY: Final = ActivityDependency.NONE.value
@@ -99,11 +102,21 @@ def _closing_outcome(error: BaseException) -> WorkflowOutcome | None:
 class WorkflowOutcomeInterceptor(WorkerInterceptor):
     """Worker interceptor that counts every workflow run it closes by outcome."""
 
-    def __init__(self, metric_meter: MetricMeter, activities: Iterable[Callable[..., Any]]) -> None:
-        """Create the counter and read what each registered activity depends on.
+    def __init__(
+        self,
+        metric_meter: MetricMeter,
+        activities: Iterable[Callable[..., Any]],
+        workflows: Iterable[type[Any]] = (),
+    ) -> None:
+        """Create the counter, read activity dependencies and export the zeros.
 
         A workflow sees a failed activity by its type name only, so the
         declarations are looked up here, where the callables are known.
+
+        Every series of each workflow in ``workflows`` is exported at zero
+        now, while the worker starts, so that Prometheus has scraped the zero
+        before a run of that type closes. A type that is not listed, such as
+        a dynamic workflow, gets its zeros when a run of it first starts.
         """
         self._counter: MetricCounter = metric_meter.create_counter(
             WORKFLOW_OUTCOME_METRIC,
@@ -117,6 +130,20 @@ class WorkflowOutcomeInterceptor(WorkerInterceptor):
                 declared = declared_dependency(fn)
                 self._dependencies[name] = declared.value if declared else UNCLASSIFIED_DEPENDENCY
         self._initialised: set[str] = set()
+        for registered in workflows:
+            workflow_type = workflow_type_name(registered)
+            if workflow_type is None:
+                continue
+            try:
+                self.start_series(workflow_type)
+            except Exception:  # pylint: disable=broad-exception-caught
+                # A metrics fault must not stop the worker. The type is left
+                # unmarked, so its first run exports the zeros instead.
+                logger.warning(
+                    "Could not start the outcome series of workflow type %s",
+                    workflow_type,
+                    exc_info=True,
+                )
 
     def workflow_interceptor_class(
         self, input: WorkflowInterceptorClassInput
@@ -147,8 +174,11 @@ class WorkflowOutcomeInterceptor(WorkerInterceptor):
     def start_series(self, workflow_type: str) -> None:
         """Export every series of a workflow type at zero, once.
 
-        The first failure of a kind is then an increase from zero rather than
-        a new series that rate() and increase() cannot see.
+        A run that closes is then an increase from zero rather than a new
+        series that rate() and increase() cannot see. A run that closes before
+        the zero has been scraped is still missed by those functions, which
+        is why registered types are started with the worker and not with
+        their first run.
         """
         if workflow_type in self._initialised:
             return
@@ -162,8 +192,8 @@ class WorkflowOutcomeInterceptor(WorkerInterceptor):
             for error_class in _FAILURE_ERROR_CLASSES:
                 self._add(0, workflow_type, WorkflowOutcome.FAILURE, str(dependency), error_class)
         # Marked last, so a type whose zeros could not all be exported is tried
-        # again on its next run. Not locked: two workflow threads racing here
-        # both add zero.
+        # again when a run of it next starts. Not locked: two workflow threads
+        # racing here both add zero.
         self._initialised.add(workflow_type)
 
     def record(self, workflow_type: str, error: BaseException | None) -> None:

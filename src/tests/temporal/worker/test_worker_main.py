@@ -380,6 +380,27 @@ async def test_worker_counts_outcomes_on_the_runtime_meter(
     )
 
 
+async def test_worker_starts_every_registered_workflow_series_at_zero(
+    mocker: MockerFixture,
+) -> None:
+    """A series that first appears with a run already counted is invisible to increase()."""
+    worker_constructor = _mock_worker_startup(mocker)
+    meter = Mock(spec=MetricMeter)
+    cast(Mock, worker_main.setup_telemetry).return_value = Mock(metric_meter=meter)
+
+    await worker_main.main()
+
+    registered = {
+        workflow_type_name(workflow)
+        for workflow in worker_constructor.call_args.kwargs["workflows"]
+    }
+    samples = meter.create_counter.return_value.add.call_args_list
+    assert registered
+    assert {sample.args[1]["workflow_type"] for sample in samples} == registered
+    assert len(samples) == 33 * len(registered)
+    assert {sample.args[0] for sample in samples} == {0}
+
+
 async def test_worker_attributes_workflow_failures_to_registered_activities(
     mocker: MockerFixture,
 ) -> None:

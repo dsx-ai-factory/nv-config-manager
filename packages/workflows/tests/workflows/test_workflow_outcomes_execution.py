@@ -157,7 +157,7 @@ async def _probe_worker(
         task_queue=task_queue,
         workflows=[ProbeWorkflow],
         activities=[probe],
-        interceptors=[WorkflowOutcomeInterceptor(meter, [probe])],
+        interceptors=[WorkflowOutcomeInterceptor(meter, [probe], [ProbeWorkflow])],
     ):
         yield _Probe(client, task_queue, meter.create_counter.return_value)
 

@@ -21,8 +21,9 @@ cases through a Temporal test server.
 
 import asyncio
 import errno
+import logging
 import socket
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable, Sequence
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock, call
@@ -39,7 +40,7 @@ from nv_config_manager_dcim.errors import (
 from pydantic import BaseModel, ValidationError
 from temporalio import activity, workflow
 from temporalio.api.failure.v1 import Failure
-from temporalio.common import MetricMeter
+from temporalio.common import MetricMeter, RawValue
 from temporalio.converter import DefaultFailureConverter, DefaultPayloadConverter
 from temporalio.exceptions import (
     ActivityError,
@@ -282,13 +283,44 @@ class _Run(WorkflowInboundInterceptor):
         return await self._run()
 
 
+@workflow.defn(name=WORKFLOW_TYPE)
+class _RegisteredValidation:
+    @workflow.run
+    async def run(self) -> None:
+        """Registered with the worker under the type the tests close runs of."""
+
+
+@workflow.defn(name="BackupWorkflow")
+class _RegisteredBackup:
+    @workflow.run
+    async def run(self) -> None:
+        """A second registered type."""
+
+
+@workflow.defn(dynamic=True)
+class _RegisteredDynamic:
+    @workflow.run
+    async def run(self, args: Sequence[RawValue]) -> None:
+        """The catch-all workflow has no type name of its own."""
+
+
+class _NotAWorkflow:
+    """A class a registry could hand over that carries no ``@workflow.defn``."""
+
+
 class _Recorder:
     """An interceptor wired to a meter whose counter remembers every sample."""
 
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        workflows: Iterable[type[Any]] = (),
+        export: Callable[..., None] | None = None,
+    ) -> None:
         self.meter = Mock(spec=MetricMeter)
-        self.interceptor = WorkflowOutcomeInterceptor(self.meter, REGISTERED_ACTIVITIES)
         self.counter = self.meter.create_counter.return_value
+        # Set before the interceptor exists, to fault what it exports as it starts.
+        self.counter.add.side_effect = export
+        self.interceptor = WorkflowOutcomeInterceptor(self.meter, REGISTERED_ACTIVITIES, workflows)
 
     async def close(self, outcome: Any = "done") -> Any:
         """Run a workflow that returns ``outcome``, or raises it when it is an exception."""
@@ -491,6 +523,55 @@ class TestWorkflowOutcomeInterceptor:
         recorder.counter.add.side_effect = [None, None, RuntimeError("exporter is gone")]
         await recorder.close()
         recorder.counter.add.reset_mock(side_effect=True)
+
+        await recorder.close()
+
+        assert len(recorder.zeroes) == 33
+        assert recorder.increments == [_labels("success")]
+
+    async def test_registered_workflows_start_at_zero_with_the_worker(self) -> None:
+        """Prometheus must have scraped the zero before the first run of a type closes."""
+        recorder = _Recorder([_RegisteredValidation, _RegisteredBackup])
+        assert len(recorder.zeroes) == 66
+        assert [labels["workflow_type"] for labels in recorder.zeroes] == (
+            [WORKFLOW_TYPE] * 33 + ["BackupWorkflow"] * 33
+        )
+
+        await recorder.close()
+
+        # The run found its series already there.
+        assert len(recorder.zeroes) == 66
+        assert recorder.increments == [_labels("success")]
+
+    async def test_unregistered_type_still_starts_at_zero_with_its_first_run(
+        self, runtime: _WorkflowRuntime
+    ) -> None:
+        recorder = _Recorder([_RegisteredBackup])
+        runtime.workflow_type = "WorkflowTheRegistryDidNotList"
+        await recorder.close()
+        assert [labels["workflow_type"] for labels in recorder.zeroes] == (
+            ["BackupWorkflow"] * 33 + ["WorkflowTheRegistryDidNotList"] * 33
+        )
+
+    def test_classes_without_a_workflow_type_are_skipped_at_start(self) -> None:
+        recorder = _Recorder([_RegisteredDynamic, _NotAWorkflow, _RegisteredBackup])
+        assert {labels["workflow_type"] for labels in recorder.zeroes} == {"BackupWorkflow"}
+
+    async def test_fault_while_starting_does_not_stop_the_worker(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """The worker still starts, and the first run of the type exports its zeros."""
+        faults = iter([None, None, RuntimeError("exporter is gone")])
+
+        def export(*_sample: Any) -> None:
+            fault = next(faults, None)
+            if fault is not None:
+                raise fault
+
+        with caplog.at_level(logging.WARNING):
+            recorder = _Recorder([_RegisteredValidation], export)
+        assert WORKFLOW_TYPE in caplog.text
+        recorder.counter.add.reset_mock()
 
         await recorder.close()
 
