@@ -250,6 +250,14 @@ def test_failure_type_that_names_no_loaded_class_is_internal() -> None:
     assert classify_error(delivered) is ErrorClass.VALIDATION
 
 
+@pytest.mark.parametrize("failure_type", ["ValueError", "DCIMNotFoundError", "RequestTimeout"])
+def test_failure_type_is_a_class_name_only_for_a_converted_failure(failure_type: str) -> None:
+    """Where it is raised, an ApplicationError is deliberate whatever its type says."""
+    raised = ApplicationError("rejected", type=failure_type)
+    assert classify_error(raised) is ErrorClass.VALIDATION
+    assert classify_error(_through_temporal(raised), converted=True) is not ErrorClass.VALIDATION
+
+
 def test_unresolved_failure_type_is_validation_when_the_activity_reraised_it() -> None:
     """The activity's own ApplicationError around the error is still seen as deliberate."""
     unloaded = ApplicationError("no such record", type="ProviderErrorNotLoadedHere")

@@ -293,9 +293,14 @@ def _error_type(name: str) -> type[BaseException] | None:
     return None
 
 
-def _origin(error: BaseException) -> _Origin:
-    """Read an exception's class, or the class its Temporal failure names."""
-    if type(error) is ApplicationError and error.type:
+def _origin(error: BaseException, converted: bool) -> _Origin:
+    """Read an exception's class, or the class its Temporal failure names.
+
+    A failure type is read as a class name only for a converted failure. Where
+    the exception was raised, its own class is known, and a type set on an
+    ``ApplicationError`` there is the author's label rather than a class.
+    """
+    if converted and type(error) is ApplicationError and error.type:
         kind = _error_type(error.type)
         if kind is None:
             return _Origin(None, (error.type,), None)
@@ -377,13 +382,11 @@ def classify_error(error: BaseException, *, converted: bool = False) -> ErrorCla
     """
     deliberate = False
     for link in exception_chain(error):
-        origin = _origin(link)
+        origin = _origin(link, converted)
         specific = _specific_class(origin, link)
         if specific is not None:
             return specific
-        if origin.kind is None:
-            deliberate = deliberate or not converted
-        elif origin.is_a(ApplicationError, ValidationError):
+        if origin.is_a(ApplicationError, ValidationError):
             deliberate = True
     if isinstance(_restated_error(error), _DEFECT_TYPES):
         return ErrorClass.INTERNAL
