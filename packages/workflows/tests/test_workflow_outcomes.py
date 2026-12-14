@@ -55,6 +55,7 @@ from temporalio.exceptions import (
 from temporalio.exceptions import TimeoutError as TemporalTimeoutError
 from temporalio.worker import (
     ExecuteWorkflowInput,
+    HandleSignalInput,
     WorkflowInboundInterceptor,
     WorkflowInterceptorClassInput,
 )
@@ -295,13 +296,18 @@ def test_failure_type_is_matched_by_name_when_its_class_is_not_loaded() -> None:
 
 
 class _Run(WorkflowInboundInterceptor):
-    """Innermost interceptor: stands in for the workflow's run method."""
+    """Innermost interceptor: stands in for the workflow's run method and signal handlers."""
 
     def __init__(self, run: Callable[[], Awaitable[Any]]) -> None:
         self._run = run
 
     async def execute_workflow(self, input: ExecuteWorkflowInput) -> Any:
         return await self._run()
+
+    async def handle_signal(self, input: HandleSignalInput) -> None:
+        """Raise what the signal carries, as a handler that rejects it does."""
+        for raised in input.args:
+            raise raised
 
 
 @workflow.defn(name=WORKFLOW_TYPE)
@@ -329,6 +335,28 @@ class _NotAWorkflow:
     """A class a registry could hand over that carries no ``@workflow.defn``."""
 
 
+class _StartedRun:
+    """One workflow instance, which the SDK gives one inbound interceptor."""
+
+    def __init__(
+        self, inbound: WorkflowInboundInterceptor, run: Callable[[], Awaitable[Any]]
+    ) -> None:
+        self._inbound = inbound
+        self._run = run
+
+    async def signal(self, raised: BaseException | None = None) -> None:
+        """Deliver a signal whose handler raises ``raised``, or returns without it."""
+        await self._inbound.handle_signal(
+            HandleSignalInput(signal="retry", args=[raised] if raised else [], headers={})
+        )
+
+    async def finish(self) -> Any:
+        """Let the run method return or raise."""
+        return await self._inbound.execute_workflow(
+            ExecuteWorkflowInput(type=object, run_fn=self._run, args=(), headers={})
+        )
+
+
 class _Recorder:
     """An interceptor wired to a meter whose counter remembers every sample."""
 
@@ -343,8 +371,8 @@ class _Recorder:
         self.counter.add.side_effect = export
         self.interceptor = WorkflowOutcomeInterceptor(self.meter, REGISTERED_ACTIVITIES, workflows)
 
-    async def close(self, outcome: Any = "done") -> Any:
-        """Run a workflow that returns ``outcome``, or raises it when it is an exception."""
+    def start(self, outcome: Any = "done") -> _StartedRun:
+        """Start a run that returns ``outcome``, or raises it when it is an exception."""
 
         async def run() -> Any:
             if isinstance(outcome, BaseException):
@@ -354,9 +382,11 @@ class _Recorder:
         inbound_class = self.interceptor.workflow_interceptor_class(
             WorkflowInterceptorClassInput(unsafe_extern_functions={})
         )
-        return await inbound_class(_Run(run)).execute_workflow(
-            ExecuteWorkflowInput(type=object, run_fn=run, args=(), headers={})
-        )
+        return _StartedRun(inbound_class(_Run(run)), run)
+
+    async def close(self, outcome: Any = "done") -> Any:
+        """Run a workflow to the end of its run method."""
+        return await self.start(outcome).finish()
 
     @property
     def increments(self) -> list[dict[str, str]]:
@@ -387,6 +417,8 @@ class _WorkflowRuntime:
     def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self.workflow_type = WORKFLOW_TYPE
         self.replaying = False
+        # None until the server asks the run to cancel, as the SDK reports it.
+        self.cancellation_reason: str | None = None
         monkeypatch.setattr(
             workflow, "info", lambda: SimpleNamespace(workflow_type=self.workflow_type)
         )
@@ -399,6 +431,8 @@ class _WorkflowRuntime:
             "is_failure_exception",
             lambda error: isinstance(error, FailureError | asyncio.TimeoutError),
         )
+        monkeypatch.setattr(workflow, "cancellation_reason", lambda: self.cancellation_reason)
+        monkeypatch.setattr(workflow, "payload_converter", DefaultPayloadConverter)
 
 
 @pytest.fixture
@@ -485,13 +519,81 @@ class TestWorkflowOutcomeInterceptor:
             await recorder.close(_workflow_failure(_stage_failure(_child_workflow_failure(child))))
         assert recorder.increments == [_labels("failure", "none", "internal")]
 
-    async def test_cancelled(self) -> None:
+    @pytest.mark.parametrize("reason", ["operator stopped the rollout", ""])
+    async def test_cancelled(self, runtime: _WorkflowRuntime, reason: str) -> None:
+        """A request with an empty reason is still a request."""
+        runtime.cancellation_reason = reason
         recorder = _Recorder()
         with pytest.raises(asyncio.CancelledError):
             await recorder.close(asyncio.CancelledError())
         with pytest.raises(CancelledError):
             await recorder.close(CancelledError("Workflow cancelled"))
-        assert recorder.increments == [_labels("cancelled")] * 2
+        with pytest.raises(ActivityError):
+            await recorder.close(_activity_error("validate_hostname", CancelledError("Cancelled")))
+        assert recorder.increments == [_labels("cancelled")] * 3
+
+    async def test_cancellation_nobody_requested_fails_the_run(self) -> None:
+        """Workflow code cancelled its own work, which the SDK closes as a failure."""
+        recorder = _Recorder()
+        with pytest.raises(asyncio.CancelledError):
+            await recorder.close(asyncio.CancelledError())
+        with pytest.raises(CancelledError):
+            await recorder.close(CancelledError("Cancelled"))
+        with pytest.raises(ActivityError):
+            await recorder.close(_activity_error("validate_hostname", CancelledError("Cancelled")))
+        assert recorder.increments == [
+            _labels("failure", "none", "internal"),
+            _labels("failure", "none", "internal"),
+            _labels("failure", "device", "internal"),
+        ]
+
+    async def test_signal_handler_failure_closes_the_run(self) -> None:
+        """The SDK fails the run on what a signal handler raises; the run method never sees it."""
+        recorder = _Recorder()
+        run = recorder.start()
+        with pytest.raises(ApplicationError):
+            await run.signal(ApplicationError("no such stage", non_retryable=True))
+        assert recorder.increments == [_labels("failure", "none", "validation")]
+
+    async def test_run_closed_by_a_signal_handler_is_counted_once(self) -> None:
+        """The run method can still return in the workflow task the handler failed in."""
+        recorder = _Recorder()
+        run = recorder.start()
+        with pytest.raises(ApplicationError):
+            await run.signal(ApplicationError("no such stage", non_retryable=True))
+        with pytest.raises(ApplicationError):
+            await run.signal(ApplicationError("no such stage", non_retryable=True))
+        await run.finish()
+        assert recorder.increments == [_labels("failure", "none", "validation")]
+
+    async def test_signal_that_does_not_close_the_run_is_not_counted(self) -> None:
+        """A handler that returns, or that fails only its workflow task, leaves the run open."""
+        recorder = _Recorder()
+        run = recorder.start()
+        await run.signal()
+        with pytest.raises(KeyError):
+            await run.signal(KeyError("stage"))
+        assert recorder.increments == []
+        await run.finish()
+        assert recorder.increments == [_labels("success")]
+
+    async def test_signal_handler_can_cancel_or_continue_the_run(
+        self, runtime: _WorkflowRuntime
+    ) -> None:
+        recorder = _Recorder()
+        with pytest.raises(workflow.ContinueAsNewError):
+            await recorder.start().signal(_ContinueAsNew())
+        runtime.cancellation_reason = ""
+        with pytest.raises(asyncio.CancelledError):
+            await recorder.start().signal(asyncio.CancelledError())
+        assert recorder.increments == [_labels("continued_as_new"), _labels("cancelled")]
+
+    async def test_result_that_cannot_be_converted_is_not_a_closed_run(self) -> None:
+        """The SDK fails the workflow task on such a result, and the run stays open."""
+        recorder = _Recorder()
+        unconvertible = object()
+        assert await recorder.close(unconvertible) is unconvertible
+        assert recorder.increments == []
 
     async def test_continued_as_new(self) -> None:
         recorder = _Recorder()

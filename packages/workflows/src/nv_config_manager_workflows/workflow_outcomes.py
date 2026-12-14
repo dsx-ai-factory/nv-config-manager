@@ -23,10 +23,11 @@ activity that failed it and the same ``error_class`` the activity counter
 would report, so failures against unreachable devices can be told apart from
 failures the platform owns.
 
-A run is counted when its run method returns or raises, not when a stage
-fails: a stage that is retried and then completes belongs to a successful run.
-Runs the server closes without the worker, by a workflow timeout or a
-termination, are not counted here.
+A run is counted when its run method returns or raises, or when one of its
+signal handlers raises what closes it, not when a stage fails: a stage that is
+retried and then completes belongs to a successful run. Runs the server closes
+without the worker, by a workflow timeout or a termination, are not counted
+here.
 """
 
 from __future__ import annotations
@@ -42,6 +43,7 @@ from temporalio.common import MetricCounter, MetricMeter
 from temporalio.exceptions import ActivityError, ChildWorkflowError, is_cancelled_exception
 from temporalio.worker import (
     ExecuteWorkflowInput,
+    HandleSignalInput,
     WorkflowInboundInterceptor,
     WorkflowInterceptorClassInput,
 )
@@ -84,19 +86,37 @@ class WorkflowOutcome(StrEnum):
 def _closing_outcome(error: BaseException) -> WorkflowOutcome | None:
     """Return how an exception closes the run, or None when it does not.
 
-    This follows the SDK's own handling of what a run method raises. Anything
-    that is not a workflow failure fails the workflow task instead, which
-    Temporal retries while the run stays open.
+    This follows the SDK's own handling of what a run method or a signal
+    handler raises. Anything that is not a workflow failure fails the workflow
+    task instead, which Temporal retries while the run stays open.
     """
     if isinstance(error, workflow.ContinueAsNewError):
         return WorkflowOutcome.CONTINUED_AS_NEW
-    # The SDK only cancels a run that was asked to cancel, which workflow code
-    # cannot see. A cancellation that reaches this far is all but always that.
     if is_cancelled_exception(error):
-        return WorkflowOutcome.CANCELLED
+        # The SDK closes a run as cancelled only when a cancellation was
+        # requested. A request with an empty reason is still a request.
+        if workflow.cancellation_reason() is not None:
+            return WorkflowOutcome.CANCELLED
+        # Without a request, workflow code cancelled its own work. The SDK
+        # turns a bare asyncio cancellation into a failure before it checks.
+        if isinstance(error, asyncio.CancelledError):
+            return WorkflowOutcome.FAILURE
     if workflow.is_failure_exception(error):
         return WorkflowOutcome.FAILURE
     return None
+
+
+def _result_closes_the_run(result: Any) -> bool:
+    """Return whether the SDK can complete the run with what it returned.
+
+    The SDK converts the result after the run method returns. When that fails,
+    the workflow task fails and Temporal retries it while the run stays open,
+    so the conversion is tried here before a success is counted.
+    """
+    try:
+        return len(workflow.payload_converter().to_payloads([result])) == 1
+    except Exception:  # pylint: disable=broad-exception-caught
+        return False
 
 
 class WorkflowOutcomeInterceptor(WorkerInterceptor):
@@ -201,25 +221,31 @@ class WorkflowOutcomeInterceptor(WorkerInterceptor):
         # racing here both add zero.
         self._initialised.add(workflow_type)
 
-    def record(self, workflow_type: str, error: BaseException | None) -> None:
-        """Add the run that just closed to the counter.
+    def record(self, workflow_type: str, error: BaseException | None, result: Any = None) -> bool:
+        """Add the run to the counter if this closes it, and return whether it did.
+
+        ``error`` is what the run method or a signal handler raised, or None
+        when the run method returned ``result``.
 
         Nothing is recorded during replay, which also covers a run evicted
         from the worker's cache: the SDK cancels it under replay and the run
         itself is still open.
         """
         if workflow.unsafe.is_replaying():
-            return
+            return False
         if error is None:
+            if not _result_closes_the_run(result):
+                return False
             self._add(1, workflow_type, WorkflowOutcome.SUCCESS, _NO_DEPENDENCY, ErrorClass.NONE)
-            return
+            return True
         outcome = _closing_outcome(error)
         if outcome is None:
-            return
+            return False
         dependency, error_class = _NO_DEPENDENCY, ErrorClass.NONE
         if outcome is WorkflowOutcome.FAILURE:
             dependency, error_class = self.attribute(error)
         self._add(1, workflow_type, outcome, dependency, error_class)
+        return True
 
     def _add(
         self,
@@ -240,20 +266,41 @@ class WorkflowOutcomeInterceptor(WorkerInterceptor):
         )
 
 
+# ContinueAsNewError and asyncio.CancelledError are not Exceptions.
+_RAISED: Final = (Exception, asyncio.CancelledError, workflow.ContinueAsNewError)
+
+
 class _WorkflowOutcomeInbound(WorkflowInboundInterceptor):
+    """Counts the run of the workflow instance the SDK creates it for."""
+
     root: WorkflowOutcomeInterceptor
+    # Set on the instance once its run is counted. The run method and a signal
+    # handler can both end in the same workflow task, and the first one closes
+    # the run.
+    _counted = False
 
     async def execute_workflow(self, input: ExecuteWorkflowInput) -> Any:
-        workflow_type = workflow.info().workflow_type
-        self._safely(self.root.start_series, workflow_type)
+        self._safely(self.root.start_series, workflow.info().workflow_type)
         try:
             result = await super().execute_workflow(input)
-        # ContinueAsNewError and asyncio.CancelledError are not Exceptions.
-        except (Exception, asyncio.CancelledError, workflow.ContinueAsNewError) as error:
-            self._safely(self.root.record, workflow_type, error)
+        except _RAISED as error:
+            self._safely(self._count, error)
             raise
-        self._safely(self.root.record, workflow_type, None)
+        self._safely(self._count, None, result)
         return result
+
+    async def handle_signal(self, input: HandleSignalInput) -> None:
+        # The SDK closes the run on what a signal handler raises exactly as it
+        # does for the run method, and the run method never sees it.
+        try:
+            await super().handle_signal(input)
+        except _RAISED as error:
+            self._safely(self._count, error)
+            raise
+
+    def _count(self, error: BaseException | None, result: Any = None) -> None:
+        if not self._counted:
+            self._counted = self.root.record(workflow.info().workflow_type, error, result)
 
     @staticmethod
     def _safely(step: Callable[..., None], *args: Any) -> None:

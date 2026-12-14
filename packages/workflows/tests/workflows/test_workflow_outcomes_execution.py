@@ -31,7 +31,7 @@ import pytest
 from temporalio import activity, workflow
 from temporalio.client import Client, WorkflowFailureError, WorkflowHandle
 from temporalio.common import MetricMeter, RetryPolicy
-from temporalio.exceptions import ApplicationError
+from temporalio.exceptions import ApplicationError, CancelledError
 from temporalio.testing import WorkflowEnvironment
 from temporalio.worker import Worker
 
@@ -82,6 +82,33 @@ class ProbeWorkflow(StageMixin):
     async def run(self) -> str:  # type: ignore[override, ty:invalid-method-override]
         """Run the stage."""
         return (await self.probe()).display
+
+
+@workflow.defn
+class OpenWorkflow:
+    """Stays open, with no stages, until a signal or a cancellation ends it."""
+
+    def __init__(self) -> None:
+        """Start with nothing to return."""
+        self._finished = False
+        self._result: Any = None
+
+    @workflow.run
+    async def run(self) -> Any:
+        """Wait to be told to finish."""
+        await workflow.wait_condition(lambda: self._finished)
+        return self._result
+
+    @workflow.signal
+    async def reject(self, reason: str) -> None:
+        """Fail the run from a signal handler, which the run method never sees."""
+        raise ApplicationError(reason, non_retryable=True)
+
+    @workflow.signal
+    async def finish_with_a_result_that_cannot_be_converted(self) -> None:
+        """Let the run method return what no payload converter accepts."""
+        self._result = object()
+        self._finished = True
 
 
 @activity.defn(name=PROBE_ACTIVITY)
@@ -137,6 +164,11 @@ class _Probe:
             ProbeWorkflow.run, id=str(uuid.uuid4()), task_queue=self._task_queue
         )
 
+    async def start_open(self) -> WorkflowHandle[OpenWorkflow, Any]:
+        return await self._client.start_workflow(
+            OpenWorkflow.run, id=str(uuid.uuid4()), task_queue=self._task_queue
+        )
+
     @property
     def closed_runs(self) -> list[dict[str, str]]:
         return [sample.args[1] for sample in self._counter.add.call_args_list if sample.args[0]]
@@ -155,16 +187,21 @@ async def _probe_worker(
     async with Worker(
         client,
         task_queue=task_queue,
-        workflows=[ProbeWorkflow],
+        workflows=[ProbeWorkflow, OpenWorkflow],
         activities=[probe],
-        interceptors=[WorkflowOutcomeInterceptor(meter, [probe], [ProbeWorkflow])],
+        interceptors=[WorkflowOutcomeInterceptor(meter, [probe], [ProbeWorkflow, OpenWorkflow])],
     ):
         yield _Probe(client, task_queue, meter.create_counter.return_value)
 
 
-def _closed(outcome: str, dependency: str = "none", error_class: str = "none") -> dict[str, str]:
+def _closed(
+    outcome: str,
+    dependency: str = "none",
+    error_class: str = "none",
+    workflow_type: str = "ProbeWorkflow",
+) -> dict[str, str]:
     return {
-        "workflow_type": "ProbeWorkflow",
+        "workflow_type": workflow_type,
         "outcome": outcome,
         "dependency": dependency,
         "error_class": error_class,
@@ -174,6 +211,15 @@ def _closed(outcome: str, dependency: str = "none", error_class: str = "none") -
 async def _wait_for_stage_state(handle: WorkflowHandle[Any, Any], state: str) -> None:
     async with asyncio.timeout(30):
         while (await handle.query("stages"))[0]["state"] != state:
+            await asyncio.sleep(0.1)
+
+
+async def _wait_for_failed_workflow_task(handle: WorkflowHandle[Any, Any]) -> None:
+    async with asyncio.timeout(30):
+        while True:
+            async for event in handle.fetch_history_events():
+                if event.HasField("workflow_task_failed_event_attributes"):
+                    return
             await asyncio.sleep(0.1)
 
 
@@ -214,3 +260,40 @@ async def test_failed_stage_that_is_retried_counts_one_success(env: WorkflowEnvi
 
         assert await handle.result() == "reachable"
         assert probe.closed_runs == [_closed("success")]
+
+
+async def test_requested_cancellation_closes_the_run_as_cancelled(env: WorkflowEnvironment) -> None:
+    async with _probe_worker(env, reachable_device) as probe:
+        handle = await probe.start_open()
+        await handle.cancel()
+        with pytest.raises(WorkflowFailureError) as failed:
+            await handle.result()
+        assert isinstance(failed.value.cause, CancelledError)
+        assert probe.closed_runs == [_closed("cancelled", workflow_type="OpenWorkflow")]
+
+
+async def test_signal_handler_failure_closes_the_run_as_a_failure(env: WorkflowEnvironment) -> None:
+    """The run method is still waiting when the handler's error closes the run."""
+    async with _probe_worker(env, reachable_device) as probe:
+        handle = await probe.start_open()
+        await handle.signal(OpenWorkflow.reject, "no such stage")
+        with pytest.raises(WorkflowFailureError) as failed:
+            await handle.result()
+        assert "no such stage" in str(failed.value.cause)
+        assert probe.closed_runs == [
+            _closed("failure", "none", "validation", workflow_type="OpenWorkflow")
+        ]
+
+
+async def test_result_that_cannot_be_converted_is_not_counted_as_a_success(
+    env: WorkflowEnvironment,
+) -> None:
+    """The workflow task fails on the result and is retried; the run never closes."""
+    async with _probe_worker(env, reachable_device) as probe:
+        handle = await probe.start_open()
+        await handle.signal(OpenWorkflow.finish_with_a_result_that_cannot_be_converted)
+        try:
+            await _wait_for_failed_workflow_task(handle)
+            assert probe.closed_runs == []
+        finally:
+            await handle.terminate()
