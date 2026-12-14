@@ -54,11 +54,18 @@ export const selected = (page: Page, label: string) =>
 
 /** Open the picker named `trigger` and pick `option`. */
 export const choose = async (page: Page, trigger: string, option: string) => {
-  await picker(page, trigger).click();
+  const control = picker(page, trigger);
+  const triggerId = await control.getAttribute("id");
+  const optionsId = await control.getAttribute("aria-controls");
+  expect(triggerId).toBeTruthy();
+  expect(optionsId).toBeTruthy();
+  await control.click();
   const openDialog = page.locator('[role="dialog"][data-state="open"]');
   await openDialog.getByRole("option", { name: option, exact: true }).click();
   // A multi-select stays open.
   if (await openDialog.isVisible()) await page.keyboard.press("Escape");
+  await expect(page.locator(`[id=${JSON.stringify(optionsId)}]`)).toBeHidden();
+  await expect(page.locator(`[id=${JSON.stringify(triggerId)}]`)).toBeFocused();
 };
 
 export const SELECT_SITE = "Select a Site...";
@@ -91,25 +98,28 @@ export const submit = (page: Page, text = "Submit") =>
   page.getByRole("button", { name: text }).click();
 
 export const expectWorkflowDetails = (page: Page) =>
-  expect(page.getByRole("heading", { name: "Workflow Details" })).toBeVisible({
+  expect(page.getByRole("heading", { name: "Workflow details" })).toBeVisible({
     timeout: WORKFLOW_DETAILS_TIMEOUT,
   });
 
 /** The generic failure toast (non-validation errors). */
 export const expectFailureToast = async (page: Page, message: string) => {
+  const notifications = page.getByRole("region", { name: "Notifications (F8)", exact: true });
   await expect(
-    page.locator("div.text-sm.font-semibold", { hasText: "Workflow Failed" })
+    notifications.getByText("Workflow Failed", { exact: true })
   ).toBeVisible({
     timeout: TEST_TIMEOUT,
   });
   await expect(
-    page.locator("div.text-sm.opacity-90", { hasText: message })
+    notifications.getByText(message, { exact: true })
   ).toBeVisible();
 };
 
 export const noFailureToast = (page: Page) =>
   expect(
-    page.locator("div.text-sm.font-semibold", { hasText: "Workflow Failed" })
+    page
+      .getByRole("region", { name: "Notifications (F8)", exact: true })
+      .getByText("Workflow Failed", { exact: true })
   ).toHaveCount(0);
 
 /** The form-level error box (422 errors no field owns). */

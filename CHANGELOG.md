@@ -42,6 +42,10 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ### Changed
 
+- Migrated shared UI components to NVIDIA Foundations (Kaizen), including
+  navigation, form controls, tables, and dialogs. The UI uses a green-tinted
+  palette in both light and dark modes.
+
 - Air simulations preserve native DHCP retries without signaling DHCP clients
   or resetting switches/ZTP after deployment. This avoids terminating management
   DHCP clients and interrupting in-flight provisioning. Legacy saved settings
@@ -176,6 +180,8 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ### Fixed
 
+- The DHCP dashboard filter keeps keyboard focus while search results load or
+  fail, so typing character by character no longer replaces the screen.
 - The workflow detail page no longer leaves Approve and Reject disabled for
   later approval stages. After you reviewed one stage, the buttons stayed
   disabled for every other stage until the page was reloaded. They now lock

@@ -27,7 +27,7 @@ import { expect } from "@playwright/test";
 import { mockServerCatalogAndUser } from "./shared/apiMocks";
 import { test, TEST_TIMEOUT, WORKFLOW_DETAILS_TIMEOUT } from "./shared/utils";
 
-const FORM_TITLE = "New InfiniBand PKey Creation Workflow";
+const FORM_TITLE = "New InfiniBand PKey Creation workflow";
 const FORM_PATH = "/workflows/new/ib-pkey-creation";
 const ENDPOINT = "/v1/workflow/ngc/ib_pkey_creation";
 const SUBMIT = "Create PKey";
@@ -108,7 +108,7 @@ test.describe("IB PKey Creation Form", () => {
     });
 
     await expect(
-      page.getByRole("heading", { name: "Workflow Details" })
+      page.getByRole("heading", { name: "Workflow details" })
     ).toBeVisible({ timeout: WORKFLOW_DETAILS_TIMEOUT });
   });
 
@@ -128,7 +128,7 @@ test.describe("IB PKey Creation Form", () => {
     expect(body).toEqual({ host: "ufm-1.lab" });
 
     await expect(
-      page.getByRole("heading", { name: "Workflow Details" })
+      page.getByRole("heading", { name: "Workflow details" })
     ).toBeVisible({ timeout: WORKFLOW_DETAILS_TIMEOUT });
   });
 
@@ -167,7 +167,9 @@ test.describe("IB PKey Creation Form", () => {
         .getByTestId("form-errors")
     ).toContainText(DETAIL);
     await expect(
-      page.locator("div.text-sm.font-semibold", { hasText: "Workflow Failed" })
+      page
+        .getByRole("region", { name: "Notifications (F8)", exact: true })
+        .getByText("Workflow Failed", { exact: true })
     ).toHaveCount(0);
     await expect(page.getByRole("button", { name: SUBMIT })).toBeEnabled();
 
