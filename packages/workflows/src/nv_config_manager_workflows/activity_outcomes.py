@@ -83,12 +83,12 @@ class ActivityDependency(StrEnum):
 
     An activity that touches more than one of these declares the one least
     under this service's control, in the order the members are listed: a
-    device before a BMC, then an external system, the DCIM, and finally the
-    platform's own services.
+    device, then an external system, the DCIM, and finally the platform's own
+    services. A device is hardware the platform manages, reached directly: a
+    network device or a server's BMC.
     """
 
     DEVICE = "device"
-    BMC = "bmc"
     EXTERNAL = "external"
     DCIM = "dcim"
     INTERNAL = "internal"

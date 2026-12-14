@@ -29,7 +29,7 @@ The promotion workflow extracts GitHub release notes from that commit.
   operator-managed dependencies are configured separately.
 - The Temporal worker exports `nv_config_manager_activity_outcomes_total`, a
   count of activity attempts labelled with `outcome`, the `dependency` each
-  activity declares (`device`, `bmc`, `external`, `dcim`, `internal`, `none`),
+  activity declares (`device`, `external`, `dcim`, `internal`, `none`),
   and a bounded `error_class`. Alerts can select on these labels instead of a
   list of activity names. Activities in third-party workflow packages are
   reported as `dependency="unclassified"` until they declare one with

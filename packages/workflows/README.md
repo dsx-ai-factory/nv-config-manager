@@ -66,8 +66,9 @@ def get_device_mac_table(device_data: NetworkDeviceData) -> DeviceMacTable: ...
 The worker reports the declaration as the `dependency` label of
 `nv_config_manager_activity_outcomes_total`, which lets operators separate
 failures against unreachable devices from failures in the platform. Choose the
-dependency least under the platform's control, in this order: `DEVICE`, `BMC`,
+dependency least under the platform's control, in this order: `DEVICE`,
 `EXTERNAL`, `DCIM`, `INTERNAL`, then `NONE` for an activity that only computes.
+`DEVICE` covers network devices and server BMCs.
 A test fails when a built-in activity declares nothing. Activities in other
 workflow packages are reported as `unclassified` until they declare one.
 

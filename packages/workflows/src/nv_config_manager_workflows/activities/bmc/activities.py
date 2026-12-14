@@ -56,7 +56,7 @@ logger.setLevel(logging.INFO)
 
 
 @activity.defn
-@activity_dependency(ActivityDependency.BMC)
+@activity_dependency(ActivityDependency.DEVICE)
 async def discover_redfish_hosts(
     activity_input: DiscoverHostsInput,
 ) -> DiscoverHostsOutput:
@@ -143,7 +143,7 @@ async def populate_redfish_macs(
 
 
 @activity.defn
-@activity_dependency(ActivityDependency.BMC)
+@activity_dependency(ActivityDependency.DEVICE)
 def set_redfish_password(
     activity_input: RedfishHostInput,
 ) -> RedfishHostOutput:
@@ -178,7 +178,7 @@ def set_redfish_password(
 
 
 @activity.defn
-@activity_dependency(ActivityDependency.BMC)
+@activity_dependency(ActivityDependency.DEVICE)
 def power_on_host(
     activity_input: RedfishHostInput,
 ) -> RedfishHostOutput:
@@ -195,7 +195,7 @@ def power_on_host(
 
 
 @activity.defn
-@activity_dependency(ActivityDependency.BMC)
+@activity_dependency(ActivityDependency.DEVICE)
 def factory_reset_bmc(
     activity_input: RedfishHostInput,
 ) -> RedfishHostOutput:
@@ -210,7 +210,7 @@ def factory_reset_bmc(
 
 
 @activity.defn
-@activity_dependency(ActivityDependency.BMC)
+@activity_dependency(ActivityDependency.DEVICE)
 def get_server_details(
     activity_input: GetServerDetailsActivityInput,
 ) -> GetServerDetailsActivityOutput:
@@ -229,7 +229,7 @@ def get_server_details(
 
 
 @activity.defn
-@activity_dependency(ActivityDependency.BMC)
+@activity_dependency(ActivityDependency.DEVICE)
 def get_dpu_details(
     activity_input: GetDpuDetailsActivityInput,
 ) -> GetDpuDetailsActivityOutput:

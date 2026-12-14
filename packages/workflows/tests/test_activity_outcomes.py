@@ -162,7 +162,7 @@ class TestDependencyDeclarations:
 
     def test_declaration_is_found_through_wrappers_and_bound_methods(self) -> None:
         class Activities:
-            @activity_dependency(ActivityDependency.BMC)
+            @activity_dependency(ActivityDependency.EXTERNAL)
             def reset(self) -> None: ...
 
         @functools.wraps(_device_activity)
@@ -171,7 +171,7 @@ class TestDependencyDeclarations:
 
         del wrapped.__dict__["__nvcm_activity_dependency__"]
 
-        assert declared_dependency(Activities().reset) is ActivityDependency.BMC
+        assert declared_dependency(Activities().reset) is ActivityDependency.EXTERNAL
         assert declared_dependency(functools.partial(_device_activity)) is ActivityDependency.DEVICE
         assert declared_dependency(wrapped) is ActivityDependency.DEVICE
 

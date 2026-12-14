@@ -31,7 +31,7 @@ tags: ["deployment", "dhcp", "provisioning", "networking", "telemetry", "workflo
 - The Temporal worker now exports `nv_config_manager_activity_outcomes_total`,
   which counts each activity attempt by `outcome`, `dependency`, and
   `error_class`. Every built-in activity declares whether it depends on a
-  device, a BMC, an external system, the DCIM, or only the platform, so an alert
+  device or BMC, an external system, the DCIM, or only the platform, so an alert
   can separate failures against unreachable hardware from platform defects
   without a hand-maintained list of activity names. Workflow packages declare
   the same with `@activity_dependency`; activities that do not are reported as
