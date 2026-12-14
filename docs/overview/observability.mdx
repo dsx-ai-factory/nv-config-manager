@@ -178,8 +178,8 @@ A parent workflow that fails because a child workflow failed carries the labels 
 The counter has these limits:
 
 - Runs that the Temporal server closes without the worker are not counted. These are workflow timeouts and terminations. Read them from the Temporal server's `workflow_timeout` and `workflow_terminate` counters.
-- A workflow receives a failed activity's exception by class name, not as the class. Built-in exceptions, DCIM errors, and names that contain a known fragment such as `Timeout` are classified as on the activity counter. Any other named exception is `internal`, so the two counters can differ in `error_class` for it. The `dependency` label is not affected.
-- Each workflow type exports 38 series at zero when it first runs on a worker, so the first failure of a kind is visible to `rate()` and `increase()`.
+- A workflow receives a failed activity's exception by class name, not as the class. Built-in exceptions, the DCIM errors that the SDK defines, and names that contain a known fragment such as `Timeout` are classified as on the activity counter. An error class that a DCIM provider defines is matched only on a worker that has loaded that provider, which happens when the worker first creates a DCIM client. A name that the worker cannot match is `internal`, or `validation` when the activity re-raised the error on purpose, so the two counters can differ in `error_class` for it. The `dependency` label is not affected.
+- Each workflow type exports 38 series at zero when a run of that type first starts on a worker. After Prometheus has scraped the zero, the first failure of a kind is visible to `rate()` and `increase()`. A first run that fails before that scrape is not.
 
 For example, measure the share of cable validation runs that succeeded, leaving out runs that failed against a network device or BMC:
 
