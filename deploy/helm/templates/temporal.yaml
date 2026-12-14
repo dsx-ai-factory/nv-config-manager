@@ -363,7 +363,7 @@ spec:
       annotations:
         {{- include "nv-config-manager.authIniChecksum" . | nindent 8 }}
         {{- /* Roll workers when startup settings change. */}}
-        checksum/worker-limits: {{ printf "%v/%v/%v" .Values.temporal.configManagerWorker.maxCachedWorkflows .Values.temporal.configManagerWorker.maxConcurrentWorkflowTasks (include "nv-config-manager.failedStageRetryTimeoutSeconds" .) | sha256sum }}
+        checksum/worker-limits: {{ printf "%v/%v/%v/%v" .Values.temporal.configManagerWorker.maxCachedWorkflows .Values.temporal.configManagerWorker.maxConcurrentWorkflowTasks (include "nv-config-manager.failedStageRetryTimeoutSeconds" .) (include "nv-config-manager.temporalWorkerGracefulShutdownSeconds" .) | sha256sum }}
         {{- if eq .Values.secrets.method "vault-agent" }}
         {{- include "nv-config-manager.vaultAgent.injectorAnnotations" . | nindent 8 }}
         {{- end }}
@@ -383,6 +383,8 @@ spec:
         {{- end }}
       {{- end }}
       {{- include "nv-config-manager.scheduling" .Values.temporal.configManagerWorker | nindent 6 }}
+      {{- /* The worker drains for gracefulShutdownSeconds after SIGTERM; leave room to exit. */}}
+      terminationGracePeriodSeconds: {{ add (include "nv-config-manager.temporalWorkerGracefulShutdownSeconds" . | int64) 15 }}
       initContainers:
       {{- include "nv-config-manager.copyDCIMProviderImages" . | nindent 6 }}
       {{- include "nv-config-manager.installDCIMProviderPackages" . | nindent 6 }}

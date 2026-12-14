@@ -30,6 +30,7 @@ from temporalio.worker.workflow_sandbox import SandboxedWorkflowRunner, SandboxR
 
 from nv_config_manager.common.config.loader import load_config
 from nv_config_manager.common.config_watch import (
+    DEFAULT_SHUTDOWN_GRACE_SECONDS,
     SERVICE_DRAIN_SECONDS,
     restart_on_config_change,
 )
@@ -66,10 +67,14 @@ WORKER_CONFIG_SECTION = "temporal.worker"
 SANDBOX_PASSTHROUGH_MODULES = ("annotated_types",)
 
 # After a shutdown request the worker stops taking new tasks and gives running
-# activities this long to finish before cancelling them. It sits inside the
-# default Kubernetes grace period, which is also how long the configuration
-# watcher waits before stopping a process outright.
-GRACEFUL_SHUTDOWN_TIMEOUT = timedelta(seconds=SERVICE_DRAIN_SECONDS)
+# activities this long to finish before cancelling them. The default sits inside
+# the default Kubernetes grace period; a longer drain needs the pod's
+# terminationGracePeriodSeconds raised to match.
+DEFAULT_GRACEFUL_SHUTDOWN_SECONDS = SERVICE_DRAIN_SECONDS
+
+# Margin past the drain before the configuration watcher stops the process
+# outright, matching the kubelet's margin over the default drain.
+SHUTDOWN_GRACE_MARGIN_SECONDS = DEFAULT_SHUTDOWN_GRACE_SECONDS - SERVICE_DRAIN_SECONDS
 
 logger = logging.getLogger(__name__)
 
@@ -117,6 +122,15 @@ def _workflow_cache_and_task_limits() -> tuple[int, int]:
     return max_cached_workflows, max_concurrent_workflow_tasks
 
 
+def graceful_shutdown_timeout() -> timedelta:
+    """Return how long a shutdown request lets running activities finish."""
+    return timedelta(
+        seconds=_worker_int(
+            "graceful_shutdown_seconds", DEFAULT_GRACEFUL_SHUTDOWN_SECONDS, minimum=1
+        )
+    )
+
+
 def workflow_runner() -> SandboxedWorkflowRunner:
     """Return the worker's sandboxed workflow runner."""
     return SandboxedWorkflowRunner(
@@ -134,7 +148,8 @@ async def main() -> None:
     loop = asyncio.get_running_loop()
     for process_signal in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(process_signal, shutdown.set)
-    restart_on_config_change()
+    drain = graceful_shutdown_timeout()
+    restart_on_config_change(shutdown_grace=drain.total_seconds() + SHUTDOWN_GRACE_MARGIN_SECONDS)
     max_cached_workflows, max_concurrent_workflow_tasks = _workflow_cache_and_task_limits()
     retry_timeout_seconds = failed_stage_retry_timeout_seconds()
     configure_workflow_runtime()
@@ -173,7 +188,7 @@ async def main() -> None:
         workflow_runner=workflow_runner(),
         max_cached_workflows=max_cached_workflows,
         max_concurrent_workflow_tasks=max_concurrent_workflow_tasks,
-        graceful_shutdown_timeout=GRACEFUL_SHUTDOWN_TIMEOUT,
+        graceful_shutdown_timeout=drain,
     )
 
     await _run_until_shutdown(worker, shutdown)

@@ -200,6 +200,59 @@ def test_enabling_on_reused_values_falls_back_to_defaults() -> None:
     assert scaled_object["spec"]["minReplicaCount"] == 1
     assert scaled_object["spec"]["maxReplicaCount"] == 12
     assert _trigger(docs)["metadata"]["queueTypes"] == "workflow,activity"
+    behavior = scaled_object["spec"]["advanced"]["horizontalPodAutoscalerConfig"]["behavior"]
+    assert behavior["scaleDown"] == _ONE_WORKER_AT_A_TIME
+
+
+_ONE_WORKER_AT_A_TIME = {
+    "stabilizationWindowSeconds": 600,
+    "policies": [
+        {"type": "Percent", "value": 50, "periodSeconds": 120},
+        {"type": "Pods", "value": 1, "periodSeconds": 120},
+    ],
+    "selectPolicy": "Min",
+}
+
+
+def test_scale_down_removes_one_worker_at_a_time() -> None:
+    """Scale-down waits out a quiet backlog, then drains workers one by one."""
+    docs = _render(_ENABLED)
+
+    scaled_object = _find(docs, "ScaledObject", _WORKER)
+    assert scaled_object is not None
+    behavior = scaled_object["spec"]["advanced"]["horizontalPodAutoscalerConfig"]["behavior"]
+    assert behavior["scaleDown"] == _ONE_WORKER_AT_A_TIME
+
+
+@pytest.mark.parametrize(
+    ("set_args", "drain"),
+    [((), 300), (("temporal.configManagerWorker.gracefulShutdownSeconds=900",), 900)],
+)
+def test_pod_grace_period_outlasts_the_worker_drain(set_args: tuple[str, ...], drain: int) -> None:
+    """The kubelet must not kill a worker while it is still draining activities."""
+    deployment = _find(_render(*set_args), "Deployment", _WORKER)
+
+    assert deployment is not None
+    assert deployment["spec"]["template"]["spec"]["terminationGracePeriodSeconds"] == drain + 15
+
+
+def test_reused_values_keep_the_built_in_drain() -> None:
+    """Values from before gracefulShutdownSeconds existed keep the worker's 25s drain."""
+    deployment = _find(
+        _render("temporal.configManagerWorker.gracefulShutdownSeconds=null"), "Deployment", _WORKER
+    )
+
+    assert deployment is not None
+    assert deployment["spec"]["template"]["spec"]["terminationGracePeriodSeconds"] == 40
+
+
+@pytest.mark.parametrize("seconds", ["0", "-5", "1.5", "86401", "soon"])
+def test_rejects_invalid_drain(seconds: str) -> None:
+    """A drain the worker would reject fails the render instead of the pod start."""
+    result = _helm_template(f"temporal.configManagerWorker.gracefulShutdownSeconds={seconds}")
+
+    assert result.returncode != 0
+    assert "gracefulShutdownSeconds must be a whole number of seconds" in result.stderr
 
 
 def test_operator_pod_labels_are_configurable() -> None:

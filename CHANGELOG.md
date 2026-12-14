@@ -16,7 +16,14 @@ The promotion workflow extracts GitHub release notes from that commit.
   of its task queue using KEDA's native `temporal` scaler, which needs KEDA
   2.18 or later and no Prometheus. Client mTLS settings are reused, the bundled
   frontend is opened only to the KEDA operator pods, and `minReplicas` must be
-  at least 1.
+  at least 1. Scale-down waits for 10 minutes without a backlog, then removes
+  one worker every two minutes.
+- Added `temporal.configManagerWorker.gracefulShutdownSeconds` (INI
+  `[temporal.worker] graceful_shutdown_seconds`), how long a stopping worker
+  lets running activities finish. The chart default is 300 seconds, up from the
+  previous fixed 25, and the worker pod's `terminationGracePeriodSeconds` is
+  set 15 seconds above it, so rollouts and scale-downs no longer cancel
+  long-running device activities after 25 seconds.
 
 - Added opt-in RuntimeClass selection for chart-owned application Deployments
   and hook Jobs through `global.runtimeClassName` and per-component

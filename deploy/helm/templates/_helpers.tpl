@@ -69,6 +69,24 @@ The value is decimal digits here; more than eight digits always exceeds the limi
 {{- $seconds -}}
 {{- end -}}
 
+{{- define "nv-config-manager.temporalWorkerGracefulShutdownSeconds" -}}
+{{- $seconds := .Values.temporal.configManagerWorker.gracefulShutdownSeconds -}}
+{{- /* Missing after helm upgrade --reuse-values: keep the worker's built-in drain. */ -}}
+{{- if kindIs "invalid" $seconds -}}
+{{- $seconds = 25 -}}
+{{- end -}}
+{{- if and (kindIs "float64" $seconds) (eq $seconds (floor $seconds)) (le $seconds 86400.0) -}}
+{{- $seconds = int64 $seconds -}}
+{{- end -}}
+{{- if not (regexMatch "^[1-9][0-9]{0,4}$" (toString $seconds)) -}}
+{{- fail "temporal.configManagerWorker.gracefulShutdownSeconds must be a whole number of seconds from 1 to 86400" -}}
+{{- end -}}
+{{- if gt (int64 (toString $seconds)) 86400 -}}
+{{- fail "temporal.configManagerWorker.gracefulShutdownSeconds must be a whole number of seconds from 1 to 86400" -}}
+{{- end -}}
+{{- $seconds -}}
+{{- end -}}
+
 {{/*
 Expand the name of the chart.
 */}}

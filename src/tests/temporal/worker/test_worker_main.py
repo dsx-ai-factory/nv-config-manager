@@ -19,6 +19,7 @@ import json
 import os
 import signal
 from collections.abc import Callable
+from datetime import timedelta
 from pathlib import Path
 from typing import Any, cast
 from unittest.mock import AsyncMock, Mock
@@ -340,12 +341,39 @@ async def test_sigterm_drains_the_worker(mocker: MockerFixture) -> None:
 
     worker.shutdown.assert_awaited_once()
     options = worker_constructor.call_args.kwargs
-    assert options["graceful_shutdown_timeout"] == worker_main.GRACEFUL_SHUTDOWN_TIMEOUT
+    assert options["graceful_shutdown_timeout"] == timedelta(
+        seconds=worker_main.DEFAULT_GRACEFUL_SHUTDOWN_SECONDS
+    )
 
 
 def _worker_ini(**options: str) -> str:
     """Return an INI with only a [temporal.worker] section holding the given options."""
     return "[temporal.worker]\n" + "".join(f"{key} = {value}\n" for key, value in options.items())
+
+
+async def test_drain_window_comes_from_ini_and_bounds_the_config_restart(
+    mocker: MockerFixture, custom_ini: Callable[[str], None]
+) -> None:
+    """A longer drain also delays the config watcher's forced exit past it."""
+    custom_ini(_worker_ini(graceful_shutdown_seconds="600"))
+    worker_constructor = _mock_worker_startup(mocker)
+    watch = mocker.patch.object(worker_main, "restart_on_config_change")
+
+    await worker_main.main()
+
+    assert worker_constructor.call_args.kwargs["graceful_shutdown_timeout"] == timedelta(
+        seconds=600
+    )
+    watch.assert_called_once_with(shutdown_grace=600 + worker_main.SHUTDOWN_GRACE_MARGIN_SECONDS)
+
+
+@pytest.mark.parametrize("value", ["0", "-5", "soon"])
+def test_invalid_drain_window_is_rejected(custom_ini: Callable[[str], None], value: str) -> None:
+    """A malformed drain fails worker startup instead of silently using the default."""
+    custom_ini(_worker_ini(graceful_shutdown_seconds=value))
+
+    with pytest.raises(ValueError):
+        worker_main.graceful_shutdown_timeout()
 
 
 async def test_worker_records_configured_failed_stage_retry_window(

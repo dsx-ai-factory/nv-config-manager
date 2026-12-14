@@ -32,7 +32,7 @@
 {{- $scaleDown := $behavior.scaleDown | default dict }}
 {{- $scaleDownPolicies := $scaleDown.policies | default dict }}
 {{- /* A zero stabilization window is valid, so these use hasKey rather than `default`. */}}
-{{- $windows := dict "scaleUp" 0 "scaleDown" 300 }}
+{{- $windows := dict "scaleUp" 0 "scaleDown" 600 }}
 {{- range $direction, $settings := dict "scaleUp" $scaleUp "scaleDown" $scaleDown }}
 {{- if hasKey $settings "stabilizationWindowSeconds" }}
 {{- $window := $settings.stabilizationWindowSeconds }}
@@ -91,11 +91,11 @@ spec:
           stabilizationWindowSeconds: {{ $scaleDownWindow }}
           policies:
             - type: Percent
-              value: {{ $scaleDownPolicies.percent | default 25 }}
-              periodSeconds: {{ $scaleDownPolicies.periodSeconds | default 60 }}
+              value: {{ $scaleDownPolicies.percent | default 50 }}
+              periodSeconds: {{ $scaleDownPolicies.periodSeconds | default 120 }}
             - type: Pods
-              value: {{ $scaleDownPolicies.pods | default 2 }}
-              periodSeconds: {{ $scaleDownPolicies.periodSeconds | default 60 }}
+              value: {{ $scaleDownPolicies.pods | default 1 }}
+              periodSeconds: {{ $scaleDownPolicies.periodSeconds | default 120 }}
           selectPolicy: Min
 {{- if $tls.enabled }}
 ---

@@ -168,6 +168,14 @@ process reads the values at startup. Helm rolls the worker pods when these
 settings change; existing workflow histories stay in Temporal. For deployments
 outside Helm, restart workers after changing their configuration.
 
+A stopping worker, whether from a rollout, a configuration change or a KEDA
+scale-down, stops taking new tasks and lets running activities finish for
+`temporal.configManagerWorker.gracefulShutdownSeconds` (default 300) before
+cancelling them; Temporal retries cancelled activities on another worker. The
+chart sets the worker pod's `terminationGracePeriodSeconds` 15 seconds above
+it. Outside Helm, set `graceful_shutdown_seconds` in `[temporal.worker]`
+(default 25) and give the process at least that long to exit.
+
 For deployments outside Helm, set `max_cached_workflows` and
 `max_concurrent_workflow_tasks` in the `[temporal.worker]` INI section.
 The cache must be a nonnegative integer; `0` disables it. Task concurrency

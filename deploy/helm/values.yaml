@@ -2050,10 +2050,11 @@ temporal:
     #   - temporal.client.tls.secretName, when temporal.client.tls.enabled,
     #     is reused for the scaler's mTLS (ca.crt, tls.crt, tls.key).
     #
-    # Scaling down drains a worker for its graceful shutdown window; activities
-    # still running after that are retried by Temporal on another worker.
-    # The backlog does not count running activities, so scaling to zero is not
-    # supported: minReplicas must be at least 1.
+    # Scaling down drains a worker for gracefulShutdownSeconds (below);
+    # activities still running after that are retried by Temporal on another
+    # worker. The backlog does not count running activities, so scaling to zero
+    # is not supported: minReplicas must be at least 1. Scale-down removes one
+    # worker at a time, after the backlog has been clear for 10 minutes.
     # -------------------------------------------------------------------------
     autoscaling:
       enabled: false
@@ -2071,11 +2072,20 @@ temporal:
             pods: 4
             periodSeconds: 30
         scaleDown:
-          stabilizationWindowSeconds: 300
+          stabilizationWindowSeconds: 600
           policies:
-            percent: 25
-            pods: 2
-            periodSeconds: 60
+            # The smaller of the two limits applies. HPA rounds the percent
+            # limit up, so a low percent would block scale-down entirely at
+            # small replica counts; at 50 the pods limit always decides.
+            percent: 50
+            pods: 1
+            periodSeconds: 120
+    # Seconds a stopping worker (scale-down, rollout, config change) lets
+    # running activities finish before cancelling them. Device activities run
+    # for minutes, so keep this above the longest activity you expect to finish
+    # cleanly. The pod's terminationGracePeriodSeconds is set 15s above it.
+    # Written to the [temporal.worker] INI section as graceful_shutdown_seconds.
+    gracefulShutdownSeconds: 300
     # Written to the [temporal.worker] INI section. Each cached workflow keeps
     # its sandbox in memory, so size the cache to the memory limit below. While
     # the cache is enabled, the task slot count must be at least 2.
