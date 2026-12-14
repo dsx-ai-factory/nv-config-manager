@@ -43,7 +43,11 @@ Run both tagging workflows from `main`; their inputs select the source.
    run reuses its inputs. The override applies only when the source still
    resolves to that commit, so a branch that moved since the review fails until
    the new commit is reviewed. For a non-major RC, comparisons that could not
-   complete fail the run even with the override. A major RC only reports
+   complete fail the run even with the override. No input bypasses an
+   incomplete comparison: fix its cause, or, when the check itself can no longer
+   read a file (for example, an app list in a new format, in the candidate or
+   in the previous stable tag), update `.github/scripts/check-breaking-changes.py`
+   on `main` first. A major RC only reports
    findings and incomplete comparisons, and the workflow tags without pausing
    for review. Before starting a major RC, run the check against the commit you
    will tag and review its findings and notes. Replace `X.Y.Z-rc.N` with the

@@ -41,6 +41,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import traceback
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -61,6 +62,8 @@ OASDIFF_ERR = 3
 OASDIFF_WARN = 2
 COLLAPSE_AFTER_ROWS = 10
 MAX_TABLE_ROWS = 100
+# GitHub rejects issue comments over 65,536 characters.
+MAX_MARKDOWN_CHARS = 60000
 GIT_LOCATION_VARIABLES = frozenset(
     {
         "GIT_ALTERNATE_OBJECT_DIRECTORIES",
@@ -378,9 +381,9 @@ def escape_annotation(value: str) -> str:
     return value.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
 
 
-def table(title: str, findings: list[Finding]) -> list[str]:
+def table(title: str, findings: list[Finding], max_rows: int = MAX_TABLE_ROWS) -> list[str]:
     """Render findings as a table, collapsed and truncated when the list is long."""
-    shown = findings[:MAX_TABLE_ROWS]
+    shown = findings[:max_rows]
     rows = ["| Area | File | Change |", "| --- | --- | --- |"]
     rows += [
         f"| {finding.area} | `{finding.path}` | {finding.message.replace('|', '\\|')} |"
@@ -410,6 +413,16 @@ def release_policy_link() -> str:
 
 
 def render_markdown(report: Report, policy: str | None, enforcing: bool = False) -> str:
+    """Render the report, showing fewer table rows until it fits in a PR comment."""
+    max_rows = MAX_TABLE_ROWS
+    markdown = render_markdown_rows(report, policy, enforcing, max_rows)
+    while len(markdown) > MAX_MARKDOWN_CHARS and max_rows > 0:
+        max_rows //= 2
+        markdown = render_markdown_rows(report, policy, enforcing, max_rows)
+    return markdown
+
+
+def render_markdown_rows(report: Report, policy: str | None, enforcing: bool, max_rows: int) -> str:
     lines = [COMMENT_MARKER]
     if report.findings:
         lines += [
@@ -418,9 +431,9 @@ def render_markdown(report: Report, policy: str | None, enforcing: bool = False)
             f"Compared `{report.base_label}` with `{report.head_label}`.",
         ]
         if report.breaking:
-            lines += ["", *table("Breaking", report.breaking)]
+            lines += ["", *table("Breaking", report.breaking, max_rows)]
         if report.possible:
-            lines += ["", *table("Possibly breaking", report.possible)]
+            lines += ["", *table("Possibly breaking", report.possible, max_rows)]
         lines += [
             "",
             "Incompatible API or configuration changes need a major version "
@@ -580,5 +593,17 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
+def run() -> int:
+    """Run main, reporting an unexpected error as a comparison that could not run.
+
+    Exit status 1 means breaking changes were found, so a crash must not use it.
+    """
+    try:
+        return main()
+    except Exception:
+        traceback.print_exc()
+        return 2
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(run())

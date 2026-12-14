@@ -450,6 +450,35 @@ def test_github_outputs(repo: Path, tmp_path: Path) -> None:
     assert "<summary><b>Possibly breaking</b> (12)</summary>" in report
 
 
+def test_long_report_fits_in_a_pr_comment(repo: Path, tmp_path: Path) -> None:
+    removed = "\n".join(f"{'k' * 1000}{index}: {index}" for index in range(150))
+    write(repo, {VALUES: BASE_FILES[VALUES] + removed + "\n"})
+    commit(repo, "Add many long values")
+    make_git(repo)("tag", "--force", "base")
+    write(repo, {VALUES: BASE_FILES[VALUES]})
+    markdown = tmp_path / "report.md"
+
+    result = run(repo, "--base", "base", "--markdown", str(markdown))
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.count("POSSIBLY BREAKING") == 150
+    report = markdown.read_text(encoding="utf-8")
+    assert len(report) <= 60000
+    assert "<summary><b>Possibly breaking</b> (150)</summary>" in report
+    assert "100 more are listed in the job log." in report
+
+
+def test_unexpected_error_is_not_reported_as_breaking(
+    repo: Path, fake_oasdiff: Callable[[object, int], dict[str, str]]
+) -> None:
+    write(repo, {SPEC: '{"openapi": "3.1.0", "paths": {"/v1/x": {}}}\n'})
+
+    result = run(repo, "--base", "base", "--fail-on-breaking", env=fake_oasdiff([1], 0))
+
+    assert result.returncode == 2, result.stdout
+    assert "Traceback" in result.stderr
+
+
 def test_invalid_base_is_an_error(repo: Path) -> None:
     result = run(repo, "--base", "does-not-exist")
 

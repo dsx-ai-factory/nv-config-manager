@@ -227,6 +227,8 @@ jobs:
           set -e
           if [ "$status" -eq 1 ]; then
             echo "::error title=Breaking changes::If they are intended and documented, start a new run with allow_breaking_changes_commit=${COMMIT}."
+          elif [ "$status" -ne 0 ]; then
+            echo "::error title=Breaking-change check incomplete::The comparison could not complete, so allow_breaking_changes_commit does not apply. See the log above and RELEASE.md."
           fi
           exit "$status"
 
