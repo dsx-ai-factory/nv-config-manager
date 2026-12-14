@@ -153,6 +153,8 @@ async def _process_single_device_enqueue(
     logger: logging.Logger | logging.LoggerAdapter,
     queue_client: RedisClient | None,
     dcim_client: DCIMClient,
+    *,
+    source: str = "unknown",
 ) -> EnqueueResult | dict[str, str]:
     """
     Process a single device render operation.
@@ -195,6 +197,7 @@ async def _process_single_device_enqueue(
             "commit_message": commit_message,
             "user": user,
             "@timestamp": timestamp,
+            "render_source": source,
         }
 
         stream, subject = nats_render_change_config()
@@ -294,6 +297,8 @@ async def queue_render_batch(
     timestamp: str,
     max_concurrency: int = 20,
     dcim_client: DCIMClient | None = None,
+    *,
+    source: str = "unknown",
 ) -> tuple[int, list[dict[str, str]]]:
     """
     Queue renders for multiple devices in parallel with controlled concurrency.
@@ -304,6 +309,7 @@ async def queue_render_batch(
         user: User initiating the renders
         timestamp: Timestamp for all renders
         max_concurrency: Maximum number of concurrent operations
+        source: Origin of the queued work for render metrics.
 
     Returns:
         Tuple of (queued_count, failed_devices)
@@ -349,6 +355,7 @@ async def queue_render_batch(
                     logger,
                     queue_client,
                     session_client,
+                    source=source,
                 )
 
         try:

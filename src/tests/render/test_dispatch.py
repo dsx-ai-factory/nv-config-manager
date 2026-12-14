@@ -24,6 +24,8 @@ from nv_config_manager.dcim import DCIMChangeEvent, RenderEventRequest
 from nv_config_manager.render.dispatch import (
     END_TO_END_HISTOGRAM_BUCKETS,
     HISTOGRAM_BUCKETS,
+    NAUTOBOT_CHANGE_END_TO_END_TIME,
+    QUEUED_RENDER_OUTCOMES,
     EventDispatcher,
 )
 from nv_config_manager.render.exceptions import RenderScopeMismatch
@@ -78,6 +80,7 @@ async def test_dispatch_uses_provider_registered_handler():
         "user",
         "2026-07-20T00:00:00Z",
         dcim_client=dcim_client,
+        source="dcim",
     )
 
 
@@ -125,7 +128,7 @@ async def test_dispatch_logs_event_without_record() -> None:
     )
 
 
-@patch("nv_config_manager.render.dispatch.execute_render")
+@patch("nv_config_manager.render.dispatch.render_device")
 @pytest.mark.asyncio
 async def test_nautobot_change_dispatch(mock_render):
     """The existing render-work queue continues to execute a device render."""
@@ -149,7 +152,7 @@ def test_end_to_end_buckets_extend_past_processing_buckets():
     assert END_TO_END_HISTOGRAM_BUCKETS == sorted(END_TO_END_HISTOGRAM_BUCKETS)
 
 
-@patch("nv_config_manager.render.dispatch.execute_render", new_callable=AsyncMock)
+@patch("nv_config_manager.render.dispatch.render_device", new_callable=AsyncMock)
 @pytest.mark.asyncio
 async def test_queued_device_outside_aggregate_scope_is_skipped(mock_render):
     """Old queue entries for another cell are consumed without render failures."""
@@ -174,7 +177,7 @@ async def test_queued_filter_exception_is_recorded_without_retrying():
     message = {"device_id": "device-1", "commit_message": "message", "user": "test"}
     with (
         patch(
-            "nv_config_manager.render.dispatch.execute_render",
+            "nv_config_manager.render.dispatch.render_device",
             AsyncMock(side_effect=FilterException("missing input")),
         ),
         patch("nv_config_manager.render.dispatch.NAUTOBOT_CHANGE_FAILED_COUNTER") as counter,
@@ -186,3 +189,61 @@ async def test_queued_filter_exception_is_recorded_without_retrying():
         dispatcher.instance, "FilterException", dispatcher.namespace
     )
     counter.labels.return_value.inc.assert_called_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "origin, source, result, outcome",
+    [
+        ("bulk", "bulk", [], "no_change"),
+        ("dcim", "dcim", [object()], "updated"),
+        ("dcim", "dcim", None, "no_match"),
+        ("arbitrary-id", "unknown", RenderScopeMismatch("skip"), "out_of_scope"),
+        (None, "unknown", FilterException("input"), "failed"),
+    ],
+)
+async def test_queued_render_outcomes(origin, source, result, outcome):
+    """Only matching, completed renders contribute to latency."""
+    dispatcher = EventDispatcher(SyntheticRenderEventProvider())
+    message = {
+        "device_id": "device",
+        "commit_message": "commit",
+        "user": "test",
+        "@timestamp": "2026-01-01T00:00:00Z",
+    }
+    if origin is not None:
+        message["render_source"] = origin
+    counter = QUEUED_RENDER_OUTCOMES.labels(source, outcome)
+    before = counter._value.get()
+    with (
+        patch("nv_config_manager.render.dispatch.render_device") as render,
+        patch.object(NAUTOBOT_CHANGE_END_TO_END_TIME, "labels") as latency,
+    ):
+        if isinstance(result, Exception):
+            render.side_effect = result
+        else:
+            render.return_value = result
+        await dispatcher.nautobot_change_dispatch(message)
+    assert counter._value.get() == before + 1
+    if outcome in {"updated", "no_change"}:
+        latency.assert_called_once_with(dispatcher.instance, dispatcher.namespace, source)
+        latency.return_value.observe.assert_called_once()
+    else:
+        latency.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_unexpected_failure_still_reaches_consumer():
+    """Recording an unexpected failure must not acknowledge the delivery."""
+    dispatcher = EventDispatcher(SyntheticRenderEventProvider())
+    with (
+        patch("nv_config_manager.render.dispatch.render_device", side_effect=RuntimeError("retry")),
+        patch("nv_config_manager.render.dispatch.NAUTOBOT_CHANGE_FAILED_COUNTER") as failures,
+        pytest.raises(RuntimeError, match="retry"),
+    ):
+        await dispatcher.nautobot_change_dispatch(
+            {"device_id": "device", "commit_message": "commit", "user": "test"}
+        )
+    failures.labels.assert_called_once_with(
+        dispatcher.instance, "UnexpectedError", dispatcher.namespace
+    )

@@ -265,7 +265,9 @@ async def test_site_passes_pending_updates_to_report_stage(patch_enabled: Any) -
     instance = MagicMock(spec=SiteCableValidationWorkflow)
     instance.get_devices_to_validate = AsyncMock(return_value=SimpleNamespace(devices=[device]))
     instance.validate_devices = AsyncMock(
-        return_value=SimpleNamespace(devices={}, failed_devices={}, cable_status_updates=[pending])
+        return_value=SimpleNamespace(
+            devices={}, failed_devices={"leaf-2": "timeout"}, cable_status_updates=[pending]
+        )
     )
     instance.format_result = AsyncMock(return_value=SimpleNamespace(display="Report"))
     instance.FormatResultStageInput = SiteCableValidationWorkflow.FormatResultStageInput
@@ -273,6 +275,7 @@ async def test_site_passes_pending_updates_to_report_stage(patch_enabled: Any) -
     instance.archive_results = AsyncMock()
     with (
         patch("temporalio.workflow.patched", return_value=patch_enabled),
+        patch("temporalio.workflow.metric_meter") as meter,
         patch(
             "nv_config_manager_workflows.workflows.cable_validation.upsert_missing_search_attributes"
         ),
@@ -282,6 +285,9 @@ async def test_site_passes_pending_updates_to_report_stage(patch_enabled: Any) -
         )
     assert result.markdown == "Report"
     assert instance.format_result.call_args.args[0].cable_status_updates == [pending]
+    meter.return_value.create_counter.return_value.add.assert_any_call(
+        1, {"operation": "site_cable_validation", "outcome": "failed"}
+    )
     instance.persist_cable_statuses_after_report.assert_not_awaited()
 
 

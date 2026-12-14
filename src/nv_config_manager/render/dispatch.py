@@ -39,7 +39,7 @@ from nv_config_manager.dcim import (
 )
 from nv_config_manager.render.events.util import queue_render_batch
 from nv_config_manager.render.exceptions import RenderException, RenderScopeMismatch
-from nv_config_manager.render.render import execute_render
+from nv_config_manager.render.render import render_device
 
 # Define custom bucket values for histograms (in seconds)
 HISTOGRAM_BUCKETS = [
@@ -104,10 +104,15 @@ NAUTOBOT_CHANGE_PROCESSING_TIME = Histogram(
     ["instance", "namespace"],
     buckets=HISTOGRAM_BUCKETS,
 )
+QUEUED_RENDER_OUTCOMES = Counter(
+    "nv_config_manager_queued_render_attempts",
+    "Queued render attempts by request origin and outcome, including redeliveries",
+    ["source", "outcome"],
+)
 NAUTOBOT_CHANGE_END_TO_END_TIME = Histogram(
     "nv_config_manager_nautobot_change_message_end_to_end_time",
     "End-to-end time from Nautobot message publish to config store persistence in seconds",
-    ["instance", "namespace"],
+    ["instance", "namespace", "source"],
     buckets=END_TO_END_HISTOGRAM_BUCKETS,
 )
 NAUTOBOT_CHANGE_RECEIVED_COUNTER = Counter(
@@ -175,6 +180,7 @@ class EventDispatcher(DCIMRenderEventRegistry):  # pylint: disable=too-few-publi
                 event.actor,
                 event.timestamp,
                 dcim_client=dcim_client,
+                source="dcim",
             )
             for failure in failures:
                 self.logger.info(
@@ -221,26 +227,46 @@ class EventDispatcher(DCIMRenderEventRegistry):  # pylint: disable=too-few-publi
 
     async def nautobot_change_dispatch(self, data: dict[str, Any]) -> None:
         """Invoke a device render for a nautobot change."""
+        # Older producers omit the field. Never use arbitrary message values as labels.
+        source = data.get("render_source")
+        if source not in ("dcim", "bulk"):
+            source = "unknown"
         NAUTOBOT_CHANGE_RECEIVED_COUNTER.labels(self.instance, self.namespace).inc()
         try:
             with NAUTOBOT_CHANGE_PROCESSING_TIME.labels(self.instance, self.namespace).time():
-                await execute_render(
+                commits = await render_device(
                     data["device_id"],
                     data["commit_message"],
                     data["user"],
                 )
+                if commits is None:
+                    QUEUED_RENDER_OUTCOMES.labels(source, "no_match").inc()
+                    NAUTOBOT_CHANGE_PROCESSED_COUNTER.labels(self.instance, self.namespace).inc()
+                    return
                 e2e_time = (
                     datetime.now(UTC) - datetime.fromisoformat(data["@timestamp"])
                 ).total_seconds()
                 NAUTOBOT_CHANGE_END_TO_END_TIME.labels(
                     self.instance,
                     self.namespace,
+                    source,
                 ).observe(e2e_time)
+                QUEUED_RENDER_OUTCOMES.labels(source, "updated" if commits else "no_change").inc()
                 NAUTOBOT_CHANGE_PROCESSED_COUNTER.labels(self.instance, self.namespace).inc()
 
         except RenderScopeMismatch as exc:
+            QUEUED_RENDER_OUTCOMES.labels(source, "out_of_scope").inc()
             self.logger.info("Skipping render outside aggregate scope: %s", exc)
-        except (FilterException, RenderException, ConfigStoreException, DCIMError) as exc:
+        except Exception as exc:
+            QUEUED_RENDER_OUTCOMES.labels(source, "failed").inc()
+            # Unexpected errors must still reach the consumer's retry policy.
+            if not isinstance(
+                exc, (FilterException, RenderException, ConfigStoreException, DCIMError)
+            ):
+                NAUTOBOT_CHANGE_FAILED_COUNTER.labels(
+                    self.instance, "UnexpectedError", self.namespace
+                ).inc()
+                raise
             self.logger.exception("Error processing nautobot device change event: %s", data)
             NAUTOBOT_CHANGE_FAILED_COUNTER.labels(
                 self.instance, exc.__class__.__name__, self.namespace

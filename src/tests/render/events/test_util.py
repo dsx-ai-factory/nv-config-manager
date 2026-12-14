@@ -14,6 +14,7 @@
 # limitations under the License.
 """Tests for provider-backed render event utility functions."""
 
+import json
 from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -300,3 +301,24 @@ async def test_queue_render_does_not_report_skipped_duplicate_as_published(
     mock_nats_connection.jetstream.return_value.publish.assert_not_awaited()
     published = [c for c in logger.info.call_args_list if "Published" in c.args[0]]
     assert published == []
+
+
+@pytest.mark.asyncio
+async def test_enqueue_preserves_render_source(mock_dcim_client, custom_ini):
+    """The consumer can separate bulk jobs from provider changes."""
+    custom_ini("[nats]\n")
+    _enable_device(mock_dcim_client)
+    jetstream = _jetstream()
+    result = await _process_single_device_enqueue(
+        "device",
+        "msg",
+        "user",
+        "ts",
+        jetstream,
+        MagicMock(),
+        _enqueue_redis(claimed=True),
+        mock_dcim_client,
+        source="bulk",
+    )
+    assert result is EnqueueResult.PUBLISHED
+    assert json.loads(jetstream.publish.await_args.kwargs["payload"])["render_source"] == "bulk"

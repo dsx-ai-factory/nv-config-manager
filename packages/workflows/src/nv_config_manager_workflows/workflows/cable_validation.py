@@ -73,6 +73,7 @@ with workflow.unsafe.imports_passed_through():
     from nv_config_manager_workflows.decorators import run_nv_config_manager_workflow
     from nv_config_manager_workflows.metadata import RequiredActivity, WorkflowMetadataMixin
     from nv_config_manager_workflows.mixins import ArchiveMixin, DeviceMixin
+    from nv_config_manager_workflows.outcomes import record_device_outcomes
     from nv_config_manager_workflows.search_attributes import (
         DEVICE_ID_SEARCH_ATTRIBUTE,
         EXECUTE_ROLES_SEARCH_ATTRIBUTE,
@@ -616,6 +617,11 @@ class SiteCableValidationWorkflow(WorkflowMetadataMixin, CableStatusPersistenceM
             SiteCableValidationWorkflow.ValidateDevicesStageInput(devices=devices_output.devices)
         )
 
+        record_device_outcomes(
+            "site_cable_validation",
+            checked=len(validation_output.devices),
+            failed=len(validation_output.failed_devices),
+        )
         output = await self.format_result(
             self.FormatResultStageInput(
                 devices=validation_output.devices,

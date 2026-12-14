@@ -217,7 +217,8 @@ The chart exposes it to these workloads as `NV_CONFIG_MANAGER_DOMAIN`.
 - `nv_config_manager_nautobot_change_messages_processed`
 - `nv_config_manager_nautobot_change_messages_failed`
 - `nv_config_manager_nautobot_change_message_processing_time` - Render duration
-- `nv_config_manager_nautobot_change_message_end_to_end_time` - Nautobot publish to Config Store persist
+- `nv_config_manager_nautobot_change_message_end_to_end_time` - Publication to completed render, including queue wait, by request source
+- `nv_config_manager_queued_render_attempts_total` - [Render outcomes by request source](../overview/observability.mdx#render-queue-latency), including failures and skipped work
 
 **Consumer delivery**:
 

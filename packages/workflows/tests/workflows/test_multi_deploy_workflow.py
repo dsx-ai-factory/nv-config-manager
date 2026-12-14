@@ -19,8 +19,9 @@ import json
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+from inspect import unwrap
 from typing import Any, cast
-from unittest.mock import patch
+from unittest.mock import AsyncMock, MagicMock, call, patch
 
 import pytest
 from nv_config_manager_dcim.workflow_models import NetworkDeviceData, Platform
@@ -792,3 +793,40 @@ async def test_batch_deploy_workflow_directly(
         assert "[spine-02 backup]" in backup_display
         for backup_result in result["backups"]["results"].values():
             assert backup_result["child_workflow_id"] in backup_display
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("approved", [True, False])
+async def test_batch_device_outcomes(approved: bool) -> None:
+    """A completed batch can contain both apply and backup failures."""
+    devices = _large_device_diffs(2, config_size=10)
+    data = BatchDeployInput(
+        diff_group=DiffGroup(diff_hash="shared", diff_content="changed", devices=devices),
+        parent_workflow_id="parent",
+        batch_number=1,
+    )
+    batch = MagicMock(spec=BatchDeployWorkflow)
+    batch.review_shared_diff = AsyncMock(return_value=MagicMock(approved=approved))
+    batch.apply_configurations = AsyncMock(
+        return_value=MagicMock(
+            successful_devices=["spine-000"], failed_devices={"spine-001": "error"}
+        )
+    )
+    batch.perform_backups = AsyncMock(
+        return_value=MagicMock(backup_results={}, successful_backups=0, failed_backups=1)
+    )
+    batch.archive_results = AsyncMock()
+    with patch("nv_config_manager_workflows.outcomes.workflow.metric_meter") as meter:
+        result = await unwrap(BatchDeployWorkflow.run)(batch, data)
+    increments = meter.return_value.create_counter.return_value.add.call_args_list
+    if approved:
+        assert result["failed_devices"] == {"spine-001": "error"}
+        assert increments == [
+            call(1, {"operation": "deploy", "outcome": "applied"}),
+            call(1, {"operation": "deploy", "outcome": "failed"}),
+            call(0, {"operation": "post_deploy_backup", "outcome": "completed"}),
+            call(1, {"operation": "post_deploy_backup", "outcome": "failed"}),
+        ]
+    else:
+        assert increments == [call(2, {"operation": "deploy", "outcome": "rejected"})]
+        batch.apply_configurations.assert_not_awaited()
