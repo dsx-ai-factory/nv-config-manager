@@ -1,0 +1,482 @@
+# SPDX-FileCopyrightText: Copyright (c) 2024-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+"""Tests for the workflow outcome counter and how it attributes a failed run.
+
+These drive the interceptor directly, with errors shaped the way a workflow
+receives them. ``workflows/test_workflow_outcomes_execution.py`` runs the same
+cases through a Temporal test server.
+"""
+
+import asyncio
+import errno
+import socket
+from collections.abc import Awaitable, Callable
+from types import SimpleNamespace
+from typing import Any
+from unittest.mock import Mock, call
+
+import pytest
+import requests
+from nv_config_manager_dcim.errors import (
+    DCIMConnectivityError,
+    DCIMError,
+    DCIMInvalidDataError,
+    DCIMNotFoundError,
+    DCIMProviderConfigurationError,
+)
+from pydantic import BaseModel, ValidationError
+from temporalio import activity, workflow
+from temporalio.api.failure.v1 import Failure
+from temporalio.common import MetricMeter
+from temporalio.converter import DefaultFailureConverter, DefaultPayloadConverter
+from temporalio.exceptions import (
+    ActivityError,
+    ApplicationError,
+    CancelledError,
+    ChildWorkflowError,
+    FailureError,
+    RetryState,
+    TimeoutType,
+)
+from temporalio.exceptions import TimeoutError as TemporalTimeoutError
+from temporalio.worker import (
+    ExecuteWorkflowInput,
+    WorkflowInboundInterceptor,
+    WorkflowInterceptorClassInput,
+)
+
+from nv_config_manager_workflows.activity_outcomes import (
+    ActivityDependency,
+    ErrorClass,
+    activity_dependency,
+    classify_error,
+)
+from nv_config_manager_workflows.clients.device.exceptions import ConfigSyntaxException
+from nv_config_manager_workflows.decorators.workflow import WorkflowRuntimeFailure
+from nv_config_manager_workflows.stage.exceptions import StageRuntimeFailure
+from nv_config_manager_workflows.workflow_outcomes import (
+    WORKFLOW_OUTCOME_METRIC,
+    WorkflowOutcomeInterceptor,
+)
+
+WORKFLOW_TYPE = "DeviceCableValidationWorkflow"
+
+
+@activity.defn(name="validate_hostname")
+@activity_dependency(ActivityDependency.DEVICE)
+async def _validate_hostname() -> None: ...
+
+
+@activity.defn(name="get_device_intended_neighbors")
+@activity_dependency(ActivityDependency.DCIM)
+async def _get_device_intended_neighbors() -> None: ...
+
+
+@activity.defn(name="third_party_activity")
+async def _third_party_activity() -> None: ...
+
+
+REGISTERED_ACTIVITIES = (_validate_hostname, _get_device_intended_neighbors, _third_party_activity)
+
+
+class ProviderRecordError(DCIMInvalidDataError):
+    """Stands in for an error class that a DCIM provider plugin defines."""
+
+
+class VendorLibraryError(Exception):
+    """Stands in for a client library error with nothing telling in its name."""
+
+
+class _ContinueAsNew(workflow.ContinueAsNewError):
+    """The SDK raises its own subclass; the base class cannot be instantiated."""
+
+
+class _Model(BaseModel):
+    count: int
+
+
+def _pydantic_error() -> ValidationError:
+    with pytest.raises(ValidationError) as caught:
+        _Model(count="many")  # type: ignore[arg-type]
+    return caught.value
+
+
+def _chained(outer: BaseException, cause: BaseException) -> BaseException:
+    outer.__cause__ = cause
+    return outer
+
+
+def _through_temporal(raised: BaseException) -> BaseException:
+    """Return an activity's exception as Temporal delivers it to a workflow."""
+    failure = Failure()
+    converter, payloads = DefaultFailureConverter(), DefaultPayloadConverter()
+    converter.to_failure(raised, payloads, failure)
+    return converter.from_failure(failure, payloads)
+
+
+def _activity_error(
+    activity_type: str,
+    cause: BaseException,
+    retry_state: RetryState = RetryState.MAXIMUM_ATTEMPTS_REACHED,
+) -> ActivityError:
+    error = ActivityError(
+        "Activity task failed",
+        scheduled_event_id=5,
+        started_event_id=6,
+        identity="worker",
+        activity_type=activity_type,
+        activity_id="1",
+        retry_state=retry_state,
+    )
+    error.__cause__ = cause
+    return error
+
+
+def _activity_timeout(activity_type: str = "validate_hostname") -> ActivityError:
+    return _activity_error(
+        activity_type,
+        TemporalTimeoutError(
+            "activity StartToClose timeout",
+            type=TimeoutType.START_TO_CLOSE,
+            last_heartbeat_details=[],
+        ),
+        retry_state=RetryState.TIMEOUT,
+    )
+
+
+def _activity_failure(activity_type: str, raised: BaseException) -> ActivityError:
+    return _activity_error(activity_type, _through_temporal(raised))
+
+
+def _dcim_lookup_failure() -> ActivityError:
+    """The DCIM activities re-raise provider errors as a non-retryable ApplicationError."""
+    missing = DCIMNotFoundError("no intended neighbors recorded")
+    return _activity_failure(
+        "get_device_intended_neighbors",
+        _chained(ApplicationError(str(missing), non_retryable=True), missing),
+    )
+
+
+def _stage_failure(cause: BaseException) -> StageRuntimeFailure:
+    """A stage that failed for good, as the stage executor raises it."""
+    failure = StageRuntimeFailure("Stage validate has failed and cannot be retried", True)
+    failure.__cause__ = cause
+    return failure
+
+
+def _stage_retry_timeout(cause: BaseException) -> StageRuntimeFailure:
+    """A failed stage that nobody retried before the retry window closed."""
+    failure = StageRuntimeFailure(
+        "Stage validate failed and was not retried within 10800 seconds; "
+        "closing the workflow as failed.",
+        type="StageRetryTimeout",
+        non_retryable=True,
+    )
+    failure.__cause__ = cause
+    # The executor raises it while handling the wait's own timeout.
+    failure.__context__ = TimeoutError()
+    return failure
+
+
+def _workflow_failure(cause: BaseException) -> WorkflowRuntimeFailure:
+    """What run_nv_config_manager_workflow raises for any error in a run."""
+    failure = WorkflowRuntimeFailure(f"Workflow failed: {cause}")
+    failure.__cause__ = cause
+    return failure
+
+
+def _child_workflow_failure(child_error: BaseException) -> ChildWorkflowError:
+    error = ChildWorkflowError(
+        "Child Workflow execution failed",
+        namespace="default",
+        workflow_id="child",
+        run_id="run",
+        workflow_type="DeviceBackupWorkflow",
+        initiated_event_id=7,
+        started_event_id=8,
+        retry_state=RetryState.NON_RETRYABLE_FAILURE,
+    )
+    error.__cause__ = _through_temporal(child_error)
+    return error
+
+
+@pytest.mark.parametrize(
+    "raised",
+    [
+        TimeoutError("timed out"),
+        requests.exceptions.ConnectTimeout("connect"),
+        ConnectionRefusedError("refused"),
+        OSError(errno.EHOSTUNREACH, "No route to host"),
+        socket.gaierror("Name or service not known"),
+        DCIMConnectivityError("unavailable"),
+        DCIMNotFoundError("missing"),
+        DCIMInvalidDataError("bad record"),
+        ProviderRecordError("bad record"),
+        DCIMProviderConfigurationError("no url"),
+        _chained(ApplicationError("GraphQL errors", non_retryable=True), DCIMError("GraphQL")),
+        ApplicationError("hostname does not match", non_retryable=True),
+        ConfigSyntaxException("rejected by the device"),
+        _pydantic_error(),
+        FileNotFoundError(errno.ENOENT, "missing"),
+        KeyError("device"),
+        VendorLibraryError("unexpected"),
+        _chained(ApplicationError("render failed"), VendorLibraryError("unexpected")),
+    ],
+    ids=lambda raised: type(raised).__name__,
+)
+def test_workflow_and_activity_agree_on_the_error_class(raised: BaseException) -> None:
+    """Both counters report one reason for an error, on either side of Temporal."""
+    delivered = _through_temporal(raised)
+    assert classify_error(delivered, converted=True) is classify_error(raised)
+
+
+def test_failure_type_that_names_no_loaded_class_is_internal() -> None:
+    """A name alone cannot show an error was raised on purpose, so it is not assumed."""
+    delivered = _through_temporal(ApplicationError("invalid render input", type="RenderInputError"))
+    assert classify_error(delivered, converted=True) is ErrorClass.INTERNAL
+    # Where it was raised, the same error is known to be deliberate.
+    assert classify_error(delivered) is ErrorClass.VALIDATION
+
+
+def test_failure_type_is_matched_by_name_when_its_class_is_not_loaded() -> None:
+    delivered = ApplicationError("ssh", type="NetmikoTimeoutException")
+    assert classify_error(delivered, converted=True) is ErrorClass.TIMEOUT
+
+
+class _Run(WorkflowInboundInterceptor):
+    """Innermost interceptor: stands in for the workflow's run method."""
+
+    def __init__(self, run: Callable[[], Awaitable[Any]]) -> None:
+        self._run = run
+
+    async def execute_workflow(self, input: ExecuteWorkflowInput) -> Any:
+        return await self._run()
+
+
+class _Recorder:
+    """An interceptor wired to a meter whose counter remembers every sample."""
+
+    def __init__(self) -> None:
+        self.meter = Mock(spec=MetricMeter)
+        self.interceptor = WorkflowOutcomeInterceptor(self.meter, REGISTERED_ACTIVITIES)
+        self.counter = self.meter.create_counter.return_value
+
+    async def close(self, outcome: Any = "done") -> Any:
+        """Run a workflow that returns ``outcome``, or raises it when it is an exception."""
+
+        async def run() -> Any:
+            if isinstance(outcome, BaseException):
+                raise outcome
+            return outcome
+
+        inbound_class = self.interceptor.workflow_interceptor_class(
+            WorkflowInterceptorClassInput(unsafe_extern_functions={})
+        )
+        return await inbound_class(_Run(run)).execute_workflow(
+            ExecuteWorkflowInput(type=object, run_fn=run, args=(), headers={})
+        )
+
+    @property
+    def increments(self) -> list[dict[str, str]]:
+        return [sample.args[1] for sample in self.counter.add.call_args_list if sample.args[0] == 1]
+
+    @property
+    def zeroes(self) -> list[dict[str, str]]:
+        return [sample.args[1] for sample in self.counter.add.call_args_list if sample.args[0] == 0]
+
+
+def _labels(
+    outcome: str,
+    dependency: str = "none",
+    error_class: str = "none",
+    workflow_type: str = WORKFLOW_TYPE,
+) -> dict[str, str]:
+    return {
+        "workflow_type": workflow_type,
+        "outcome": outcome,
+        "dependency": dependency,
+        "error_class": error_class,
+    }
+
+
+class _WorkflowRuntime:
+    """The parts of the Temporal workflow runtime that the interceptor reads."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.workflow_type = WORKFLOW_TYPE
+        self.replaying = False
+        monkeypatch.setattr(
+            workflow, "info", lambda: SimpleNamespace(workflow_type=self.workflow_type)
+        )
+        monkeypatch.setattr(workflow.unsafe, "is_replaying", lambda: self.replaying)
+        # Read by the workflow logger, which stays quiet during replay.
+        monkeypatch.setattr(workflow.unsafe, "is_replaying_history_events", lambda: self.replaying)
+        # The SDK's rule for a worker with no extra failure exception types.
+        monkeypatch.setattr(
+            workflow,
+            "is_failure_exception",
+            lambda error: isinstance(error, FailureError | asyncio.TimeoutError),
+        )
+
+
+@pytest.fixture
+def runtime(monkeypatch: pytest.MonkeyPatch) -> _WorkflowRuntime:
+    return _WorkflowRuntime(monkeypatch)
+
+
+@pytest.mark.usefixtures("runtime")
+class TestWorkflowOutcomeInterceptor:
+    def test_counter_is_created_once_with_the_published_name(self) -> None:
+        recorder = _Recorder()
+        recorder.meter.create_counter.assert_called_once()
+        assert recorder.meter.create_counter.call_args.args[0] == WORKFLOW_OUTCOME_METRIC
+
+    async def test_success(self) -> None:
+        recorder = _Recorder()
+        assert await recorder.close("done") == "done"
+        assert recorder.increments == [_labels("success")]
+
+    async def test_device_activity_timeout_fails_the_run(self) -> None:
+        """An unreachable switch: the stage fails, nobody retries it, and the run closes."""
+        recorder = _Recorder()
+        error = _workflow_failure(_stage_retry_timeout(_activity_timeout()))
+        with pytest.raises(WorkflowRuntimeFailure) as caught:
+            await recorder.close(error)
+        assert caught.value is error
+        assert recorder.increments == [_labels("failure", "device", "timeout")]
+
+    async def test_dcim_data_error_fails_the_run(self) -> None:
+        recorder = _Recorder()
+        with pytest.raises(WorkflowRuntimeFailure):
+            await recorder.close(_workflow_failure(_stage_failure(_dcim_lookup_failure())))
+        assert recorder.increments == [_labels("failure", "dcim", "dcim_data")]
+
+    async def test_failure_is_attributed_to_the_activity_not_the_error_alone(self) -> None:
+        """A device activity that fails on a DCIM record is still a device failure."""
+        recorder = _Recorder()
+        failed = _activity_failure("validate_hostname", DCIMNotFoundError("no such device"))
+        with pytest.raises(WorkflowRuntimeFailure):
+            await recorder.close(_workflow_failure(_stage_failure(failed)))
+        assert recorder.increments == [_labels("failure", "device", "dcim_data")]
+
+    async def test_child_workflow_failure_is_attributed_to_the_childs_activity(self) -> None:
+        recorder = _Recorder()
+        child = _workflow_failure(_stage_retry_timeout(_activity_timeout()))
+        with pytest.raises(WorkflowRuntimeFailure):
+            await recorder.close(_workflow_failure(_stage_failure(_child_workflow_failure(child))))
+        assert recorder.increments == [_labels("failure", "device", "timeout")]
+
+    async def test_unregistered_or_undeclared_activity_is_unclassified(self) -> None:
+        recorder = _Recorder()
+        for activity_type in ("third_party_activity", "activity_on_another_worker"):
+            with pytest.raises(WorkflowRuntimeFailure):
+                await recorder.close(_workflow_failure(_activity_timeout(activity_type)))
+        assert recorder.increments == [_labels("failure", "unclassified", "timeout")] * 2
+
+    async def test_error_in_workflow_code_is_internal(self) -> None:
+        """The wrappers every run adds do not make a defect look deliberate."""
+        recorder = _Recorder()
+        with pytest.raises(WorkflowRuntimeFailure):
+            await recorder.close(_workflow_failure(_stage_failure(KeyError("device"))))
+        assert recorder.increments == [_labels("failure", "none", "internal")]
+
+    async def test_error_raised_on_purpose_by_workflow_code_is_validation(self) -> None:
+        recorder = _Recorder()
+        rejected = ApplicationError("no devices matched the request", non_retryable=True)
+        with pytest.raises(WorkflowRuntimeFailure):
+            await recorder.close(_workflow_failure(rejected))
+        assert recorder.increments == [_labels("failure", "none", "validation")]
+
+    async def test_cancelled(self) -> None:
+        recorder = _Recorder()
+        with pytest.raises(asyncio.CancelledError):
+            await recorder.close(asyncio.CancelledError())
+        with pytest.raises(CancelledError):
+            await recorder.close(CancelledError("Workflow cancelled"))
+        assert recorder.increments == [_labels("cancelled")] * 2
+
+    async def test_continued_as_new(self) -> None:
+        recorder = _Recorder()
+        with pytest.raises(workflow.ContinueAsNewError):
+            await recorder.close(_ContinueAsNew())
+        assert recorder.increments == [_labels("continued_as_new")]
+
+    async def test_workflow_task_failure_is_not_a_closed_run(self) -> None:
+        """Temporal retries the task after an unexpected exception; the run stays open."""
+        recorder = _Recorder()
+        with pytest.raises(KeyError):
+            await recorder.close(KeyError("device"))
+        assert recorder.increments == []
+
+    async def test_replay_and_cache_eviction_record_nothing(
+        self, runtime: _WorkflowRuntime
+    ) -> None:
+        """The SDK evicts a run by cancelling it under replay; the run is still open."""
+        runtime.replaying = True
+        recorder = _Recorder()
+        await recorder.close("done")
+        with pytest.raises(asyncio.CancelledError):
+            await recorder.close(asyncio.CancelledError())
+        with pytest.raises(WorkflowRuntimeFailure):
+            await recorder.close(_workflow_failure(_activity_timeout()))
+        assert recorder.increments == []
+
+    async def test_every_series_starts_at_zero_once(self) -> None:
+        """The first failure must be an increase from zero, not a new series."""
+        recorder = _Recorder()
+        await recorder.close()
+        await recorder.close()
+
+        dependencies = ("device", "external", "dcim", "internal", "none", "unclassified")
+        error_classes = ("timeout", "connection", "dcim_data", "validation", "internal")
+        assert recorder.zeroes == [
+            _labels("success"),
+            _labels("cancelled"),
+            _labels("continued_as_new"),
+            *(
+                _labels("failure", dependency, error_class)
+                for dependency in dependencies
+                for error_class in error_classes
+            ),
+        ]
+        # Zeroes are exported before the first real sample.
+        assert recorder.counter.add.call_args_list[len(recorder.zeroes)] == call(
+            1, _labels("success")
+        )
+        assert len(recorder.increments) == 2
+
+    async def test_series_start_at_zero_per_workflow_type(self, runtime: _WorkflowRuntime) -> None:
+        recorder = _Recorder()
+        await recorder.close()
+        runtime.workflow_type = "BackupWorkflow"
+        await recorder.close()
+        assert {labels["workflow_type"] for labels in recorder.zeroes} == {
+            WORKFLOW_TYPE,
+            "BackupWorkflow",
+        }
+        assert recorder.increments[1] == _labels("success", workflow_type="BackupWorkflow")
+
+    async def test_recording_failure_does_not_change_the_result(self) -> None:
+        recorder = _Recorder()
+        recorder.counter.add.side_effect = RuntimeError("exporter is gone")
+        assert await recorder.close("done") == "done"
+
+    async def test_recording_failure_does_not_mask_the_workflow_error(self) -> None:
+        recorder = _Recorder()
+        recorder.counter.add.side_effect = RuntimeError("exporter is gone")
+        error = _workflow_failure(_activity_timeout())
+        with pytest.raises(WorkflowRuntimeFailure) as caught:
+            await recorder.close(error)
+        assert caught.value is error

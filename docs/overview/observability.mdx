@@ -155,6 +155,51 @@ sum by (namespace, workflow_type) (
 ) > 0
 ```
 
+### Workflow outcome metric
+
+The worker counts every workflow run it closes in `nv_config_manager_workflow_outcomes_total`.
+The activity counter records attempts, so it cannot measure how many workflows failed.
+This counter records one sample for each run and labels a failed run with the activity that failed it.
+Use it for a workflow success objective that leaves out failures the platform does not own.
+
+| Label | Values | Meaning |
+| :-- | :-- | :-- |
+| `workflow_type` | Registered type names | The workflow that closed. |
+| `outcome` | `success`, `failure`, `cancelled`, `continued_as_new` | How the run closed. |
+| `dependency` | `device`, `external`, `dcim`, `internal`, `none`, `unclassified` | For a failed run, what the activity that failed it depends on. `device` covers network devices and server BMCs. `none` marks a failure in the workflow's own code, and every run that did not fail. `unclassified` marks an activity that declares nothing or is not registered on this worker. |
+| `error_class` | `none`, `timeout`, `connection`, `dcim_data`, `validation`, `internal` | For a failed run, why that activity failed. The values match the activity counter. |
+
+A run is counted when it closes, not when a stage fails.
+A stage that fails and is then retried to completion belongs to a run counted once, as `success`.
+A stage that fails and is not retried closes the run when the [failed-stage retry window](../temporal/temporal-deployment.mdx#failed-stage-retry-window) ends.
+That run is counted as a `failure` of the activity that failed the stage.
+A parent workflow that fails because a child workflow failed carries the labels of the child's activity, and the child run is counted under its own `workflow_type`.
+
+The counter has these limits:
+
+- Runs that the Temporal server closes without the worker are not counted. These are workflow timeouts and terminations. Read them from the Temporal server's `workflow_timeout` and `workflow_terminate` counters.
+- A workflow receives a failed activity's exception by class name, not as the class. Built-in exceptions, DCIM errors, and names that contain a known fragment such as `Timeout` are classified as on the activity counter. Any other named exception is `internal`, so the two counters can differ in `error_class` for it. The `dependency` label is not affected.
+- Each workflow type exports 38 series at zero when it first runs on a worker, so the first failure of a kind is visible to `rate()` and `increase()`.
+
+For example, measure the share of cable validation runs that succeeded, leaving out runs that failed against a network device or BMC:
+
+```promql
+sum(increase(nv_config_manager_workflow_outcomes_total{workflow_type="DeviceCableValidationWorkflow", outcome="success"}[30d]))
+/
+sum(increase(nv_config_manager_workflow_outcomes_total{workflow_type="DeviceCableValidationWorkflow", outcome=~"success|failure", dependency!="device"}[30d]))
+```
+
+Add `error_class!="dcim_data"` to the denominator to also leave out runs that failed on records in the DCIM.
+Report the excluded failures next to the objective so that a rise in unreachable devices stays visible:
+
+```promql
+sum by (namespace, workflow_type, dependency, error_class) (
+  increase(nv_config_manager_workflow_outcomes_total{outcome="failure"}[1d])
+)
+```
+
+Compare the filtered ratio with the unfiltered one over a baseline period before moving an alert to it.
+
 ## Tracing
 
 OpenTelemetry trace export is controlled by a single global Helm toggle, `observability.enabled`. When enabled, the chart injects standard `OTEL_*` environment variables into every instrumented service — no per-pod sidecar.

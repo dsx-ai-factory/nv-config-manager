@@ -24,17 +24,22 @@ distinguish device connectivity problems from defects in activity code.
 ``error_class``
     Why an attempt failed, derived from the exception chain by
     :func:`classify_error`. Raw exception names never become label values.
+
+:mod:`nv_config_manager_workflows.workflow_outcomes` reuses both to label each
+closed workflow run with the activity that failed it.
 """
 
 from __future__ import annotations
 
 import asyncio
+import builtins
 import errno
+import re
 import socket
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
-from typing import Any, Final, TypeVar
+from typing import Any, Final, NamedTuple, TypeVar
 
 from nv_config_manager_dcim.errors import (
     DCIMAuthenticationError,
@@ -66,6 +71,7 @@ __all__ = [
     "activity_dependency",
     "classify_error",
     "declared_dependency",
+    "exception_chain",
 ]
 
 ACTIVITY_OUTCOME_METRIC: Final = "nv_config_manager_activity_outcomes_total"
@@ -179,6 +185,23 @@ _CONNECTION_ERRNOS: Final = frozenset(
     }
 )
 
+# Temporal hands a workflow every exception an activity raised as an
+# ApplicationError whose ``type`` is the name of the original class. These are
+# the classes that are always loaded; subclasses of the roots below, such as a
+# DCIM provider's own errors, are found by name once their module is imported.
+_BUILTIN_ERROR_TYPES: Final[dict[str, type[BaseException]]] = {
+    **{
+        name: kind
+        for name, kind in vars(builtins).items()
+        if isinstance(kind, type) and issubclass(kind, BaseException)
+    },
+    socket.gaierror.__name__: socket.gaierror,
+    ValidationError.__name__: ValidationError,
+}
+_NAMED_ERROR_ROOTS: Final = (DCIMError, ApplicationError)
+# str(OSError(errno, message)) is all that is left of the errno in a failure.
+_ERRNO_IN_MESSAGE: Final = re.compile(r"\[Errno (\d+)\]")
+
 
 def activity_dependency(dependency: ActivityDependency) -> Callable[[_ActivityT], _ActivityT]:
     """Declare what an activity depends on, next to its ``@activity.defn``."""
@@ -210,7 +233,7 @@ def declared_dependency(fn: Callable[..., Any]) -> ActivityDependency | None:
     return None
 
 
-def _exception_chain(error: BaseException) -> Iterator[BaseException]:
+def exception_chain(error: BaseException) -> Iterator[BaseException]:
     """Yield an exception and its causes, outermost first."""
     seen: set[int] = set()
     current: BaseException | None = error
@@ -220,8 +243,20 @@ def _exception_chain(error: BaseException) -> Iterator[BaseException]:
         current = current.__cause__ or current.__context__
 
 
-def _class_names(error: BaseException) -> tuple[str, ...]:
-    return tuple(cls.__name__ for cls in type(error).__mro__)
+class _Origin(NamedTuple):
+    """The class an exception was raised as, as far as this process can tell."""
+
+    # None when only a name crossed Temporal and no loaded class has it.
+    kind: type[BaseException] | None
+    names: tuple[str, ...]
+    errno: int | None
+
+    def is_a(self, *kinds: type[BaseException]) -> bool:
+        return self.kind is not None and issubclass(self.kind, kinds)
+
+
+def _class_names(kind: type[BaseException]) -> tuple[str, ...]:
+    return tuple(cls.__name__ for cls in kind.__mro__)
 
 
 def _has_name_part(names: tuple[str, ...], parts: tuple[str, ...]) -> bool:
@@ -240,32 +275,63 @@ def _credentials_refused(error: BaseException, names: tuple[str, ...]) -> bool:
     return status in _REFUSED_CREDENTIALS_STATUSES
 
 
-def _specific_class(error: BaseException) -> ErrorClass | None:
+def _error_type(name: str) -> type[BaseException] | None:
+    """Find the loaded exception class that a Temporal failure type names."""
+    known = _BUILTIN_ERROR_TYPES.get(name)
+    if known is not None:
+        return known
+    pending: list[type[BaseException]] = list(_NAMED_ERROR_ROOTS)
+    seen: set[type[BaseException]] = set()
+    while pending:
+        kind = pending.pop()
+        if kind in seen:
+            continue
+        seen.add(kind)
+        if kind.__name__ == name:
+            return kind
+        pending.extend(kind.__subclasses__())
+    return None
+
+
+def _origin(error: BaseException) -> _Origin:
+    """Read an exception's class, or the class its Temporal failure names."""
+    if type(error) is ApplicationError and error.type:
+        kind = _error_type(error.type)
+        if kind is None:
+            return _Origin(None, (error.type,), None)
+        number = _ERRNO_IN_MESSAGE.match(error.message) if issubclass(kind, OSError) else None
+        return _Origin(kind, _class_names(kind), int(number.group(1)) if number else None)
+    return _Origin(
+        type(error),
+        _class_names(type(error)),
+        error.errno if isinstance(error, OSError) else None,
+    )
+
+
+def _specific_class(origin: _Origin, error: BaseException) -> ErrorClass | None:
     """Classify one exception, or return None when it says nothing specific."""
-    names = _class_names(error)
-    if isinstance(error, DCIMError):
-        if isinstance(error, DCIMProviderError):
+    if origin.is_a(DCIMError):
+        if origin.is_a(DCIMProviderError):
             return ErrorClass.INTERNAL
-        if isinstance(
-            error,
-            DCIMConnectivityError
-            | DCIMReadCancelledError
-            | DCIMAuthenticationError
-            | DCIMAuthorizationError,
+        if origin.is_a(
+            DCIMConnectivityError,
+            DCIMReadCancelledError,
+            DCIMAuthenticationError,
+            DCIMAuthorizationError,
         ):
             return ErrorClass.CONNECTION
         return ErrorClass.DCIM_DATA
     # Checked before connection errors: a connect timeout in requests is both.
-    if isinstance(error, TimeoutError) or _has_name_part(names, _TIMEOUT_NAME_PARTS):
+    if origin.is_a(TimeoutError) or _has_name_part(origin.names, _TIMEOUT_NAME_PARTS):
         return ErrorClass.TIMEOUT
     if (
-        isinstance(error, ConnectionError | socket.gaierror | DeviceAuthenticationException)
-        or (isinstance(error, OSError) and error.errno in _CONNECTION_ERRNOS)
-        or _has_name_part(names, _CONNECTION_NAME_PARTS)
-        or _credentials_refused(error, names)
+        origin.is_a(ConnectionError, socket.gaierror, DeviceAuthenticationException)
+        or origin.errno in _CONNECTION_ERRNOS
+        or _has_name_part(origin.names, _CONNECTION_NAME_PARTS)
+        or _credentials_refused(error, origin.names)
     ):
         return ErrorClass.CONNECTION
-    if _has_name_part(names, _MISCONFIGURATION_NAME_PARTS):
+    if _has_name_part(origin.names, _MISCONFIGURATION_NAME_PARTS):
         return ErrorClass.INTERNAL
     return None
 
@@ -292,7 +358,7 @@ def _restated_error(error: BaseException) -> BaseException:
     return current
 
 
-def classify_error(error: BaseException) -> ErrorClass:
+def classify_error(error: BaseException, *, converted: bool = False) -> ErrorClass:
     """Reduce an exception chain to one bounded reason.
 
     The outermost exception that names a specific cause wins, so a DCIM error
@@ -302,13 +368,22 @@ def classify_error(error: BaseException) -> ErrorClass:
     a blanket handler re-raises it as ``"<context>: <error>"``. Any other
     exception re-raised that way, such as a ``ValueError``, is read as raised
     on purpose, because the two cannot be told apart.
+
+    Pass ``converted=True`` for the failure a workflow receives. Temporal keeps
+    the class name of each exception there, not the class, so every link is an
+    ``ApplicationError``. A name that belongs to a loaded class is classified
+    as that class. A name that does not is an exception this process cannot
+    identify, which counts as internal rather than as raised on purpose.
     """
     deliberate = False
-    for link in _exception_chain(error):
-        specific = _specific_class(link)
+    for link in exception_chain(error):
+        origin = _origin(link)
+        specific = _specific_class(origin, link)
         if specific is not None:
             return specific
-        if isinstance(link, ApplicationError | ValidationError):
+        if origin.kind is None:
+            deliberate = deliberate or not converted
+        elif origin.is_a(ApplicationError, ValidationError):
             deliberate = True
     if isinstance(_restated_error(error), _DEFECT_TYPES):
         return ErrorClass.INTERNAL
