@@ -124,7 +124,9 @@ This counter adds what the activity depends on and why an attempt failed, so an 
 | `error_class` | `none`, `timeout`, `connection`, `dcim_data`, `validation`, `internal` | Why the attempt did not succeed. `validation` is an error the activity raised on purpose, such as a hostname that does not match the DCIM record. `internal` is an unexpected exception or a missing runtime provider. |
 
 The counter records attempts, not activities: an activity that fails three times before Temporal gives up adds three.
-Each series starts at zero the first time an activity runs for a workflow type, so the first failure of a kind is visible to `rate()` and `increase()`.
+Every series for an activity and workflow type starts at zero when that activity first finishes an attempt on a worker.
+A later failure of a new kind is then an increase from zero that `rate()` and `increase()` can measure.
+A failure on that first attempt, or before Prometheus has scraped the zero, still appears in the counter value but not in `rate()` or `increase()`.
 
 For example, alert on failures that the platform owns and leave unreachable devices to a lower-priority rule:
 

@@ -116,9 +116,10 @@ class ErrorClass(StrEnum):
 
 
 # Every (outcome, error_class) pair the interceptor can record. Each is
-# exported at zero the first time an activity runs for a workflow type, so the
-# first failure of a kind is an increase from zero rather than a new series
-# that rate() and increase() cannot see.
+# exported at zero the first time an activity runs for a workflow type, so a
+# later failure of a new kind is an increase from zero rather than a new
+# series that rate() and increase() cannot see. A failure recorded before the
+# zero has been scraped is still missed by those functions.
 _RECORDED_COMBINATIONS: Final = (
     (ActivityOutcome.SUCCESS, ErrorClass.NONE),
     (ActivityOutcome.CANCELLED, ErrorClass.NONE),
@@ -277,12 +278,16 @@ def _deadline_passed(info: activity.Info) -> bool:
     return schedule_to_close is not None and _elapsed(info.scheduled_time) > schedule_to_close
 
 
-def _cancellation_outcome() -> ActivityOutcome:
-    """Tell a timeout the SDK reported apart from any other cancellation."""
+def _timeout_reported() -> bool:
+    """Return whether the SDK cancelled this attempt because it timed out.
+
+    This is the only sign of a heartbeat timeout, which can fall well before
+    the start-to-close deadline. The details stay set once the SDK has
+    delivered them, so they also cover an activity that catches the
+    cancellation and then returns or raises something else.
+    """
     details = activity.cancellation_details()
-    if details is not None and details.timed_out:
-        return ActivityOutcome.TIMEOUT
-    return ActivityOutcome.CANCELLED
+    return details is not None and details.timed_out
 
 
 class ActivityOutcomeInterceptor(WorkerInterceptor):
@@ -335,7 +340,7 @@ class _ActivityOutcomeInbound(ActivityInboundInterceptor):
         try:
             result = await super().execute_activity(input)
         except (asyncio.CancelledError, CancelledError):
-            self._record(input, _cancellation_outcome(), ErrorClass.NONE)
+            self._record(input, ActivityOutcome.CANCELLED, ErrorClass.NONE)
             raise
         except Exception as error:
             self._record(input, ActivityOutcome.FAILURE, classify_error(error))
@@ -347,7 +352,7 @@ class _ActivityOutcomeInbound(ActivityInboundInterceptor):
         self, input: ExecuteActivityInput, outcome: ActivityOutcome, error_class: ErrorClass
     ) -> None:
         try:
-            if outcome is ActivityOutcome.TIMEOUT or _deadline_passed(activity.info()):
+            if _timeout_reported() or _deadline_passed(activity.info()):
                 outcome, error_class = ActivityOutcome.TIMEOUT, ErrorClass.TIMEOUT
             self._root.record(input.fn, outcome, error_class)
         except Exception:  # pylint: disable=broad-exception-caught

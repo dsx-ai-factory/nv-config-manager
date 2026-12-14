@@ -313,6 +313,55 @@ class TestActivityOutcomeInterceptor:
             await recorder.run(blocked_on_a_socket, env=env)
         assert recorder.increments == [_labels("timeout", "timeout")]
 
+    async def test_result_returned_after_a_reported_timeout_is_a_timeout(self) -> None:
+        """A heartbeat timeout cancels the attempt before its start-to-close deadline."""
+        env = _environment()
+
+        @activity_dependency(ActivityDependency.DEVICE)
+        async def falls_back() -> str:
+            env.cancel(activity.ActivityCancellationDetails(timed_out=True))
+            try:
+                await asyncio.sleep(3600)
+            except asyncio.CancelledError:
+                return "fallback"
+            return "finished"
+
+        recorder = _Recorder()
+        assert await recorder.run(falls_back, env=env) == "fallback"
+        assert recorder.increments == [_labels("timeout", "timeout")]
+
+    async def test_error_raised_after_a_reported_timeout_is_a_timeout(self) -> None:
+        env = _environment()
+
+        @activity_dependency(ActivityDependency.DEVICE)
+        async def cleanup_fails() -> None:
+            env.cancel(activity.ActivityCancellationDetails(timed_out=True))
+            try:
+                await asyncio.sleep(3600)
+            except asyncio.CancelledError:
+                raise RuntimeError("cleanup failed") from None
+
+        recorder = _Recorder()
+        with pytest.raises(RuntimeError, match="cleanup failed"):
+            await recorder.run(cleanup_fails, env=env)
+        assert recorder.increments == [_labels("timeout", "timeout")]
+
+    async def test_result_returned_after_a_requested_cancellation_is_a_success(self) -> None:
+        env = _environment()
+
+        @activity_dependency(ActivityDependency.DEVICE)
+        async def finishes_anyway() -> str:
+            env.cancel(activity.ActivityCancellationDetails(cancel_requested=True))
+            try:
+                await asyncio.sleep(3600)
+            except asyncio.CancelledError:
+                return "finished"
+            return "unreachable"
+
+        recorder = _Recorder()
+        assert await recorder.run(finishes_anyway, env=env) == "finished"
+        assert recorder.increments == [_labels("success", "none")]
+
     @pytest.mark.parametrize(
         "overrides",
         [

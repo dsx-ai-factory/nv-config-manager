@@ -69,7 +69,7 @@ def get_running_firmware(
 
 
 @activity.defn
-@activity_dependency(ActivityDependency.NONE)
+@activity_dependency(ActivityDependency.DCIM)
 async def compare_running_desired(
     activity_input: CompareRunningDesiredInput,
 ) -> CompareRunningDesiredOutput:
@@ -127,7 +127,7 @@ async def update_device_context(activity_input: UpdateDeviceContextInput) -> Non
 
 
 @activity.defn
-@activity_dependency(ActivityDependency.INTERNAL)
+@activity_dependency(ActivityDependency.DCIM)
 async def validate_render_targets(activity_input: ValidateRenderTargetsInput) -> None:
     """Poll until rendered firmware commands contain all expected target files."""
     try:
@@ -190,7 +190,7 @@ async def validate_render_targets(activity_input: ValidateRenderTargetsInput) ->
 
 
 @activity.defn
-@activity_dependency(ActivityDependency.INTERNAL)
+@activity_dependency(ActivityDependency.DCIM)
 async def validate_target_files(activity_input: ValidateTargetFilesInput) -> None:
     """Validate that target firmware files exist on the ZTP server."""
     try:
