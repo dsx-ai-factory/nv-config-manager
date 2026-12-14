@@ -469,6 +469,22 @@ class TestWorkflowOutcomeInterceptor:
             await recorder.close(_workflow_failure(rejected))
         assert recorder.increments == [_labels("failure", "none", "validation")]
 
+    async def test_type_set_by_workflow_code_is_not_read_as_a_class_name(self) -> None:
+        """The run raised it, so its class is known and the type is the author's label."""
+        recorder = _Recorder()
+        rejected = ApplicationError("invalid selection", type="ValueError", non_retryable=True)
+        with pytest.raises(WorkflowRuntimeFailure):
+            await recorder.close(_workflow_failure(rejected))
+        assert recorder.increments == [_labels("failure", "none", "validation")]
+
+    async def test_error_from_a_childs_workflow_code_is_read_as_delivered(self) -> None:
+        """A child's failure arrives converted, so its type does name the class raised."""
+        recorder = _Recorder()
+        child = _workflow_failure(_stage_failure(ValueError("bad interface name")))
+        with pytest.raises(WorkflowRuntimeFailure):
+            await recorder.close(_workflow_failure(_stage_failure(_child_workflow_failure(child))))
+        assert recorder.increments == [_labels("failure", "none", "internal")]
+
     async def test_cancelled(self) -> None:
         recorder = _Recorder()
         with pytest.raises(asyncio.CancelledError):

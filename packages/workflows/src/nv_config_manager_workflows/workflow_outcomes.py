@@ -39,7 +39,7 @@ from typing import Any, Final
 
 from temporalio import workflow
 from temporalio.common import MetricCounter, MetricMeter
-from temporalio.exceptions import ActivityError, is_cancelled_exception
+from temporalio.exceptions import ActivityError, ChildWorkflowError, is_cancelled_exception
 from temporalio.worker import (
     ExecuteWorkflowInput,
     WorkflowInboundInterceptor,
@@ -161,15 +161,20 @@ class WorkflowOutcomeInterceptor(WorkerInterceptor):
         The stage and workflow wrappers chain the original error as the cause,
         including when a failed stage closes the run because nobody retried
         it, so the activity that failed is still on the chain. A failure with
-        no activity on it came from the workflow's own code, and its root
-        cause decides the class.
+        no activity on it came from workflow code, and its root cause decides
+        the class.
+
+        Only what Temporal delivered is read as a converted failure: the cause
+        of a failed activity or child workflow. An exception this run raised
+        itself still has its own class, and a type set on it is not one.
         """
         chain = list(exception_chain(error))
         for link in chain:
             if isinstance(link, ActivityError):
                 dependency = self._dependencies.get(link.activity_type, UNCLASSIFIED_DEPENDENCY)
                 return dependency, classify_error(link.cause or link, converted=True)
-        return _NO_DEPENDENCY, classify_error(chain[-1], converted=True)
+        delivered = any(isinstance(link, ChildWorkflowError) for link in chain[:-1])
+        return _NO_DEPENDENCY, classify_error(chain[-1], converted=delivered)
 
     def start_series(self, workflow_type: str) -> None:
         """Export every series of a workflow type at zero, once.
