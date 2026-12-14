@@ -96,13 +96,23 @@ class TestTransitions:
         with pytest.raises(StageStateFailure, match="must be reviewed before completion"):
             stage.transition(StateEnum.COMPLETE)
 
-    def test_retrying_a_failed_stage_clears_the_previous_traceback(self, clock: Any) -> None:
+    def test_retrying_a_failed_stage_clears_the_previous_attempt(self, clock: Any) -> None:
         stage = build_stage(StateEnum.FAILED)
         stage.traceback = "Traceback (most recent call last): ..."
+        stage.output = {"display": "previous attempt"}
 
         stage.transition(StateEnum.IN_PROGRESS)
 
         assert stage.traceback is None
+        assert stage.output is None
+
+    def test_failing_a_stage_retains_its_output_until_retry(self, clock: Any) -> None:
+        stage = build_stage(StateEnum.IN_PROGRESS)
+        stage.output = {"display": "partial result"}
+
+        stage.transition(StateEnum.FAILED)
+
+        assert stage.output == {"display": "partial result"}
 
 
 class TestReview:

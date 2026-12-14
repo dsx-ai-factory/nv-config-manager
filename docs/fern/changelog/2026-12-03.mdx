@@ -1,5 +1,5 @@
 ---
-tags: ["deployment", "dhcp", "provisioning", "networking"]
+tags: ["deployment", "dhcp", "provisioning", "networking", "workflows"]
 ---
 
 ## Unreleased
@@ -146,6 +146,19 @@ tags: ["deployment", "dhcp", "provisioning", "networking"]
 
 ### Fixed
 
+- Retrying a failed workflow stage clears its previous output and traceback.
+  The next successful attempt publishes its result normally.
+- The Helm chart gives the Config Manager worker and the Render, Config Store,
+  and Temporal APIs distinct pod labels and selectors. Use
+  `config-manager-worker`, `render-api`, `config-store-api`, and
+  `temporal-api` as their `component` label values. The Temporal server worker
+  uses `worker`, and ZTP, DHCP, and Temporal Web pods use `network-ztp`,
+  `network-dhcp`, and `temporal-web`.
+  - **Existing installations:** Kubernetes Deployment selectors are
+    immutable. Schedule replacement of the Config Manager worker and the
+    three API Deployments with the chart upgrade. Account for temporary
+    interruption and apply matching topology spread selectors with or after
+    the chart rollout.
 - Config Store API pods now apply schema migrations in a `migrate` init
   container before the API container starts. The `config-store-db-init` hook
   Job is removed: it ran only after every chart resource was healthy, so after

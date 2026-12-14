@@ -58,13 +58,22 @@ class _FailedStageProbe(StageMixin):
     def __init__(self) -> None:
         super().__init__()
         self.attempts = 0
+        self.finish_retry = False
         self.define_stage("probe", "Probe", requires_approval=False, depends_on=[])
+
+    @workflow.signal
+    def allow_retry_to_finish(self) -> None:
+        self.finish_retry = True
 
     @stage_executor("probe")
     async def probe(self) -> StageOutput:
         self.attempts += 1
         if self.attempts > 1:
+            if self.mode == "observe-output":
+                await workflow.wait_condition(lambda: self.finish_retry)
             return StageOutput(display="recovered")
+        if self.mode == "observe-output":
+            self.set_stage_output("probe", StageOutput(display="previous attempt"))
         policy = RetryPolicy(maximum_attempts=2)
         if self.mode in {"child", "child-timeout"}:
             await workflow.execute_child_workflow(
@@ -157,6 +166,37 @@ async def test_manual_retry_before_deadline_completes_and_cancels_timer(time_ski
             assert any(
                 event.event_type == EventType.EVENT_TYPE_TIMER_CANCELED for event in history.events
             )
+
+
+async def test_retry_query_clears_stale_output_until_the_stage_completes(time_skipping_env):
+    async with time_skipping_env() as env:
+        queue = str(uuid4())
+        async with Worker(
+            env.client,
+            task_queue=queue,
+            workflows=[_FailedStageProbe],
+            activities=[_fails_until_retries_exhausted],
+            workflow_runner=UnsandboxedWorkflowRunner(),
+        ):
+            handle = await env.client.start_workflow(
+                _FailedStageProbe.run, "observe-output", id=str(uuid4()), task_queue=queue
+            )
+            async with asyncio.timeout(10):
+                while (stage := (await handle.query("stages"))[0])["state"] != StateEnum.FAILED:
+                    await asyncio.sleep(0.01)
+            assert stage["output"] == {"display": "previous attempt"}
+
+            await handle.signal("retry", "probe")
+            stage = (await handle.query("stages"))[0]
+            assert stage["state"] == StateEnum.IN_PROGRESS
+            assert stage["traceback"] is None
+            assert stage["output"] is None
+
+            await handle.signal(_FailedStageProbe.allow_retry_to_finish)
+            assert await handle.result() == "recovered"
+            stage = (await handle.query("stages"))[0]
+            assert stage["state"] == StateEnum.COMPLETE
+            assert stage["output"] == {"display": "recovered"}
 
 
 async def test_retry_deadline_survives_worker_restart(time_skipping_env):

@@ -180,6 +180,15 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ### Fixed
 
+- Retrying a failed workflow stage clears its previous output and traceback.
+  Workflow queries return no previous-attempt output while the retry starts.
+- Helm pod labels distinguish the Temporal server worker from the Config Manager
+  worker and the Render, Config Store, and Temporal APIs from one another. ZTP,
+  DHCP, and Temporal Web pods have stable component labels for scheduling.
+  Existing installs must replace the Config Manager worker and the three API
+  Deployments during the upgrade because Kubernetes Deployment selectors are
+  immutable. Coordinate the replacement and any topology spread selectors
+  with the chart rollout to account for workload interruption.
 - The DHCP dashboard filter keeps keyboard focus while search results load or
   fail, so typing character by character no longer replaces the screen.
 - The workflow detail page no longer leaves Approve and Reject disabled for
