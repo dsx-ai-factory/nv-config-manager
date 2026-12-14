@@ -250,6 +250,15 @@ def test_failure_type_that_names_no_loaded_class_is_internal() -> None:
     assert classify_error(delivered) is ErrorClass.VALIDATION
 
 
+def test_unresolved_failure_type_is_validation_when_the_activity_reraised_it() -> None:
+    """The activity's own ApplicationError around the error is still seen as deliberate."""
+    unloaded = ApplicationError("no such record", type="ProviderErrorNotLoadedHere")
+    delivered = _through_temporal(
+        _chained(ApplicationError("no such record", non_retryable=True), unloaded)
+    )
+    assert classify_error(delivered, converted=True) is ErrorClass.VALIDATION
+
+
 def test_failure_type_is_matched_by_name_when_its_class_is_not_loaded() -> None:
     delivered = ApplicationError("ssh", type="NetmikoTimeoutException")
     assert classify_error(delivered, converted=True) is ErrorClass.TIMEOUT
@@ -467,6 +476,18 @@ class TestWorkflowOutcomeInterceptor:
             "BackupWorkflow",
         }
         assert recorder.increments[1] == _labels("success", workflow_type="BackupWorkflow")
+
+    async def test_series_are_started_again_after_a_failed_first_attempt(self) -> None:
+        """A type is not marked as started until every zero has been exported."""
+        recorder = _Recorder()
+        recorder.counter.add.side_effect = [None, None, RuntimeError("exporter is gone")]
+        await recorder.close()
+        recorder.counter.add.reset_mock(side_effect=True)
+
+        await recorder.close()
+
+        assert len(recorder.zeroes) == 33
+        assert recorder.increments == [_labels("success")]
 
     async def test_recording_failure_does_not_change_the_result(self) -> None:
         recorder = _Recorder()

@@ -152,8 +152,6 @@ class WorkflowOutcomeInterceptor(WorkerInterceptor):
         """
         if workflow_type in self._initialised:
             return
-        # Not locked: two workflow threads racing here both add zero.
-        self._initialised.add(workflow_type)
         for outcome in (
             WorkflowOutcome.SUCCESS,
             WorkflowOutcome.CANCELLED,
@@ -163,6 +161,10 @@ class WorkflowOutcomeInterceptor(WorkerInterceptor):
         for dependency in (*ActivityDependency, UNCLASSIFIED_DEPENDENCY):
             for error_class in _FAILURE_ERROR_CLASSES:
                 self._add(0, workflow_type, WorkflowOutcome.FAILURE, str(dependency), error_class)
+        # Marked last, so a type whose zeros could not all be exported is tried
+        # again on its next run. Not locked: two workflow threads racing here
+        # both add zero.
+        self._initialised.add(workflow_type)
 
     def record(self, workflow_type: str, error: BaseException | None) -> None:
         """Add the run that just closed to the counter.
