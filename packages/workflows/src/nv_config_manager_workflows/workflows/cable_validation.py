@@ -71,9 +71,9 @@ with workflow.unsafe.imports_passed_through():
         DeviceNeighborData,
     )
     from nv_config_manager_workflows.decorators import run_nv_config_manager_workflow
+    from nv_config_manager_workflows.device_outcomes import record_device_outcomes
     from nv_config_manager_workflows.metadata import RequiredActivity, WorkflowMetadataMixin
     from nv_config_manager_workflows.mixins import ArchiveMixin, DeviceMixin
-    from nv_config_manager_workflows.outcomes import record_device_outcomes
     from nv_config_manager_workflows.search_attributes import (
         DEVICE_ID_SEARCH_ATTRIBUTE,
         EXECUTE_ROLES_SEARCH_ATTRIBUTE,

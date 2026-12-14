@@ -54,10 +54,10 @@ with workflow.unsafe.imports_passed_through():
     from nv_config_manager_workflows.decorators import (
         run_nv_config_manager_workflow,
     )
+    from nv_config_manager_workflows.device_outcomes import record_device_outcomes
     from nv_config_manager_workflows.metadata import WorkflowMetadataMixin
     from nv_config_manager_workflows.mixins.archive import ArchiveMixin
     from nv_config_manager_workflows.mixins.device import DeviceMixin
-    from nv_config_manager_workflows.outcomes import record_device_outcomes
     from nv_config_manager_workflows.secret_redaction import redact_device_secrets
     from nv_config_manager_workflows.stage import (
         StageInput,

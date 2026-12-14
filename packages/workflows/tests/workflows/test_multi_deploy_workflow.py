@@ -816,7 +816,7 @@ async def test_batch_device_outcomes(approved: bool) -> None:
         return_value=MagicMock(backup_results={}, successful_backups=0, failed_backups=1)
     )
     batch.archive_results = AsyncMock()
-    with patch("nv_config_manager_workflows.outcomes.workflow.metric_meter") as meter:
+    with patch("nv_config_manager_workflows.device_outcomes.workflow.metric_meter") as meter:
         result = await unwrap(BatchDeployWorkflow.run)(batch, data)
     increments = meter.return_value.create_counter.return_value.add.call_args_list
     if approved:
