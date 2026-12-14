@@ -14,9 +14,32 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { expect } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { providerLogoutRedirect } from "../../src/lib/auth/logout";
 import { test } from "./shared/utils";
+
+const workflowTable = (page: Page) =>
+  page.getByRole("table", { name: "Workflow executions", exact: true });
+
+async function fillTimeFilter(page: Page, label: string, value: string) {
+  const field = page.getByLabel(label, { exact: true }).filter({ visible: true });
+  if (!await field.isVisible()) {
+    const currentTime = page.getByLabel(/^(Start|End) time$/).filter({ visible: true });
+    if (await currentTime.isVisible()) {
+      await currentTime.press("Escape");
+      await expect(currentTime).toBeHidden();
+    }
+    const bound = label.startsWith("Start") ? "Start" : "End";
+    await workflowTable(page).getByRole("button", { name: `Filter ${bound} Time`, exact: true }).click();
+  }
+  await field.fill(value);
+}
+
+async function applyTimeFilter(page: Page, bound: "Start" | "End") {
+  const panel = page.getByRole("dialog", { name: `${bound} time filter`, exact: true });
+  await panel.getByRole("button", { name: "Apply", exact: true }).click();
+  await expect(panel).toBeHidden();
+}
 
 const gatewayUrl = new URL(
   process.env.OIDC_GATEWAY_URL || "http://localhost:3000"
@@ -139,7 +162,7 @@ test.describe("Workflows Page", () => {
       page.getByRole("cell", { name: "Configuration Deploy" })
     ).toBeVisible();
     await expect(page.getByText("LEAF2-GP1-CIN2-PDX01")).toBeVisible();
-    const tableHeader = page.locator("thead");
+    const tableHeader = workflowTable(page).locator("thead");
     await expect(tableHeader.getByText("Roles")).toHaveCount(0);
     await expect(tableHeader.getByText("Device ID")).toHaveCount(0);
     await expect(tableHeader.getByText("Device Role")).toHaveCount(0);
@@ -187,7 +210,7 @@ test.describe("Workflows Page", () => {
 
     await page.goto("/workflows");
 
-    const workflowRow = page.locator("tbody tr").first();
+    const workflowRow = workflowTable(page).locator("tbody tr").first();
     const userCell = workflowRow.locator("td").filter({
       hasText: LONG_USERNAME,
     });
@@ -243,7 +266,7 @@ test.describe("Workflows Page", () => {
 
     await page.goto("/workflows");
 
-    const workflowRow = page.locator("tbody tr").first();
+    const workflowRow = workflowTable(page).locator("tbody tr").first();
     await expect(
       workflowRow.getByText("Terminated", { exact: true })
     ).toBeVisible();
@@ -276,7 +299,7 @@ test.describe("Workflows Page", () => {
       page.getByRole("link", { name: "Multi-Configuration Deploy" })
     ).toHaveCount(0);
 
-    await page.getByText("Multi-Configuration Deploy").hover();
+    await page.getByText("Multi-Configuration Deploy", { exact: true }).filter({ visible: true }).hover();
     await expect(
       page.getByRole("tooltip", {
         name: "Required execute roles: nvcm-admin",
@@ -312,7 +335,7 @@ test.describe("Workflows Page", () => {
     await expect(
       page.getByRole("link", { name: "Configuration Deploy" })
     ).toHaveCount(0);
-    await page.getByText("Multi-Configuration Deploy").hover();
+    await page.getByText("Multi-Configuration Deploy", { exact: true }).filter({ visible: true }).hover();
     await expect(
       page.getByRole("tooltip", { name: "Unauthorized" }).first()
     ).toBeVisible();
@@ -328,7 +351,7 @@ test.describe("Workflows Page", () => {
 
     await expect(page.getByText(/Page 2 of \d+/)).toBeVisible();
     await expect(page.getByText(/\d+ workflows/)).toBeVisible();
-    await expect(page.locator("tbody tr").first()).toBeVisible();
+    await expect(workflowTable(page).locator("tbody tr").first()).toBeVisible();
   });
 
   test("applies workflow ID filtering through the backend from page 2", async ({
@@ -339,7 +362,7 @@ test.describe("Workflows Page", () => {
     await expect(page.getByText(/Page 2 of \d+/)).toBeVisible();
 
     const workflowId = (
-      await page.locator("tbody tr").last().locator("a").first().innerText()
+      await workflowTable(page).locator("tbody tr").last().locator("a").first().innerText()
     ).trim();
     const filteredResponse = page.waitForResponse((response) => {
       const url = new URL(response.url());
@@ -351,7 +374,7 @@ test.describe("Workflows Page", () => {
       );
     });
 
-    await page
+    await workflowTable(page)
       .locator("thead")
       .getByRole("textbox", { name: "Search..." })
       .first()
@@ -360,7 +383,7 @@ test.describe("Workflows Page", () => {
 
     await expect(page.getByText("Page 1 of 1")).toBeVisible();
     await expect(page.getByText("1 workflow", { exact: true })).toBeVisible();
-    await expect(page.locator("tbody").getByText(workflowId)).toBeVisible();
+    await expect(workflowTable(page).locator("tbody").getByText(workflowId)).toBeVisible();
   });
 
   test("uses exact case-sensitive workflow attribute filters", async ({
@@ -368,7 +391,7 @@ test.describe("Workflows Page", () => {
   }) => {
     await page.goto("/workflows");
 
-    const siteFilter = page
+    const siteFilter = workflowTable(page)
       .locator("thead th")
       .filter({ hasText: "Site" })
       .getByRole("textbox");
@@ -378,7 +401,7 @@ test.describe("Workflows Page", () => {
 
     await siteFilter.fill("RNO1");
     await expect(page.getByText("RNO1").first()).toBeVisible();
-    await page
+    await workflowTable(page)
       .locator("thead th")
       .filter({ hasText: "Device Name" })
       .getByRole("textbox")
@@ -422,7 +445,7 @@ test.describe("Workflows Page", () => {
     );
 
     await expect(
-      page.locator("thead").getByRole("button", { name: /Workflow Type/ })
+      workflowTable(page).locator("thead").getByRole("button", { name: /Workflow Type/ })
     ).toHaveCount(0);
   });
 
@@ -456,14 +479,14 @@ test.describe("Workflows Page", () => {
   test("hydrates status filters from the URL", async ({ page }) => {
     await page.goto("/workflows?status=FAILED");
 
-    await expect(page.getByText("Device Cable Validation")).toBeVisible();
+    await expect(workflowTable(page).locator("tbody").getByText("Device Cable Validation", { exact: true })).toBeVisible();
     await expect(page.getByText("LEAF2-GP1-CIN3-PDX01")).toBeVisible();
     await expect(
-      page.locator("tbody").getByText("Failed", { exact: true })
+      workflowTable(page).locator("tbody").getByText("Failed", { exact: true })
     ).toBeVisible();
 
     await page.goto("/workflows?status=Completed");
-    const statusFilter = page
+    const statusFilter = workflowTable(page)
       .locator("thead")
       .getByRole("cell", { name: /Status/ })
       .getByRole("combobox");
@@ -471,7 +494,7 @@ test.describe("Workflows Page", () => {
     await expect(statusFilter).toContainText("Completed");
     await expect(page).toHaveURL(/status=COMPLETED/);
     await expect(
-      page.locator("tbody").getByText("Completed", { exact: true }).first()
+      workflowTable(page).locator("tbody").getByText("Completed", { exact: true }).first()
     ).toBeVisible();
 
     await statusFilter.click();
@@ -481,20 +504,43 @@ test.describe("Workflows Page", () => {
     await expect(page.getByText("LEAF1-GP1-CIN2-PDX01").first()).toBeVisible();
   });
 
+  test("drops hide-completed when the URL also selects Completed", async ({ page }) => {
+    const completedResponse = page.waitForResponse((response) => {
+      const url = new URL(response.url());
+
+      return (
+        url.pathname.endsWith("/v1/workflow/") &&
+        url.searchParams.get("status") === "COMPLETED"
+      );
+    });
+    await page.goto("/workflows?status=COMPLETED&hidecompleted=true");
+
+    const response = await completedResponse;
+    expect(new URL(response.url()).searchParams.has("hide_completed")).toBe(false);
+    await expect(page).toHaveURL(/status=COMPLETED/);
+    await expect(page).not.toHaveURL(/hidecompleted/);
+    await expect(
+      page.getByRole("checkbox", { name: "Hide completed workflows" })
+    ).not.toBeChecked();
+    await expect(
+      workflowTable(page).locator("tbody").getByText("Completed", { exact: true }).first()
+    ).toBeVisible();
+  });
+
   test("supports dropdown filters and clearing all filters", async ({ page }) => {
     await page.goto("/workflows");
 
-    await page
+    await workflowTable(page)
       .locator("thead")
       .getByRole("cell", { name: /Status/ })
       .getByRole("combobox")
       .click();
     await page.getByRole("option", { name: "Failed" }).click();
 
-    await expect(page.getByText("Device Cable Validation")).toBeVisible();
+    await expect(workflowTable(page).locator("tbody").getByText("Device Cable Validation", { exact: true })).toBeVisible();
     await expect(page.getByText("LEAF2-GP1-CIN3-PDX01")).toBeVisible();
 
-    await page.getByRole("button", { name: "Clear All Filters" }).click();
+    await page.getByRole("button", { name: "Clear filters" }).click();
     await expect(page.getByText("LEAF1-GP1-CIN2-PDX01").first()).toBeVisible();
 
     const pendingApprovalResponse = page.waitForResponse((response) => {
@@ -506,7 +552,7 @@ test.describe("Workflows Page", () => {
         url.searchParams.get("pending_approval") === "true"
       );
     });
-    await page
+    await workflowTable(page)
       .locator("thead")
       .getByRole("cell", { name: /Status/ })
       .getByRole("combobox")
@@ -514,15 +560,56 @@ test.describe("Workflows Page", () => {
     await page.getByRole("option", { name: "Pending Approval" }).click();
     await pendingApprovalResponse;
 
-    await page.getByRole("button", { name: "Clear All Filters" }).click();
+    await page.getByRole("button", { name: "Clear filters" }).click();
+    await expect(page).toHaveURL(/\/workflows$/);
     await expect(page.getByText("LEAF1-GP1-CIN2-PDX01").first()).toBeVisible();
 
     await page.goto("/workflows?status=FAILED");
-    await expect(page.getByText("Device Cable Validation")).toBeVisible();
-    await page.getByRole("button", { name: "Clear All Filters" }).click();
+    await expect(workflowTable(page).locator("tbody").getByText("Device Cable Validation", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Clear filters" }).click();
 
     await expect(page).toHaveURL(/\/workflows$/);
     await expect(page.getByText("LEAF1-GP1-CIN2-PDX01").first()).toBeVisible();
+  });
+
+  test("supports keyboard selection and dismissal in workflow header filters", async ({ page }) => {
+    await page.goto("/workflows");
+    const statusFilter = workflowTable(page).locator("thead").getByRole("combobox", { name: "Filter by Status" });
+    await expect(statusFilter).toBeVisible();
+
+    if (await statusFilter.evaluate((element) => element.tagName) === "SELECT") {
+      await statusFilter.selectOption("FAILED");
+    } else {
+      await statusFilter.focus();
+      await page.keyboard.press("ArrowDown");
+      const failed = page.getByRole("option", { name: "Failed", exact: true });
+      await expect(failed).toBeVisible();
+      await failed.focus();
+      await page.keyboard.press("Enter");
+    }
+
+    await expect(page).toHaveURL(/status=FAILED/);
+    await expect(workflowTable(page).locator("tbody").getByText("Failed", { exact: true })).toBeVisible();
+
+    if (await statusFilter.evaluate((element) => element.tagName) !== "SELECT") {
+      await statusFilter.focus();
+      await page.keyboard.press("ArrowDown");
+      await expect(page.getByRole("option", { name: "Failed", exact: true })).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("option", { name: "Failed", exact: true })).toBeHidden();
+      await expect(statusFilter).toBeFocused();
+
+      await page.keyboard.press("ArrowDown");
+      await expect(page.getByRole("option", { name: "Failed", exact: true })).toBeVisible();
+      await page.getByRole("option", { name: "Failed", exact: true }).focus();
+      await page.keyboard.press("Tab");
+      await expect(page.getByRole("option", { name: "Failed", exact: true })).toBeHidden();
+      await expect(statusFilter).not.toBeFocused();
+    }
+
+    await expect(page).toHaveURL(/status=FAILED/);
+    await page.getByRole("button", { name: "Clear filters" }).click();
+    await expect(page).toHaveURL(/\/workflows$/);
   });
 
   test("renders the backend result set without additional status filtering", async ({
@@ -539,7 +626,7 @@ test.describe("Workflows Page", () => {
         !url.searchParams.has("pending_approval")
       );
     });
-    await page
+    await workflowTable(page)
       .locator("thead")
       .getByRole("cell", { name: /Status/ })
       .getByRole("combobox")
@@ -549,11 +636,11 @@ test.describe("Workflows Page", () => {
     const responseBody = (await (await runningResponse).json()) as {
       workflows: unknown[];
     };
-    await expect(page.locator("tbody tr")).toHaveCount(
+    await expect(workflowTable(page).locator("tbody tr")).toHaveCount(
       responseBody.workflows.length
     );
     await expect(
-      page.locator("tbody").getByText("Pending Approval", { exact: true }).first()
+      workflowTable(page).locator("tbody").getByText("Pending Approval", { exact: true }).first()
     ).toBeVisible();
   });
 
@@ -562,7 +649,7 @@ test.describe("Workflows Page", () => {
 
     await expect(page.getByText("LEAF1-GP1-CIN2-PDX01").first()).toBeVisible();
 
-    const tableHeader = page.locator("thead");
+    const tableHeader = workflowTable(page).locator("thead");
     await expect(
       tableHeader
         .locator("th")
@@ -595,12 +682,14 @@ test.describe("Workflows Page", () => {
       };
     });
 
-    await page.getByLabel("Start date").fill(timeframe.start.date);
-    await page.getByLabel("Start time").fill(timeframe.start.time);
-    await page.getByLabel("End date").fill(timeframe.end.date);
-    await page.getByLabel("End time").fill(timeframe.end.time);
+    await fillTimeFilter(page, "Start date", timeframe.start.date);
+    await fillTimeFilter(page, "Start time", timeframe.start.time);
+    await applyTimeFilter(page, "Start");
+    await fillTimeFilter(page, "End date", timeframe.end.date);
+    await fillTimeFilter(page, "End time", timeframe.end.time);
+    await applyTimeFilter(page, "End");
 
-    await expect(page.getByText("Connected Host Metadata")).toBeVisible();
+    await expect(workflowTable(page).locator("tbody").getByText("Connected Host Metadata", { exact: true })).toBeVisible();
     await expect(
       page.getByRole("cell", { name: "Configuration Deploy" })
     ).toHaveCount(0);
@@ -615,7 +704,7 @@ test.describe("Workflows Page", () => {
   }) => {
     await page.goto("/workflows");
 
-    const workflowIdHeader = page.locator("thead th").first();
+    const workflowIdHeader = workflowTable(page).locator("thead th").first();
     await expect(page.getByText("LEAF1-GP1-CIN2-PDX01").first()).toBeVisible();
     await expect(workflowIdHeader).toBeVisible();
 
@@ -623,7 +712,7 @@ test.describe("Workflows Page", () => {
     const initialWidth = initialBox?.width ?? 0;
     expect(initialWidth).toBeGreaterThan(280);
 
-    await page
+    await workflowTable(page)
       .locator("thead")
       .getByRole("textbox", { name: "Search..." })
       .first()
@@ -633,14 +722,14 @@ test.describe("Workflows Page", () => {
     const emptyBox = await workflowIdHeader.boundingBox();
     expect(emptyBox?.width ?? 0).toBeCloseTo(initialWidth, 0);
 
-    await page.getByRole("button", { name: "Clear All Filters" }).click();
+    await page.getByRole("button", { name: "Clear filters" }).click();
     await expect(page.getByText("LEAF1-GP1-CIN2-PDX01").first()).toBeVisible();
 
     const restoredBox = await workflowIdHeader.boundingBox();
     expect(restoredBox?.width ?? 0).toBeCloseTo(initialWidth, 0);
   });
 
-  test("uses available viewport width for optional workflow columns", async ({
+  test("uses available width and keeps optional columns scrollable on narrower screens", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1920, height: 1080 });
@@ -658,16 +747,21 @@ test.describe("Workflows Page", () => {
         .click();
     }
 
-    const tableViewport = page.locator("table").first().locator("xpath=..");
+    const tableViewport = workflowTable(page).locator("xpath=..");
+    const readWidth = () => tableViewport.evaluate((element) => element.clientWidth);
+    await expect.poll(readWidth).toBeGreaterThan(1800);
+    await expect.poll(readWidth).toBeLessThanOrEqual(1920 - 64);
+    const wideViewportWidth = await readWidth();
     await expect
       .poll(async () =>
         tableViewport.evaluate(
-          (element) => element.scrollWidth <= element.clientWidth + 1,
+          (element) => element.scrollWidth > element.clientWidth,
         ),
       )
-      .toBe(true);
+      .toBe(false);
 
     await page.setViewportSize({ width: 1280, height: 720 });
+    await expect.poll(readWidth).toBeLessThan(wideViewportWidth);
     await expect
       .poll(async () =>
         tableViewport.evaluate(
@@ -725,7 +819,7 @@ test.describe("Workflows Page", () => {
     await page.goto("/workflows");
     await expect(page.getByText("No results.")).toBeVisible();
 
-    const workflowTypeFilter = page
+    const workflowTypeFilter = workflowTable(page)
       .locator("thead")
       .getByRole("cell", { name: /Workflow Type/ })
       .getByRole("combobox");

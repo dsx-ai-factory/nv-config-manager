@@ -16,44 +16,49 @@
  */
 import * as React from "react"
 import Link from "next/link"
+import { usePathname } from "next/navigation"
+import { HorizontalNav } from "@nvidia/foundations-react-core/HorizontalNav"
 
 import { NavItem } from "@/types/nav.types"
 import { siteConfig } from "@/config/site"
-import { cn } from "@/lib/utils"
 
 interface MainNavProps {
   items?: NavItem[]
 }
 
 export function MainNav({ items }: Readonly<MainNavProps>) {
+  const pathname = usePathname()
+  const activeHref = items?.find(
+    (item) =>
+      item.href &&
+      [item.href, ...(item.activePaths ?? [])].some(
+        (path) => pathname === path || pathname.startsWith(`${path}/`)
+      )
+  )?.href ?? ""
+
   return (
-    <div className="flex gap-6 md:gap-10">
+    <div className="contents lg:flex lg:gap-10">
       <Link
         href="/"
-        className="flex items-center font-bold"
+        className="col-start-1 row-start-1 flex min-w-0 items-center text-body-bold-md sm:text-body-bold-lg sm:leading-[26px]"
         aria-label={siteConfig.name}
       >
-        <span className="sm:hidden">NVIDIA</span>
-        <span className="hidden sm:inline">{siteConfig.name}</span>
+        <span>{siteConfig.name}</span>
       </Link>
       {items?.length ? (
-        <nav className="flex gap-6">
-          {items?.map(
-            (item) =>
-              item.href && (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  className={cn(
-                    "flex items-center text-sm font-medium text-muted-foreground",
-                    item.disabled && "cursor-not-allowed opacity-80"
-                  )}
-                >
-                  {item.title}
-                </Link>
-              )
-          )}
-        </nav>
+        <div className="col-span-2 row-start-2 min-w-0">
+          <HorizontalNav
+            value={activeHref}
+            items={items.flatMap((item) => item.href ? [{
+              value: item.href,
+              href: item.href,
+              children: item.title,
+              disabled: item.disabled,
+              className: "px-1.5 [--nav-padding-x:0.375rem] sm:px-4 sm:[--nav-padding-x:1rem]",
+            }] : [])}
+            renderLink={({ href, children }) => <Link href={href}>{children}</Link>}
+          />
+        </div>
       ) : null}
     </div>
   )

@@ -26,7 +26,7 @@ import { formPath, nextPost, runWorkflowFormTests, selected, submit } from "./sh
 runWorkflowFormTests({
   workflow: "ConnectedHostMetadataWorkflow",
   legacySlug: "connectedhostmetadataworkflow",
-  formTitle: "New Connected Host Metadata Workflow",
+  formTitle: "New Connected Host Metadata workflow",
   endpoint: "/v1/workflow/ngc/connected_host_metadata",
   forbiddenFilter: (devices) => devices.find((device) => device.id === FORBIDDEN_DEVICE_IDS.ARISTA)!,
 });

@@ -15,13 +15,16 @@ export default defineConfig({
     baseURL: BASE_URL,
     screenshot: "off",
     trace: "off",
-    viewport: { width: 1280, height: 900 },
+    viewport: { width: 1440, height: 900 },
   },
 
   projects: [
     {
       name: "chromium",
-      use: { ...devices["Desktop Chrome"] },
+      use: {
+        ...devices["Desktop Chrome"],
+        viewport: { width: 1440, height: 900 },
+      },
     },
   ],
 

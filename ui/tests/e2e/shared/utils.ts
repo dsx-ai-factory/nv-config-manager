@@ -27,7 +27,7 @@ import { setupApiMocks } from "./apiMocks";
 export const TEST_TIMEOUT = 10000;
 
 /**
- * Timeout for the "Workflow Details" heading after form submission.
+ * Timeout for the "Workflow details" heading after form submission.
  * Post-submit navigation and API responses can be slow in CI.
  */
 export const WORKFLOW_DETAILS_TIMEOUT = 20000;

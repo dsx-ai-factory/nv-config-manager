@@ -19,9 +19,10 @@
 import { ColumnDef } from "@tanstack/react-table";
 import type { ReactNode } from "react";
 import { SortableHeaderButton } from "@/components/data-table";
+import { Anchor } from "@nvidia/foundations-react-core/Anchor";
 import { WorkflowColumns } from "@/types/data-table.types";
 import type { WorkflowCatalogEntry } from "@/types/workflow-catalog.types";
-import { renderDeviceNameField } from "@/lib/utils";
+import { cn, renderDeviceNameField } from "@/lib/utils";
 import { useRuntimeConfig } from "@/config/runtime";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -130,7 +131,10 @@ function FilterValueIcon({
   return (
     <Link
       aria-label={ariaLabel}
-      className="relative -top-1 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-sm !border-b-0 align-super text-muted-foreground no-underline hover:!border-b-0 hover:bg-accent hover:text-accent-foreground hover:no-underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+      className={cn(
+        "relative -top-1 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-sm border-b-0! align-super text-secondary no-underline hover:border-b-0! hover:bg-interaction-hover hover:text-primary hover:no-underline focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-[var(--border-color-brand)]",
+        !isActive && "opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
+      )}
       href={filterHref(searchParams, param, value)}
       title={ariaLabel}
     >
@@ -193,12 +197,12 @@ function WorkflowDateTimeCell({
 
   return (
     <time
-      className="block leading-tight"
+      className="inline-flex items-baseline gap-1 whitespace-nowrap"
       dateTime={value}
       title={date.toLocaleString()}
     >
-      <span className="block whitespace-nowrap">{dateText}</span>
-      <span className="block whitespace-nowrap text-xs text-muted-foreground">
+      <span>{dateText}</span>
+      <span className="text-body-regular-sm text-secondary">
         {timeText}
       </span>
     </time>
@@ -289,9 +293,10 @@ export const getWorkflowColumns = (
     {
       accessorKey: "id",
       filterFn: "includesString",
+      size: 288,
       meta: {
-        className: "w-[18rem] min-w-[18rem] max-w-[18rem]",
         columnLabel: "Workflow ID",
+        grow: true,
       },
       header: ({ column }) => {
         return <SortableHeaderButton column={column} title="Workflow ID" />;
@@ -299,15 +304,17 @@ export const getWorkflowColumns = (
       cell: ({ row }) => {
         const id = row.original.id;
         return (
-          <Link
-            className="block max-w-full min-w-0"
-            href={`/workflows/${id}`}
-            title="View workflow details"
-          >
-            <span className="block truncate" title={id}>
-              {id}
-            </span>
-          </Link>
+          <Anchor asChild>
+            <Link
+              className="block max-w-full min-w-0"
+              href={`/workflows/${id}`}
+              title="View workflow details"
+            >
+              <span className="block truncate" title={id}>
+                {id}
+              </span>
+            </Link>
+          </Anchor>
         );
       },
       enableHiding: false,
@@ -315,9 +322,10 @@ export const getWorkflowColumns = (
     {
       accessorKey: "workflow_type",
       filterFn: "includesString",
+      size: 160,
       meta: {
-        className: "w-[10rem] min-w-[10rem] max-w-[10rem]",
         columnLabel: "Workflow Type",
+        grow: true,
         filterOptions: workflowTypeOptions,
         filterVariant: "select",
         placeholder: "Workflow Type",
@@ -345,8 +353,8 @@ export const getWorkflowColumns = (
     {
       accessorFn: (workflow) => getWorkflowDisplayStatus(workflow),
       id: "status",
+      size: 160,
       meta: {
-        className: "w-[10rem] min-w-[10rem] max-w-[10rem]",
         columnLabel: "Status",
         filterOptions: workflowStatusOptions,
         filterVariant: "select",
@@ -372,8 +380,8 @@ export const getWorkflowColumns = (
     {
       accessorKey: "search_attributes.User",
       filterFn: "includesString",
+      size: 112,
       meta: {
-        className: "w-[7rem] min-w-[7rem] max-w-[7rem]",
         columnLabel: "User",
       },
       header: ({ column }) => {
@@ -392,8 +400,8 @@ export const getWorkflowColumns = (
     {
       accessorKey: "search_attributes.Site",
       filterFn: "includesString",
+      size: 96,
       meta: {
-        className: "w-[6rem] min-w-[6rem] max-w-[6rem]",
         columnLabel: "Site",
       },
       header: ({ column }) => {
@@ -412,9 +420,10 @@ export const getWorkflowColumns = (
     {
       accessorKey: "search_attributes.DeviceName",
       filterFn: "includesString",
+      size: 160,
       meta: {
-        className: "w-[10rem] min-w-[10rem] max-w-[10rem]",
         columnLabel: "Device Name",
+        grow: true,
       },
       header: ({ column }) => {
         return <SortableHeaderButton column={column} title="Device Name" />;
@@ -426,8 +435,8 @@ export const getWorkflowColumns = (
     {
       accessorKey: "search_attributes.DeviceID",
       filterFn: "includesString",
+      size: 128,
       meta: {
-        className: "w-[8rem] min-w-[8rem] max-w-[8rem]",
         columnLabel: "Device ID",
       },
       header: ({ column }) => {
@@ -446,8 +455,8 @@ export const getWorkflowColumns = (
     {
       accessorKey: "search_attributes.DeviceRole",
       filterFn: "includesString",
+      size: 144,
       meta: {
-        className: "w-[9rem] min-w-[9rem] max-w-[9rem]",
         columnLabel: "Device Role",
       },
       header: ({ column }) => {
@@ -466,8 +475,8 @@ export const getWorkflowColumns = (
     {
       accessorKey: "search_attributes.DevicePlatform",
       filterFn: "includesString",
+      size: 144,
       meta: {
-        className: "w-[9rem] min-w-[9rem] max-w-[9rem]",
         columnLabel: "Device Platform",
       },
       header: ({ column }) => {
@@ -486,8 +495,9 @@ export const getWorkflowColumns = (
     {
       accessorKey: "start_time",
       enableColumnFilter: false,
+      size: 192,
       meta: {
-        className: "w-[7.5rem] min-w-[7.5rem] max-w-[7.5rem] whitespace-nowrap",
+        className: "whitespace-nowrap",
         columnLabel: "Start Time",
       },
       header: ({ column }) => {
@@ -500,8 +510,9 @@ export const getWorkflowColumns = (
     {
       accessorKey: "close_time",
       enableColumnFilter: false,
+      size: 192,
       meta: {
-        className: "w-[7.5rem] min-w-[7.5rem] max-w-[7.5rem] whitespace-nowrap",
+        className: "whitespace-nowrap",
         columnLabel: "End Time",
       },
       header: ({ column }) => {

@@ -1,4 +1,4 @@
-"use client"
+"use client";
 /*
  * SPDX-FileCopyrightText: Copyright (c) 2024-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
  * SPDX-License-Identifier: Apache-2.0
@@ -16,118 +16,197 @@
  * limitations under the License.
  */
 
-import * as React from "react"
-import * as DialogPrimitive from "@radix-ui/react-dialog"
-import { X } from "lucide-react"
+import * as React from "react";
+import {
+  ModalRoot,
+  ModalTrigger,
+  ModalDialog,
+  ModalContent,
+  ModalHeading,
+  ModalFooter,
+  ModalCloseButton,
+} from "@nvidia/foundations-react-core/Modal";
+import { Text } from "@nvidia/foundations-react-core/Text";
 
-import { cn } from "@/lib/utils"
+import { cn } from "@/lib/utils";
+import { useDialogStateRef } from "@/lib/dialog-state";
 
-const Dialog = DialogPrimitive.Root
+const DescriptionContext = React.createContext("");
 
-const DialogTrigger = DialogPrimitive.Trigger
+function Dialog({
+  children,
+  ...props
+}: React.ComponentProps<typeof ModalRoot>) {
+  const descriptionId = React.useId();
+  return (
+    <ModalRoot animateOutDuration={0} {...props}>
+      <DescriptionContext.Provider value={descriptionId}>
+        {children}
+      </DescriptionContext.Provider>
+    </ModalRoot>
+  );
+}
 
-const DialogPortal = DialogPrimitive.Portal
+const DialogTrigger = ModalTrigger;
+const DialogClose = ModalCloseButton;
 
-const DialogClose = DialogPrimitive.Close
+type DialogContentProps = Omit<
+  React.ComponentPropsWithoutRef<typeof ModalContent>,
+  "onSubmit"
+> &
+  Pick<
+    React.ComponentPropsWithoutRef<typeof ModalDialog>,
+    | "onEscapeKeyDown"
+    | "onInteractOutside"
+    | "onPointerDownOutside"
+    | "onOpenAutoFocus"
+    | "forceMount"
+    | "closeOnClickOutside"
+    | "portal"
+    | "portalContainer"
+  >;
 
-const DialogOverlay = React.forwardRef<
-  React.ElementRef<typeof DialogPrimitive.Overlay>,
-  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Overlay>
->(({ className, ...props }, ref) => (
-  <DialogPrimitive.Overlay
-    ref={ref}
-    className={cn(
-      "fixed inset-0 z-50 bg-black/80  data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
-      className
-    )}
-    {...props}
-  />
-))
-DialogOverlay.displayName = DialogPrimitive.Overlay.displayName
+const DialogContent = React.forwardRef<HTMLDivElement, DialogContentProps>(
+  (
+    {
+      children,
+      className,
+      onEscapeKeyDown,
+      onInteractOutside,
+      onPointerDownOutside,
+      onOpenAutoFocus,
+      forceMount,
+      closeOnClickOutside,
+      portal,
+      portalContainer,
+      ...props
+    },
+    ref,
+  ) => {
+    const descriptionId = React.useContext(DescriptionContext);
+    const dialogRef = useDialogStateRef();
+    const outsideClick = React.useRef<MouseEvent | null>(null);
+    const handleOutside = (event: MouseEvent) => {
+      onPointerDownOutside?.(event);
+      onInteractOutside?.(event);
+    };
+    return (
+      <ModalDialog
+        ref={dialogRef}
+        aria-describedby={descriptionId}
+        onEscapeKeyDown={onEscapeKeyDown}
+        onClickCapture={(event) => {
+          if (event.target !== event.currentTarget) return;
+          outsideClick.current = event.nativeEvent;
+          handleOutside(event.nativeEvent);
+          // Kaizen 1.22 passes the native event to its outside hook but checks
+          // the React event afterward. Cancel during capture so protected forms
+          // cannot reach the native dismissal handler after refusing a close.
+          if (event.nativeEvent.defaultPrevented) {
+            event.preventDefault();
+            event.stopPropagation();
+          }
+        }}
+        onKeyDown={(event) => {
+          if (event.key !== "Tab" || event.defaultPrevented) return;
+          const items = Array.from(
+            event.currentTarget.querySelectorAll<HTMLElement>(
+              'button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),a[href],[tabindex]:not([tabindex="-1"])',
+            ),
+          ).filter(
+            (item) => item.tabIndex >= 0 && item.getClientRects().length > 0,
+          );
+          const first = items[0];
+          const last = items[items.length - 1];
+          if (
+            (!event.shiftKey && event.target === last) ||
+            (event.shiftKey && event.target === first)
+          ) {
+            event.preventDefault();
+            (event.shiftKey ? last : first)?.focus();
+          }
+        }}
+        onInteractOutside={(event) => {
+          if (outsideClick.current === event) return;
+          handleOutside(event);
+        }}
+        onOpenAutoFocus={onOpenAutoFocus}
+        forceMount={forceMount}
+        closeOnClickOutside={closeOnClickOutside}
+        portal={portal ?? true}
+        portalContainer={portalContainer}
+      >
+        <ModalContent
+          ref={ref}
+          mobileSheet={false}
+          closeButtonProps={{ type: "button", "aria-label": "Close" }}
+          className={cn(
+            "grid w-full max-w-lg max-h-[90vh] overflow-y-auto",
+            className,
+          )}
+          {...props}
+        >
+          {children}
+        </ModalContent>
+      </ModalDialog>
+    );
+  },
+);
+DialogContent.displayName = "DialogContent";
 
-const DialogContent = React.forwardRef<
-  React.ElementRef<typeof DialogPrimitive.Content>,
-  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content>
->(({ className, children, ...props }, ref) => (
-  <DialogPortal>
-    <DialogOverlay />
-    <DialogPrimitive.Content
-      ref={ref}
-      className={cn(
-        "fixed left-[50%] top-[50%] z-50 grid w-full max-w-lg translate-x-[-50%] translate-y-[-50%] gap-4 border bg-background p-6 shadow-lg duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[state=closed]:slide-out-to-left-1/2 data-[state=closed]:slide-out-to-top-[48%] data-[state=open]:slide-in-from-left-1/2 data-[state=open]:slide-in-from-top-[48%] sm:rounded-lg",
-        className
-      )}
+function DialogHeader({
+  className,
+  ...props
+}: React.HTMLAttributes<HTMLDivElement>) {
+  return (
+    <div
+      className={cn("flex flex-col gap-2 text-center sm:text-left", className)}
       {...props}
-    >
-      {children}
-      <DialogPrimitive.Close className="absolute right-4 top-4 rounded-sm opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none data-[state=open]:bg-accent data-[state=open]:text-muted-foreground">
-        <X className="h-4 w-4" />
-        <span className="sr-only">Close</span>
-      </DialogPrimitive.Close>
-    </DialogPrimitive.Content>
-  </DialogPortal>
-))
-DialogContent.displayName = DialogPrimitive.Content.displayName
-
-const DialogHeader = ({
+    />
+  );
+}
+function DialogFooter({
   className,
   ...props
-}: React.HTMLAttributes<HTMLDivElement>) => (
-  <div
-    className={cn(
-      "flex flex-col space-y-1.5 text-center sm:text-left",
-      className
-    )}
-    {...props}
-  />
-)
-DialogHeader.displayName = "DialogHeader"
-
-const DialogFooter = ({
-  className,
-  ...props
-}: React.HTMLAttributes<HTMLDivElement>) => (
-  <div
-    className={cn(
-      "flex flex-col-reverse sm:flex-row sm:justify-end sm:space-x-2",
-      className
-    )}
-    {...props}
-  />
-)
-DialogFooter.displayName = "DialogFooter"
-
+}: React.ComponentPropsWithoutRef<typeof ModalFooter>) {
+  return (
+    <ModalFooter
+      className={cn("flex-col-reverse sm:flex-row", className)}
+      {...props}
+    />
+  );
+}
 const DialogTitle = React.forwardRef<
-  React.ElementRef<typeof DialogPrimitive.Title>,
-  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Title>
+  HTMLHeadingElement,
+  React.ComponentPropsWithoutRef<typeof ModalHeading>
 >(({ className, ...props }, ref) => (
-  <DialogPrimitive.Title
+  <ModalHeading
     ref={ref}
-    className={cn(
-      "text-lg font-semibold leading-none tracking-tight",
-      className
-    )}
+    className={cn("pr-8 [overflow-wrap:anywhere]", className)}
     {...props}
   />
-))
-DialogTitle.displayName = DialogPrimitive.Title.displayName
-
+));
+DialogTitle.displayName = "DialogTitle";
 const DialogDescription = React.forwardRef<
-  React.ElementRef<typeof DialogPrimitive.Description>,
-  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Description>
->(({ className, ...props }, ref) => (
-  <DialogPrimitive.Description
-    ref={ref}
-    className={cn("text-sm text-muted-foreground", className)}
-    {...props}
-  />
-))
-DialogDescription.displayName = DialogPrimitive.Description.displayName
+  HTMLParagraphElement,
+  React.ComponentPropsWithoutRef<"p">
+>(({ className, ...props }, ref) => {
+  const descriptionId = React.useContext(DescriptionContext);
+  return (
+    <Text asChild kind="body/regular/md">
+      <p
+        ref={ref}
+        id={descriptionId}
+        className={cn("text-secondary", className)}
+        {...props}
+      />
+    </Text>
+  );
+});
+DialogDescription.displayName = "DialogDescription";
 
 export {
   Dialog,
-  DialogPortal,
-  DialogOverlay,
   DialogClose,
   DialogTrigger,
   DialogContent,
@@ -135,4 +214,4 @@ export {
   DialogFooter,
   DialogTitle,
   DialogDescription,
-}
+};
