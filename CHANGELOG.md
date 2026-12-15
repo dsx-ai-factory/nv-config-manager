@@ -225,6 +225,13 @@ The promotion workflow extracts GitHub release notes from that commit.
   which breaks failed give-ups down by the `exception_class` of the last
   delivery's failure. Use it to explain give-ups; keep counting them with
   `nv_config_manager_nats_consumer_messages_given_up_total`.
+- The Config Store, DHCP, MCP, render, and Temporal APIs now keep idle HTTP
+  connections open for 75 seconds, as the ZTP API already did, instead of
+  Uvicorn's 5-second default. Envoy Gateway reuses idle upstream connections
+  for up to 60 seconds, so it could send a request on a connection the API was
+  closing and return an occasional 503. With Envoy Gateway, keep
+  `gateway.timeout.connectionIdleTimeout` below 75 seconds: the API keep-alive
+  is set in code, not by a deployment setting.
 - Retrying a failed workflow stage clears its previous output and traceback.
   Workflow queries return no previous-attempt output while the retry starts.
 - The DHCP dashboard filter keeps keyboard focus while search results load or
