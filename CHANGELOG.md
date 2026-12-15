@@ -190,6 +190,8 @@ The promotion workflow extracts GitHub release notes from that commit.
   treats `heartbeat_max_age` as a minimum and raises it to cover the sync
   interval plus one full sync iteration at the configured timeouts.
   See [Kea Control Timeouts](docs/dhcp/index.mdx#kea-control-timeouts).
+- Retrying a failed workflow stage clears its previous output and traceback.
+  Workflow queries return no previous-attempt output while the retry starts.
 - The DHCP dashboard filter keeps keyboard focus while search results load or
   fail, so typing character by character no longer replaces the screen.
 - The workflow detail page no longer leaves Approve and Reject disabled for
