@@ -199,8 +199,8 @@ _CONNECTION_ERRNOS: Final = frozenset(
 # Temporal hands a workflow every exception an activity raised as an
 # ApplicationError whose ``type`` is the name of the original class. These are
 # the classes that are always loaded; subclasses of the roots below, such as a
-# DCIM provider's own errors or a plugin's own KeyError, are found by name once
-# their module is imported.
+# DCIM provider's own errors or a plugin's own KeyError or TimeoutError, are
+# found by name once their module is imported.
 _BUILTIN_ERROR_TYPES: Final[dict[str, type[BaseException]]] = {
     **{
         name: kind
@@ -210,7 +210,15 @@ _BUILTIN_ERROR_TYPES: Final[dict[str, type[BaseException]]] = {
     socket.gaierror.__name__: socket.gaierror,
     ValidationError.__name__: ValidationError,
 }
-_NAMED_ERROR_ROOTS: Final = (*_DEFECT_TYPES, DCIMError, ApplicationError)
+# The classes that classification tests an exception against. OSError is the
+# base of the timeout and connection errors and of every error with an errno.
+_NAMED_ERROR_ROOTS: Final = (
+    *_DEFECT_TYPES,
+    OSError,
+    ValidationError,
+    DCIMError,
+    ApplicationError,
+)
 # str(OSError(errno, message)) is all that is left of the errno in a failure.
 _ERRNO_IN_MESSAGE: Final = re.compile(r"\[Errno (\d+)\]")
 # What Temporal's failure converter puts in place of an empty message.

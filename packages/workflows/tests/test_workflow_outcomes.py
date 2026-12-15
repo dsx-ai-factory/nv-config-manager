@@ -369,6 +369,51 @@ def test_loaded_subclass_of_a_defect_type_is_internal_on_both_counters() -> None
     assert classify_error(_through_temporal(raised), converted=True) is ErrorClass.INTERNAL
 
 
+class _DeadlineExceeded(TimeoutError):
+    """A timeout that a plugin defines, with no known fragment in its name."""
+
+
+class _LinkLost(ConnectionError):
+    """A connection error that a plugin defines, with no known fragment in its name."""
+
+
+class _SocketFailure(OSError):
+    """An operating system error that a plugin defines, told apart by its errno."""
+
+
+class _StrictSchemaError(ValidationError):
+    """A Pydantic validation error that a plugin defines."""
+
+
+@pytest.mark.parametrize(
+    ("raised", "expected"),
+    [
+        (_DeadlineExceeded("no answer from leaf1"), ErrorClass.TIMEOUT),
+        (_LinkLost("leaf1 closed the session"), ErrorClass.CONNECTION),
+        (_SocketFailure(errno.ECONNREFUSED, "Connection refused"), ErrorClass.CONNECTION),
+        (_SocketFailure(errno.ENOSPC, "No space left on device"), ErrorClass.INTERNAL),
+    ],
+)
+def test_loaded_subclass_of_an_os_error_is_classified_alike_on_both_counters(
+    raised: OSError, expected: ErrorClass
+) -> None:
+    assert classify_error(raised) is expected
+    assert classify_error(_through_temporal(raised), converted=True) is expected
+    wrapped = _chained(ApplicationError("Failed to read the firmware version"), raised)
+    on_activity = classify_error(wrapped)
+    assert classify_error(_through_temporal(wrapped), converted=True) is on_activity
+
+
+def test_loaded_subclass_of_a_validation_error_is_validation_when_converted() -> None:
+    delivered = ApplicationError("1 validation error for Device", type=_StrictSchemaError.__name__)
+    assert classify_error(delivered, converted=True) is ErrorClass.VALIDATION
+
+
+def test_name_of_no_loaded_class_is_internal_when_converted() -> None:
+    delivered = ApplicationError("no answer from leaf1", type="DeadlineExceededElsewhere")
+    assert classify_error(delivered, converted=True) is ErrorClass.INTERNAL
+
+
 def test_unmatched_name_behind_a_blanket_wrapper_stays_validation_when_converted() -> None:
     """Most such names are a library's own errors, which the activity counter reads so too."""
     wrapper = ApplicationError("Failed to parse the template: mapping values are not allowed")
