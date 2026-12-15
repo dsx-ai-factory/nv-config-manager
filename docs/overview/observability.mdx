@@ -171,8 +171,9 @@ Use it for a workflow success objective that leaves out failures the platform do
 
 A run is counted when it closes, not when a stage fails.
 A stage that fails and is then retried to completion belongs to a run counted once, as `success`.
-A stage that fails and is not retried closes the run when the [failed-stage retry window](../temporal/temporal-deployment.mdx#failed-stage-retry-window) ends.
-That run is counted as a `failure` of the activity that failed the stage.
+A stage that fails and waits for a retry closes the run when the [failed-stage retry window](../temporal/temporal-deployment.mdx#failed-stage-retry-window) ends without one.
+A stage that cannot be retried closes the run at once. So does any failed stage in a workflow that ends on its first failed stage.
+Each of those runs is counted as a `failure` of the activity that failed the stage.
 A parent workflow that fails because a child workflow failed carries the labels of the child's activity, and the child run is counted under its own `workflow_type`.
 A run whose code fails while it handles a failed activity carries that activity's labels, unless the code raised its error `from None`.
 A run that one of its signal handlers fails is counted once, as a `failure` of the workflow's own code.
