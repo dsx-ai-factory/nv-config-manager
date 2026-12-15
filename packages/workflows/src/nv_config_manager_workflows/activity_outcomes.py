@@ -147,6 +147,18 @@ _CONNECTION_NAME_PARTS: Final = (
     "TransportError",
 )
 _MISCONFIGURATION_NAME_PARTS: Final = ("NotConfiguredError", "RuntimeConfigurationError")
+# Exceptions the interpreter raises for a defect in code, not for bad input.
+_DEFECT_TYPES: Final = (
+    ArithmeticError,
+    AssertionError,
+    AttributeError,
+    ImportError,
+    LookupError,
+    NameError,
+    NotImplementedError,
+    RecursionError,
+    TypeError,
+)
 # A refused or unroutable socket surfaces as a bare OSError, not a ConnectionError.
 _CONNECTION_ERRNOS: Final = frozenset(
     {
@@ -239,13 +251,34 @@ def _specific_class(error: BaseException) -> ErrorClass | None:
     return None
 
 
+def _restated_error(error: BaseException) -> BaseException:
+    """Return the error behind wrappers that only repeat its message.
+
+    ``except Exception as error: raise ApplicationError(f"Failed: {error}") from error``
+    adds context to whatever went wrong, expected or not. A handler written
+    for one failure states it in its own words instead, such as a missing key
+    reported as "No hostname configured", and is left as it is.
+    """
+    current = error
+    for _ in range(_MAX_CHAIN_DEPTH):
+        cause = current.__cause__
+        if not isinstance(current, ApplicationError) or cause is None:
+            break
+        text = str(cause)
+        if not text or text not in current.message:
+            break
+        current = cause
+    return current
+
+
 def classify_error(error: BaseException) -> ErrorClass:
     """Reduce an exception chain to one bounded reason.
 
     The outermost exception that names a specific cause wins, so a DCIM error
     re-raised as a plain ``ApplicationError`` is still a DCIM error. Without
     one, an error the activity raised on purpose is a validation failure and
-    anything else is an internal error.
+    anything else is an internal error. A defect in code stays internal when
+    a blanket handler re-raises it with its message repeated.
     """
     deliberate = False
     for link in _exception_chain(error):
@@ -254,6 +287,8 @@ def classify_error(error: BaseException) -> ErrorClass:
             return specific
         if isinstance(link, ApplicationError | ValidationError):
             deliberate = True
+    if isinstance(_restated_error(error), _DEFECT_TYPES):
+        return ErrorClass.INTERNAL
     return ErrorClass.VALIDATION if deliberate else ErrorClass.INTERNAL
 
 

@@ -250,6 +250,68 @@ def test_classify_error_prefers_the_outermost_specific_error() -> None:
     assert classify_error(wrapped) is ErrorClass.CONNECTION
 
 
+def _blanket(context: str, cause: BaseException) -> ApplicationError:
+    """Re-raise the way ``except Exception`` handlers in activities do."""
+    wrapper = ApplicationError(f"{context}: {cause!s}")
+    wrapper.__cause__ = cause
+    return wrapper
+
+
+@pytest.mark.parametrize(
+    "defect",
+    [
+        AttributeError("'NoneType' object has no attribute 'items'"),
+        KeyError("actual-firmware"),
+        TypeError("string indices must be integers, not 'str'"),
+    ],
+)
+def test_classify_error_keeps_a_defect_internal_behind_a_blanket_wrapper(
+    defect: Exception,
+) -> None:
+    wrapped = _blanket("Failed to get running firmware", defect)
+    assert classify_error(wrapped) is ErrorClass.INTERNAL
+
+
+def test_classify_error_keeps_a_defect_internal_behind_nested_blanket_wrappers() -> None:
+    inner = _blanket("Failed to get device firmware bundle", AttributeError("no attribute 'id'"))
+    middle = _blanket("Failed to get desired firmware and OS", inner)
+    assert classify_error(_blanket("Failed to compare versions", middle)) is ErrorClass.INTERNAL
+
+
+def test_classify_error_keeps_a_validation_error_behind_a_blanket_wrapper() -> None:
+    deliberate = ApplicationError("No reported version found for bmc", non_retryable=True)
+    wrapped = _blanket("Failed to get desired firmware and OS", deliberate)
+    assert classify_error(wrapped) is ErrorClass.VALIDATION
+
+
+def test_classify_error_keeps_a_connection_error_behind_a_blanket_wrapper() -> None:
+    wrapped = _blanket("Failed to get current OS", ConnectionResetError("reset by peer"))
+    assert classify_error(wrapped) is ErrorClass.CONNECTION
+
+
+def test_classify_error_keeps_a_lookup_failure_reported_in_its_own_words() -> None:
+    """A handler written for a missing key raises a validation error on purpose."""
+    wrapped = _chained(
+        ApplicationError("No hostname configured for leaf1", non_retryable=True),
+        KeyError("hostname"),
+    )
+    assert classify_error(wrapped) is ErrorClass.VALIDATION
+
+
+def test_classify_error_keeps_a_translated_client_error_as_validation() -> None:
+    class RenderRejected(Exception):
+        pass
+
+    cause = RenderRejected("422 unknown variable")
+    wrapped = _chained(
+        ApplicationError(
+            f"Invalid render input for device leaf1: {cause}", type="RenderInputError"
+        ),
+        cause,
+    )
+    assert classify_error(wrapped) is ErrorClass.VALIDATION
+
+
 def test_classify_error_survives_a_cyclic_chain() -> None:
     first = RuntimeError("first")
     second = RuntimeError("second")
