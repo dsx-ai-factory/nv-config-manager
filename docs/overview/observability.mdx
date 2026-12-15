@@ -110,8 +110,10 @@ cable checks report `site_cable_validation` with `checked` or `failed`.
 A check that finds incorrect cabling still counts as checked. These counters
 only describe stages that produced results. Check for stalled workflows and
 verify device state separately. Every series of a registered workflow type
-starts at zero when the worker starts, so the first devices a workflow counts
-are an increase that `rate()` and `increase()` can measure.
+starts at zero when the worker starts. The first devices a workflow counts are
+then an increase from zero that `rate()` and `increase()` can measure. Devices
+counted before Prometheus first scrapes a new worker still appear in the
+counter value but not in `rate()` or `increase()`.
 
 The worker has one metrics exporter. When the PodMonitor is rendered, its SDK metrics are scraped instead of pushed over OTLP.
 This also applies when `observability.enabled` is set. Tracing is unaffected.
