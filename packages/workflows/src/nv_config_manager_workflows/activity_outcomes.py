@@ -14,10 +14,9 @@
 # limitations under the License.
 """Count activity outcomes by what the activity depends on and why it failed.
 
-Temporal's own activity metrics carry the activity and workflow type only, so a
-burst of failures against switches that are powered off looks the same as a
-burst caused by a defect in an activity. The counter emitted here adds two
-bounded labels that separate the two:
+Temporal's SDK metrics include the activity type, workflow type, namespace,
+and task queue. This counter adds two bounded labels to help operators
+distinguish device connectivity problems from defects in activity code.
 
 ``dependency``
     What the activity talks to, declared next to its definition with
