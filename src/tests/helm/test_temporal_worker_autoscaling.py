@@ -246,6 +246,17 @@ def test_reused_values_keep_the_built_in_drain() -> None:
     assert deployment["spec"]["template"]["spec"]["terminationGracePeriodSeconds"] == 40
 
 
+def test_spiffe_helper_outlives_the_worker_drain() -> None:
+    """The JWT helper runs as a native sidecar, so the kubelet stops it after the worker."""
+    deployment = _find(_render("spiffe.enabled=true"), "Deployment", _WORKER)
+
+    assert deployment is not None
+    pod = deployment["spec"]["template"]["spec"]
+    [helper] = [c for c in pod["initContainers"] if c["name"] == "spiffe-helper"]
+    assert helper["restartPolicy"] == "Always"
+    assert "spiffe-helper" not in [c["name"] for c in pod["containers"]]
+
+
 @pytest.mark.parametrize("seconds", ["0", "-5", "1.5", "86401", "soon"])
 def test_rejects_invalid_drain(seconds: str) -> None:
     """A drain the worker would reject fails the render instead of the pod start."""

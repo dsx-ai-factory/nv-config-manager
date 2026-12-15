@@ -410,6 +410,8 @@ spec:
             memory: 64Mi
         {{- include "nv-config-manager.containerSecurityContext" . | nindent 8 }}
       {{- end }}
+      {{- /* Native so it outlives the worker's drain and keeps the JWT fresh for running activities. */}}
+      {{- include "nv-config-manager.spiffeClientSidecar" (dict "root" . "native" true) | nindent 6 }}
       containers:
       - name: worker
         image: "{{ include "nv-config-manager.image" (dict "root" . "image" .Values.global.images.nvConfigManager) }}"
@@ -466,7 +468,6 @@ spec:
         {{- include "nv-config-manager.temporalClientTLSVolumeMount" . | nindent 8 }}
         {{- include "nv-config-manager.dcimProviderPackageVolumeMount" . | nindent 8 }}
         {{- include "nv-config-manager.workflowPluginVolumeMount" . | nindent 8 }}
-      {{- include "nv-config-manager.spiffeClientSidecar" (dict "root" .) | nindent 6 }}
       volumes:
       {{- include "nv-config-manager.vaultAgent.projectedSATokenVolume" . | nindent 6 }}
       {{- include "nv-config-manager.vaultAgent.configManagerIniVolume" . | nindent 6 }}
