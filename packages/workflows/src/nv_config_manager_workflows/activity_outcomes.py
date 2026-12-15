@@ -346,7 +346,7 @@ def _specific_class(origin: _Origin, error: BaseException) -> ErrorClass | None:
     return None
 
 
-def _restated_error(error: BaseException) -> BaseException:
+def _restated_error(error: BaseException, converted: bool) -> BaseException:
     """Return the error behind wrappers that only put a prefix on its message.
 
     ``except Exception as error: raise ApplicationError(f"Failed: {error}") from error``
@@ -356,13 +356,20 @@ def _restated_error(error: BaseException) -> BaseException:
     its own words instead, such as a missing key reported as "No value
     configured for 'hostname'", and is left as it is even when it quotes the
     key.
+
+    Every link of a converted failure is an ``ApplicationError``, so a wrapper
+    there is a link that was raised as one.
     """
     current = error
     for _ in range(_MAX_CHAIN_DEPTH):
         cause = current.__cause__
         if not isinstance(current, ApplicationError) or cause is None:
             break
-        if not current.message.endswith(f": {cause}"):
+        if converted and not _origin(current, converted).is_a(ApplicationError):
+            break
+        # A converted link prints its failure type before its message.
+        text = cause.message if converted and isinstance(cause, ApplicationError) else str(cause)
+        if not current.message.endswith(f": {text}"):
             break
         current = cause
     return current
@@ -384,6 +391,8 @@ def classify_error(error: BaseException, *, converted: bool = False) -> ErrorCla
     ``ApplicationError``. A name that belongs to a loaded class is classified
     as that class. A name that does not is an exception this process cannot
     identify, which counts as internal rather than as raised on purpose.
+    The defect rule holds there too: the wrapper keeps its message and the
+    defect keeps its class name.
     """
     deliberate = False
     for link in exception_chain(error):
@@ -393,7 +402,7 @@ def classify_error(error: BaseException, *, converted: bool = False) -> ErrorCla
             return specific
         if origin.is_a(ApplicationError, ValidationError):
             deliberate = True
-    if isinstance(_restated_error(error), _DEFECT_TYPES):
+    if _origin(_restated_error(error, converted), converted).is_a(*_DEFECT_TYPES):
         return ErrorClass.INTERNAL
     return ErrorClass.VALIDATION if deliberate else ErrorClass.INTERNAL
 

@@ -295,6 +295,62 @@ def test_failure_type_is_matched_by_name_when_its_class_is_not_loaded() -> None:
     assert classify_error(delivered, converted=True) is ErrorClass.TIMEOUT
 
 
+def _blanket(context: str, cause: BaseException) -> BaseException:
+    """Re-raise the way ``except Exception`` handlers in activities do."""
+    return _chained(ApplicationError(f"{context}: {cause!s}"), cause)
+
+
+@pytest.mark.parametrize(
+    "defect",
+    [
+        AttributeError("'NoneType' object has no attribute 'items'"),
+        KeyError("actual-firmware"),
+        TypeError("string indices must be integers, not 'str'"),
+    ],
+)
+def test_defect_behind_a_blanket_wrapper_is_internal_on_both_counters(defect: Exception) -> None:
+    raised = _blanket("Failed to get running firmware", defect)
+    assert classify_error(raised) is ErrorClass.INTERNAL
+    assert classify_error(_through_temporal(raised), converted=True) is ErrorClass.INTERNAL
+
+
+def test_defect_behind_nested_blanket_wrappers_is_internal_when_converted() -> None:
+    inner = _blanket("Failed to get device firmware bundle", AttributeError("no attribute 'id'"))
+    middle = _blanket("Failed to get desired firmware and OS", inner)
+    delivered = _through_temporal(_blanket("Failed to compare versions", middle))
+    assert classify_error(delivered, converted=True) is ErrorClass.INTERNAL
+
+
+def test_validation_error_behind_a_blanket_wrapper_stays_validation_when_converted() -> None:
+    deliberate = ApplicationError("No reported version found for bmc", non_retryable=True)
+    delivered = _through_temporal(_blanket("Failed to get desired firmware and OS", deliberate))
+    assert classify_error(delivered, converted=True) is ErrorClass.VALIDATION
+
+
+def test_lookup_failure_reported_in_its_own_words_stays_validation_when_converted() -> None:
+    """A handler written for a missing key raises a validation error on purpose."""
+    raised = _chained(
+        ApplicationError("No hostname configured for leaf1", non_retryable=True),
+        KeyError("hostname"),
+    )
+    assert classify_error(_through_temporal(raised), converted=True) is ErrorClass.VALIDATION
+
+
+def test_wrapper_walk_stops_at_what_was_not_raised_as_an_application_error() -> None:
+    """Every converted link is an ApplicationError, but only a real one is a wrapper."""
+    restated = _chained(RuntimeError("unexpected state: 'hostname'"), KeyError("hostname"))
+    raised = _blanket("Failed to validate the device", restated)
+    assert classify_error(raised) is ErrorClass.VALIDATION
+    assert classify_error(_through_temporal(raised), converted=True) is ErrorClass.VALIDATION
+
+
+def test_defect_an_activity_reraised_is_internal_for_the_run() -> None:
+    raised = _blanket("Failed to get running firmware", KeyError("actual-firmware"))
+    interceptor = WorkflowOutcomeInterceptor(Mock(spec=MetricMeter), REGISTERED_ACTIVITIES, [])
+    failed = _activity_error("get_firmware", _through_temporal(raised))
+    assert interceptor.attribute(failed)[1] is ErrorClass.INTERNAL
+
+
 class _Run(WorkflowInboundInterceptor):
     """Innermost interceptor: stands in for the workflow's run method and signal handlers."""
 
