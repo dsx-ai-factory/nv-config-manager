@@ -876,18 +876,35 @@ def _build_lb_ingress(
     elif lb.provider != LBProvider.NONE:
         _apply_static_lb(ztp, lb.ztp_lb_ip, lb.ztp_dns_name, lb)
         _apply_static_lb(dhcp, lb.dhcp_lb_ip, lb.dhcp_dns_name, lb)
+    for enabled, section, key, address in (
+        (svc.ztp_ipv6, ztp, "ipv6", lb.ztp_lb_ipv6),
+        (svc.dhcp6, dhcp, "dhcp6", lb.dhcp_lb_ipv6),
+    ):
+        if enabled:
+            family: dict[str, Any] = {"enabled": True}
+            if lb.provider not in (LBProvider.NONE, LBProvider.NLB):
+                _apply_static_lb(family, address, "", lb, allowed_prefixes=lb.allowed_ipv6_prefixes)
+            section[key] = family
     return ztp, dhcp
 
 
-def _apply_static_lb(section: dict[str, Any], ip: str, dns: str, lb: Any) -> None:
+def _apply_static_lb(
+    section: dict[str, Any],
+    ip: str,
+    dns: str,
+    lb: Any,
+    *,
+    allowed_prefixes: list[str] | None = None,
+) -> None:
     """Apply MetalLB/Cilium static IP LB config to a service section."""
     if not ip:
         return
     entry: dict[str, Any] = {"staticIP": ip}
     if dns:
         entry["hostname"] = dns
-    if lb.allowed_prefixes:
-        entry["allowedPrefixes"] = list(lb.allowed_prefixes)
+    sources = lb.allowed_prefixes if allowed_prefixes is None else allowed_prefixes
+    if sources:
+        entry["allowedPrefixes"] = list(sources)
     section["ingress"] = {lb.provider.value: entry}
 
 

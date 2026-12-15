@@ -26,7 +26,7 @@ import { formPath, nextPost, runWorkflowFormTests, selected, submit } from "./sh
 runWorkflowFormTests({
   workflow: "ConfigDiffWorkflow",
   legacySlug: "configdiffworkflow",
-  formTitle: "New Configuration Diff Workflow",
+  formTitle: "New Configuration Diff workflow",
   endpoint: "/v1/workflow/ngc/config_diff",
   forbiddenFilter: (devices) => devices.find((device) => device.id === FORBIDDEN_DEVICE_IDS.ARISTA)!,
 });

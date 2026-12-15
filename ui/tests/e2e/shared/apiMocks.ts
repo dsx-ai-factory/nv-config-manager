@@ -17,9 +17,12 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Page } from "@playwright/test";
+import { CONFIG_STORE_DEVICES } from "@/mocks/data/configStoreData";
+import { DHCP_LEASES, DHCP_RESERVATIONS, DHCP_POOLS } from "@/mocks/data/dhcpData";
 import workflowFormIds from "@/config/workflow-form-ids.json";
 import { validateSiteBackupPayload } from "@/mocks/handlers/siteBackupHandlers";
 import { createGenericWorkflow } from "@/mocks/data/workflows/genericWorkflow";
+import { findWorkflowDetail } from "@/mocks/data/workflows/workflowDetails";
 import {
   SITES_LIST_API_RESPONSE,
   DEVICES_LIST,
@@ -147,43 +150,8 @@ export async function setupApiMocks(page: Page) {
 export async function mockDhcpEndpoints(page: Page) {
   let clearedLease: string | null = null;
   const configSyncTimestamp = Math.floor(Date.now() / 1000) - 240;
-  const leases = [
-    {
-      ip_address: "10.0.0.10",
-      hostname: "leaf-01",
-      hw_address: "02:00:00:00:00:10",
-      subnet: "10.0.0.0/24",
-      state: 0,
-      cltt: 1783700000,
-      valid_lft: 7200,
-      expires_at: "2026-07-10T18:00:00Z",
-    },
-    {
-      ip_address: "10.0.0.11",
-      hostname: "leaf-02",
-      client_id: "01:02:03:04:05",
-      subnet: null,
-      state: 0,
-      cltt: 1783700300,
-      valid_lft: 7200,
-      expires_at: "2026-07-10T18:05:00Z",
-    },
-  ];
-  const reservations = [
-    {
-      ip_address: "10.0.0.2",
-      hostname: "spine-01",
-      identifier_type: "hw-address",
-      identifier: "02:00:00:00:00:01",
-    },
-    {
-      ip_address: "10.0.0.3",
-      hostname: "spine-02",
-      identifier_type: "client-id",
-      identifier: "01:02:03:04",
-      subnet: "10.0.0.0/24",
-    },
-  ];
+  const leases = DHCP_LEASES;
+  const reservations = DHCP_RESERVATIONS;
 
   await page.route("**/lease?*", async (route) => {
     const params = new URL(route.request().url()).searchParams;
@@ -262,12 +230,7 @@ export async function mockDhcpEndpoints(page: Page) {
     const search = new URL(route.request().url()).searchParams
       .get("search")
       ?.toLowerCase();
-    const pools = [
-      {
-        subnet: "10.0.0.0/24",
-        pool: "10.0.0.10-10.0.0.19",
-      },
-    ];
+    const pools = DHCP_POOLS;
     const filteredPools = search
       ? pools.filter(
           (pool) => pool.subnet.includes(search) || pool.pool.includes(search)
@@ -1848,6 +1811,15 @@ export async function mockWorkflowDetailsEndpoint(page: Page) {
       return;
     }
 
+    const detail = findWorkflowDetail(String(id));
+    if (detail) {
+      await route.fulfill({
+        status: 200,
+        json: detail,
+      });
+      return;
+    }
+
     await delay(100);
 
     await route.fulfill({
@@ -1957,46 +1929,6 @@ export async function mockHealthCheckEndpoint(page: Page) {
 // ========================================
 // Config Store API Mocks
 // ========================================
-
-// Mock device data for config store
-const CONFIG_STORE_DEVICES = [
-  {
-    uuid: "device-uuid-1",
-    name: "spine-001",
-    site: "PDX01",
-    latest_update: new Date().toISOString(),
-    latest_author: "admin",
-    latest_message: "Updated routing config",
-    active: true,
-  },
-  {
-    uuid: "device-uuid-2",
-    name: "leaf-001",
-    site: "PDX01",
-    latest_update: new Date(Date.now() - 3600000).toISOString(),
-    latest_author: "automation",
-    latest_message: "BGP peer configuration",
-    active: true,
-  },
-  {
-    uuid: "device-uuid-3",
-    name: "core-001",
-    site: "RNO1",
-    latest_update: new Date(Date.now() - 86400000).toISOString(),
-    latest_author: "admin",
-    latest_message: "Initial config backup",
-    active: true,
-  },
-  {
-    uuid: "device-uuid-4",
-    name: "decomm-001",
-    site: "PDX01",
-    latest_update: new Date(Date.now() - 604800000).toISOString(),
-    latest_author: "admin",
-    latest_message: "Last config before decommission",
-    active: false,
-  },
-];
 
 export async function mockConfigStoreSearchEndpoint(page: Page) {
   await page.route("**/v1/admin/devices/search*", async (route) => {
@@ -2109,7 +2041,7 @@ export async function mockConfigStoreConfigFileEndpoint(page: Page) {
 
     // Skip device config list: /v1/config/device/uuid
     if (/\/v1\/config\/device\/[^/]+(\?|$)/.test(url)) {
-      return route.continue();
+      return route.fallback();
     }
 
     const configFile = {

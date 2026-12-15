@@ -15,6 +15,8 @@
  * limitations under the License.
  */
 import { healthCheckHandlers } from "./healthcheckHandlers";
+import { configStoreHandlers } from "./configStoreHandlers";
+import { dhcpHandlers } from "./dhcpHandlers";
 import { workflowFetchingHandlers } from "./workflowHandlers";
 import { spxOverlayHandlers } from "./spxOverlayHandlers";
 import { configBackupHandlers } from "./backupHandlers";
@@ -59,6 +61,8 @@ export * from "./ibPkeyCreationHandlers";
 export * from "./workflowFormOptionHandlers";
 
 export const handlers = [
+  ...configStoreHandlers,
+  ...dhcpHandlers,
   ...healthCheckHandlers,
   ...workflowFetchingHandlers,
   ...spxOverlayHandlers,

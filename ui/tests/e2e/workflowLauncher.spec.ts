@@ -234,7 +234,7 @@ test.describe("New workflow launcher", () => {
     await navigation;
     await expect(
       page.getByRole("heading", {
-        name: "New Configuration Deploy Workflow",
+        name: "New Configuration Deploy workflow",
       })
     ).toBeVisible();
     expect(formRequests).toEqual(["/v1/workflow/deploy/form"]);

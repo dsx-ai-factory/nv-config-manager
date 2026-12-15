@@ -134,6 +134,8 @@ ui/test-results/
 ui/.nvmrc
 ui/*.tsbuildinfo
 ui/src/mocks/data/workflows/fixtures/
+ui/.claude/
+ui/.kui-docs/
 
 # macOS
 .DS_Store

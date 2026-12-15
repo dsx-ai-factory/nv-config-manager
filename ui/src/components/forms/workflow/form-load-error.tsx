@@ -22,7 +22,9 @@ import * as React from "react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
+import { PageContainer } from "@/components/layout/page-container";
+import { PageHeader } from "@/components/layout/page-header";
 import type { WorkflowFormResult } from "@/lib/workflow-form";
 
 export type FormLoadError = Exclude<WorkflowFormResult, { kind: "ok" } | { kind: "not_found" }>;
@@ -52,16 +54,13 @@ const errorHint = (error: FormLoadError): string | null => {
   }
 };
 
-/** Shared card chrome for workflow-form states that show no form. */
 export const PageCard = ({ title, children }: { title: string; children: React.ReactNode }) => (
-  <div className="flex items-center justify-center p-6">
-    <Card className="w-full max-w-3xl border-2 shadow-md">
-      <CardHeader>
-        <CardTitle>{title}</CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-4">{children}</CardContent>
+  <PageContainer as="main" className="flex flex-col gap-8">
+    <PageHeader title={title} />
+    <Card className="w-full max-w-3xl border-base">
+      <CardContent className="flex flex-col gap-4 pt-density-xl">{children}</CardContent>
     </Card>
-  </div>
+  </PageContainer>
 );
 
 export const ReturnToWorkflows = () => (
@@ -100,7 +99,7 @@ export const FormUnavailable = ({
           <p>{error.message}</p>
           {hint ? <p>{hint}</p> : null}
           {error.kind === "unavailable" && error.diagnostic ? (
-            <pre className="mt-2 whitespace-pre-wrap break-words text-xs">{error.diagnostic}</pre>
+            <pre className="mt-2 whitespace-pre-wrap break-words text-mono-sm">{error.diagnostic}</pre>
           ) : null}
           {error.kind === "malformed" && error.issues.length > 0 ? (
             <ul className="mt-2 list-disc pl-5">

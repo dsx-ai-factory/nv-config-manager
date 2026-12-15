@@ -1,10 +1,10 @@
 # NVIDIA Config Manager - KEA DHCP Server Image
 # Build with: docker build -t nv-config-manager-kea -f Dockerfile.kea .
-# This image contains the ISC Kea DHCP4 server with Stork agent for monitoring
+# This image contains the ISC Kea DHCP4/DHCP6 servers with Stork agent for monitoring
 #
 # NOTE: This image uses Ubuntu base instead of distroless because:
 # - ISC Kea packages require apt/dpkg installation
-# - Supervisor is needed for process management (kea-dhcp4 + stork-agent)
+# - Supervisor is needed for process management (kea-dhcp4 + opt-in kea-dhcp6 + stork-agent)
 # - Stork agent requires shell scripts and dynamic configuration
 
 FROM nvcr.io/nvidia/base/ubuntu:noble-20260917@sha256:7e0f726d635d440d28a7f18e6498d3bdb76c7038bd4c90a090c21eb7c9f40686
@@ -12,7 +12,7 @@ FROM nvcr.io/nvidia/base/ubuntu:noble-20260917@sha256:7e0f726d635d440d28a7f18e64
 ARG APT_MIRROR=""
 ARG APT_MIRROR_GPG_KEY_URL=""
 
-# Install dependencies, Kea DHCP4, and create kea user
+# Install dependencies, Kea DHCP4/DHCP6, and create kea user
 COPY --from=scripts configure-apt-mirror.sh /tmp/configure-apt-mirror.sh
 COPY build/setup.kea.deb.sh /tmp/setup.kea.deb.sh
 RUN set -eux; \
@@ -33,6 +33,7 @@ RUN set -eux; \
     apt-get install -y --no-install-recommends \
         isc-kea-ctrl-agent \
         isc-kea-dhcp4 \
+        isc-kea-dhcp6 \
         isc-kea-hooks && \
     apt-get clean && \
     rm -rf /var/lib/apt/lists/* && \
@@ -51,9 +52,13 @@ RUN bash /tmp/setup.stork.deb.sh && \
 # Copy supervisor and kea configuration. Keep this explicit list in sync with build/kea/.
 COPY build/kea/etc/kea/kea-ctrl-agent.conf /etc/kea/kea-ctrl-agent.conf
 COPY build/kea/etc/kea/kea-dhcp4.conf /etc/kea/kea-dhcp4.conf
+COPY build/kea/etc/kea/kea-dhcp6.conf /etc/kea/kea-dhcp6.conf
+COPY build/kea/start-dhcp6.py /usr/local/lib/kea/start-dhcp6.py
+COPY build/kea/start-supervisor.py /usr/local/lib/kea/start-supervisor.py
 COPY build/kea/etc/supervisor/supervisord.conf /etc/supervisor/supervisord.conf
 COPY build/kea/etc/supervisor/conf.d/kea-ctrl-agent.conf /etc/supervisor/conf.d/kea-ctrl-agent.conf
 COPY build/kea/etc/supervisor/conf.d/kea-dhcp4.conf /etc/supervisor/conf.d/kea-dhcp4.conf
+COPY build/kea/etc/supervisor/conf.d/kea-dhcp6.conf /etc/supervisor/conf.d/kea-dhcp6.conf
 COPY build/kea/etc/supervisor/conf.d/stork-agent.conf /etc/supervisor/conf.d/stork-agent.conf
 
 # Ensure kea and supervisor directories exist with correct permissions
@@ -61,12 +66,13 @@ COPY build/kea/etc/supervisor/conf.d/stork-agent.conf /etc/supervisor/conf.d/sto
 # /usr/lib/aarch64-linux-gnu/kea/hooks or /usr/lib/x86_64-linux-gnu/kea/hooks)
 RUN mkdir -p /var/run/kea /var/log/kea /var/lib/kea /var/log/supervisor && \
     chown -R kea:kea /var/run/kea /var/log/kea /var/lib/kea /etc/kea && \
-    chmod 644 /etc/kea/kea-dhcp4.conf /etc/kea/kea-ctrl-agent.conf && \
+    chmod 644 /etc/kea/kea-dhcp4.conf /etc/kea/kea-dhcp6.conf /etc/kea/kea-ctrl-agent.conf && \
     KEA_HOOKS_PATH=$(ls -d /usr/lib/*/kea/hooks 2>/dev/null | head -1) && \
-    sed -i "s|/usr/lib/kea/hooks|${KEA_HOOKS_PATH}|g" /etc/kea/kea-dhcp4.conf
+    sed -i "s|/usr/lib/kea/hooks|${KEA_HOOKS_PATH}|g" /etc/kea/kea-dhcp4.conf /etc/kea/kea-dhcp6.conf
 
-# Expose ports: DHCP (67/UDP), Kea Control Agent (8000/TCP), Stork Agent (9457/TCP)
-EXPOSE 67/udp 8000 9457
+# Expose DHCPv4 (67/UDP), opt-in DHCPv6 (547/UDP), Kea Control Agent
+# (8000/TCP), and Stork Agent (9457/TCP).
+EXPOSE 67/udp 547/udp 8000 9457
 
-# Start supervisord which manages kea-dhcp4 and stork-agent
-CMD ["/usr/bin/supervisord", "-c", "/etc/supervisor/supervisord.conf"]
+# Start supervisord which manages kea-dhcp4, opt-in kea-dhcp6, and stork-agent
+CMD ["/usr/bin/python3", "/usr/local/lib/kea/start-supervisor.py"]

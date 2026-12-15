@@ -17,11 +17,14 @@
 import { delay, http, HttpResponse } from "msw";
 import { sanitizeUrl } from "@/lib/utils";
 import { mockApiURL as apiURL } from "@/config/mockApiUrl";
-import { ALL_WORKFLOW_DATA, workflowsMockData } from "@/mocks/data";
 import { FORBIDDEN_WORKFLOW_ID } from "@/mocks/data/formData";
+import { DEVELOPMENT_WORKFLOWS } from "@/mocks/data/workflows/developmentWorkflows";
+import { findStateExampleDetail } from "@/mocks/data/workflows/stateExamples";
+import { findWorkflowDetail } from "@/mocks/data/workflows/workflowDetails";
 import { createGenericWorkflow } from "@/mocks/data/workflows/genericWorkflow";
 import { getWorkflowFormFixture } from "@/mocks/data/workflowForms";
 import workflowFormIds from "@/config/workflow-form-ids.json";
+import type { Workflow } from "@/types/data-table.types";
 
 export const workflowTypes = [
   "BackupWorkflow",
@@ -214,7 +217,7 @@ type WorkflowFilters = {
 };
 
 const getWorkflowFilters = (
-  searchParams: URLSearchParams
+  searchParams: URLSearchParams,
 ): WorkflowFilters => ({
   workflowType: searchParams.get("workflow_type"),
   workflowId: searchParams.get("workflow_id"),
@@ -229,7 +232,7 @@ const getWorkflowFilters = (
 const matchesWorkflowFields = (
   workflow: unknown,
   workflowRecord: WorkflowFilterRecord,
-  filters: WorkflowFilters
+  filters: WorkflowFilters,
 ): boolean => {
   if (
     filters.workflowType &&
@@ -258,7 +261,7 @@ const matchesWorkflowFields = (
 
 const matchesWorkflowTimeRange = (
   workflow: unknown,
-  filters: WorkflowFilters
+  filters: WorkflowFilters,
 ): boolean => {
   if (Number.isNaN(filters.startTime) && Number.isNaN(filters.endTime)) {
     return true;
@@ -287,7 +290,7 @@ const matchesWorkflowTimeRange = (
 
 const matchesSearchAttributes = (
   workflow: unknown,
-  searchParams: URLSearchParams
+  searchParams: URLSearchParams,
 ): boolean =>
   SEARCH_ATTRIBUTE_FILTERS.every(([param, attribute]) => {
     const value = searchParams.get(param);
@@ -297,7 +300,7 @@ const matchesSearchAttributes = (
 const matchesWorkflow = (
   workflow: unknown,
   filters: WorkflowFilters,
-  searchParams: URLSearchParams
+  searchParams: URLSearchParams,
 ): boolean => {
   const workflowRecord = workflow as WorkflowFilterRecord;
   return (
@@ -310,89 +313,182 @@ const matchesWorkflow = (
 const filterWorkflows = (workflows: unknown[], url: URL) => {
   const filters = getWorkflowFilters(url.searchParams);
   return workflows.filter((workflow) =>
-    matchesWorkflow(workflow, filters, url.searchParams)
+    matchesWorkflow(workflow, filters, url.searchParams),
   );
 };
 
-export const workflowFetchingHandlers = [
-  http.get(sanitizeUrl(`${apiURL}/whoami`), async () => {
-    return HttpResponse.json(
-      { user: "joliao@nvidia.com", roles: ["all", "nvcm-network"] },
-      { status: 200 }
-    );
-  }),
-  http.get(sanitizeUrl(`${apiURL}/v1/workflow/types`), async () => {
-    return HttpResponse.json(workflowTypes, { status: 200 });
-  }),
-  http.get(sanitizeUrl(`${apiURL}/v1/workflow/metadata`), async () => {
-    return HttpResponse.json(workflowMetadata, { status: 200 });
-  }),
-  http.get(sanitizeUrl(`${apiURL}/v1/workflow`), async ({ request }) => {
-    const url = new URL(request.url);
-    const workflowType = url.searchParams.get("workflow_type");
-    const nextPageToken = url.searchParams.get("next_page_token");
-    const limit = url.searchParams.get("limit");
+export function createWorkflowFetchingHandlers() {
+  const reviewedWorkflows = new Map<string, Workflow>();
+  return [
+    http.get(sanitizeUrl(`${apiURL}/whoami`), async () => {
+      return HttpResponse.json(
+        { user: "joliao@nvidia.com", roles: ["all", "nvcm-network"] },
+        { status: 200 },
+      );
+    }),
+    http.get(sanitizeUrl(`${apiURL}/v1/workflow/types`), async () => {
+      return HttpResponse.json(workflowTypes, { status: 200 });
+    }),
+    http.get(sanitizeUrl(`${apiURL}/v1/workflow/metadata`), async () => {
+      return HttpResponse.json(workflowMetadata, { status: 200 });
+    }),
+    http.get(sanitizeUrl(`${apiURL}/v1/workflow`), async ({ request }) => {
+      const url = new URL(request.url);
+      const nextPageToken = url.searchParams.get("next_page_token");
+      const limit = url.searchParams.get("limit");
 
-    const pageSize = limit ? Number.parseInt(limit, 10) : 10;
-    const page = nextPageToken ? Number.parseInt(nextPageToken, 10) : 0;
+      const pageSize = limit ? Number.parseInt(limit, 10) : 10;
+      const page = nextPageToken ? Number.parseInt(nextPageToken, 10) : 0;
 
-    const workflows = filterWorkflows(
-      workflowType
-        ? workflowsMockData[workflowType as keyof typeof workflowsMockData]
-            ?.workflows || []
-        : ALL_WORKFLOW_DATA.workflows,
-      url
-    );
-    const paginatedWorkflows = workflows.slice(
-      page * pageSize,
-      (page + 1) * pageSize
-    );
-    const hasMore = (page + 1) * pageSize < workflows.length;
+      const workflows = filterWorkflows(
+        DEVELOPMENT_WORKFLOWS.map((summary) => {
+          const detail = reviewedWorkflows.get(summary.id);
+          if (!detail) return summary;
+          const { stages, result, ...updatedSummary } = detail;
+          void stages;
+          void result;
+          return updatedSummary;
+        }),
+        url,
+      );
+      const paginatedWorkflows = workflows.slice(
+        page * pageSize,
+        (page + 1) * pageSize,
+      );
+      const hasMore = (page + 1) * pageSize < workflows.length;
 
-    await delay(2500);
+      await delay(2500);
 
-    return HttpResponse.json(
-      {
-        workflows: paginatedWorkflows,
-        next_page_token: hasMore ? (page + 1).toString() : null,
-        total_count: workflows.length,
-        page_count:
-          workflows.length === 0 ? 0 : Math.ceil(workflows.length / pageSize),
-      },
-      { status: 200 }
-    );
-  }),
-  http.get(
-    sanitizeUrl(`${apiURL}/v1/workflow/:formId/form`),
-    async ({ params }) => {
-      const formId = String(params.formId);
-      const form = getWorkflowFormFixture(formId);
-
-      await delay(300);
-
-      if (!form) {
-        return HttpResponse.json(
-          { detail: `Workflow '${formId}' not found` },
-          { status: 404 }
-        );
-      }
-      return HttpResponse.json(form, { status: 200 });
-    }
-  ),
-  http.get(sanitizeUrl(`${apiURL}/v1/workflow/:id`), async ({ params }) => {
-    const { id } = params;
-
-    if (id === FORBIDDEN_WORKFLOW_ID) {
       return HttpResponse.json(
         {
-          error: "Forbidden: You do not have permission to view this workflow",
+          workflows: paginatedWorkflows,
+          next_page_token: hasMore ? (page + 1).toString() : null,
+          total_count: workflows.length,
+          page_count:
+            workflows.length === 0 ? 0 : Math.ceil(workflows.length / pageSize),
         },
-        { status: 403 }
+        { status: 200 },
       );
-    }
+    }),
+    http.get(
+      sanitizeUrl(`${apiURL}/v1/workflow/:formId/form`),
+      async ({ params }) => {
+        const formId = String(params.formId);
+        const form = getWorkflowFormFixture(formId);
 
-    await delay(2500);
+        await delay(300);
 
-    return HttpResponse.json(createGenericWorkflow(String(id)));
-  }),
-];
+        if (!form) {
+          return HttpResponse.json(
+            { detail: `Workflow '${formId}' not found` },
+            { status: 404 },
+          );
+        }
+        return HttpResponse.json(form, { status: 200 });
+      },
+    ),
+    http.get(sanitizeUrl(`${apiURL}/v1/workflow/:id`), async ({ params }) => {
+      const { id } = params;
+
+      if (id === FORBIDDEN_WORKFLOW_ID) {
+        return HttpResponse.json(
+          {
+            error:
+              "Forbidden: You do not have permission to view this workflow",
+          },
+          { status: 403 },
+        );
+      }
+
+      await delay(2500);
+
+      const detail =
+        reviewedWorkflows.get(String(id)) ??
+        findStateExampleDetail(String(id)) ??
+        findWorkflowDetail(String(id), DEVELOPMENT_WORKFLOWS);
+      if (detail) {
+        return HttpResponse.json(detail);
+      }
+
+      return HttpResponse.json(createGenericWorkflow(String(id)));
+    }),
+    http.post(
+      sanitizeUrl(`${apiURL}/v1/workflow/:id/:signal/:stageName`),
+      ({ params }) => {
+        const id = String(params.id);
+        const signal = String(params.signal);
+        if (!["approve", "reject"].includes(signal))
+          return HttpResponse.json(
+            { detail: "Unknown signal" },
+            { status: 404 },
+          );
+        const source =
+          reviewedWorkflows.get(id) ??
+          findStateExampleDetail(id) ??
+          findWorkflowDetail(id, DEVELOPMENT_WORKFLOWS);
+        if (!source)
+          return HttpResponse.json(
+            { detail: "Workflow not found" },
+            { status: 404 },
+          );
+        const workflow = structuredClone(source);
+        const stage = workflow.stages.find(
+          ({ name }) => name === params.stageName,
+        );
+        if (
+          workflow.status !== "RUNNING" ||
+          stage?.state !== "PENDING_APPROVAL"
+        )
+          return HttpResponse.json(
+            { detail: "Stage is not pending approval" },
+            { status: 409 },
+          );
+        const review = { user: "joliao@nvidia.com", time: Date.now() / 1000 };
+        const reviewers =
+          signal === "approve" ? stage.approvers : stage.rejecters;
+        if (!reviewers.some(({ user }) => user === review.user))
+          reviewers.push(review);
+        if (
+          signal === "reject" ||
+          stage.approvers.length >= stage.approval_threshold
+        ) {
+          const state = signal === "approve" ? "APPROVED" : "REJECTED";
+          stage.state = state;
+          const time = new Date(review.time * 1000).toISOString();
+          stage.state_history.push({ state, time });
+          const output = stage.output && typeof stage.output === "object"
+            ? stage.output as Record<string, unknown>
+            : {};
+          const reviewMessage = `${state === "APPROVED" ? "Approved" : "Rejected"} by ${review.user}`;
+          const previousDisplay = typeof output.display === "string" ? output.display : "";
+          stage.output = {
+            ...output,
+            approved: signal === "approve",
+            display: typeof output.diff === "string"
+              ? `Configuration Diff ${reviewMessage}:\n\`\`\`\n${output.diff}\n\`\`\``
+              : [previousDisplay, reviewMessage].filter(Boolean).join("\n\n"),
+          };
+          workflow.pending_approval = false;
+          workflow.search_attributes.PendingApproval = [false];
+          if (signal === "reject") {
+            stage.state = "COMPLETE";
+            stage.state_history.push({ state: "COMPLETE", time });
+            workflow.status = "COMPLETED";
+            workflow.close_time = time;
+            for (const downstream of workflow.stages.slice(
+              workflow.stages.indexOf(stage) + 1,
+            )) {
+              downstream.state = "UNREACHABLE";
+              downstream.output = null;
+              downstream.state_history.push({ state: "UNREACHABLE", time });
+            }
+          }
+        }
+        reviewedWorkflows.set(id, workflow);
+        return HttpResponse.json({ id });
+      },
+    ),
+  ];
+}
+
+export const workflowFetchingHandlers = createWorkflowFetchingHandlers();

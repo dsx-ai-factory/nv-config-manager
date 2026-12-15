@@ -203,6 +203,8 @@ spec:
       {{- include "nv-config-manager.copyTemplatePluginImages" . | nindent 6 }}
       {{- include "nv-config-manager.installTemplatePlugins" . | nindent 6 }}
       {{- end }}
+      {{- include "nv-config-manager.spiffeClientSidecar" (dict "root" . "native" true) | nindent 6 }}
+      {{- include "nv-config-manager.waitForSpiffeJwt" . | nindent 6 }}
       containers:
       - name: consumer
         image: "{{ include "nv-config-manager.image" (dict "root" . "image" .Values.global.images.nvConfigManager) }}"
@@ -250,7 +252,6 @@ spec:
           mountPath: /var/run/secrets/spiffe
           readOnly: true
         {{- end }}
-      {{- include "nv-config-manager.spiffeClientSidecar" (dict "root" .) | nindent 6 }}
       volumes:
       {{- include "nv-config-manager.vaultAgent.projectedSATokenVolume" . | nindent 6 }}
       {{- include "nv-config-manager.vaultAgent.configManagerIniVolume" . | nindent 6 }}
@@ -319,6 +320,8 @@ spec:
       {{- include "nv-config-manager.copyTemplatePluginImages" . | nindent 6 }}
       {{- include "nv-config-manager.installTemplatePlugins" . | nindent 6 }}
       {{- end }}
+      {{- include "nv-config-manager.spiffeClientSidecar" (dict "root" . "native" true) | nindent 6 }}
+      {{- include "nv-config-manager.waitForSpiffeJwt" . | nindent 6 }}
       containers:
       - name: consumer
         image: "{{ include "nv-config-manager.image" (dict "root" . "image" .Values.global.images.nvConfigManager) }}"
@@ -366,7 +369,6 @@ spec:
           mountPath: /var/run/secrets/spiffe
           readOnly: true
         {{- end }}
-      {{- include "nv-config-manager.spiffeClientSidecar" (dict "root" .) | nindent 6 }}
       volumes:
       {{- include "nv-config-manager.vaultAgent.projectedSATokenVolume" . | nindent 6 }}
       {{- include "nv-config-manager.vaultAgent.configManagerIniVolume" . | nindent 6 }}

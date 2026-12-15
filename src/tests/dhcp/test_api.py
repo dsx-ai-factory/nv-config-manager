@@ -1799,9 +1799,9 @@ def test_main_restarts_only_for_the_cors_origins() -> None:
     """Every other setting is read per request, so a restart would only cost readiness."""
     with (
         patch("sys.argv", ["nv-config-manager-dhcp-api"]),
-        patch("nv_config_manager.dhcp.api.uvicorn.run"),
+        patch("nv_config_manager.dhcp.api.uvicorn.Server.run"),
         patch("nv_config_manager.dhcp.api.restart_on_config_change") as watch,
     ):
         dhcp_api.main()
 
-    watch.assert_called_once_with(only=("dhcp.cors_origins",))
+    watch.assert_called_once_with(only=dhcp_api.STARTUP_ONLY_SETTINGS)

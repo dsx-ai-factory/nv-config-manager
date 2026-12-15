@@ -21,7 +21,7 @@ import { expect } from "@playwright/test";
 import { mockServerCatalogAndUser } from "./shared/apiMocks";
 import { test, TEST_TIMEOUT, WORKFLOW_DETAILS_TIMEOUT } from "./shared/utils";
 
-const FORM_TITLE = "New InfiniBand PKey Member Delete Workflow";
+const FORM_TITLE = "New InfiniBand PKey Member Delete workflow";
 const FORM_PATH = "/workflows/new/ib-pkey-member-delete";
 const ENDPOINT = "/v1/workflow/ngc/ib_pkey_member_delete";
 
@@ -71,7 +71,7 @@ test.describe("IB PKey Member Delete Form", () => {
     });
 
     await expect(
-      page.getByRole("heading", { name: "Workflow Details" }),
+      page.getByRole("heading", { name: "Workflow details" }),
     ).toBeVisible({ timeout: WORKFLOW_DETAILS_TIMEOUT });
   });
 });
