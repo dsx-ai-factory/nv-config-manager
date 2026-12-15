@@ -180,8 +180,11 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ### Fixed
 
+- Retrying a failed workflow stage clears its previous output and traceback.
+  Workflow queries return no previous-attempt output while the retry starts.
 - Use stable `app.kubernetes.io/component` pod labels to target individual
-  workers, APIs, ZTP, DHCP, and Temporal Web in topology spread rules.
+  workers, APIs, ZTP, DHCP, DHCP refresh, and Temporal Web in topology spread
+  rules.
   Chart upgrades preserve existing Deployment selectors by default.
   Enable `temporal.configManagerWorker.isolatedSelector` on new installs
   for a distinct worker Deployment selector. Enabling it on an existing

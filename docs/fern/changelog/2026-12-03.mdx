@@ -1,5 +1,5 @@
 ---
-tags: ["deployment", "dhcp", "provisioning", "networking"]
+tags: ["deployment", "dhcp", "provisioning", "networking", "workflows"]
 ---
 
 ## Unreleased
@@ -146,10 +146,13 @@ tags: ["deployment", "dhcp", "provisioning", "networking"]
 
 ### Fixed
 
+- Retrying a failed workflow stage clears its previous output and traceback.
+  The next successful attempt publishes its result normally.
 - Use `app.kubernetes.io/component` for workload-specific topology spread:
   `nv-config-manager-worker`, `temporal-worker`, `render-api`,
   `config-store-api`, `temporal-api`, `network-ztp`, `network-dhcp`,
-  and `temporal-web`. Apply these rules with or after the chart upgrade.
+  `network-dhcp-refresh`, and `temporal-web`. Apply these rules with or after
+  the chart upgrade.
   The default upgrade preserves existing Deployment selectors.
   - Enable `temporal.configManagerWorker.isolatedSelector` for a distinct
     Config Manager worker selector on new installations. On existing

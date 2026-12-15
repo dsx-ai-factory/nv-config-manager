@@ -152,6 +152,7 @@ global:
   # is merged onto PodMonitor and Probe metadata.labels. Every scraped workload
   # must include customPodLabels on its pod spec (see monitoring.yaml).
   # Use for deployment-level metadata such as production status, region, etc.
+  # app.kubernetes.io/component is reserved for identifying chart workloads.
   # Example:
   #   customLabels:
   #     production: "true"
