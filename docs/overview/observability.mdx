@@ -127,11 +127,11 @@ The worker observes an attempt only while the activity function runs. An attempt
 An activity often catches an exception and raises another one from it.
 The classifier starts with the outermost exception.
 The first and third rules examine up to 12 exceptions in the chain.
-The second rule can follow up to 12 explicit cause links.
+The second rule can follow up to 12 wrappers in that chain.
 The classifier applies the first of these rules that matches:
 
 1. The first recognized timeout, connection error, DCIM error, or missing runtime provider determines the error class.
-1. The classifier treats a code defect as `internal` when the activity explicitly chains the exception and ends the wrapper message with a colon, a space, and the cause's text, as in `raise ApplicationError(f"Failed to read: {error}") from error`. This rule covers Python attribute, type, name, lookup, arithmetic, assertion, import, recursion, and not-implemented errors.
+1. The classifier treats a code defect as `internal` when the activity re-raises the exception inside an `ApplicationError` whose message ends with a colon, a space, and the cause's text, as in `raise ApplicationError(f"Failed to read: {error}") from error`. The same wrapper raised in the handler without `from` counts as well. A wrapper raised `from None` does not, because it drops the exception from the chain. This rule covers Python attribute, type, name, lookup, arithmetic, assertion, import, recursion, and not-implemented errors.
 1. A chain that contains an `ApplicationError` or a Pydantic `ValidationError` is `validation`. This includes any other exception re-raised as an `ApplicationError`, such as an unexpected `ValueError`, so an alert on `error_class="internal"` does not see it.
 1. Everything else is `internal`, including an exception re-raised as a type other than `ApplicationError`.
 

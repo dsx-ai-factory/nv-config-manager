@@ -247,22 +247,27 @@ def declared_dependency(fn: Callable[..., Any]) -> ActivityDependency | None:
     return None
 
 
-def exception_chain(error: BaseException) -> Iterator[BaseException]:
-    """Yield an exception and its causes, outermost first.
+def _cause(error: BaseException) -> BaseException | None:
+    """Return the exception that one was raised from, or while handling.
 
     An exception raised while another was being handled leads to that one as
     well, unless it was raised ``from None``: its author then said that the
-    two are unrelated, and Temporal does not deliver the handled one either.
+    two are unrelated. Temporal delivers the same link to a workflow as the
+    cause of the failure, and none for ``from None``.
     """
+    if error.__cause__ is not None or error.__suppress_context__:
+        return error.__cause__
+    return error.__context__
+
+
+def exception_chain(error: BaseException) -> Iterator[BaseException]:
+    """Yield an exception and its causes, outermost first."""
     seen: set[int] = set()
     current: BaseException | None = error
     while current is not None and id(current) not in seen and len(seen) < _MAX_CHAIN_DEPTH:
         seen.add(id(current))
         yield current
-        if current.__cause__ is not None or current.__suppress_context__:
-            current = current.__cause__
-        else:
-            current = current.__context__
+        current = _cause(current)
 
 
 class _Origin(NamedTuple):
@@ -408,7 +413,7 @@ def _restated_error(error: BaseException, converted: bool) -> BaseException:
     """
     current = error
     for _ in range(_MAX_CHAIN_DEPTH):
-        cause = current.__cause__
+        cause = _cause(current)
         if not isinstance(current, ApplicationError) or cause is None:
             break
         if converted and not _origin(current, converted).is_a(ApplicationError):

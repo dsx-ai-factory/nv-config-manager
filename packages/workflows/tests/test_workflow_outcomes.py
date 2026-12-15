@@ -496,6 +496,32 @@ def test_refused_credentials_raised_with_another_message_reach_a_workflow_withou
     assert classify_error(_through_temporal(raised), converted=True) is ErrorClass.INTERNAL
 
 
+def _reraised_in_handler(defect: Exception, *, suppress: bool) -> BaseException:
+    """Return a blanket wrapper raised without ``from``, or ``from None``."""
+    try:
+        try:
+            raise defect
+        except Exception as error:
+            if suppress:
+                raise ApplicationError(f"Failed to get running firmware: {error}") from None
+            raise ApplicationError(f"Failed to get running firmware: {error}")
+    except ApplicationError as raised:
+        return raised
+
+
+def test_defect_reraised_without_from_is_internal_on_both_counters() -> None:
+    """Temporal delivers the handled error as the cause, so both counters must peel to it."""
+    raised = _reraised_in_handler(KeyError("actual-firmware"), suppress=False)
+    assert classify_error(raised) is ErrorClass.INTERNAL
+    assert classify_error(_through_temporal(raised), converted=True) is ErrorClass.INTERNAL
+
+
+def test_defect_reraised_from_none_is_validation_on_both_counters() -> None:
+    raised = _reraised_in_handler(KeyError("actual-firmware"), suppress=True)
+    assert classify_error(raised) is ErrorClass.VALIDATION
+    assert classify_error(_through_temporal(raised), converted=True) is ErrorClass.VALIDATION
+
+
 def test_defect_an_activity_reraised_is_internal_for_the_run() -> None:
     raised = _blanket("Failed to get running firmware", KeyError("actual-firmware"))
     interceptor = WorkflowOutcomeInterceptor(Mock(spec=MetricMeter), REGISTERED_ACTIVITIES, [])
