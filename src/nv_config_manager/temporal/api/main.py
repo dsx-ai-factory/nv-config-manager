@@ -100,8 +100,12 @@ instrumentator.expose(app, include_in_schema=False)
 
 
 @app.get("/healthcheck")
-def healthcheck() -> Literal["OK"]:
+async def healthcheck() -> Literal["OK"]:
     """Execute healthcheck."""
+    # Async so the readiness probe runs on the event loop. A sync handler shares
+    # the anyio threadpool with other sync handlers, and a saturated pool would
+    # fail readiness on every replica at once and leave the Service without
+    # endpoints.
     return "OK"
 
 

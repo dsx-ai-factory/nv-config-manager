@@ -17,6 +17,8 @@
 export interface NavItem {
   title: string
   href?: string
+  /** Extra path prefixes that keep this item marked active, e.g. detail pages that belong to it. */
+  activePaths?: string[]
   disabled?: boolean
   external?: boolean
 }

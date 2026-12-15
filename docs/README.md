@@ -27,7 +27,7 @@ make docs-preview
 - OpenAPI specs are generated into `docs/api-specs/` with `make openapi`.
 - Installer TUI screenshots are generated into `docs/assets/images/installer/` with `make docs-screenshots`.
 - DSX Air sim TUI screenshots are generated into `docs/assets/images/air-sim/` with `make docs-air-sim-screenshots`.
-- Next.js UI screenshots are generated under `docs/assets/images/`, including `workflows/` and `dhcp/`, with `make docs-ui-screenshots`.
+- Next.js UI screenshots are generated under `docs/assets/images/`, including `workflows/` and `pages/`, with `make docs-ui-screenshots`.
 
 ## Programmatic UI screenshots
 
@@ -36,6 +36,12 @@ docs-only specs in `ui/tests/docs-screenshots/`. The specs start the UI, serve
 mocked workflow API data, prepopulate workflow forms with stable URL
 parameters, capture workflow page states, and write PNGs to
 their matching directories under `docs/assets/images/`.
+
+`pages.spec.ts` captures the Explore, Device configurations, and DHCP pages as
+`explore.png`, `configs.png`, and `lease-dashboard.png` in both light and dark mode
+under `docs/assets/images/pages/light/` and `docs/assets/images/pages/dark/`.
+Page captures use a 1440 px browser viewport
+and include navigation with the selected tab, the page heading, and all content.
 
 `hyperreachReports.spec.ts` captures Connected Host Metadata results and the
 cable-validation report, including intended interface labels and observed LLDP port

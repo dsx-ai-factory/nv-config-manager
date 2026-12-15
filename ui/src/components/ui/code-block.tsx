@@ -16,12 +16,18 @@
  * limitations under the License.
  */
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTheme } from "next-themes";
 import { Prism as SyntaxHighlighter } from "react-syntax-highlighter";
-import { oneDark, oneLight } from "react-syntax-highlighter/dist/esm/styles/prism";
-import { Button } from "@/components/ui/button";
+import {
+  oneDark,
+  oneLight,
+} from "react-syntax-highlighter/dist/esm/styles/prism";
 import { Check, Copy } from "lucide-react";
+import {
+  CodeSnippetCopyButton,
+  CodeSnippetRoot,
+} from "@nvidia/foundations-react-core/CodeSnippet";
 
 interface CodeBlockProps {
   code: string;
@@ -33,33 +39,33 @@ interface CodeBlockProps {
 function detectLanguage(filename?: string, explicitLanguage?: string): string {
   if (explicitLanguage) return explicitLanguage;
   if (!filename) return "text";
-  
-  const ext = filename.split('.').pop()?.toLowerCase();
-  
+
+  const ext = filename.split(".").pop()?.toLowerCase();
+
   const languageMap: Record<string, string> = {
-    'yaml': 'yaml',
-    'yml': 'yaml',
-    'json': 'json',
-    'py': 'python',
-    'js': 'javascript',
-    'jsx': 'jsx',
-    'ts': 'typescript',
-    'tsx': 'tsx',
-    'sh': 'bash',
-    'bash': 'bash',
-    'xml': 'xml',
-    'html': 'html',
-    'css': 'css',
-    'md': 'markdown',
-    'sql': 'sql',
-    'toml': 'toml',
-    'ini': 'ini',
-    'conf': 'nginx',
-    'config': 'nginx',
-    'txt': 'text',
+    yaml: "yaml",
+    yml: "yaml",
+    json: "json",
+    py: "python",
+    js: "javascript",
+    jsx: "jsx",
+    ts: "typescript",
+    tsx: "tsx",
+    sh: "bash",
+    bash: "bash",
+    xml: "xml",
+    html: "html",
+    css: "css",
+    md: "markdown",
+    sql: "sql",
+    toml: "toml",
+    ini: "ini",
+    conf: "nginx",
+    config: "nginx",
+    txt: "text",
   };
-  
-  return languageMap[ext || ''] || 'text';
+
+  return languageMap[ext || ""] || "text";
 }
 
 export function CodeBlock({
@@ -71,53 +77,64 @@ export function CodeBlock({
   const currentTheme = theme === "system" ? systemTheme : theme;
   const detectedLanguage = detectLanguage(filename, language);
   const [copied, setCopied] = useState(false);
+  const copyTimeout = useRef<ReturnType<typeof setTimeout> | undefined>(
+    undefined,
+  );
+  useEffect(() => () => clearTimeout(copyTimeout.current), []);
 
-  const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(code);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch (err) {
-      console.error('Failed to copy:', err);
-    }
-  };
-  
   return (
-    <div className="relative rounded-lg overflow-hidden border">
+    <CodeSnippetRoot
+      kind="block"
+      copyButton="none"
+      className="min-w-0 bg-surface-sunken text-mono-md"
+    >
       <div className="absolute top-2 right-2 z-10">
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={handleCopy}
-          className="h-8 px-2 bg-background/80 backdrop-blur-sm hover:bg-background/90"
+        <CodeSnippetCopyButton
+          value={code}
+          type="button"
+          kind="secondary"
+          color="neutral"
+          size="small"
+          className="backdrop-blur-[4px]"
+          aria-label={copied ? "Copied configuration" : "Copy configuration"}
+          onClick={() => {
+            setCopied(true);
+            clearTimeout(copyTimeout.current);
+            copyTimeout.current = setTimeout(() => setCopied(false), 2000);
+          }}
         >
           {copied ? (
             <>
-              <Check className="h-4 w-4 mr-1" />
+              <Check aria-hidden="true" className="h-4 w-4 mr-1" />
               Copied
             </>
           ) : (
             <>
-              <Copy className="h-4 w-4 mr-1" />
+              <Copy aria-hidden="true" className="h-4 w-4 mr-1" />
               Copy
             </>
           )}
-        </Button>
+        </CodeSnippetCopyButton>
       </div>
       <SyntaxHighlighter
         language={detectedLanguage}
         style={currentTheme === "dark" ? oneDark : oneLight}
+        codeTagProps={{ style: { background: "transparent" } }}
         customStyle={{
           margin: 0,
-          padding: '1rem',
-          fontSize: '0.875rem',
-          lineHeight: '1.5',
+          padding: "var(--spacing-density-xl)",
+          background: "var(--background-color-surface-sunken)",
+          color: "var(--text-color-primary)",
+          fontFamily: "inherit",
+          fontSize: "inherit",
+          lineHeight: "inherit",
         }}
+        lineNumberStyle={{ color: "var(--text-color-secondary)" }}
         showLineNumbers
         wrapLines
       >
         {code}
       </SyntaxHighlighter>
-    </div>
+    </CodeSnippetRoot>
   );
 }

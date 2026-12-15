@@ -15,7 +15,7 @@ env:
   PYTHON_VERSION: "3.13"
   NAUTOBOT_PYTHON_VERSION: "3.11"
   HELM_VERSION: "v3.15.3"
-  GO_VERSION: "1.26.11"
+  GO_VERSION: "1.27.5"
 
 jobs:
   python-lint:
@@ -368,7 +368,7 @@ jobs:
           # tests silently stopped exercising the chart: fail instead.
           set -euo pipefail
           uv sync --frozen
-          uv run pytest src/tests/helm ci/tests/test_config_store_migrations.py ci/tests/test_helm_hook_order.py -v -rs | tee /tmp/nvcm-helm-pytest.log
+          uv run pytest src/tests/helm ci/tests/test_config_store_migrations.py ci/tests/test_helm_hook_order.py ci/tests/test_temporal_api_probes.py -v -rs | tee /tmp/nvcm-helm-pytest.log
           if grep -q '^SKIPPED' /tmp/nvcm-helm-pytest.log; then
             echo "ERROR: Helm render tests were skipped; helm and chart dependencies must be available"
             exit 1

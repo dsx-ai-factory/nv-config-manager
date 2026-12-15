@@ -98,8 +98,10 @@ def test_read(sftp_handle):
     assert result == b"cont"
 
 
-def test_load_ztp_file(sftp_server):
+@pytest.mark.parametrize("peer", ["192.168.1.1", "::ffff:192.168.1.1", "::ffff:127.0.0.1", "::1"])
+def test_load_ztp_file(sftp_server, peer):
     """Test loading ZTP configuration file."""
+    sftp_server._client_addr = peer
     dcim_device = ZTPDevice(
         device_id="device1",
         name="device-1",
@@ -478,7 +480,7 @@ def test_start_server(mock_socket, mock_start_http_server):
 
     # Start the server with shutdown_event set so it stops after bringup
     shutdown_event.set()
-    start_server(host="127.0.0.1", port=2222, level="INFO")
+    start_server(host="127.0.0.1", level="INFO")
 
     # Verify socket was set up correctly
     mock_socket_instance.bind.assert_called_once_with(("127.0.0.1", 2222))

@@ -32,7 +32,7 @@ const isUfm = (device: { platform: string }) => device.platform === "UFM";
 runWorkflowFormTests({
   workflow: "InfinibandGetUnhealthyPortsWorkflow",
   legacySlug: "infinibandgetunhealthyportsworkflow",
-  formTitle: "New InfiniBand Get Unhealthy Ports Workflow",
+  formTitle: "New InfiniBand Get Unhealthy Ports workflow",
   endpoint: "/v1/workflow/ngc/infiniband_get_unhealthy_ports",
   deviceFilter: (devices) => devices.find(isUfm)!,
   forbiddenFilter: (devices) => devices.find(isUfm)!,

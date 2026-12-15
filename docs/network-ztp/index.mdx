@@ -21,6 +21,33 @@ and provisioning state from the selected DCIM provider. This ensures that only
 authorized devices can access their configurations and that device status is
 properly tracked throughout provisioning.
 
+## IPv6 and Cumulus compatibility
+
+The ZTP service can serve artifacts over IPv6 when its listener and Kubernetes
+Services are configured for both families; see
+[DHCPv6 and dual-stack configuration](../dhcp/index.mdx#enable-dhcpv6-and-dual-stack-services).
+For AWS NLB annotations, IPv6 address allocation, and source-IP preservation,
+see [AWS NLB IPv6 configuration](../dhcp/index.mdx#aws-nlb-ipv6-configuration).
+
+Enable `networkZtp.ipv6.enabled` and configure `networkZtp.ipv6.ingress`
+independently of the IPv4 `networkZtp.ingress`. The chart creates an additional
+`ztp-service-v6` with the same HTTP/HTTPS/SFTP ports, selecting IPv6 pod
+endpoints. Both Services preserve client IPs with local traffic routing.
+Publish A records from the IPv4 Service and AAAA records from the IPv6 Service;
+source-IP authorization must see the actual device address.
+
+The chart renders `[ztp] listen_host`, `api_port`, `device_port`, and `sftp_port`
+into the shared INI. HTTP listener roles select `api_port` (9000) or
+`device_port` (8000); SFTP uses `sftp_port` (2222). No listener environment
+variables are required.
+
+As of Cumulus Linux 5.19, ZTP over DHCP is not supported over IPv6. Keep IPv4
+available for Cumulus bringup. DHCPv6 can still allocate IPv6 addresses to
+Cumulus switches outside of bringup after enabling the client with NVUE.
+IPv6 artifact downloads validate the serving transport independently of factory
+ZTP support. The [Cumulus 5.19 ZTP documentation](https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Installation-Management/Zero-Touch-Provisioning-ZTP/)
+describes the DHCP bootstrap flow.
+
 ## Key Features
 
 **Automated Device Provisioning**:

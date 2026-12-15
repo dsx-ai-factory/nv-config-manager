@@ -29,8 +29,9 @@ test.describe("DHCP Dashboard Page", () => {
   }) => {
     const dashboard = page.getByTestId("dhcp-dashboard");
     await expect(
-      dashboard.getByRole("heading", { name: "DHCP lease activity" })
+      page.getByRole("heading", { name: "DHCP lease activity", level: 1, exact: true })
     ).toBeVisible({ timeout: TEST_TIMEOUT });
+    await expect(dashboard.getByRole("heading")).toHaveCount(0);
     const activeLeasesMetric = dashboard.getByRole("group", {
       name: "Active leases",
     });
@@ -113,27 +114,27 @@ test.describe("DHCP Dashboard Page", () => {
     });
     await expect(
       configAgeMetric.getByText("10m", { exact: true })
-    ).not.toHaveClass(/text-(?:yellow|red)-600/);
+    ).not.toHaveClass(/text-feedback-(?:warning|danger)/);
 
     ageSeconds = 11 * 60;
     await dashboard.getByRole("button", { name: "Reload DHCP data" }).click();
     await expect(configAgeMetric.getByText("11m", { exact: true })).toHaveClass(
-      /text-yellow-600/
+      /text-feedback-warning/
     );
 
     ageSeconds = 30 * 60;
     await dashboard.getByRole("button", { name: "Reload DHCP data" }).click();
     await expect(configAgeMetric.getByText("30m", { exact: true })).toHaveClass(
-      /text-yellow-600/
+      /text-feedback-warning/
     );
     await expect(
       configAgeMetric.getByText("30m", { exact: true })
-    ).not.toHaveClass(/text-red-600/);
+    ).not.toHaveClass(/text-feedback-danger/);
 
     ageSeconds = 31 * 60;
     await dashboard.getByRole("button", { name: "Reload DHCP data" }).click();
     await expect(configAgeMetric.getByText("31m", { exact: true })).toHaveClass(
-      /text-red-600/
+      /text-feedback-danger/
     );
   });
 
@@ -417,6 +418,78 @@ test.describe("DHCP Dashboard Page", () => {
       dashboard.getByText("Config sync age", { exact: true })
     ).toBeVisible();
     await expect(dashboard.getByText("Unknown", { exact: true })).toBeVisible();
+  });
+
+  for (const [tab, path] of [
+    ["Active leases", "lease"],
+    ["Reservations", "reservation"],
+    ["Pools", "pool"],
+  ]) {
+    test(`keeps filter focus while typing with delayed ${tab} results`, async ({ page }) => {
+      const dashboard = page.getByTestId("dhcp-dashboard");
+      await dashboard.getByRole("tab", { name: tab, exact: true }).click();
+      await expect(dashboard.getByRole("table")).toBeVisible();
+      const search = dashboard.getByRole("searchbox", {
+        name: "Filter displayed DHCP data",
+      });
+      await search.focus();
+
+      for (const query of ["z", "zz"]) {
+        let releaseResponse!: () => void;
+        const responseGate = new Promise<void>((resolve) => {
+          releaseResponse = resolve;
+        });
+        await page.route(`**/${path}?*`, async (route) => {
+          if (new URL(route.request().url()).searchParams.get("search") === query) {
+            await responseGate;
+          }
+          await route.fallback();
+        });
+        const matchesQuery = (url: string) => {
+          const parsed = new URL(url);
+          return parsed.pathname === `/${path}` && parsed.searchParams.get("search") === query;
+        };
+        const request = page.waitForRequest((request) => matchesQuery(request.url()));
+        const response = page.waitForResponse((response) => matchesQuery(response.url()));
+        await page.keyboard.type("z");
+        await request;
+        try {
+          await expect(search).toBeFocused();
+          await expect(search).toHaveValue(query);
+          await expect(page.getByTestId("dhcp-dashboard-loading")).toHaveCount(0);
+        } finally {
+          releaseResponse();
+        }
+        await response;
+        await expect(dashboard.getByText(`No ${path === "lease" ? "active leases" : tab.toLowerCase()} match “${query}”.`)).toBeVisible();
+        await expect(search).toBeFocused();
+      }
+
+      await search.fill("");
+      await expect(dashboard.getByRole("table")).toBeVisible();
+      await expect(search).toBeFocused();
+    });
+  }
+
+  test("keeps the filter available after a lease search fails", async ({ page }) => {
+    const dashboard = page.getByTestId("dhcp-dashboard");
+    const search = dashboard.getByRole("searchbox", {
+      name: "Filter displayed DHCP data",
+    });
+    await page.route("**/lease?*", async (route) => {
+      if (new URL(route.request().url()).searchParams.has("search")) {
+        await route.fulfill({ status: 503, json: { detail: "unavailable" } });
+      } else {
+        await route.fallback();
+      }
+    });
+    await search.fill("failed-search");
+    await expect(dashboard.getByText("Lease data is unavailable.")).toBeVisible();
+    await expect(search).toBeFocused();
+    await search.fill("");
+    await expect(dashboard.getByText("Lease data is unavailable.")).toHaveCount(0);
+    await expect(dashboard.getByText("leaf-01")).toBeVisible();
+    await expect(search).toBeFocused();
   });
 
   test("filters displayed DHCP data across tabs", async ({ page }) => {

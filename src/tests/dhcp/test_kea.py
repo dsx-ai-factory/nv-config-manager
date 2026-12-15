@@ -20,7 +20,7 @@ from aiohttp import ClientResponseError
 from aioresponses import aioresponses
 from yarl import URL
 
-from nv_config_manager.dhcp.kea import KEA_PORT_ENV, KEA_SERVER_ENV, KeaClient, KeaException
+from nv_config_manager.dhcp.kea import KeaClient, KeaException
 
 
 def _kea_config(server: str = "dhcp-internal", port: str = "8000") -> ConfigParser:
@@ -30,37 +30,45 @@ def _kea_config(server: str = "dhcp-internal", port: str = "8000") -> ConfigPars
     return config
 
 
+@pytest.mark.parametrize("bootstrap", [False, True])
+async def test_family_commands_reach_independent_control_agents(bootstrap):
+    config = _kea_config()
+    config["dhcp.kea"].update(
+        server_v6="dhcp-v6-internal",
+        bootstrap_server="dhcp-bootstrap",
+        bootstrap_server_v6="dhcp-v6-bootstrap",
+    )
+    prefix = "bootstrap" if bootstrap else "internal"
+    host4 = "dhcp-bootstrap" if bootstrap else "dhcp-internal"
+    host6 = f"dhcp-v6-{prefix}"
+    with aioresponses() as mocked:
+        for family, host in ((4, host4), (6, host6)):
+            mocked.post(
+                f"http://{host}:8000/", payload=[{"result": 0, "arguments": {f"Dhcp{family}": {}}}]
+            )
+        async with KeaClient.from_config(config, bootstrap=bootstrap) as client:
+            for family in (4, 6):
+                response = await client.get_config(family)
+                assert f"Dhcp{family}" in response[0]["arguments"]
+
+
 def test_from_config_uses_ini_endpoint_by_default(monkeypatch) -> None:
-    """Without an override, the client targets the INI-configured Kea endpoint."""
-    monkeypatch.delenv(KEA_SERVER_ENV, raising=False)
-    monkeypatch.delenv(KEA_PORT_ENV, raising=False)
-
+    monkeypatch.setenv("NV_CONFIG_MANAGER_KEA_SERVER", "ignored-env")
     client = KeaClient.from_config(_kea_config("dhcp-internal", "8000"))
-
     assert client.url == "http://dhcp-internal:8000/"
 
 
-def test_from_config_env_override_targets_bootstrap_endpoint(monkeypatch) -> None:
-    """The refresh container can retarget Kea via env vars without touching the INI.
-
-    This is how config-refresh reaches Kea through the internal bootstrap Service
-    (publishNotReadyAddresses) to run config-test before pods are Ready.
-    """
-    monkeypatch.setenv(KEA_SERVER_ENV, "dhcp-kea-bootstrap")
-    monkeypatch.setenv(KEA_PORT_ENV, "9999")
-
-    client = KeaClient.from_config(_kea_config("dhcp-internal", "8000"))
-
+def test_from_config_bootstrap_uses_separate_ini_endpoint() -> None:
+    config = _kea_config("dhcp-internal", "8000")
+    config["dhcp.kea"].update(bootstrap_server="dhcp-kea-bootstrap", bootstrap_port="9999")
+    client = KeaClient.from_config(config, bootstrap=True)
     assert client.url == "http://dhcp-kea-bootstrap:9999/"
 
 
-def test_from_config_attached_ignores_env_override(monkeypatch) -> None:
-    """Attached clients always target the co-located Kea over localhost."""
-    monkeypatch.setenv(KEA_SERVER_ENV, "dhcp-kea-bootstrap")
-    monkeypatch.setenv(KEA_PORT_ENV, "9999")
-
-    client = KeaClient.from_config(_kea_config("dhcp-internal", "8000"), attached=True)
-
+def test_from_config_attached_ignores_bootstrap_endpoint() -> None:
+    config = _kea_config("dhcp-internal", "8000")
+    config["dhcp.kea"].update(bootstrap_server="dhcp-kea-bootstrap", bootstrap_port="9999")
+    client = KeaClient.from_config(config, attached=True, bootstrap=True)
     assert client.url == "http://localhost:8000/"
 
 
@@ -260,3 +268,21 @@ async def test_get_lease_statistics_forwards_service_version(version: int) -> No
         "service": [f"dhcp{version}"],
         "arguments": {},
     }
+
+
+@pytest.mark.parametrize("bootstrap", [False, True])
+def test_legacy_endpoint_without_new_ini_options(monkeypatch, bootstrap):
+    monkeypatch.setenv("NV_CONFIG_MANAGER_KEA_SERVER", "legacy-bootstrap")
+    monkeypatch.setenv("NV_CONFIG_MANAGER_KEA_PORT", "9876")
+    config = _kea_config() if bootstrap else ConfigParser()
+    assert KeaClient.from_config(config, bootstrap=bootstrap).url == "http://legacy-bootstrap:9876/"
+
+
+def test_bootstrap_ini_overrides_invalid_legacy_endpoint(monkeypatch):
+    monkeypatch.setenv("NV_CONFIG_MANAGER_KEA_SERVER", "obsolete")
+    monkeypatch.setenv("NV_CONFIG_MANAGER_KEA_PORT", "invalid")
+    config = _kea_config()
+    config["dhcp.kea"].update(bootstrap_server="bootstrap", bootstrap_port="9999")
+    assert KeaClient.from_config(config, bootstrap=True).url == "http://bootstrap:9999/"
+    assert KeaClient.from_config(config).url == "http://dhcp-internal:8000/"
+    assert KeaClient.from_config(config, attached=True).url == "http://localhost:8000/"

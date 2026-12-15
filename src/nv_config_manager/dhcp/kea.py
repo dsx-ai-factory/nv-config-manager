@@ -25,13 +25,8 @@ import aiohttp
 
 from nv_config_manager.common.config.loader import load_config
 
-# Per-container overrides for the Kea control endpoint. These let a container
-# that runs in a *different* pod than Kea (e.g. the config-refresh deployment)
-# target a specific Kea Service without changing the shared INI used by every
-# other consumer. In particular the refresh process must reach Kea on pods that
-# are not yet Ready (bootstrap/config-test), so it points these at the internal
-# Kea bootstrap/validation Service (publishNotReadyAddresses) instead of the
-# Ready-only internal Service.
+# Deprecated 1.x endpoint fallbacks: remove in the next major release (2.0).
+# New deployments configure the role-specific endpoints in [dhcp.kea].
 KEA_SERVER_ENV = "NV_CONFIG_MANAGER_KEA_SERVER"
 KEA_PORT_ENV = "NV_CONFIG_MANAGER_KEA_PORT"
 
@@ -58,18 +53,20 @@ class KeaClient:
     """Async KEA REST Client."""
 
     @staticmethod
-    def from_config(config: ConfigParser | None = None, attached: bool = False) -> KeaClient:
+    def from_config(
+        config: ConfigParser | None = None, attached: bool = False, *, bootstrap: bool = False
+    ) -> KeaClient:
         """Create a KEA client from the configured server and port.
 
         When ``attached`` is set, the client always targets the co-located Kea
         over localhost (same pod / shared network namespace).
 
-        Otherwise the endpoint comes from ``[dhcp.kea]`` in the INI, but may be
-        overridden per-container via the ``NV_CONFIG_MANAGER_KEA_SERVER`` /
-        ``NV_CONFIG_MANAGER_KEA_PORT`` env vars. The config-refresh container
-        uses this override to reach Kea through the internal bootstrap/validation
-        Service so it can run ``config-test`` and seed Redis before pods are
-        Ready, without weakening readiness for anyone else.
+        Refresh selects the INI bootstrap endpoint to validate and seed desired
+        configuration before pods become Ready. Other callers use the regular
+        Ready-only endpoint. If the role's INI key is absent, honor the legacy
+        per-container environment value before falling back to the ordinary INI
+        endpoint. This keeps old charts' bootstrap overrides working. Attached
+        callers always use the local Kea process and ordinary INI port.
         """
         if config is None:
             config = load_config()
@@ -77,14 +74,34 @@ class KeaClient:
             host = "localhost"
             port = int(config["dhcp.kea"]["port"])
         else:
-            host = os.environ.get(KEA_SERVER_ENV) or config["dhcp.kea"]["server"]
-            port = int(os.environ.get(KEA_PORT_ENV) or config["dhcp.kea"]["port"])
-        return KeaClient(host=host, port=port)
+
+            def endpoint_value(option: str, legacy_env: str) -> str:
+                key = f"bootstrap_{option}" if bootstrap else option
+                if config.has_option("dhcp.kea", key):
+                    return config.get("dhcp.kea", key)
+                return os.environ.get(legacy_env) or config.get("dhcp.kea", option)
+
+            host = endpoint_value("server", KEA_SERVER_ENV)
+            port = int(endpoint_value("port", KEA_PORT_ENV))
+        client = KeaClient(host=host, port=port)
+        if not attached:
+            prefix = "bootstrap_" if bootstrap else ""
+            # Older INIs retain a single control agent for both families.
+            host6 = config.get("dhcp.kea", f"{prefix}server_v6", fallback=host)
+            port6 = config.getint("dhcp.kea", f"{prefix}port_v6", fallback=port)
+            client.family_urls[6] = KeaClient(host6, port6).url
+        return client
 
     def __init__(self, host: str | None = None, port: int = 8000) -> None:
         """Initialize a KEA REST Client."""
-        self.url = f"http://{host}:{port}/"
+        authority = f"[{host}]" if host and ":" in host and not host.startswith("[") else host
+        self.url = f"http://{authority}:{port}/"
+        self.family_urls: dict[int, str] = {}
         self._session: aiohttp.ClientSession | None = None
+
+    def _url_for(self, version: int | None) -> str:
+        """Route family commands to their independently Ready control agents."""
+        return self.family_urls.get(version, self.url) if version is not None else self.url
 
     async def _get_session(self) -> aiohttp.ClientSession:
         """Get or create the aiohttp session."""
@@ -125,7 +142,7 @@ class KeaClient:
             data["service"] = [f"dhcp{version}"]
         session = await self._get_session()
         try:
-            async with session.post(self.url, json=data) as rsp:
+            async with session.post(self._url_for(version), json=data) as rsp:
                 rsp.raise_for_status()
                 return await rsp.json()
         except TimeoutError as exc:
@@ -144,7 +161,7 @@ class KeaClient:
         }
         session = await self._get_session()
         try:
-            async with session.post(self.url, json=data) as rsp:
+            async with session.post(self._url_for(version), json=data) as rsp:
                 result = await rsp.json()
                 if result[0]["result"] != 0:
                     return False, result[0]["text"]
@@ -169,7 +186,7 @@ class KeaClient:
                 "service": [f"dhcp{version}"],
                 "arguments": configuration,
             }
-            async with session.post(self.url, json=data) as rsp:
+            async with session.post(self._url_for(version), json=data) as rsp:
                 result = await rsp.json()
                 if result[0]["result"] != 0:
                     raise KeaException(f"Failed to set configuration: {result[0]['text']}")
@@ -179,9 +196,9 @@ class KeaClient:
             data = {
                 "command": "config-write",
                 "service": [f"dhcp{version}"],
-                "arguments": {"filename": "/etc/kea/kea-dhcp4.conf"},
+                "arguments": {"filename": f"/etc/kea/kea-dhcp{version}.conf"},
             }
-            async with session.post(self.url, json=data) as rsp:
+            async with session.post(self._url_for(version), json=data) as rsp:
                 result = await rsp.json()
                 if result[0]["result"] != 0:
                     raise KeaException(
@@ -209,7 +226,7 @@ class KeaClient:
         }
         session = await self._get_session()
         try:
-            async with session.post(self.url, json=data) as rsp:
+            async with session.post(self._url_for(version), json=data) as rsp:
                 result = await rsp.json()
                 if result[0]["result"] != 0:
                     raise KeaException(f"Failed to get configuration hash: {result[0]['text']}")
@@ -229,7 +246,7 @@ class KeaClient:
                 "command": "config-get",
                 "service": [f"dhcp{version}"],
             }
-            async with session.post(self.url, json=data) as rsp:
+            async with session.post(self._url_for(version), json=data) as rsp:
                 result: list[dict[str, Any]] = await rsp.json()
                 return result
 
@@ -255,7 +272,7 @@ class KeaClient:
         }
         session = await self._get_session()
         try:
-            async with session.post(self.url, json=data) as rsp:
+            async with session.post(self._url_for(version), json=data) as rsp:
                 rsp.raise_for_status()
                 result: list[dict[str, Any]] = await rsp.json()
                 return result
@@ -294,7 +311,7 @@ class KeaClient:
         }
         session = await self._get_session()
         try:
-            async with session.post(self.url, json=data) as rsp:
+            async with session.post(self._url_for(version), json=data) as rsp:
                 rsp.raise_for_status()
                 result: list[dict[str, Any]] = await rsp.json()
                 return result
@@ -312,7 +329,7 @@ class KeaClient:
         }
         session = await self._get_session()
         try:
-            async with session.post(self.url, json=data) as rsp:
+            async with session.post(self._url_for(version), json=data) as rsp:
                 rsp.raise_for_status()
                 result: list[dict[str, Any]] = await rsp.json()
                 return result

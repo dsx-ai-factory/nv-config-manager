@@ -13,6 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 import asyncio
+import inspect
 import json
 from configparser import ConfigParser
 from datetime import datetime
@@ -75,6 +76,11 @@ def test_healthcheck():
     rsp = client.get("/healthcheck")
     assert rsp.status_code == 200
     assert rsp.json() == "OK"
+
+
+def test_healthcheck_is_async():
+    """Keep the probe on the event loop so a busy threadpool cannot fail readiness."""
+    assert inspect.iscoroutinefunction(temporal_main.healthcheck)
 
 
 def test_shared_workflow_detail_fixture_matches_api_contract() -> None:

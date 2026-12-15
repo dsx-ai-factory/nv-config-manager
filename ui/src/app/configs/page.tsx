@@ -17,11 +17,20 @@
  */
 
 import { useState, useEffect, useMemo } from "react";
+import { PageContainer } from "@/components/layout/page-container";
+import { PageHeader } from "@/components/layout/page-header";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+  segmentedTabsListClassName,
+  segmentedTabTriggerClassName,
+} from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
@@ -159,38 +168,40 @@ export default function ConfigsPage() {
 
   if (configLoading) {
     return (
-      <div className="container py-6">
+      <PageContainer as="main" className="flex flex-col gap-8">
+        <PageHeader
+          title="Device configurations"
+          description="Search and browse device configuration files"
+        />
         <div className="flex items-center justify-center">
           <Loader2 className="h-6 w-6 animate-spin" />
           <p className="ml-2">Loading configuration...</p>
         </div>
-      </div>
+      </PageContainer>
     );
   }
 
   return (
-    <div className="container py-6">
-      <div className="flex flex-col gap-6">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight">Device Configurations</h1>
-          <p className="text-muted-foreground mt-2">
-            Search and browse device configuration files
-          </p>
-        </div>
+    <PageContainer as="main">
+      <div className="flex flex-col gap-8">
+        <PageHeader
+          title="Device configurations"
+          description="Search and browse device configuration files"
+        />
 
         {/* File Type Tabs */}
         <Tabs value={fileType} onValueChange={(value) => setFileType(value as "intended" | "backup")}>
-          <TabsList className="grid w-full max-w-md grid-cols-2">
-            <TabsTrigger value="intended">Intended Configs</TabsTrigger>
-            <TabsTrigger value="backup">Backup Configs</TabsTrigger>
+          <TabsList className={`grid w-full max-w-md grid-cols-2 ${segmentedTabsListClassName}`}>
+            <TabsTrigger value="intended" className={segmentedTabTriggerClassName}>Intended Configs</TabsTrigger>
+            <TabsTrigger value="backup" className={segmentedTabTriggerClassName}>Backup Configs</TabsTrigger>
           </TabsList>
 
-          <TabsContent value={fileType} className="space-y-6">
+          <TabsContent value={fileType} className="mt-4 flex flex-col gap-8">
             {/* Search Bar */}
             <Card>
               <CardHeader>
-                <div className="flex items-start justify-between gap-4">
-                  <div>
+                <div className="flex flex-wrap items-start justify-between gap-4">
+                  <div className="min-w-0">
                     <CardTitle>Search Devices</CardTitle>
                     <CardDescription>
                       Search by device name for {fileType} configs
@@ -202,15 +213,15 @@ export default function ConfigsPage() {
                       checked={showInactive}
                       onCheckedChange={setShowInactive}
                     />
-                    <Label htmlFor="show-inactive" className="text-sm whitespace-nowrap cursor-pointer">
+                    <Label htmlFor="show-inactive" className="text-label-regular-sm whitespace-nowrap cursor-pointer">
                       Show inactive devices
                     </Label>
                   </div>
                 </div>
               </CardHeader>
               <CardContent>
-                <div className="relative">
-                  <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <div className="relative w-full max-w-xl">
+                  <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-secondary" />
                   <Input
                     placeholder="Start typing to search devices..."
                     value={searchQuery}
@@ -223,9 +234,9 @@ export default function ConfigsPage() {
 
         {/* Error State */}
         {error && (
-          <Card className="border-destructive">
+          <Card className="border-feedback-danger">
             <CardHeader>
-              <CardTitle className="text-destructive">Error</CardTitle>
+              <CardTitle className="text-feedback-danger">Error</CardTitle>
               <CardDescription>{error}</CardDescription>
             </CardHeader>
           </Card>
@@ -234,8 +245,8 @@ export default function ConfigsPage() {
         {/* Devices Table */}
         <Card>
           <CardHeader>
-            <div className="flex items-start justify-between gap-4">
-              <div>
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div className="min-w-0">
                 <CardTitle>
                   {searchQuery ? `Search Results (${filteredDevices.length})` : `All Devices (${devices.length})`}
                 </CardTitle>
@@ -265,14 +276,14 @@ export default function ConfigsPage() {
               </div>
             )}
             {!isLoading && filteredDevices.length === 0 && (
-              <div className="text-center py-8 text-muted-foreground">
+              <div className="text-center py-8 text-secondary">
                 {searchQuery 
                   ? `No devices found matching "${searchQuery}"`
                   : "No devices found"}
               </div>
             )}
             {!isLoading && filteredDevices.length > 0 && (
-              <div className="rounded-md border">
+              <div className="rounded-md border border-base">
                 <Table>
                   <TableHeader>
                     <TableRow>
@@ -290,7 +301,7 @@ export default function ConfigsPage() {
                     {filteredDevices.map((device) => (
                       <TableRow
                         key={device.uuid}
-                        className={`group cursor-pointer hover:bg-muted/50 ${!device.active ? "opacity-60" : ""}`}
+                        className={`group cursor-pointer ${!device.active ? "opacity-60" : ""}`}
                         onClick={(e) => {
                           // The name and chevron links and the delete button handle their own clicks,
                           // and a click that ends a text selection is left for copying.
@@ -307,12 +318,12 @@ export default function ConfigsPage() {
                           <div className="flex items-center gap-2">
                             <Link 
                               href={`/device/${device.uuid}?file_type=${fileType}`}
-                              className="font-medium hover:underline"
+                              className="text-body-regular-md text-[color:var(--app-link)] hover:underline"
                             >
                               {device.name}
                             </Link>
                             {!device.active && (
-                              <Badge variant="secondary" className="text-xs">
+                              <Badge variant="secondary" className="text-body-regular-sm">
                                 Inactive
                               </Badge>
                             )}
@@ -321,25 +332,25 @@ export default function ConfigsPage() {
                         <TableCell>
                           <Badge variant="outline">{device.site}</Badge>
                         </TableCell>
-                        <TableCell className="text-sm text-muted-foreground">
+                        <TableCell className="text-body-regular-md text-secondary">
                           {formatRelativeTime(device.latest_update)}
                         </TableCell>
-                        <TableCell className="text-sm">
+                        <TableCell className="text-body-regular-md">
                           {device.latest_author}
                         </TableCell>
-                        <TableCell className="text-sm text-muted-foreground max-w-md truncate">
+                        <TableCell className="text-body-regular-md text-secondary max-w-md truncate">
                           {device.latest_message}
                         </TableCell>
                         <TableCell>
                           <div className="flex items-center gap-1">
-                            <Link href={`/device/${device.uuid}?file_type=${fileType}`} className="!border-b-0">
-                              <ChevronRight className="h-4 w-4 text-muted-foreground group-hover:text-foreground" />
+                            <Link href={`/device/${device.uuid}?file_type=${fileType}`} className="border-b-0!">
+                              <ChevronRight className="h-4 w-4 text-secondary group-hover:text-primary" />
                             </Link>
                             {!device.active && (
                               <Button
                                 variant="ghost"
                                 size="icon"
-                                className="h-8 w-8 text-destructive hover:text-destructive"
+                                className="h-8 w-8 text-feedback-danger hover:text-feedback-danger"
                                 onClick={(e) => {
                                   e.preventDefault();
                                   setDeleteTarget(device);
@@ -369,7 +380,7 @@ export default function ConfigsPage() {
             <DialogTitle>Permanently Delete Device Configs?</DialogTitle>
             <DialogDescription>
               This will permanently delete all configuration files and version history for{" "}
-              <span className="font-semibold text-foreground">{deleteTarget?.name}</span>.
+              <span className="text-body-semibold-md text-primary">{deleteTarget?.name}</span>.
               This action cannot be undone.
             </DialogDescription>
           </DialogHeader>
@@ -398,6 +409,6 @@ export default function ConfigsPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+    </PageContainer>
   );
 }

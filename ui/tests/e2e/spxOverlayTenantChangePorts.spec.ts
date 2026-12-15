@@ -44,7 +44,7 @@ import {
 } from "./shared/workflowFormTests";
 
 const PATH = formPath("SpXOverlayTenantChangeWorkflow");
-const TITLE = "New SpX Overlay Tenant Change Workflow";
+const TITLE = "New SpX Overlay Tenant Change workflow";
 const ENDPOINT = "/v1/workflow/ngc/spx_overlay_tenant_change";
 const SELECT_OVERLAY =
   "Select a Overlay ID (optional — leave blank to remove)...";

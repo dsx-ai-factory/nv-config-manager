@@ -439,6 +439,7 @@ Use `{}` for an empty budget. Upgrades using `--reuse-values` retain previously
 saved resource settings; use `--reset-values` with your desired values files to
 discard those settings. Omitting `global.healthCheckResources` retains the health-check
 service's existing requests (10m CPU, 16Mi memory) and limits (50m CPU, 32Mi memory).
+Its liveness, readiness, and startup probes are set in `gateway.healthChecks.probes`.
 `global.runtimeClassOverrides` selects a class per component; an empty string
 uses the node default. Set CPU/memory limits for all containers and sidecars,
 and tune `global.initContainerResources` for init and plugin-install steps.

@@ -74,6 +74,8 @@ services:
   render: true
   ztp: true
   dhcp: true
+  dhcp6: true
+  ztp_ipv6: true
   temporal: true
   config_store: true
   nautobot: true

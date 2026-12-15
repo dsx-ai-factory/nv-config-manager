@@ -194,8 +194,8 @@ class Stage(BaseModel):
             )
 
         if self.state == StateEnum.FAILED and new_state == StateEnum.IN_PROGRESS:
-            # Clear the previous traceback
             self.traceback = None
+            self.output = None
 
         self.state_history.append(HistoryEntry(state=new_state, time=workflow.time()))
         self.state = new_state

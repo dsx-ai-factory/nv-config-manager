@@ -12,9 +12,28 @@ port depends on the selected transport and platform.
 | Protocol / Port | Direction | Purpose |
 | --- | --- | --- |
 | UDP 67 | Bidirectional (DHCP relay ↔ Config Manager) | Relayed DHCP requests and server responses (`DISCOVER` / `REQUEST` / `OFFER` / `ACK`) |
+| UDP 547 | Bidirectional (DHCPv6 relay ↔ Config Manager) | DHCPv6 Solicit / Advertise / Request / Reply when `networkDhcp.dhcp6.enabled` is enabled |
+| UDP 546 ↔ 547 | Bidirectional (DHCPv6 client ↔ local relay or server) | Client-side DHCPv6 traffic on the device segment; relays use UDP 547 toward Config Manager |
 | TCP 80 | Device → Config Manager | Private-network HTTP bootstrap-script and firmware downloads, where HTTP is configured |
 | TCP 443 | Device → Config Manager | HTTPS bootstrap and HTTP-compatible downloads, where HTTPS is configured |
 | TCP 2222 | Device → Config Manager | Default encrypted SFTP transport for Cumulus rendered configuration and platform-specific SFTP downloads |
 | TCP 443 | Config Manager cluster → managed device or BMC | Standard HTTPS management APIs, including NVOS, Arista eAPI, and Redfish where those platforms or workflows are used |
 | TCP 8765 | Config Manager cluster → Cumulus Linux device | Cumulus NVUE REST API used by deployment, validation, reprovisioning, backup, and other lifecycle workflows |
 | UDP/TCP 53 | Device → DNS resolver | DNS resolution when ZTP/DHCP targets are referenced by hostname (e.g. `ztp.<hostname>`, `dhcp.<hostname>`) |
+
+Apply these rules to both IPv4 and IPv6 where the transport supports both.
+DHCPv4 uses UDP 67 on the relay-to-server path and UDP 68 for clients on the
+local device segment. DHCPv6 uses UDP 547 on the relay-to-server path and UDP
+546 for clients. Permit required ICMPv6, including Neighbor Discovery and Packet
+Too Big, and Router Advertisements where used; DHCPv6 does not provide a default
+router. Include the IPv6 relay/device prefixes in the selected load balancer's
+`allowedPrefixes` and upstream ACLs.
+
+The DHCP load balancer also exposes HTTP health checks on TCP 80, mapped to
+pod TCP 9090. Kea control TCP 8000 and the DHCP API TCP 9000 are internal
+services and should not be opened to the device network.
+
+As of Cumulus Linux 5.19, ZTP over DHCP is not supported over IPv6. Continue to
+use IPv4 for Cumulus bringup. DHCPv6 can allocate switch IPv6 addresses outside
+of bringup after enabling the client with NVUE; see the
+[DHCP service guide](../dhcp/index.mdx#enable-dhcpv6-and-dual-stack-services).
