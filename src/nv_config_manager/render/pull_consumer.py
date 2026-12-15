@@ -16,6 +16,7 @@
 
 import asyncio
 import asyncio.log
+import hashlib
 import json
 import logging
 import math
@@ -839,7 +840,7 @@ class PullDCIMConsumer(PullConsumer):
         """Normalize and process one provider change event."""
         try:
             event = normalize_dcim_event(json.loads(msg.data.decode()))
-            await self.dispatcher.dcim_event_dispatch(event)
+            await self.dispatcher.dcim_event_dispatch(event, event_key=_event_key(msg))
             # Only acknowledge if processing succeeded
             await self.ack(msg)
         except DeviceNotEnabledError:
@@ -869,7 +870,7 @@ class PullNautobotConsumer(PullConsumer):
         """Normalize and process a legacy Nautobot changelog message."""
         try:
             event = normalize_dcim_event(json.loads(msg.data.decode()))
-            await self.dispatcher.dcim_event_dispatch(event)
+            await self.dispatcher.dcim_event_dispatch(event, event_key=_event_key(msg))
             await self.ack(msg)
         except DeviceNotEnabledError:
             await self.ack(msg)
@@ -936,6 +937,29 @@ def _num_delivered(msg: Msg) -> int | None:
         # Not a JetStream message, so there is no delivery count.
         return None
     return delivered if isinstance(delivered, int) else None
+
+
+def _event_key(msg: Msg) -> str | None:
+    """Identify a stored message across its redeliveries.
+
+    The stream sequence is the same on every delivery. The stored timestamp
+    keeps a re-created stream, whose sequences start over, from matching an
+    earlier stream's messages.
+    """
+    try:
+        metadata = msg.metadata
+        stream, sequence, stored = metadata.stream, metadata.sequence.stream, metadata.timestamp
+    except Exception:  # pylint: disable=broad-exception-caught
+        # Not a JetStream message, so there is nothing to identify it by.
+        return None
+    if (
+        not isinstance(stream, str)
+        or not isinstance(sequence, int)
+        or not isinstance(stored, datetime)
+    ):
+        return None
+    identity = f"{stream}:{sequence}:{stored.isoformat()}"
+    return hashlib.sha256(identity.encode()).hexdigest()
 
 
 def _is_last_delivery(msg: Msg, max_deliver: int) -> bool:

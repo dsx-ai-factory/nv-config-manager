@@ -32,10 +32,11 @@ from testcontainers.redis import RedisContainer
 from nv_config_manager.common.client.redis import RedisClient
 from nv_config_manager.dcim import DCIMChangeEvent, RenderDeviceStatus, RenderEventRequest
 from nv_config_manager.render.dispatch import EventDispatcher
-from nv_config_manager.render.events import util
+from nv_config_manager.render.events import queue_claims, util
 from nv_config_manager.render.events.queue_claims import (
     QueueClaimPendingError,
     QueueState,
+    claim_in_flight,
     confirm_queue_claim,
     queue_keys,
     queue_state,
@@ -60,6 +61,13 @@ def redis_endpoint():
         yield container.get_container_host_ip(), int(container.get_exposed_port(6379))
     finally:
         container.stop()
+
+
+@pytest.fixture(autouse=True)
+def short_in_flight_grace(monkeypatch):
+    """Keep cases that expect an unsettled claim from waiting out a real publish timeout."""
+    monkeypatch.setattr(queue_claims, "IN_FLIGHT_GRACE_SECONDS", 0.3)
+    monkeypatch.setattr(queue_claims, "IN_FLIGHT_POLL_SECONDS", 0.01)
 
 
 @pytest.fixture
@@ -403,3 +411,113 @@ async def test_late_confirmation_after_tokenless_consumer_does_not_bless_recreat
     publish = AsyncMock()
     assert await enqueue(client, device, publish) is util.EnqueueResult.PUBLISHED
     publish.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_only_a_young_pending_claim_is_in_flight(backend, monkeypatch):
+    client, device = backend
+    monkeypatch.setattr(queue_claims, "IN_FLIGHT_GRACE_SECONDS", 5.0)
+    legacy, claim = queue_keys(device)
+    assert not await claim_in_flight(client, device)
+    await client.redis.set(legacy, 1, ex=60)  # an old producer's flag cannot confirm
+    assert not await claim_in_flight(client, device)
+    await client.redis.delete(legacy)
+
+    token = uuid4().hex
+    assert await util.claim_queued(device, client, token=token)
+    assert await claim_in_flight(client, device)
+    # The claim's age is the part of its 60-second lifetime already spent.
+    await client.redis.pexpire(claim, 60000 - 6000)
+    assert not await claim_in_flight(client, device)
+
+    await client.redis.pexpire(claim, 60000)
+    await confirm_queue_claim(client, device, token)
+    assert not await claim_in_flight(client, device)
+    await client.redis.set(claim, "future:format", ex=60)
+    assert not await claim_in_flight(client, device)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("first_publish_fails", [False, True])
+async def test_overlapping_producer_waits_for_the_in_flight_publish(
+    backend, monkeypatch, first_publish_fails
+):
+    """A second producer neither fails its event nor trusts an unconfirmed claim."""
+    client, device = backend
+    monkeypatch.setattr(queue_claims, "IN_FLIGHT_GRACE_SECONDS", 5.0)
+    first_can_finish = asyncio.Event()
+
+    async def slow_publish(**_kwargs):
+        await first_can_finish.wait()
+        if first_publish_fails:
+            raise ConnectionError("NATS down")
+
+    first = asyncio.create_task(enqueue(client, device, AsyncMock(side_effect=slow_publish)))
+    while not await claim_in_flight(client, device):
+        await asyncio.sleep(0.005)
+    second_publish = AsyncMock()
+    second = asyncio.create_task(enqueue(client, device, second_publish))
+    await asyncio.sleep(0.05)
+    assert not second.done()  # waiting, not failing
+    first_can_finish.set()
+
+    if first_publish_fails:
+        assert isinstance(await first, dict)
+        assert await second is util.EnqueueResult.PUBLISHED
+        second_publish.assert_awaited_once()
+    else:
+        assert await first is util.EnqueueResult.PUBLISHED
+        assert await second is util.EnqueueResult.ALREADY_QUEUED
+        second_publish.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_redelivered_event_publishes_only_devices_it_has_not_queued(backend):
+    """The event's record, not the short queued flag, keeps a redelivery from repeating renders."""
+    client, device = backend
+    other = f"{device}-other"
+    event_key = uuid4().hex
+    record = f"render_event_published:{event_key}"
+    connection = MagicMock(is_closed=False)
+    published: list[dict] = []
+    fail = {other}
+
+    async def publish(**kwargs):
+        message = json.loads(kwargs["payload"])
+        if message["device_id"] in fail:
+            raise ConnectionError("NATS down")
+        published.append(message)
+
+    connection.jetstream.return_value.publish = AsyncMock(side_effect=publish)
+
+    async def deliver():
+        return await util.queue_render_batch(
+            [device, other],
+            "change",
+            "test",
+            "ts",
+            dcim_client=AsyncMock(),
+            eligible_device_ids=frozenset({device, other}),
+            event_key=event_key,
+        )
+
+    try:
+        with (
+            patch.object(util, "NATSConnectionManager") as manager,
+            patch.object(util, "_get_queue_redis_client", return_value=client),
+            patch.object(util, "_close_queue_redis_client", AsyncMock()),
+        ):
+            manager.return_value.get_connection.return_value = connection
+            assert await deliver() == (1, [{"device_uuid": other, "error": "NATS down"}])
+            assert await client.redis.smembers(record) == {device.encode()}
+            assert 0 < await client.redis.ttl(record) <= util.PUBLISHED_RECORD_TTL_SECONDS
+
+            # The device consumer starts the first render and clears its claim,
+            # so only the record can stop the redelivery from queueing it again.
+            await util.clear_queued(device, client, token=published[0]["queue_claim_token"])
+            fail.clear()
+            assert await deliver() == (2, [])
+            assert [message["device_id"] for message in published] == [device, other]
+            assert await client.redis.smembers(record) == {device.encode(), other.encode()}
+    finally:
+        await client.redis.delete(record, *queue_keys(other))

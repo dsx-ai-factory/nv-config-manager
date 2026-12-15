@@ -168,6 +168,7 @@ class EventDispatcher(DCIMRenderEventRegistry):  # pylint: disable=too-few-publi
         requests: tuple[RenderEventRequest, ...],
         event: DCIMChangeEvent,
         dcim_client: DCIMClient,
+        event_key: str | None = None,
     ) -> None:
         """Resolve eligibility once before publishing any commit-message batch."""
         if not requests:
@@ -200,6 +201,7 @@ class EventDispatcher(DCIMRenderEventRegistry):  # pylint: disable=too-few-publi
                 event.timestamp,
                 dcim_client=dcim_client,
                 eligible_device_ids=eligible_device_ids,
+                event_key=event_key,
             )
             for failure in failures:
                 self.logger.warning(
@@ -212,8 +214,14 @@ class EventDispatcher(DCIMRenderEventRegistry):  # pylint: disable=too-few-publi
         if total_failures:
             raise RenderEnqueueError(f"Failed to enqueue {total_failures} device render requests")
 
-    async def dcim_event_dispatch(self, event: DCIMChangeEvent) -> None:
-        """Invoke the selected provider's handler for one normalized event."""
+    async def dcim_event_dispatch(
+        self, event: DCIMChangeEvent, *, event_key: str | None = None
+    ) -> None:
+        """Invoke the selected provider's handler for one normalized event.
+
+        ``event_key`` identifies the event across its redeliveries, so a
+        redelivery after a partial enqueue failure skips devices already queued.
+        """
         model = event.object_type
 
         EVENT_RECEIVED_COUNTER.labels(model, self.instance, self.namespace).inc()
@@ -240,7 +248,7 @@ class EventDispatcher(DCIMRenderEventRegistry):  # pylint: disable=too-few-publi
             with EVENT_PROCESSING_TIME.labels(model, self.instance, self.namespace).time():
                 async with dcim_client_session() as dcim_client:
                     requests = tuple(await handler(event, dcim_client))
-                    await self._queue_requests(requests, event, dcim_client)
+                    await self._queue_requests(requests, event, dcim_client, event_key)
                 EVENT_PROCESSED_COUNTER.labels(model, self.instance, self.namespace).inc()
         except Exception as exc:
             EVENT_FAILED_COUNTER.labels(

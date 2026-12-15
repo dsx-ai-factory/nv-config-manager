@@ -82,6 +82,7 @@ async def test_dispatch_uses_provider_registered_handler():
         "2026-07-20T00:00:00Z",
         dcim_client=dcim_client,
         eligible_device_ids=frozenset({"device-1"}),
+        event_key=None,
     )
 
 

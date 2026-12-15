@@ -26,6 +26,11 @@ if TYPE_CHECKING:
 
 
 QUEUED_FLAG_TTL_SECONDS = 60
+# A pending claim younger than the JetStream publish timeout belongs to a
+# publish that is still running. It normally confirms or is released within
+# milliseconds, so another producer waits for it instead of failing its event.
+IN_FLIGHT_GRACE_SECONDS = 5.0
+IN_FLIGHT_POLL_SECONDS = 0.1
 
 
 class QueueState(IntEnum):
@@ -105,6 +110,17 @@ end
 return 0
 """
 
+# Pending claims are written with the full flag TTL and never extended, so the
+# time already spent from that TTL is the claim's age.
+_IN_FLIGHT_SCRIPT = """
+local claim = redis.call('GET', KEYS[1])
+if not claim or not (#claim == 40 and string.match(claim, '^pending:%x+$')) then return 0 end
+local ttl = redis.call('PTTL', KEYS[1])
+if ttl < 0 then return 0 end
+if tonumber(ARGV[1]) * 1000 - ttl < tonumber(ARGV[2]) then return 1 end
+return 0
+"""
+
 
 async def queue_state(client: RedisClient, device_uuid: str, token: str = "") -> QueueState:
     """Inspect both keys or atomically claim an available device with a token."""
@@ -129,3 +145,21 @@ async def release_queue_claim(client: RedisClient, device_uuid: str, token: str 
         # Malformed metadata is not permission to take the legacy cleanup path.
         return
     await async_result(client.redis.eval(_RELEASE_SCRIPT, 2, *queue_keys(device_uuid), token or ""))
+
+
+async def claim_in_flight(client: RedisClient, device_uuid: str) -> bool:
+    """Return whether another producer's publish for this device is still running.
+
+    Legacy-only, malformed, and older pending claims cannot confirm soon, so
+    they are not worth waiting for.
+    """
+    value = await async_result(
+        client.redis.eval(
+            _IN_FLIGHT_SCRIPT,
+            1,
+            queue_keys(device_uuid)[1],
+            QUEUED_FLAG_TTL_SECONDS,
+            int(IN_FLIGHT_GRACE_SECONDS * 1000),
+        )
+    )
+    return value == 1

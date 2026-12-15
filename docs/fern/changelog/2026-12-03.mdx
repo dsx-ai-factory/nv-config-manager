@@ -200,9 +200,16 @@ tags: ["deployment", "dcim", "rendering", "dhcp", "provisioning", "networking", 
   because its failures were logged, including when NATS recovers before the
   parent acknowledgment. Every eligible commit-message group is attempted
   before reported enqueue failures trigger redelivery. A failed group does not
-  block attempts for later groups. A redelivered event may enqueue a previously rendered
-  device again; occasional extra renders are accepted while existing Redis
-  coalescing limits duplicate work.
+  block attempts for later groups. Each delivery records in Redis the devices
+  it queued, and a redelivery of the same stored event skips them, so it queues
+  only the devices still missing. The record is kept for an hour and is best
+  effort: if Redis cannot supply it, the redelivery queues those devices again
+  rather than dropping any.
+- A producer that reaches a device while another producer's publish for it is
+  still in flight waits up to the 5-second publish timeout for that claim to
+  settle. It skips the device if the publish confirmed and publishes if the
+  claim was released. Previously it failed that device at once, and the whole
+  parent event was redelivered.
 - Queued renders retry temporary DCIM and Config Store failures with the
   consumer's existing backoff and delivery limit. This includes transport errors,
   timeouts, truncated responses, HTTP 429/5xx responses, and cancelled DCIM reads.

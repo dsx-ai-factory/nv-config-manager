@@ -250,11 +250,15 @@ HTTP status or typed cause: malformed queries reported that way can exhaust
 the retry budget until the provider supplies a precise error classification.
 
 Partial enqueue failures retry the parent event, and the retry runs the whole
-fanout again. A device is skipped only while its queued flag is still set, so
-the retry queues again every device whose render has already started or whose
-60-second flag has expired. On a large fanout a retry can therefore repeat most
-of the batch. Device locks still serialize those renders, and a repeat that
-finds no configuration change stores nothing new.
+fanout again. Each delivery records in Redis the devices it queued, under the
+stored event message's identity, and a redelivery skips them. The retry
+therefore queues only the devices that are still missing, even after the
+earlier renders have started and cleared their queued flags. The record expires
+an hour after the last delivery that queued a device. It is best effort: if
+Redis cannot read or write it, or the retries outlast it, the redelivery queues
+those devices again rather than dropping any. Device locks still serialize
+repeated renders, and a repeat that finds no configuration change stores
+nothing new.
 
 Queued renders recheck whether a device is enabled after acquiring its lock.
 Unmanaged, disabled, and out-of-scope devices are intentionally skipped. Manual
@@ -279,7 +283,11 @@ delayed confirmation cannot mistake an old producer's recreated flag for its own
 Only confirmed claims with a legacy flag suppress duplicate publications.
 Pending, unknown, and legacy-only flags cause retry without refreshing their
 TTL. This prevents failed publication plus failed Redis cleanup from being
-silently acknowledged on redelivery. If an old consumer cleared only the legacy
+silently acknowledged on redelivery. A pending claim younger than the
+5-second publish timeout belongs to a publish that is still running, so a
+second producer that reaches the device at the same moment waits for it for up
+to that long. It then skips the device if the claim confirmed, publishes if the
+claim was released, and retries only if the claim is still unsettled. If an old consumer cleared only the legacy
 flag of a confirmed claim, a new publisher can create a follow-up claim. Pending
 companion claims without a legacy flag remain uncertain until confirmation,
 token-aware cleanup, or expiry. Redis confirmation failure after a successful
