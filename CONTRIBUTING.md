@@ -290,6 +290,29 @@ entry-point, Pydantic model, event, render-data, and test contract.
    - Has all commits signed off
    - Passes CI checks
 
+### Automated Review
+
+CodeRabbit reviews each pull request when it opens and again after each push.
+The reviewer is not deterministic, so a later pass can raise findings that an
+earlier pass did not.
+
+Control it with pull request comments. The pause and resume commands work only
+when the command is the whole comment, so post each one as a separate comment
+with no other text:
+
+- `@coderabbitai pause` stops automatic reviews. Use it before you rebase or
+  restack a stacked pull request.
+- `@coderabbitai resume` restarts automatic reviews and reviews the commits
+  pushed while reviews were paused. Use it when the restack is complete.
+
+The review commands can share a comment with other text, but each must be
+alone on its line:
+
+- `@coderabbitai review` reviews the commits pushed since the last review.
+- `@coderabbitai full review` reviews the pull request again from scratch. It
+  covers every changed file that the path filters in `.coderabbit.yaml` do not
+  exclude. Use it when you want one complete pass.
+
 ## Coding Standards
 
 ### Python

@@ -1,5 +1,8 @@
 # yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
 reviews:
+  # Report more on each pass, including minor findings. No setting makes the
+  # first review complete: the reviewer is not deterministic.
+  profile: assertive
   path_filters:
     - "!bindings/go/**"
     - "!docs/api-specs/**"
