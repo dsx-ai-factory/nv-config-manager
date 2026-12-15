@@ -33,11 +33,12 @@ from nv_config_manager.common.lock import LOCK_TIMEOUT_SECONDS
 from nv_config_manager.common.nats_admin import CONSUMER_MAX_DELIVER
 from nv_config_manager.render import pull_consumer
 from nv_config_manager.render.events.util import DeviceNotEnabledError
-from nv_config_manager.render.exceptions import RenderException
+from nv_config_manager.render.exceptions import RenderEnqueueError, RenderException
 from nv_config_manager.render.pull_consumer import (
     CONSUMER_ACK_PENDING,
     CONSUMER_ACK_WAIT_SECONDS,
     CONSUMER_GIVEN_UP,
+    CONSUMER_GIVEN_UP_BY_CAUSE,
     CONSUMER_LAST_NATS_SUCCESS,
     CONSUMER_LAST_PROGRESS,
     CONSUMER_NATS_FAILURES,
@@ -1862,3 +1863,73 @@ async def test_event_consumers_pass_the_stored_message_identity(
 
     mock_dispatcher.dcim_event_dispatch.assert_awaited_once_with(event, event_key=_event_key(msg))
     assert _event_key(msg) is not None
+
+
+def _given_up_by_cause(consumer: PullConsumer, exception_class: str) -> float:
+    return CONSUMER_GIVEN_UP_BY_CAUSE.labels(
+        consumer.queue, consumer.stream, consumer.namespace, exception_class
+    )._value.get()
+
+
+@pytest.mark.asyncio
+async def test_give_up_records_the_last_delivery_failure_class(
+    mock_dispatcher: MagicMock, mock_lock: MagicMock, custom_ini
+) -> None:
+    """A render given up on names why, using the same class as its failed attempts."""
+    custom_ini(TEST_NATS_CONFIG)
+    consumer = PullDeviceChangeConsumer()
+    consumer.max_deliver = 3
+    mock_lock.acquire.return_value = True
+    wrapped = RuntimeError("client wrapper")
+    wrapped.__cause__ = TimeoutError("DCIM timed out")
+    timeouts_before = _given_up_by_cause(consumer, "TimeoutError")
+    wrappers_before = _given_up_by_cause(consumer, "RuntimeError")
+    failed_before = _given_up(consumer, "failed")
+
+    with patch("nv_config_manager.render.pull_consumer.clear_queued", new_callable=AsyncMock):
+        mock_dispatcher.nautobot_change_dispatch = AsyncMock(side_effect=wrapped)
+        # Only the final delivery is a give-up.
+        await consumer.message_handler(_delivered_msg("test-device", 2))
+        assert _given_up_by_cause(consumer, "TimeoutError") == timeouts_before
+        await consumer.message_handler(_delivered_msg("test-device", 3))
+
+    assert _given_up(consumer, "failed") == failed_before + 1
+    assert _given_up_by_cause(consumer, "TimeoutError") == timeouts_before + 1
+    assert _given_up_by_cause(consumer, "RuntimeError") == wrappers_before
+
+
+@pytest.mark.asyncio
+async def test_lock_give_up_has_no_failure_class(
+    mock_dispatcher: MagicMock, mock_lock: MagicMock, custom_ini
+) -> None:
+    """A render that never won its device lock failed no delivery, so it names no cause."""
+    custom_ini(TEST_NATS_CONFIG)
+    consumer = PullDeviceChangeConsumer()
+    consumer.max_deliver = 3
+    mock_lock.acquire.return_value = False
+    lock_before = _given_up(consumer, "lock")
+    samples_before = len(CONSUMER_GIVEN_UP_BY_CAUSE.collect()[0].samples)
+
+    await consumer.message_handler(_delivered_msg("test-device", 3))
+
+    assert _given_up(consumer, "lock") == lock_before + 1
+    assert len(CONSUMER_GIVEN_UP_BY_CAUSE.collect()[0].samples) == samples_before
+
+
+@pytest.mark.asyncio
+async def test_event_give_up_records_the_enqueue_failure_class(
+    mock_dispatcher: MagicMock, custom_ini
+) -> None:
+    """A change event lost after its retries is explained on the event consumer."""
+    custom_ini(TEST_NATS_CONFIG)
+    consumer = PullDCIMConsumer()
+    consumer.max_deliver = 2
+    mock_dispatcher.dcim_event_dispatch.side_effect = RenderEnqueueError("1 device not queued")
+    before = _given_up_by_cause(consumer, "RenderEnqueueError")
+    msg = _delivered_msg("unused", 2)
+
+    with patch("nv_config_manager.render.pull_consumer.normalize_dcim_event"):
+        await consumer.message_handler(msg)
+
+    msg.term.assert_awaited_once()
+    assert _given_up_by_cause(consumer, "RenderEnqueueError") == before + 1

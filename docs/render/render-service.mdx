@@ -222,6 +222,7 @@ The chart exposes it to these workloads as `NV_CONFIG_MANAGER_DOMAIN`.
 **Consumer delivery**:
 
 - `nv_config_manager_nats_consumer_messages_given_up_total` - Messages terminated on the final delivery the durable allows (by consumer, stream, namespace, and `reason`: `failed` when every delivery failed, `lock` when the render never acquired the device lock)
+- `nv_config_manager_nats_consumer_messages_given_up_by_cause_total` - The `failed` give-ups above, by consumer, stream, namespace, and the `exception_class` of the last delivery's failure. It uses the same class names as the failed-attempt counters. A series first appears when its exception class is first seen, so a rate over it can miss that first give-up: use it to explain give-ups and keep `messages_given_up_total` for counting them
 - `nv_config_manager_nats_consumer_last_progress_timestamp_seconds` - Unix time the consumer last completed a fetch, idle fetches included, or finished handling a message. Alert when `time()` minus this value keeps growing while `processing_start_timestamp_seconds` is 0
 - `nv_config_manager_nats_consumer_processing_start_timestamp_seconds` - Unix time the consumer started handling its current message, or 0 when idle. A nonzero value that stays unchanged for longer than your longest render is a handler that is not returning
 - `nv_config_manager_nats_consumer_processing_duration_seconds` - Histogram of time spent handling a message, recorded when the handler returns or raises
@@ -319,7 +320,9 @@ credential and certificate outages.
 
 The failed-attempt counter retains the concrete transient exception class,
 including through client wrappers, and is diagnostic rather than the SLO bad
-count. The render SLI covers work that reached the device-render queue. Monitor
+count. To see why bad outcomes occurred, break them down with
+`nv_config_manager_nats_consumer_messages_given_up_by_cause_total` by
+`exception_class`; do not use that counter as the bad count itself. The render SLI covers work that reached the device-render queue. Monitor
 DCIM event failures and give-ups separately for discovery or fanout failures.
 The proposed SLI excludes lock-contention give-ups (`reason="lock"`); monitor
 those separately because they can also discard pending work.

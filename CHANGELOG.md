@@ -221,6 +221,10 @@ The promotion workflow extracts GitHub release notes from that commit.
   skips and permanent input failures do not enter that terminal-failure count.
   Transient DCIM events also use the configured delivery budget and can appear
   in the same give-up metric under their own consumer name.
+- Added `nv_config_manager_nats_consumer_messages_given_up_by_cause_total`,
+  which breaks failed give-ups down by the `exception_class` of the last
+  delivery's failure. Use it to explain give-ups; keep counting them with
+  `nv_config_manager_nats_consumer_messages_given_up_total`.
 - Retrying a failed workflow stage clears its previous output and traceback.
   Workflow queries return no previous-attempt output while the retry starts.
 - The DHCP dashboard filter keeps keyboard focus while search results load or
