@@ -180,6 +180,8 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ### Fixed
 
+- Retrying a failed workflow stage clears its previous output and traceback.
+  Workflow queries return no previous-attempt output while the retry starts.
 - The DHCP dashboard filter keeps keyboard focus while search results load or
   fail, so typing character by character no longer replaces the screen.
 - The workflow detail page no longer leaves Approve and Reject disabled for
