@@ -42,6 +42,11 @@ from temporalio.exceptions import ApplicationError, CancelledError
 from temporalio.testing import ActivityEnvironment
 from temporalio.worker import ActivityInboundInterceptor, ExecuteActivityInput
 
+from nv_config_manager_workflows.activities.bmc import (
+    RedfishHostInput,
+    power_on_host,
+    set_redfish_password,
+)
 from nv_config_manager_workflows.activities.builtin import BUILTIN_ACTIVITIES
 from nv_config_manager_workflows.activities.device import validate_hostname
 from nv_config_manager_workflows.activity_outcomes import (
@@ -59,8 +64,13 @@ from nv_config_manager_workflows.clients.device.exceptions import (
     DeviceAuthenticationException,
     NetworkDeviceException,
 )
+from nv_config_manager_workflows.clients.redfish.bluefield import Bluefield3RedfishConnection
+from nv_config_manager_workflows.clients.redfish.models import RedfishHost, RedfishVendor
 from nv_config_manager_workflows.registration.contract import activity_name
-from nv_config_manager_workflows.runtime import DeviceConnectionNotConfiguredError
+from nv_config_manager_workflows.runtime import (
+    DeviceConnectionNotConfiguredError,
+    configure_redfish_connection,
+)
 
 
 class _RunActivity(ActivityInboundInterceptor):
@@ -599,3 +609,76 @@ class TestActivityOutcomeInterceptor:
         recorder.counter.add.side_effect = RuntimeError("exporter is gone")
         with pytest.raises(KeyError):
             await recorder.run(_raising(KeyError("device")))
+
+
+_BMC = RedfishHost(address="192.0.2.20", vendor=RedfishVendor.BLUEFIELD)
+_REDFISH = "https://192.0.2.20:443/redfish/v1"
+
+
+def _use_bluefield_bmc() -> None:
+    """Serve real BlueField Redfish clients, so the HTTP layer raises what it does in a worker."""
+    configure_redfish_connection(
+        lambda host, _role: Bluefield3RedfishConnection(
+            host=host,
+            username="root",
+            password="initial",
+            config_manager_password=lambda: "managed",
+        )
+    )
+
+
+class TestRedfishCredentialFailures:
+    """Credentials a BMC refuses are a connection failure, not a defect or a validation error."""
+
+    @responses.activate
+    @pytest.mark.parametrize("status", [401, 403])
+    async def test_power_on_with_refused_credentials_is_a_connection_failure(
+        self, status: int
+    ) -> None:
+        _use_bluefield_bmc()
+        responses.add(responses.GET, f"{_REDFISH}/Systems/Bluefield", status=status)
+        recorder = _Recorder()
+
+        with pytest.raises(requests.exceptions.HTTPError):
+            await recorder.run(functools.partial(power_on_host, RedfishHostInput(host=_BMC)))
+
+        assert recorder.increments == [_labels("failure", "connection")]
+
+    @responses.activate
+    async def test_password_refused_by_both_accounts_is_a_connection_failure(self) -> None:
+        _use_bluefield_bmc()
+        responses.add(responses.PATCH, f"{_REDFISH}/AccountService/Accounts/root", status=401)
+        responses.add(responses.GET, f"{_REDFISH}/Managers/Bluefield_BMC", status=401)
+        recorder = _Recorder()
+
+        with pytest.raises(ApplicationError, match="non-default root password"):
+            await recorder.run(functools.partial(set_redfish_password, RedfishHostInput(host=_BMC)))
+
+        assert len(responses.calls) == 2
+        assert recorder.increments == [_labels("failure", "connection")]
+
+    @responses.activate
+    async def test_password_fallback_to_the_managed_account_is_a_success(self) -> None:
+        _use_bluefield_bmc()
+        responses.add(responses.PATCH, f"{_REDFISH}/AccountService/Accounts/root", status=401)
+        responses.add(responses.GET, f"{_REDFISH}/Managers/Bluefield_BMC", json={}, status=200)
+        recorder = _Recorder()
+
+        result = await recorder.run(
+            functools.partial(set_redfish_password, RedfishHostInput(host=_BMC))
+        )
+
+        assert result.host is None
+        assert len(responses.calls) == 2
+        assert recorder.increments == [_labels("success", "none")]
+
+    @responses.activate
+    async def test_an_unrelated_http_error_is_not_reclassified(self) -> None:
+        _use_bluefield_bmc()
+        responses.add(responses.GET, f"{_REDFISH}/Systems/Bluefield", status=500)
+        recorder = _Recorder()
+
+        with pytest.raises(requests.exceptions.HTTPError):
+            await recorder.run(functools.partial(power_on_host, RedfishHostInput(host=_BMC)))
+
+        assert recorder.increments == [_labels("failure", "internal")]

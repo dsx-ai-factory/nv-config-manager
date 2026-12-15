@@ -149,6 +149,10 @@ _CONNECTION_NAME_PARTS: Final = (
     "TransportError",
 )
 _MISCONFIGURATION_NAME_PARTS: Final = ("NotConfiguredError", "RuntimeConfigurationError")
+# HTTP statuses a device, BMC or service answers with when it refuses credentials.
+_REFUSED_CREDENTIALS_STATUSES: Final = frozenset({401, 403})
+# Base class name that requests and httpx give an error raised for a response status.
+_HTTP_ERROR_NAME: Final = "HTTPError"
 # Exceptions the interpreter raises for a defect in code, not for bad input.
 _DEFECT_TYPES: Final = (
     ArithmeticError,
@@ -224,6 +228,18 @@ def _has_name_part(names: tuple[str, ...], parts: tuple[str, ...]) -> bool:
     return any(part in name for name in names for part in parts)
 
 
+def _credentials_refused(error: BaseException, names: tuple[str, ...]) -> bool:
+    """Return whether an HTTP request failed because its credentials were refused.
+
+    The HTTP error is matched by class name. Workflow modules load this module inside
+    the workflow sandbox, which cannot import an HTTP client library.
+    """
+    if _HTTP_ERROR_NAME not in names:
+        return False
+    status = getattr(getattr(error, "response", None), "status_code", None)
+    return status in _REFUSED_CREDENTIALS_STATUSES
+
+
 def _specific_class(error: BaseException) -> ErrorClass | None:
     """Classify one exception, or return None when it says nothing specific."""
     names = _class_names(error)
@@ -246,6 +262,7 @@ def _specific_class(error: BaseException) -> ErrorClass | None:
         isinstance(error, ConnectionError | socket.gaierror | DeviceAuthenticationException)
         or (isinstance(error, OSError) and error.errno in _CONNECTION_ERRNOS)
         or _has_name_part(names, _CONNECTION_NAME_PARTS)
+        or _credentials_refused(error, names)
     ):
         return ErrorClass.CONNECTION
     if _has_name_part(names, _MISCONFIGURATION_NAME_PARTS):
@@ -332,7 +349,7 @@ def _timeout_reported() -> bool:
 
 
 class ActivityOutcomeInterceptor(WorkerInterceptor):
-    """Worker interceptor that counts every activity attempt by outcome."""
+    """Count the activity outcomes this worker observes during execution."""
 
     def __init__(self, metric_meter: MetricMeter) -> None:
         """Create the counter once, on the meter of the worker's runtime."""
