@@ -306,6 +306,8 @@ def _blanket(context: str, cause: BaseException) -> BaseException:
         AttributeError("'NoneType' object has no attribute 'items'"),
         KeyError("actual-firmware"),
         TypeError("string indices must be integers, not 'str'"),
+        # Raised without a message. Temporal delivers a placeholder for its text.
+        AssertionError(),
     ],
 )
 def test_defect_behind_a_blanket_wrapper_is_internal_on_both_counters(defect: Exception) -> None:
@@ -333,6 +335,20 @@ def test_lookup_failure_reported_in_its_own_words_stays_validation_when_converte
         ApplicationError("No hostname configured for leaf1", non_retryable=True),
         KeyError("hostname"),
     )
+    assert classify_error(_through_temporal(raised), converted=True) is ErrorClass.VALIDATION
+
+
+def test_authored_message_that_quotes_the_missing_key_stays_validation_when_converted() -> None:
+    raised = _chained(
+        ApplicationError("No value configured for 'hostname' on leaf1", non_retryable=True),
+        KeyError("hostname"),
+    )
+    assert classify_error(_through_temporal(raised), converted=True) is ErrorClass.VALIDATION
+
+
+def test_other_exception_behind_a_blanket_wrapper_is_validation_on_both_counters() -> None:
+    raised = _blanket("Failed to get current OS", ValueError("No version information found"))
+    assert classify_error(raised) is ErrorClass.VALIDATION
     assert classify_error(_through_temporal(raised), converted=True) is ErrorClass.VALIDATION
 
 

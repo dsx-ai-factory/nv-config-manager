@@ -206,6 +206,8 @@ _BUILTIN_ERROR_TYPES: Final[dict[str, type[BaseException]]] = {
 _NAMED_ERROR_ROOTS: Final = (DCIMError, ApplicationError)
 # str(OSError(errno, message)) is all that is left of the errno in a failure.
 _ERRNO_IN_MESSAGE: Final = re.compile(r"\[Errno (\d+)\]")
+# What Temporal's failure converter puts in place of an empty message.
+_EMPTY_FAILURE_MESSAGE: Final = "Application error"
 
 
 def activity_dependency(dependency: ActivityDependency) -> Callable[[_ActivityT], _ActivityT]:
@@ -346,6 +348,18 @@ def _specific_class(origin: _Origin, error: BaseException) -> ErrorClass | None:
     return None
 
 
+def _ends_in_cause(message: str, cause: BaseException, converted: bool) -> bool:
+    """Return whether a message ends in a colon, a space and its cause's text."""
+    if not (converted and isinstance(cause, ApplicationError)):
+        return message.endswith(f": {cause}")
+    # A converted link prints its failure type before its message, so the
+    # message alone is the text. Temporal replaces an empty one.
+    texts = [cause.message]
+    if cause.message == _EMPTY_FAILURE_MESSAGE:
+        texts.append("")
+    return any(message.endswith(f": {text}") for text in texts)
+
+
 def _restated_error(error: BaseException, converted: bool) -> BaseException:
     """Return the error behind wrappers that only put a prefix on its message.
 
@@ -367,9 +381,7 @@ def _restated_error(error: BaseException, converted: bool) -> BaseException:
             break
         if converted and not _origin(current, converted).is_a(ApplicationError):
             break
-        # A converted link prints its failure type before its message.
-        text = cause.message if converted and isinstance(cause, ApplicationError) else str(cause)
-        if not current.message.endswith(f": {text}"):
+        if not _ends_in_cause(current.message, cause, converted):
             break
         current = cause
     return current
