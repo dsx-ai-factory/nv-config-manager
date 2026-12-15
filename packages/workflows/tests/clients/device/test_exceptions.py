@@ -20,7 +20,16 @@ import pytest
 from nv_config_manager_workflows.clients.device.exceptions import (
     ConfigApplyFailureException,
     ConfigSyntaxException,
+    DiffChangedException,
 )
+
+
+def test_changed_diff_is_never_retried_and_keeps_its_message() -> None:
+    """Retry policies cannot match the unset failure type, so the error opts out itself."""
+    error = DiffChangedException("Diff has changed since approval, aborting.")
+
+    assert error.non_retryable
+    assert str(error) == "Diff has changed since approval, aborting."
 
 
 @pytest.mark.parametrize(
