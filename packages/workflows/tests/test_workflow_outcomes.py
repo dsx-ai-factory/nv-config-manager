@@ -356,6 +356,28 @@ def test_other_exception_behind_a_blanket_wrapper_is_validation_on_both_counters
     assert classify_error(_through_temporal(raised), converted=True) is ErrorClass.VALIDATION
 
 
+class _MissingFirmwareField(KeyError):
+    """A defect type that a plugin defines, loaded in the process that classifies it."""
+
+
+def test_loaded_subclass_of_a_defect_type_is_internal_on_both_counters() -> None:
+    defect = _MissingFirmwareField("actual-firmware")
+    assert classify_error(defect) is ErrorClass.INTERNAL
+    assert classify_error(_through_temporal(defect), converted=True) is ErrorClass.INTERNAL
+    raised = _blanket("Failed to get running firmware", defect)
+    assert classify_error(raised) is ErrorClass.INTERNAL
+    assert classify_error(_through_temporal(raised), converted=True) is ErrorClass.INTERNAL
+
+
+def test_unmatched_name_behind_a_blanket_wrapper_stays_validation_when_converted() -> None:
+    """Most such names are a library's own errors, which the activity counter reads so too."""
+    wrapper = ApplicationError("Failed to parse the template: mapping values are not allowed")
+    delivered = _chained(
+        wrapper, ApplicationError("mapping values are not allowed", type="ScannerError")
+    )
+    assert classify_error(delivered, converted=True) is ErrorClass.VALIDATION
+
+
 def test_wrapper_walk_stops_at_what_was_not_raised_as_an_application_error() -> None:
     """Every converted link is an ApplicationError, but only a real one is a wrapper."""
     restated = _chained(RuntimeError("unexpected state: 'hostname'"), KeyError("hostname"))
