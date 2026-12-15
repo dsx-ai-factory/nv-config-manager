@@ -70,7 +70,7 @@ labels:
 # Bearer JWTs without triggering a browser redirect.
 # =============================================================================
 {{- define "nv-config-manager.svcHTTPRoute" }}
-{{- if and $.root.Values.oidc.enabled $.svcHostname }}
+{{- if include "nv-config-manager.svcHTTPRouteEnabled" (dict "root" $.root "svcHostname" $.svcHostname) }}
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -87,6 +87,24 @@ spec:
   hostnames:
   - {{ $.svcHostname | quote }}
   rules:
+  {{- /* The same rule restricted to GET and HEAD, for the safe-method retry.
+       Unlike the browser routes, these reach the pods directly, so the
+       policy's reset trigger covers a pod closing an idle connection the
+       gateway is about to reuse. See browserSafeMethodRule for precedence. */}}
+  {{- if include "nv-config-manager.browserSafeMethodRetryEnabled" $.root }}
+  - name: {{ include "nv-config-manager.browserSafeMethodRuleName" $.root }}
+    matches:
+    {{- range (list "GET" "HEAD") }}
+    - path:
+        type: PathPrefix
+        value: /
+      method: {{ . | quote }}
+    {{- end }}
+    {{- include "nv-config-manager.stripIdentityHeaders" $.root | nindent 4 }}
+    backendRefs:
+    - name: {{ $.backendName }}
+      port: {{ $.backendPort }}
+  {{- end }}
   - matches:
     - path:
         type: PathPrefix
@@ -146,7 +164,7 @@ through.
 # retaining application-native Bearer JWT or service token authentication.
 # =============================================================================
 {{- define "nv-config-manager.authBypassHTTPRoute" }}
-{{- if and $.root.Values.oidc.enabled $.root.Values.gateway.authBypass.enabled $.enabled (gt (len $.paths) 0) }}
+{{- if include "nv-config-manager.authBypassHTTPRouteEnabled" (dict "root" $.root "enabled" $.enabled "paths" $.paths) }}
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -163,6 +181,32 @@ spec:
   hostnames:
   - {{ $.hostname | quote }}
   rules:
+  {{- /* One rule matching every path below for GET and HEAD only, for the
+       safe-method retry, as on the svc-* routes. Each match keeps its path's
+       header condition, so the rule claims nothing the per-path rules would
+       not. */}}
+  {{- if include "nv-config-manager.browserSafeMethodRetryEnabled" $.root }}
+  - name: {{ include "nv-config-manager.browserSafeMethodRuleName" $.root }}
+    matches:
+    {{- range $path := $.paths }}
+    {{- range $method := (list "GET" "HEAD") }}
+    - path:
+        type: {{ $.pathType | default "PathPrefix" }}
+        value: {{ $path }}
+      method: {{ $method | quote }}
+      {{- if $.requireAuthorization }}
+      headers:
+      - name: Authorization
+        type: RegularExpression
+        value: "^(Bearer|Token) .+$"
+      {{- end }}
+    {{- end }}
+    {{- end }}
+    {{- include "nv-config-manager.stripIdentityHeaders" $.root | nindent 4 }}
+    backendRefs:
+    - name: {{ $.backendName }}
+      port: {{ $.backendPort }}
+  {{- end }}
   {{- range $.paths }}
   - matches:
     - path:

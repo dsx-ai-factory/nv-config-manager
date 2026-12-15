@@ -194,13 +194,20 @@ gateway:
       enabled: true
 ```
 
-With `oidc.enabled`, browser routes are served through the OIDC proxy, so a
-backend that has gone away surfaces as a `502` from the proxy rather than a
-refused connection. `safeMethods` adds a `safe-methods` rule to each browser
-route. The rule matches only `GET` and `HEAD`. A `BackendTrafficPolicy` or
-kgateway `TrafficPolicy` attached to the rule also retries `502` responses.
-Other methods keep only connection-level retries because a `502` cannot be
-distinguished from a write that already committed.
+With `oidc.enabled`, `safeMethods` adds a `safe-methods` rule to each browser,
+`svc-*` and auth-bypass route. The rule matches only `GET` and `HEAD`. A
+`BackendTrafficPolicy` or kgateway `TrafficPolicy` attached to the rule also
+retries these requests on:
+
+- A `502` response. Browser routes are served through the OIDC proxy, so a
+  backend that has gone away surfaces as a `502` from the proxy rather than a
+  refused connection.
+- A connection reset before any response. The most common cause is a backend
+  closing an idle connection just as the gateway reuses it, which Envoy
+  reports as a `503` with response flag `UC`.
+
+Other methods keep only connection-level retries because neither a `502` nor
+a reset can be distinguished from a write the backend already received.
 
 The OIDC proxy's upstream timeout is set to the route's gateway timeout:
 `gateway.timeout.requestTimeout`, or `networkZtp.upload.timeout` for ZTP. A
@@ -219,18 +226,19 @@ On Envoy Gateway with `gateway.create: false`, the chart does not create the
 Gateway-level `BackendTrafficPolicy` that carries the retry for most routes. In
 that mode:
 
-- The chart retries nothing on most routes, including `svc-*` API routes and
-  browser writes. Any retry configured by the platform Gateway's own policy
-  still applies to them.
+- The chart retries nothing on most routes, including writes on browser,
+  `svc-*` and auth-bypass routes. Any retry configured by the platform Gateway's
+  own policy still applies to them.
 - The ZTP upload routes are retried, because they carry their own policy for
   the longer upload timeouts.
-- With `oidc.enabled`, browser `GET` and `HEAD` requests are retried, and the
-  chart's `gateway.timeout.*` values apply to them. If the platform Gateway has
-  its own `BackendTrafficPolicy`, the chart's policy is merged over it for
-  those requests. The chart's timeouts take precedence. Other settings in the
-  platform policy, such as rate limits, are retained.
+- With `oidc.enabled`, `GET` and `HEAD` requests on browser, `svc-*` and
+  auth-bypass routes are retried, and the chart's `gateway.timeout.*` values
+  apply to them. If the platform Gateway has its own `BackendTrafficPolicy`,
+  the chart's policy is merged over it for those requests. The chart's
+  timeouts take precedence. Other settings in the platform policy, such as
+  rate limits, are retained.
 
-To keep the platform Gateway's own settings for browser reads, set
+To keep the platform Gateway's own settings for these reads, set
 `gateway.retry.safeMethods.enabled: false`. To disable the chart's retries
 entirely, set `gateway.retry.enabled: false`. Neither setting changes retries
 configured by the platform Gateway's own policy; change that policy to disable

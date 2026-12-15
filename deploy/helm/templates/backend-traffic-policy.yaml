@@ -5,7 +5,8 @@
   routes would silently lose retries if this were only set globally.
   ----------------------------------------------------------------------- */}}
 {{- define "nv-config-manager.gatewayRetry" -}}
-{{- /* Accepts either the root context or a dict of `root` plus `statusCodes`.
+{{- /* Accepts either the root context or a dict of `root` plus `safeMethods`,
+     for a policy attached only to a rule that matches GET and HEAD.
      `.root | default .` keeps the plain-root call sites below unchanged. */ -}}
 {{- $root := .root | default . -}}
 {{- $r := $root.Values.gateway.retry | default dict -}}
@@ -26,13 +27,17 @@ retry:
     triggers:
       - "connect-failure"
       - "refused-stream"
-      {{- if .statusCodes }}
+      {{- if .safeMethods }}
+      {{- /* GET and HEAD can be replayed, so a reset is retried for them. The
+           common case is a backend closing an idle connection just as the
+           gateway reuses it, which Envoy reports as a 503 with flag UC. */}}
+      - "reset"
       {{- /* Not optional. Envoy ignores retriable_status_codes unless retry_on
            contains this, and Envoy Gateway builds retry_on from these triggers
            verbatim rather than inferring it from httpStatusCodes. */}}
       - "retriable-status-codes"
       {{- end }}
-    {{- if .statusCodes }}
+    {{- if .safeMethods }}
     {{- /* Only reached from the method-matched rules below, never from a policy
          that covers every method. */}}
     httpStatusCodes:
@@ -43,6 +48,26 @@ retry:
       baseInterval: "100ms"
       maxInterval: "1s"
 {{- end -}}
+{{- end }}
+{{- /* -----------------------------------------------------------------------
+  The svc-* and auth-bypass HTTPRoutes httproutes.yaml renders for one
+  component, as a JSON list of names. Envoy Gateway can only attach a policy to
+  a single rule through an explicit targetRef, so the safe-method policies below
+  must name every route that carries the rule. Takes a dict of `root`,
+  `routeName`, and the component's unrendered `svcHostname` and `authBypass`
+  values, either of which may be absent.
+  ----------------------------------------------------------------------- */}}
+{{- define "nv-config-manager.directSafeMethodRoutes" -}}
+{{- $names := list -}}
+{{- if include "nv-config-manager.svcHTTPRouteEnabled" (dict "root" .root "svcHostname" (tpl (.svcHostname | default "") .root)) -}}
+{{- $names = append $names (printf "%s-svc" .routeName) -}}
+{{- end -}}
+{{- with .authBypass -}}
+{{- if include "nv-config-manager.authBypassHTTPRouteEnabled" (dict "root" $.root "enabled" (.enabled | default false) "paths" (.paths | default list)) -}}
+{{- $names = append $names (printf "%s-auth-bypass" $.routeName) -}}
+{{- end -}}
+{{- end -}}
+{{- toJson $names -}}
 {{- end }}
 {{- if and .Values.gateway.enabled (eq (include "nv-config-manager.gatewayControllerType" .) "envoyGateway") }}
 {{- if .Values.gateway.create }}
@@ -145,12 +170,15 @@ spec:
 {{- end }}
 {{- end }}
 {{- /* -----------------------------------------------------------------------
-  Safe-method retry for the browser routes. With oidc.enabled, oauth2-proxy
-  proxies to the component Service, so a pod that stops accepting mid-rollout
-  makes the proxy answer 502 rather than the connection failing at the gateway.
-  That is a real response, which the transport-only triggers cannot absorb, and
-  it cannot be told apart from a write that already committed -- so it is
-  retried only on the method-matched rule, reached here by sectionName.
+  Safe-method retry for the browser, svc-* and auth-bypass routes. With
+  oidc.enabled, oauth2-proxy proxies the browser routes to the component
+  Service, so a pod that stops accepting mid-rollout makes the proxy answer 502
+  rather than the connection failing at the gateway. That is a real response,
+  which the transport-only triggers cannot absorb, and it cannot be told apart
+  from a write that already committed -- so it is retried only on the
+  method-matched rule, reached here by sectionName. The svc-* and auth-bypass
+  routes reach the pods directly, where a pod closing an idle connection the
+  gateway is reusing resets the request; the same rule retries that as well.
 
   The timeouts are restated rather than inherited, despite the mergeType below.
   Merging is against the Gateway-level policy, which only exists with
@@ -161,31 +189,49 @@ spec:
   ----------------------------------------------------------------------- */}}
 {{- if include "nv-config-manager.browserSafeMethodRetryEnabled" . }}
 {{- $ruleName := include "nv-config-manager.browserSafeMethodRuleName" . }}
+{{- $renderName := include "nv-config-manager.componentName" (dict "root" . "component" "render") }}
+{{- $dhcpName := include "nv-config-manager.componentName" (dict "root" . "component" "dhcp") }}
 {{- $temporalName := include "nv-config-manager.componentName" (dict "root" . "component" "temporal") }}
+{{- $uiName := include "nv-config-manager.componentName" (dict "root" . "component" "ui") }}
+{{- $nautobotName := include "nv-config-manager.componentName" (dict "root" . "component" "nautobot") }}
+{{- $configStoreName := include "nv-config-manager.componentName" (dict "root" . "component" "config-store") }}
+{{- $mcpName := include "nv-config-manager.componentName" (dict "root" . "component" "mcp") }}
 {{- $routes := list }}
 {{- if .Values.renderService.enabled }}
-{{- $routes = append $routes (include "nv-config-manager.componentName" (dict "root" . "component" "render")) }}
+{{- $routes = append $routes $renderName }}
+{{- $routes = concat $routes (include "nv-config-manager.directSafeMethodRoutes" (dict "root" . "routeName" $renderName "svcHostname" .Values.renderService.gateway.svcHostname "authBypass" .Values.renderService.gateway.authBypass) | fromJsonArray) }}
+{{- end }}
+{{- if .Values.networkZtp.enabled }}
+{{- $routes = concat $routes (include "nv-config-manager.directSafeMethodRoutes" (dict "root" . "routeName" (include "nv-config-manager.componentName" (dict "root" . "component" "ztp")) "authBypass" .Values.networkZtp.gateway.authBypass) | fromJsonArray) }}
 {{- end }}
 {{- if .Values.networkDhcp.enabled }}
-{{- $routes = append $routes (include "nv-config-manager.componentName" (dict "root" . "component" "dhcp")) }}
+{{- $routes = append $routes $dhcpName }}
+{{- $routes = concat $routes (include "nv-config-manager.directSafeMethodRoutes" (dict "root" . "routeName" $dhcpName "svcHostname" .Values.networkDhcp.gateway.svcHostname "authBypass" .Values.networkDhcp.gateway.authBypass) | fromJsonArray) }}
 {{- end }}
 {{- if .Values.temporal.enabled }}
 {{- $routes = append $routes (printf "%s-api" $temporalName) }}
+{{- $routes = concat $routes (include "nv-config-manager.directSafeMethodRoutes" (dict "root" . "routeName" (printf "%s-api" $temporalName) "svcHostname" .Values.temporal.gateway.api.svcHostname "authBypass" .Values.temporal.gateway.api.authBypass) | fromJsonArray) }}
 {{- if .Values.temporal.server.enabled }}
 {{- $routes = append $routes (printf "%s-web" $temporalName) }}
+{{- $routes = concat $routes (include "nv-config-manager.directSafeMethodRoutes" (dict "root" . "routeName" (printf "%s-web" $temporalName) "authBypass" .Values.temporal.gateway.devUi.authBypass) | fromJsonArray) }}
 {{- end }}
 {{- end }}
 {{- if .Values.ui.enabled }}
-{{- $routes = append $routes (include "nv-config-manager.componentName" (dict "root" . "component" "ui")) }}
+{{- $routes = append $routes $uiName }}
+{{- $routes = concat $routes (include "nv-config-manager.directSafeMethodRoutes" (dict "root" . "routeName" $uiName "authBypass" .Values.ui.gateway.authBypass) | fromJsonArray) }}
 {{- end }}
 {{- if and .Values.nautobot.enabled .Values.externalServices.nautobot.local }}
-{{- $routes = append $routes (include "nv-config-manager.componentName" (dict "root" . "component" "nautobot")) }}
+{{- $routes = append $routes $nautobotName }}
+{{- $routes = concat $routes (include "nv-config-manager.directSafeMethodRoutes" (dict "root" . "routeName" $nautobotName "svcHostname" .Values.nautobot.gateway.svcHostname "authBypass" .Values.nautobot.gateway.authBypass) | fromJsonArray) }}
+{{- $routes = concat $routes (include "nv-config-manager.directSafeMethodRoutes" (dict "root" . "routeName" (printf "%s-health" $nautobotName) "authBypass" .Values.nautobot.gateway.healthBypass) | fromJsonArray) }}
 {{- end }}
 {{- if .Values.configStore.enabled }}
-{{- $routes = append $routes (printf "%s-api" (include "nv-config-manager.componentName" (dict "root" . "component" "config-store"))) }}
+{{- $routes = append $routes (printf "%s-api" $configStoreName) }}
+{{- $routes = concat $routes (include "nv-config-manager.directSafeMethodRoutes" (dict "root" . "routeName" (printf "%s-api" $configStoreName) "svcHostname" .Values.configStore.gateway.api.svcHostname "authBypass" .Values.configStore.gateway.api.authBypass) | fromJsonArray) }}
 {{- end }}
 {{- if .Values.mcp.enabled }}
-{{- $routes = append $routes (include "nv-config-manager.componentName" (dict "root" . "component" "mcp")) }}
+{{- $routes = append $routes $mcpName }}
+{{- $routes = concat $routes (include "nv-config-manager.directSafeMethodRoutes" (dict "root" . "routeName" $mcpName "svcHostname" .Values.mcp.gateway.svcHostname "authBypass" .Values.mcp.gateway.authBypass) | fromJsonArray) }}
 {{- end }}
 {{- if $routes }}
 ---
@@ -214,7 +260,7 @@ spec:
       maxConnectionDuration: {{ .Values.gateway.timeout.maxConnectionDuration | default "0s" }}
     tcp:
       connectTimeout: {{ .Values.gateway.timeout.connectTimeout | default "10s" }}
-  {{- include "nv-config-manager.gatewayRetry" (dict "root" . "statusCodes" true) | nindent 2 }}
+  {{- include "nv-config-manager.gatewayRetry" (dict "root" . "safeMethods" true) | nindent 2 }}
 {{- end }}
 {{- if .Values.networkZtp.enabled }}
 {{- $ztpName := include "nv-config-manager.componentName" (dict "root" . "component" "ztp") }}
@@ -228,10 +274,14 @@ metadata:
     {{- include "nv-config-manager.labels" . | nindent 4 }}
 spec:
   targetRefs:
+  {{- /* Not the ZTP auth-bypass route: on Envoy Gateway it has the default
+       timeouts, not the upload ones, so its rule is in the policy above. */}}
+  {{- range prepend (include "nv-config-manager.directSafeMethodRoutes" (dict "root" $ "routeName" $ztpName "svcHostname" $.Values.networkZtp.gateway.svcHostname) | fromJsonArray) $ztpName }}
   - group: gateway.networking.k8s.io
     kind: HTTPRoute
-    name: {{ $ztpName }}
+    name: {{ . }}
     sectionName: {{ $ruleName }}
+  {{- end }}
   # As above: keep the Gateway policy's rateLimit on this rule.
   mergeType: StrategicMerge
   timeout:
@@ -241,7 +291,7 @@ spec:
       maxConnectionDuration: "0s"
     tcp:
       connectTimeout: {{ .Values.gateway.timeout.connectTimeout | default "10s" }}
-  {{- include "nv-config-manager.gatewayRetry" (dict "root" . "statusCodes" true) | nindent 2 }}
+  {{- include "nv-config-manager.gatewayRetry" (dict "root" . "safeMethods" true) | nindent 2 }}
 {{- end }}
 {{- end }}
 {{- end }}

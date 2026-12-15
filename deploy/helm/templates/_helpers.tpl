@@ -1688,24 +1688,48 @@ cannot collapse monitors for different releases or clusters onto one name.
 {{- end }}
 
 {{/*
-Name of the method-matched rule on the browser HTTPRoutes. Shared so the rule
-and the BackendTrafficPolicy that targets it by sectionName cannot drift apart.
+Name of the method-matched rule on the browser, svc-* and auth-bypass
+HTTPRoutes. Shared so the rule and the BackendTrafficPolicy that targets it by
+sectionName cannot drift apart.
 */}}
 {{- define "nv-config-manager.browserSafeMethodRuleName" -}}
 safe-methods
 {{- end }}
 
 {{/*
-True when the browser routes should carry a separate method-matched rule for
-the safe-method retry. Requires oauth2-proxy to actually be in the request
-path; the rule itself is plain Gateway API, and each controller attaches its
-own policy to it - a BackendTrafficPolicy on Envoy Gateway, a TrafficPolicy on
-kgateway - so it is emitted for both.
+True when the routes should carry a separate method-matched rule for the
+safe-method retry. Requires oidc.enabled: the browser routes then go through
+oauth2-proxy, and the svc-* and auth-bypass routes, which reach the pods
+directly, exist only then. The rule itself is plain Gateway API, and each
+controller attaches its own policy to it - a BackendTrafficPolicy on Envoy
+Gateway, a TrafficPolicy on kgateway - so it is emitted for both.
 */}}
 {{- define "nv-config-manager.browserSafeMethodRetryEnabled" -}}
 {{- $r := .Values.gateway.retry | default dict -}}
 {{- $sm := $r.safeMethods | default dict -}}
 {{- if and .Values.oidc.enabled $r.enabled $sm.enabled -}}
+true
+{{- end -}}
+{{- end }}
+
+{{/*
+True when httproutes.yaml renders a component's svc-* HTTPRoute. Takes a dict
+of `root` and the component's rendered `svcHostname`. Shared with the Envoy
+Gateway retry policy, which must name every route it targets.
+*/}}
+{{- define "nv-config-manager.svcHTTPRouteEnabled" -}}
+{{- if and .root.Values.oidc.enabled .svcHostname -}}
+true
+{{- end -}}
+{{- end }}
+
+{{/*
+True when httproutes.yaml renders a component's auth-bypass HTTPRoute. Takes a
+dict of `root`, the component's `enabled` flag and its `paths`. Shared with the
+Envoy Gateway retry policy for the same reason as the svc-* form above.
+*/}}
+{{- define "nv-config-manager.authBypassHTTPRouteEnabled" -}}
+{{- if and .root.Values.oidc.enabled .root.Values.gateway.authBypass.enabled .enabled (gt (len (.paths | default list)) 0) -}}
 true
 {{- end -}}
 {{- end }}

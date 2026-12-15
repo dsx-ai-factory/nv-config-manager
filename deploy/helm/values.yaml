@@ -991,10 +991,12 @@ gateway:
     enabled: true
     # Total attempts is numRetries + 1.
     numRetries: 2
-    # Also retries the 502 the OIDC browser proxy returns when it cannot reach
-    # a backend, for GET and HEAD only, because a 502 cannot be distinguished
-    # from a write that already committed. Only takes effect when oidc.enabled
-    # puts the proxy in the request path.
+    # For GET and HEAD only, also retries a connection reset and the 502 the
+    # OIDC browser proxy returns when it cannot reach a backend. Neither can be
+    # told apart from a write the backend already received, so other methods
+    # are not retried on them. A reset is most often a backend closing an idle
+    # connection just as the gateway reuses it. Only takes effect with
+    # oidc.enabled, on the browser, svc-* and auth-bypass routes.
     safeMethods:
       enabled: true
   # CORS configuration

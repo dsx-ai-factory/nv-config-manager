@@ -42,6 +42,17 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ### Changed
 
+- With `oidc.enabled` and `gateway.retry.safeMethods.enabled`, the gateway
+  retries `GET` and `HEAD` requests on a connection reset, and the
+  `safe-methods` rule that carries the retry is now on the `svc-*` and
+  auth-bypass routes as well as the browser routes. A reset is most often a
+  backend closing an idle connection just as the gateway reuses it, which
+  returned an occasional `503`. Other methods are still not retried on a
+  reset. On Envoy Gateway with `gateway.create: false`, the chart's
+  `gateway.timeout.*` values now also apply to `GET` and `HEAD` on the `svc-*`
+  and auth-bypass routes; set `gateway.retry.safeMethods.enabled: false` to
+  keep the platform Gateway's settings for them. See
+  [Gateway retries](docs/install/gateway-api.mdx#gateway-retries).
 - Migrated shared UI components to NVIDIA Foundations (Kaizen), including
   navigation, form controls, tables, and dialogs. The UI uses a green-tinted
   palette in both light and dark modes.

@@ -4,8 +4,8 @@
   retryOn, and a backoff base with no cap field, which leaves Envoy's own 10x
   cap - the same 1s the Envoy Gateway template sets.
 
-  Accepts the root context, or a dict of `root` plus `statusCodes` to add the
-  status-code retry for safe methods.
+  Accepts the root context, or a dict of `root` plus `safeMethods` to add the
+  reset and status-code retries for a rule that matches only GET and HEAD.
   ----------------------------------------------------------------------- */}}
 {{- define "nv-config-manager.kgatewayRetry" -}}
 {{- $root := .root | default . -}}
@@ -21,7 +21,11 @@ retry:
   retryOn:
     - "connect-failure"
     - "refused-stream"
-    {{- if .statusCodes }}
+    {{- if .safeMethods }}
+    {{- /* As in the Envoy Gateway template: GET and HEAD can be replayed, so a
+         reset, most often a backend closing an idle connection the gateway is
+         reusing, is retried for them. */}}
+    - "reset"
     {{- /* Envoy ignores retriable_status_codes unless retry_on includes this,
          and unlike Envoy Gateway, kgateway inserts it for you as soon as
          statusCodes is non-empty. Listed anyway, into a set that dedupes it, so
@@ -29,7 +33,7 @@ retry:
          the reader knowing that. */}}
     - "retriable-status-codes"
     {{- end }}
-  {{- if .statusCodes }}
+  {{- if .safeMethods }}
   statusCodes:
     - 502
   {{- end }}
@@ -165,7 +169,7 @@ spec:
   timeouts:
     request: {{ .Values.gateway.timeout.requestTimeout | default "300s" }}
     streamIdle: {{ .Values.gateway.timeout.connectionIdleTimeout | default "60s" }}
-  {{- include "nv-config-manager.kgatewayRetry" (dict "root" . "statusCodes" true) | nindent 2 }}
+  {{- include "nv-config-manager.kgatewayRetry" (dict "root" . "safeMethods" true) | nindent 2 }}
 
 {{- if .Values.networkZtp.enabled }}
 ---
@@ -186,7 +190,7 @@ spec:
   timeouts:
     request: {{ .Values.networkZtp.upload.timeout | default "3600s" }}
     streamIdle: {{ .Values.networkZtp.upload.idleTimeout | default "300s" }}
-  {{- include "nv-config-manager.kgatewayRetry" (dict "root" . "statusCodes" true) | nindent 2 }}
+  {{- include "nv-config-manager.kgatewayRetry" (dict "root" . "safeMethods" true) | nindent 2 }}
 {{- end }}
 {{- end }}
 {{- end }}
