@@ -411,11 +411,10 @@ class AristaConnection(NetworkConnection):
         try:
             self._load_candidate_config(new_configuration, partial=partial)
             diff = self._diff()
-            if approved_diff.strip() and not diff.strip():
-                # An earlier attempt committed the approved change but stopped before
-                # saving it; running-config already matches, so only save.
-                self._node.enable("copy running-config startup-config")
-                return
+            # An empty diff on a retry must fail here, not be saved: an earlier attempt
+            # may have stopped after `commit timer` but before confirming, and saving
+            # that running-config would keep it in startup-config after the timer
+            # rolls it back.
             if not self._diff_eq(diff, approved_diff):
                 raise DiffChangedException("Diff has changed since approval, aborting.")
             if commit_confirm:

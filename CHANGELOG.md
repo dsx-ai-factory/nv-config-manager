@@ -42,10 +42,10 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ### Changed
 
-- Arista configuration applies retried after an earlier attempt had already
-  committed the change now save it and succeed, instead of failing with "Diff
-  has changed since approval" and leaving the change unsaved. An approved
-  empty diff no longer matches a change that appeared since approval.
+- Arista diff comparison no longer treats an approved empty diff as matching any
+  current diff. No workflow applies an empty approved diff, so behavior is
+  unchanged; a retry whose current diff is empty still fails, because the earlier
+  attempt may have left an unconfirmed timed commit.
 
 - Migrated shared UI components to NVIDIA Foundations (Kaizen), including
   navigation, form controls, tables, and dialogs. The UI uses a green-tinted

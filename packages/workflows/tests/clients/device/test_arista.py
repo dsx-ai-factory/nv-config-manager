@@ -100,17 +100,17 @@ def test_commit_confirm_controls_arista_commit_timer(commit_confirm: bool) -> No
         ]
 
 
-def test_retry_after_an_earlier_commit_only_saves() -> None:
-    """An empty new diff means an earlier attempt committed; the retry saves and succeeds."""
+def test_retry_with_an_empty_diff_fails_without_saving() -> None:
+    """An empty diff may be an unconfirmed timed commit; never save it to startup-config."""
     conn = _arista_connection()
     setattr(conn, "_diff", MagicMock(return_value=""))
     conn._node = MagicMock()
 
-    conn.commit_candidate_config("config", "approved-diff")
+    with pytest.raises(DiffChangedException, match="changed since approval"):
+        conn.commit_candidate_config("config", "approved-diff")
 
     conn._node.run_commands.assert_not_called()
-    assert conn._node.enable.call_args_list == [call("copy running-config startup-config")]
-    cast(MagicMock, conn._abort).assert_called_once()
+    conn._node.enable.assert_not_called()
 
 
 def test_empty_approved_diff_does_not_match_a_new_change() -> None:
