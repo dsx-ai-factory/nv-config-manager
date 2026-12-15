@@ -297,15 +297,22 @@ Automatic reviews pause after three reviewed pushes. A push that contains only
 merge commits does not count. The reviewer is not deterministic, so a later
 pass can raise findings that an earlier pass did not.
 
-Control it with a pull request comment. Put the command on a line of its own:
+Control it with pull request comments. The pause and resume commands work only
+when the command is the whole comment, so post each one as a separate comment
+with no other text:
 
 - `@coderabbitai pause` stops automatic reviews. Use it before you rebase or
   restack a stacked pull request.
 - `@coderabbitai resume` restarts automatic reviews and reviews the commits
   pushed while reviews were paused. Use it when the restack is complete.
+
+The review commands can share a comment with other text, but each must be
+alone on its line:
+
 - `@coderabbitai review` reviews the commits pushed since the last review.
-- `@coderabbitai full review` reviews every file in the pull request again.
-  Use it when you want one complete pass.
+- `@coderabbitai full review` reviews the pull request again from scratch. It
+  covers every changed file that the path filters in `.coderabbit.yaml` do not
+  exclude. Use it when you want one complete pass.
 
 ## Coding Standards
 
