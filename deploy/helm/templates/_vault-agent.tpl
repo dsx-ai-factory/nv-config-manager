@@ -467,6 +467,14 @@ nv-config-manager.ini body (consul-template): must stay in sync with vault-secre
           max_cached_workflows = {{ $root.Values.temporal.configManagerWorker.maxCachedWorkflows }}
           max_concurrent_workflow_tasks = {{ $root.Values.temporal.configManagerWorker.maxConcurrentWorkflowTasks }}
           failed_stage_retry_timeout_seconds = {{ include "nv-config-manager.failedStageRetryTimeoutSeconds" $root }}
+          {{- if $root.Values.temporal.scheduler.enabled }}
+
+          # -----------------------------------------------------------------
+          # Temporal Scheduler Configuration
+          # -----------------------------------------------------------------
+          [temporal.scheduler]
+          backup_jitter_minutes = {{ include "nv-config-manager.backupScheduleJitterMinutes" $root }}
+          {{- end }}
 
           # -----------------------------------------------------------------
           # Device Credentials (for Temporal workflows)

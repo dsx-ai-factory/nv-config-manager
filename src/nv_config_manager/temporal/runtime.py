@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+from datetime import timedelta
 from types import TracebackType
 from typing import cast
 
@@ -92,6 +93,12 @@ from nv_config_manager_workflows.schedulers.runtime import (
     SchedulerRuntime,
     SchedulerWorkflowRoles,
 )
+
+_BACKUP_JITTER_SECTION = "temporal.scheduler"
+_BACKUP_JITTER_OPTION = "backup_jitter_minutes"
+_DEFAULT_BACKUP_JITTER_MINUTES = 60
+_MIN_BACKUP_JITTER_MINUTES = 60
+_MAX_BACKUP_JITTER_MINUTES = 630
 
 
 def _nats_runtime() -> NatsRuntime | None:
@@ -261,6 +268,21 @@ async def _desired_backup_devices() -> set[str]:
         return await client.get_backup_enabled_device_ids(is_aggregate_env)
 
 
+def _backup_schedule_jitter() -> timedelta:
+    """Load the backup schedule jitter window; an older INI without it means 60 minutes."""
+    raw = load_config().get(_BACKUP_JITTER_SECTION, _BACKUP_JITTER_OPTION, fallback=None)
+    if raw is None:
+        return timedelta(minutes=_DEFAULT_BACKUP_JITTER_MINUTES)
+    # Only plain ASCII digits: no sign, fraction, separator, or Unicode numerals.
+    minutes = int(raw) if raw.isascii() and raw.isdecimal() else None
+    if minutes is None or not _MIN_BACKUP_JITTER_MINUTES <= minutes <= _MAX_BACKUP_JITTER_MINUTES:
+        raise ValueError(
+            f"[{_BACKUP_JITTER_SECTION}] {_BACKUP_JITTER_OPTION} must be an integer from "
+            f"{_MIN_BACKUP_JITTER_MINUTES} through {_MAX_BACKUP_JITTER_MINUTES}, got {raw!r}"
+        )
+    return timedelta(minutes=minutes)
+
+
 def _scheduler_workflow_roles(workflow_class_name: str) -> SchedulerWorkflowRoles | None:
     """Translate service RBAC configuration into the scheduler package contract."""
     roles = RBACConfig().get_workflow_roles(workflow_class_name)
@@ -283,7 +305,10 @@ def build_scheduler_runtime() -> SchedulerRuntime:
 
 def build_builtin_scheduler_runtime() -> BuiltinSchedulerRuntime:
     """Build inert built-in scheduler adapters without opening service connections."""
-    return BuiltinSchedulerRuntime(desired_backup_devices=_desired_backup_devices)
+    return BuiltinSchedulerRuntime(
+        desired_backup_devices=_desired_backup_devices,
+        backup_schedule_jitter=_backup_schedule_jitter(),
+    )
 
 
 def configure_workflow_runtime() -> None:

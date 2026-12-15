@@ -69,6 +69,37 @@ The value is decimal digits here; more than eight digits always exceeds the limi
 {{- $seconds -}}
 {{- end -}}
 
+{{- /*
+Effective built-in backup schedule jitter in whole minutes. Include it only while
+temporal.scheduler.enabled is true; a disabled builtin.backup entry is still validated.
+A missing or null value (e.g. --reuse-values from an older chart) means the 60 minute
+default, as the scheduler uses for an INI without the setting. A missing schedulers map
+or non-map entry also yields the default; temporal.yaml reports those. Values files
+decode numbers as floats, so whole floats are accepted and rendered as integers.
+*/ -}}
+{{- define "nv-config-manager.backupScheduleJitterMinutes" -}}
+{{- $minutes := 60 -}}
+{{- $schedulers := .Values.temporal.scheduler.schedulers -}}
+{{- $settings := dict -}}
+{{- if kindIs "map" $schedulers -}}
+{{- $settings = index $schedulers "builtin.backup" -}}
+{{- end -}}
+{{- if kindIs "map" $settings -}}
+{{- $raw := index $settings "jitterMinutes" -}}
+{{- if not (kindIs "invalid" $raw) -}}
+{{- if not (or (kindIs "int" $raw) (kindIs "int64" $raw) (kindIs "float64" $raw)) -}}
+{{- fail "temporal.scheduler.schedulers.builtin.backup.jitterMinutes must be an integer from 60 through 630" -}}
+{{- end -}}
+{{- $number := float64 $raw -}}
+{{- if or (ne $number (floor $number)) (lt $number 60.0) (gt $number 630.0) -}}
+{{- fail "temporal.scheduler.schedulers.builtin.backup.jitterMinutes must be an integer from 60 through 630" -}}
+{{- end -}}
+{{- $minutes = int64 $number -}}
+{{- end -}}
+{{- end -}}
+{{- $minutes -}}
+{{- end -}}
+
 {{/*
 Expand the name of the chart.
 */}}

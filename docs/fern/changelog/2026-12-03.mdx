@@ -28,8 +28,64 @@ tags: ["deployment", "dhcp", "provisioning", "networking", "workflows"]
   [Kata enablement guide](../../install/index.mdx#optional-kata-runtime).
   The guide also links the proxy setup required to expose SPIRE's host
   Workload API socket inside Kata guests.
+- Added `temporal.scheduler.schedulers.builtin.backup.jitterMinutes` to set the
+  maximum random delay Temporal adds to each scheduled device backup. Use an
+  integer from 60 through 630 minutes, inclusive; the default is 60. Temporal
+  picks a new delay for every run. The backup interval stays fixed at 12 hours
+  and the scheduler adds no per-device offsets or scheduling modes. The default
+  matches the previous one-hour jitter, so deployments that leave the value
+  alone keep their behavior. Helm rejects booleans, strings, fractions, and
+  out-of-range values. While `temporal.scheduler.enabled` is true, Helm
+  writes the value to the unified INI as
+  `[temporal.scheduler] backup_jitter_minutes` for every secrets method. The
+  scheduler host validates it again at startup and uses 60 when an INI from
+  an earlier chart omits it. Jitter delays when a backup starts; device reads
+  can still outlive the 30-minute workflow execution timeout. See
+  [Backup schedule jitter](../../temporal/temporal-deployment.mdx#backup-schedule-jitter).
 
 ### Changed
+
+- The `backup-` Temporal schedule ID prefix is reserved exclusively for the
+  built-in backup scheduler. Every schedule whose ID starts with `backup-` is
+  managed by that scheduler; external and user-created schedules must use
+  another prefix. Existing `backup-*` schedules require no migration and are
+  automatically realigned when `jitterMinutes` differs. The update changes only
+  the schedule-wide jitter and preserves the interval, any phase an operator
+  added, pause state, and all other fields.
+  Updating jitter also causes Temporal to recompute pending actions. When
+  shrinking jitter after a nominal schedule time, the recomputed action can
+  fall before the update and one backup cycle can be skipped; the next
+  12-hour cycle remains scheduled.
+
+- The first upgrade to this version replaces the scheduler pod, because its
+  template gains a `checksum/backup-jitter` annotation derived from the
+  effective jitter, and any later `jitterMinutes` change replaces it again.
+  The scheduler Deployment now always uses the `Recreate` strategy, and Argo
+  CD applies it with client-side apply. Other server-side-apply clients can
+  reject the first change from `RollingUpdate`; the
+  [upgrade notes](../../temporal/temporal-deployment.mdx#upgrading-and-rolling-back)
+  include a one-time patch. Backups already scheduled in Temporal keep running
+  while the pod restarts.
+
+- Because `jitterMinutes` is written to the shared INI, changing it can also
+  restart other services, as any shared INI change does. With
+  `secrets.method: vault-agent`, the INI template checksum changes, so every
+  pod that uses the Vault Agent injector rolls. With `eso` or `kubernetes`,
+  only the scheduler pod is replaced; other services that watch the INI
+  restart their process in place, after a short random delay, once the
+  updated Secret reaches their pods. Services that restart only for specific
+  settings, such as the DHCP API, are unaffected.
+
+- **Downgrade and rollback:** earlier releases ignore `jitterMinutes` and never
+  update an existing schedule's jitter. Schedules keep the last jitter this
+  version set. To return NVCM schedules to one hour of jitter, set
+  `jitterMinutes: 60`,
+  upgrade, and verify each changed schedule directly in Temporal Web or with
+  `temporal schedule describe --schedule-id <id>`; confirmation logs alone are
+  not sufficient because a restart can lose the update count. After a
+  rollback, update the NVCM schedules' jitter or delete them so the earlier
+  scheduler recreates them. See
+  [Upgrading and rolling back](../../temporal/temporal-deployment.mdx#upgrading-and-rolling-back).
 
 - Air simulations preserve native DHCP retries without signaling DHCP clients
   or resetting switches/ZTP after deployment. This avoids terminating management

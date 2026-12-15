@@ -15,7 +15,9 @@
 """Service adapters supplied to the package-owned backup scheduler."""
 
 import asyncio
+from collections.abc import Callable
 from configparser import ConfigParser
+from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -25,10 +27,17 @@ from temporalio.contrib.opentelemetry import TracingInterceptor
 from nv_config_manager.temporal import runtime
 from nv_config_manager_workflows.retry_timeout import FailedStageRetryTimeoutInterceptor
 
+_JITTER_SECTION = "temporal.scheduler"
+_JITTER_OPTION = "backup_jitter_minutes"
+
 
 @pytest.fixture
 def forbid_scheduler_io(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Fail if building scheduler runtimes reaches configuration or a service."""
+    """Fail if building scheduler runtimes connects to Temporal, DCIM, or RBAC.
+
+    ``load_config`` also fails by default. The built-in runtime deliberately reads
+    the INI, so its test replaces ``load_config`` with an in-memory INI.
+    """
 
     def fail(*args: object, **kwargs: object) -> None:
         pytest.fail("building a scheduler runtime must not perform I/O")
@@ -49,10 +58,77 @@ def test_scheduler_runtime_contains_service_adapters_without_io() -> None:
 
 
 @pytest.mark.usefixtures("forbid_scheduler_io")
-def test_builtin_scheduler_runtime_contains_service_adapters_without_io() -> None:
+@pytest.mark.parametrize(
+    ("config_sections", "expected_minutes"),
+    [
+        pytest.param({}, 60, id="omitted"),
+        pytest.param({_JITTER_SECTION: {_JITTER_OPTION: "630"}}, 630, id="configured"),
+    ],
+)
+def test_builtin_scheduler_runtime_reads_the_jitter_from_config_without_service_io(
+    monkeypatch: pytest.MonkeyPatch,
+    config_sections: dict[str, dict[str, str]],
+    expected_minutes: int,
+) -> None:
+    config = ConfigParser()
+    config.read_dict(config_sections)
+    monkeypatch.setattr(runtime, "load_config", lambda: config)
+
     builtin_runtime = runtime.build_builtin_scheduler_runtime()
 
     assert builtin_runtime.desired_backup_devices is runtime._desired_backup_devices
+    assert builtin_runtime.backup_schedule_jitter == timedelta(minutes=expected_minutes)
+
+
+@pytest.mark.parametrize(
+    "ini",
+    [
+        pytest.param("", id="no-section"),
+        pytest.param(f"[{_JITTER_SECTION}]\n", id="no-option"),
+    ],
+)
+def test_backup_schedule_jitter_defaults_to_one_hour_for_an_older_ini(
+    custom_ini: Callable[[str], None], ini: str
+) -> None:
+    custom_ini(ini)
+
+    assert runtime._backup_schedule_jitter() == timedelta(minutes=60)
+
+
+@pytest.mark.parametrize(
+    ("value", "expected_minutes"),
+    [("60", 60), ("61", 61), ("360", 360), ("630", 630), (" 90 ", 90)],
+)
+def test_backup_schedule_jitter_accepts_whole_minutes_in_range(
+    custom_ini: Callable[[str], None], value: str, expected_minutes: int
+) -> None:
+    custom_ini(f"[{_JITTER_SECTION}]\n{_JITTER_OPTION} = {value}\n")
+
+    assert runtime._backup_schedule_jitter() == timedelta(minutes=expected_minutes)
+
+
+@pytest.mark.parametrize(
+    "value", ["59", "631", "0", "-60", "+60", "60.5", "60.0", "1_000", "true", "", "６０"]
+)
+def test_backup_schedule_jitter_rejects_invalid_values(
+    custom_ini: Callable[[str], None], value: str
+) -> None:
+    custom_ini(f"[{_JITTER_SECTION}]\n{_JITTER_OPTION} = {value}\n")
+
+    with pytest.raises(
+        ValueError,
+        match=rf"\[{_JITTER_SECTION}\] {_JITTER_OPTION} must be an integer from 60 through 630",
+    ):
+        runtime._backup_schedule_jitter()
+
+
+def test_backup_schedule_jitter_ignores_the_unreleased_environment_variable(
+    custom_ini: Callable[[str], None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    custom_ini(f"[{_JITTER_SECTION}]\n{_JITTER_OPTION} = 90\n")
+    monkeypatch.setenv("NVCM_BACKUP_SCHEDULE_JITTER_MINUTES", "630")
+
+    assert runtime._backup_schedule_jitter() == timedelta(minutes=90)
 
 
 @pytest.mark.parametrize(

@@ -50,6 +50,13 @@ _NON_NAUTOBOT = (
 _SCHEDULERS = "temporal.scheduler.schedulers"
 _BACKUP_ENABLED = r"temporal.scheduler.schedulers.builtin\.backup.enabled"
 _BACKUP_REQUIREMENT = r"temporal.scheduler.schedulers.builtin\.backup.requiresDcimProvider"
+_BACKUP_JITTER = r"temporal.scheduler.schedulers.builtin\.backup.jitterMinutes"
+_JITTER_ENV = "NVCM_BACKUP_SCHEDULE_JITTER_MINUTES"
+_JITTER_INI_SECTION = "[temporal.scheduler]"
+_JITTER_INI_OPTION = "backup_jitter_minutes"
+_JITTER_CHECKSUM = "checksum/backup-jitter"
+_JITTER_ERROR = "temporal.scheduler.schedulers.builtin.backup.jitterMinutes must be an integer from 60 through 630"
+_SYNC_OPTIONS = "argocd.argoproj.io/sync-options"
 _FIXTURE_ENABLED = r"temporal.scheduler.schedulers.fixture\.cleanup.enabled"
 _FIXTURE_REQUIREMENT = r"temporal.scheduler.schedulers.fixture\.cleanup.requiresDcimProvider"
 _REQUIREMENT_ERROR = (
@@ -111,10 +118,14 @@ def _render(
     return result.stdout
 
 
-def _render_failure(*set_args: str, set_string_args: tuple[str, ...] = ()) -> str:
+def _render_failure(
+    *set_args: str,
+    set_string_args: tuple[str, ...] = (),
+    extra_values: tuple[str, ...] = (),
+) -> str:
     """Render the Temporal template and return helm's error output."""
     result = subprocess.run(
-        _helm_command(*set_args, set_string_args=set_string_args),
+        _helm_command(*set_args, set_string_args=set_string_args, extra_values=extra_values),
         capture_output=True,
         text=True,
         check=False,
@@ -394,20 +405,260 @@ def test_set_retry_window_rejects_more_than_365_days(
     assert _TOO_LARGE in result.stderr
 
 
-def test_scheduler_keeps_the_shared_deployment_strategy() -> None:
-    # Changing a live Deployment from the server-defaulted strategy to Recreate is
-    # rejected under server-side apply, so the scheduler must follow the chart-wide
-    # strategy rather than hard-coding its own.
-    assert "strategy" not in _scheduler_deployment(_render())["spec"]
+def _deployment(rendered: str, name: str) -> dict[str, Any]:
+    """Return one rendered Deployment by name."""
+    return next(
+        document
+        for document in _documents(rendered)
+        if document.get("kind") == "Deployment" and document["metadata"]["name"] == name
+    )
 
-    deployment = _scheduler_deployment(
+
+def _worker_and_api_deployments(rendered: str) -> list[dict[str, Any]]:
+    """Return the worker and API Deployments rendered beside the scheduler."""
+    return [
+        _deployment(rendered, "test-nv-config-manager-temporal-api"),
+        _deployment(rendered, "test-nv-config-manager-temporal-nv-config-manager-worker"),
+    ]
+
+
+@pytest.mark.parametrize(
+    "global_strategy",
+    [
+        (),
+        (
+            "global.deploymentStrategy.type=RollingUpdate",
+            "global.deploymentStrategy.rollingUpdate.maxSurge=1",
+        ),
+    ],
+)
+def test_scheduler_alone_renders_recreate_with_client_side_apply(
+    global_strategy: tuple[str, ...],
+) -> None:
+    rendered = _render(*global_strategy)
+    scheduler = _scheduler_deployment(rendered)
+
+    assert scheduler is not None
+    assert scheduler["spec"]["strategy"] == {"type": "Recreate", "rollingUpdate": None}
+    assert scheduler["metadata"]["annotations"][_SYNC_OPTIONS] == "ServerSideApply=false"
+    for deployment in _worker_and_api_deployments(rendered):
+        assert _SYNC_OPTIONS not in deployment["metadata"].get("annotations", {})
+
+
+def test_worker_and_api_strategy_remain_governed_by_existing_values() -> None:
+    default = _worker_and_api_deployments(_render())
+    rolling = _worker_and_api_deployments(
         _render(
             "global.deploymentStrategy.type=RollingUpdate",
             "global.deploymentStrategy.rollingUpdate.maxSurge=1",
         )
     )
-    assert deployment["spec"]["strategy"]["type"] == "RollingUpdate"
-    assert deployment["spec"]["strategy"]["rollingUpdate"]["maxSurge"] == 1
+
+    for deployment in default:
+        assert "strategy" not in deployment["spec"]
+    for deployment in rolling:
+        assert deployment["spec"]["strategy"]["type"] == "RollingUpdate"
+        assert deployment["spec"]["strategy"]["rollingUpdate"]["maxSurge"] == 1
+
+
+_INI_RENDERERS = [
+    pytest.param("eso", _VAULT_SECRETS_TEMPLATE, id="eso"),
+    pytest.param("kubernetes", _KUBERNETES_SECRETS_TEMPLATE, id="kubernetes"),
+    pytest.param("vault-agent", _VAULT_AGENT_CONFIGMAP_TEMPLATE, id="vault-agent"),
+]
+_SECRET_METHODS = [pytest.param(param.values[0], id=param.id) for param in _INI_RENDERERS]
+
+
+def _jitter_ini(
+    secret_method: str,
+    template: str,
+    *set_args: str,
+    set_string_args: tuple[str, ...] = (),
+    extra_values: tuple[str, ...] = (),
+) -> str:
+    """Return the backup jitter line one secrets method writes into the unified INI."""
+    rendered = _render(
+        f"secrets.method={secret_method}",
+        *set_args,
+        set_string_args=set_string_args,
+        extra_values=extra_values,
+        templates=(template,),
+    )
+    documents = _documents(rendered)
+    if secret_method == "eso":
+        ini = next(
+            data["nv-config-manager.ini"]
+            for document in documents
+            if (
+                data := document.get("spec", {})
+                .get("target", {})
+                .get("template", {})
+                .get("data", {})
+            )
+            and "nv-config-manager.ini" in data
+        )
+    elif secret_method == "kubernetes":
+        job = next(document for document in documents if document.get("kind") == "Job")
+        script = job["spec"]["template"]["spec"]["containers"][0]["command"][-1]
+        marker = "cat > /tmp/nv-config-manager.ini << 'INIEOF'\n"
+        ini = script.split(marker, 1)[1].split("\nINIEOF", 1)[0]
+    else:
+        config_map = next(document for document in documents if document.get("kind") == "ConfigMap")
+        ini = config_map["data"]["nv-config-manager.ini.tpl"]
+
+    in_scheduler_section = False
+    matches: list[str] = []
+    for raw_line in ini.splitlines():
+        line = raw_line.strip()
+        if line.startswith("[") and line.endswith("]"):
+            in_scheduler_section = line == _JITTER_INI_SECTION
+        elif in_scheduler_section and line.partition("=")[0].strip() == _JITTER_INI_OPTION:
+            matches.append(line)
+    assert len(matches) == 1, ini
+    return matches[0]
+
+
+def _jitter_values_file(tmp_path: Path, value: str) -> str:
+    """Write the jitter as an unquoted values-file number."""
+    values_file = tmp_path / "jitter.yaml"
+    values_file.write_text(
+        "temporal:\n  scheduler:\n    schedulers:\n      builtin.backup:\n"
+        f"        jitterMinutes: {value}\n"
+    )
+    return str(values_file)
+
+
+def _jitter_checksum(secret_method: str, *set_args: str) -> str:
+    """Return the scheduler pod-template checksum of the effective backup jitter."""
+    deployment = _scheduler_deployment(_render(f"secrets.method={secret_method}", *set_args))
+    assert deployment is not None
+    checksum = deployment["spec"]["template"]["metadata"]["annotations"][_JITTER_CHECKSUM]
+    assert isinstance(checksum, str)
+    return checksum
+
+
+@pytest.mark.parametrize(("secret_method", "template"), _INI_RENDERERS)
+def test_default_values_write_a_sixty_minute_backup_jitter_to_the_unified_ini(
+    secret_method: str, template: str
+) -> None:
+    yaml = YAML(typ="safe", pure=True)
+    values = yaml.load((_CHART_DIR / "values.yaml").read_text())
+    backup = values["temporal"]["scheduler"]["schedulers"]["builtin.backup"]
+
+    assert backup["jitterMinutes"] == 60
+    assert _jitter_ini(secret_method, template) == f"{_JITTER_INI_OPTION} = 60"
+
+
+@pytest.mark.parametrize(("secret_method", "template"), _INI_RENDERERS)
+def test_null_or_omitted_backup_jitter_writes_the_default(
+    secret_method: str, template: str
+) -> None:
+    """helm upgrade --reuse-values from an older release has no key; null removes it here."""
+    line = _jitter_ini(secret_method, template, f"{_BACKUP_JITTER}=null")
+
+    assert line == f"{_JITTER_INI_OPTION} = 60"
+
+
+@pytest.mark.parametrize(("secret_method", "template"), _INI_RENDERERS)
+@pytest.mark.parametrize("value", ["61", "360", "630"])
+def test_backup_jitter_override_is_written_to_the_unified_ini(
+    secret_method: str, template: str, value: str
+) -> None:
+    line = _jitter_ini(secret_method, template, f"{_BACKUP_JITTER}={value}")
+
+    assert line == f"{_JITTER_INI_OPTION} = {value}"
+
+
+@pytest.mark.parametrize(("secret_method", "template"), _INI_RENDERERS)
+@pytest.mark.parametrize(("value", "expected"), [("60.0", "60"), ("630.0", "630")])
+def test_values_file_backup_jitter_writes_whole_floats_as_integers(
+    tmp_path: Path, secret_method: str, template: str, value: str, expected: str
+) -> None:
+    line = _jitter_ini(
+        secret_method, template, extra_values=(_jitter_values_file(tmp_path, value),)
+    )
+
+    assert line == f"{_JITTER_INI_OPTION} = {expected}"
+
+
+@pytest.mark.parametrize(("secret_method", "template"), _INI_RENDERERS)
+def test_backup_jitter_is_written_while_the_backup_entry_is_disabled(
+    secret_method: str, template: str
+) -> None:
+    line = _jitter_ini(secret_method, template, f"{_BACKUP_ENABLED}=false", f"{_BACKUP_JITTER}=90")
+
+    assert line == f"{_JITTER_INI_OPTION} = 90"
+
+
+@pytest.mark.parametrize(("secret_method", "template"), _INI_RENDERERS)
+def test_backup_jitter_is_not_written_when_the_scheduler_host_is_disabled(
+    secret_method: str, template: str
+) -> None:
+    rendered = _render(
+        f"secrets.method={secret_method}",
+        "temporal.scheduler.enabled=false",
+        f"{_BACKUP_JITTER}=631",
+        templates=(template,),
+    )
+
+    assert _JITTER_INI_SECTION not in rendered
+    assert _JITTER_INI_OPTION not in rendered
+
+
+@pytest.mark.parametrize("value", ["59", "631", "0", "-60", "true", "false", "60.5", "630.5"])
+def test_backup_jitter_rejects_invalid_values(value: str) -> None:
+    assert _JITTER_ERROR in _render_failure(f"{_BACKUP_JITTER}={value}")
+
+
+@pytest.mark.parametrize("value", ["60.5", "630.5", "59", "631"])
+def test_values_file_backup_jitter_rejects_fractional_and_out_of_range_numbers(
+    tmp_path: Path, value: str
+) -> None:
+    stderr = _render_failure(extra_values=(_jitter_values_file(tmp_path, value),))
+
+    assert _JITTER_ERROR in stderr
+
+
+@pytest.mark.parametrize("value", ["60", "abc", ""])
+def test_backup_jitter_rejects_quoted_strings(value: str) -> None:
+    assert _JITTER_ERROR in _render_failure(set_string_args=(f"{_BACKUP_JITTER}={value}",))
+
+
+def test_backup_jitter_is_validated_even_when_the_backup_entry_is_disabled() -> None:
+    stderr = _render_failure(f"{_BACKUP_ENABLED}=false", f"{_BACKUP_JITTER}=631")
+
+    assert _JITTER_ERROR in stderr
+
+
+def test_backup_jitter_is_not_validated_when_the_scheduler_host_is_disabled() -> None:
+    rendered = _render("temporal.scheduler.enabled=false", f"{_BACKUP_JITTER}=631")
+
+    assert _scheduler_deployment(rendered) is None
+
+
+@pytest.mark.parametrize("secret_method", _SECRET_METHODS)
+def test_backup_jitter_change_rolls_the_scheduler_pod(secret_method: str) -> None:
+    default = _jitter_checksum(secret_method)
+
+    assert default == _jitter_checksum(secret_method, f"{_BACKUP_JITTER}=60")
+    assert default == _jitter_checksum(secret_method, f"{_BACKUP_JITTER}=null")
+    assert default != _jitter_checksum(secret_method, f"{_BACKUP_JITTER}=90")
+    assert _jitter_checksum(secret_method, f"{_BACKUP_JITTER}=90") != _jitter_checksum(
+        secret_method, f"{_BACKUP_JITTER}=630"
+    )
+
+
+@pytest.mark.parametrize("secret_method", _SECRET_METHODS)
+def test_backup_jitter_is_not_passed_to_any_container_environment(secret_method: str) -> None:
+    rendered = _render(f"secrets.method={secret_method}", f"{_BACKUP_JITTER}=90")
+    scheduler = _scheduler_deployment(rendered)
+    assert scheduler is not None
+
+    for deployment in [scheduler, *_worker_and_api_deployments(rendered)]:
+        pod_spec = deployment["spec"]["template"]["spec"]
+        for container in [*pod_spec.get("initContainers", []), *pod_spec["containers"]]:
+            assert _JITTER_ENV not in {item["name"] for item in container.get("env", [])}
+    assert _JITTER_ENV not in rendered
 
 
 def test_scheduler_deployment_can_be_disabled() -> None:

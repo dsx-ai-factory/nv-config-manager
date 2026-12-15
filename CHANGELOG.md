@@ -27,6 +27,18 @@ The promotion workflow extracts GitHub release notes from that commit.
   The installation guide includes suggested budgets and links the proxy
   requirements for SPIRE-backed Kata workloads. Runtime installation and
   operator-managed dependencies are configured separately.
+- Added `temporal.scheduler.schedulers.builtin.backup.jitterMinutes`, an
+  integer from 60 through 630 minutes (default 60) that sets the maximum random
+  delay Temporal adds to each scheduled device backup. The backup interval stays
+  fixed at 12 hours, with no per-device offsets or scheduling modes. The default
+  matches the previous fixed one-hour jitter, so existing deployments keep
+  their behavior. Helm rejects other types and out-of-range values. While
+  `temporal.scheduler.enabled` is true, Helm writes the value to the unified
+  INI as `[temporal.scheduler] backup_jitter_minutes` for every secrets
+  method. The scheduler host validates it again at startup and uses 60 when
+  an older INI omits it. Jitter delays the start of a backup only; device
+  reads can still outlive the 30-minute workflow execution timeout. See the
+  [Temporal deployment guide](docs/temporal/temporal-deployment.mdx#backup-schedule-jitter).
 - The `health-check` container now uses liveness, readiness, and startup
   probes that send `GET /` requests to port 8080. Kubernetes restarts the
   container after repeated liveness failures and marks the pod's Service
@@ -41,6 +53,44 @@ The promotion workflow extracts GitHub release notes from that commit.
   [`temporal.api.probes`](docs/temporal/temporal-deployment.mdx#api-container-probes).
 
 ### Changed
+
+- The `backup-` Temporal schedule ID prefix is now reserved exclusively for the
+  built-in backup scheduler. Every schedule whose ID starts with `backup-` is
+  managed by that scheduler; external and user-created schedules must use
+  another prefix. Existing `backup-*` schedules require no migration and are
+  automatically realigned when `jitterMinutes` differs. The update changes only
+  the schedule-wide jitter; the interval, any phase an operator added, pause
+  state, and all other fields are preserved.
+  Updating jitter also causes Temporal to recompute pending actions. When
+  shrinking jitter after a nominal schedule time, the recomputed action can
+  fall before the update and one backup cycle can be skipped; the next
+  12-hour cycle remains scheduled.
+- The first upgrade to this version replaces the scheduler pod, because its
+  template gains a `checksum/backup-jitter` annotation derived from the
+  effective jitter, and any later `jitterMinutes` change replaces it again.
+  The scheduler Deployment now always uses `Recreate`, and Argo CD applies it
+  client-side. Other server-side-apply clients can reject the first
+  transition from `RollingUpdate`; the Temporal deployment guide gives a
+  one-time patch. Backups already scheduled in Temporal keep running while
+  the pod restarts.
+- Because `jitterMinutes` is written to the shared INI, changing it can also
+  restart other services, as any shared INI change does. With
+  `secrets.method: vault-agent`, the INI template checksum changes, so every
+  pod that uses the Vault Agent injector rolls. With `eso` or `kubernetes`,
+  only the scheduler pod is replaced; other services that watch the INI
+  restart their process in place, after a short random delay, once the
+  updated Secret reaches their pods. Services that restart only for specific
+  settings, such as the DHCP API, are unaffected.
+- **Downgrade and rollback:** earlier releases ignore `jitterMinutes` and never
+  update an existing schedule's jitter. Schedules keep the last jitter this
+  version set. To return NVCM schedules to one hour of jitter, set
+  `jitterMinutes: 60`,
+  upgrade, and verify each changed schedule directly in Temporal Web or with
+  `temporal schedule describe --schedule-id <id>`; confirmation logs alone are
+  not sufficient because a restart can lose the update count. After a
+  rollback, update the NVCM schedules' jitter or delete them so the earlier
+  scheduler recreates them. See
+  [Upgrading and rolling back](docs/temporal/temporal-deployment.mdx#upgrading-and-rolling-back).
 
 - Migrated shared UI components to NVIDIA Foundations (Kaizen), including
   navigation, form controls, tables, and dialogs. The UI uses a green-tinted

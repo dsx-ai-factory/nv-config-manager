@@ -14,6 +14,7 @@
 # limitations under the License.
 
 import dataclasses
+from datetime import timedelta
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -47,7 +48,10 @@ def scheduler_runtime() -> SchedulerRuntime:
 
 
 def builtin_runtime() -> BuiltinSchedulerRuntime:
-    return BuiltinSchedulerRuntime(desired_backup_devices=AsyncMock())
+    return BuiltinSchedulerRuntime(
+        desired_backup_devices=AsyncMock(),
+        backup_schedule_jitter=timedelta(minutes=60),
+    )
 
 
 def test_scheduler_runtime_requires_explicit_startup_configuration() -> None:
@@ -96,5 +100,7 @@ def test_runtime_and_role_records_are_immutable() -> None:
         shared.sleep = AsyncMock()  # type: ignore[misc]  # ty: ignore[invalid-assignment]
     with pytest.raises(dataclasses.FrozenInstanceError):
         backup.desired_backup_devices = AsyncMock()  # type: ignore[misc]  # ty: ignore[invalid-assignment]
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        backup.backup_schedule_jitter = timedelta(minutes=90)  # type: ignore[misc]  # ty: ignore[invalid-assignment]
     with pytest.raises(dataclasses.FrozenInstanceError):
         roles.read_roles = frozenset()  # type: ignore[misc]  # ty: ignore[invalid-assignment]

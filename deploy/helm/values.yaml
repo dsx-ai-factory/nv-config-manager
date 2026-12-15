@@ -2205,6 +2205,24 @@ temporal:
       builtin.backup:
         enabled: true
         requiresDcimProvider: nautobot-2x
+        # Maximum random delay Temporal adds to each backup start, as an integer
+        # number of minutes from 60 through 630 inclusive (default 60). Temporal
+        # picks a new delay for every run and never delays a run past the next
+        # scheduled time. The backup interval stays fixed at 12 hours. Helm
+        # rejects booleans, strings, fractions, and values outside the range
+        # whenever temporal.scheduler.enabled is true, even if this entry is
+        # disabled. With temporal.scheduler.enabled=false, the value is neither
+        # rendered nor validated. Helm writes it to the unified INI as
+        # [temporal.scheduler] backup_jitter_minutes.
+        # Changing the value replaces the scheduler pod (Recreate), and the new
+        # pod updates only the jitter of the backup schedules it owns, in place.
+        # Like any shared INI change, it can also restart other services: with
+        # secrets.method=vault-agent every Vault Agent-injected pod rolls; with
+        # eso or kubernetes, services that watch the INI restart in place once
+        # the updated Secret reaches their pods.
+        # Escape the dots in the identity with --set, for example:
+        #   --set 'temporal.scheduler.schedulers.builtin\.backup.jitterMinutes=180'
+        jitterMinutes: 60
     resources:
       requests:
         cpu: 200m

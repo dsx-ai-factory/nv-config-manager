@@ -18,6 +18,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from datetime import timedelta
 from typing import Final
 
 from temporalio.client import Client
@@ -56,9 +57,14 @@ class SchedulerRuntime:
 
 @dataclass(frozen=True, slots=True)
 class BuiltinSchedulerRuntime:
-    """Immutable capabilities used only by schedulers from the built-in plugin."""
+    """Immutable capabilities used only by schedulers from the built-in plugin.
+
+    ``backup_schedule_jitter`` is the already-validated maximum random start
+    delay for built-in backup schedules; the service host owns parsing it.
+    """
 
     desired_backup_devices: DesiredBackupDevicesProvider
+    backup_schedule_jitter: timedelta
 
 
 class SchedulerRuntimeNotConfiguredError(RuntimeError):

@@ -651,6 +651,8 @@ so the pod waits for Nautobot only when one of them is selected on nautobot-2x.
 {{- end }}
 {{- end }}
 {{- end }}
+{{- /* Validated even when no scheduler is selected; the INI carries the value. */}}
+{{- $backupJitterMinutes := include "nv-config-manager.backupScheduleJitterMinutes" . }}
 {{- if $selectedSchedulerIdentities }}
 ---
 # NVIDIA Config Manager Temporal Scheduler Host Deployment
@@ -662,6 +664,10 @@ metadata:
   labels:
     app: {{ $temporalName }}
     component: scheduler
+  annotations:
+    # Argo CD must use client-side apply so the first transition to Recreate can
+    # remove the live rollingUpdate field that server-side apply would reject.
+    argocd.argoproj.io/sync-options: ServerSideApply=false
 spec:
   replicas: 1
   progressDeadlineSeconds: 1800
@@ -669,7 +675,11 @@ spec:
     matchLabels:
       app: {{ $temporalName }}
       component: scheduler
-  {{- include "nv-config-manager.deploymentStrategy" (dict "root" .) | nindent 2 }}
+  # Singleton host: the old pod must stop before a replacement applies a changed
+  # backup jitter. Unconditional; not governed by global.deploymentStrategy.
+  strategy:
+    type: Recreate
+    rollingUpdate: null
   template:
     metadata:
       labels:
@@ -679,6 +689,8 @@ spec:
         {{- include "nv-config-manager.customPodLabels" . | nindent 8 }}
       annotations:
         {{- include "nv-config-manager.authIniChecksum" . | nindent 8 }}
+        {{- /* The INI alone does not replace the pod with every secrets method. */}}
+        checksum/backup-jitter: {{ $backupJitterMinutes | sha256sum }}
         {{- if eq .Values.secrets.method "vault-agent" }}
         {{- include "nv-config-manager.vaultAgent.injectorAnnotations" . | nindent 8 }}
         {{- end }}
