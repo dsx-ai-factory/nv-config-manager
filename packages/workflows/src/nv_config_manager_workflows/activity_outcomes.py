@@ -164,6 +164,12 @@ _MISCONFIGURATION_NAME_PARTS: Final = ("NotConfiguredError", "RuntimeConfigurati
 _REFUSED_CREDENTIALS_STATUSES: Final = frozenset({401, 403})
 # Base class name that requests and httpx give an error raised for a response status.
 _HTTP_ERROR_NAME: Final = "HTTPError"
+# The names those errors reach a workflow under, and how each library words the
+# status at the start of the message, which is all a workflow receives of it.
+_HTTP_ERROR_NAME_PARTS: Final = (_HTTP_ERROR_NAME, "HTTPStatusError")
+_STATUS_IN_MESSAGE: Final = re.compile(
+    r"(?:(\d{3}) (?:Client|Server) Error: |(?:Client|Server) error '(\d{3}) )"
+)
 # Exceptions the interpreter raises for a defect in code, not for bad input.
 _DEFECT_TYPES: Final = (
     ArithmeticError,
@@ -266,6 +272,8 @@ class _Origin(NamedTuple):
     kind: type[BaseException] | None
     names: tuple[str, ...]
     errno: int | None
+    # The status of the response an HTTP client raised the error for.
+    status: int | None
 
     def is_a(self, *kinds: type[BaseException]) -> bool:
         return self.kind is not None and issubclass(self.kind, kinds)
@@ -279,16 +287,28 @@ def _has_name_part(names: tuple[str, ...], parts: tuple[str, ...]) -> bool:
     return any(part in name for name in names for part in parts)
 
 
-def _credentials_refused(error: BaseException, names: tuple[str, ...]) -> bool:
-    """Return whether an HTTP request failed because its credentials were refused.
+def _response_status(error: BaseException, names: tuple[str, ...]) -> int | None:
+    """Return the status of the response an HTTP client raised this error for.
 
     The HTTP error is matched by class name. Workflow modules load this module inside
     the workflow sandbox, which cannot import an HTTP client library.
     """
     if _HTTP_ERROR_NAME not in names:
-        return False
+        return None
     status = getattr(getattr(error, "response", None), "status_code", None)
-    return status in _REFUSED_CREDENTIALS_STATUSES
+    return status if isinstance(status, int) else None
+
+
+def _delivered_status(failure_type: str, message: str) -> int | None:
+    """Return the response status that a converted HTTP error's message starts with.
+
+    Temporal delivers the message without the response. An HTTP error that was
+    raised with a message of the caller's own has no status a workflow can read.
+    """
+    if not _has_name_part((failure_type,), _HTTP_ERROR_NAME_PARTS):
+        return None
+    found = _STATUS_IN_MESSAGE.match(message)
+    return int(found.group(1) or found.group(2)) if found else None
 
 
 def _error_type(name: str) -> type[BaseException] | None:
@@ -318,18 +338,21 @@ def _origin(error: BaseException, converted: bool) -> _Origin:
     """
     if converted and type(error) is ApplicationError and error.type:
         kind = _error_type(error.type)
+        status = _delivered_status(error.type, error.message)
         if kind is None:
-            return _Origin(None, (error.type,), None)
+            return _Origin(None, (error.type,), None, status)
         number = _ERRNO_IN_MESSAGE.match(error.message) if issubclass(kind, OSError) else None
-        return _Origin(kind, _class_names(kind), int(number.group(1)) if number else None)
+        return _Origin(kind, _class_names(kind), int(number.group(1)) if number else None, status)
+    names = _class_names(type(error))
     return _Origin(
         type(error),
-        _class_names(type(error)),
+        names,
         error.errno if isinstance(error, OSError) else None,
+        _response_status(error, names),
     )
 
 
-def _specific_class(origin: _Origin, error: BaseException) -> ErrorClass | None:
+def _specific_class(origin: _Origin) -> ErrorClass | None:
     """Classify one exception, or return None when it says nothing specific."""
     if origin.is_a(DCIMError):
         if origin.is_a(DCIMProviderError):
@@ -349,7 +372,7 @@ def _specific_class(origin: _Origin, error: BaseException) -> ErrorClass | None:
         origin.is_a(ConnectionError, socket.gaierror, DeviceAuthenticationException)
         or origin.errno in _CONNECTION_ERRNOS
         or _has_name_part(origin.names, _CONNECTION_NAME_PARTS)
-        or _credentials_refused(error, origin.names)
+        or origin.status in _REFUSED_CREDENTIALS_STATUSES
     ):
         return ErrorClass.CONNECTION
     if _has_name_part(origin.names, _MISCONFIGURATION_NAME_PARTS):
@@ -418,7 +441,7 @@ def classify_error(error: BaseException, *, converted: bool = False) -> ErrorCla
     deliberate = False
     for link in exception_chain(error):
         origin = _origin(link, converted)
-        specific = _specific_class(origin, link)
+        specific = _specific_class(origin)
         if specific is not None:
             return specific
         if origin.is_a(ApplicationError, ValidationError):

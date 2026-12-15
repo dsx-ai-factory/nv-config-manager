@@ -439,6 +439,63 @@ def test_error_raised_from_none_in_an_activity_is_classified_alike_on_both_count
         assert classify_error(_through_temporal(raised), converted=True) is ErrorClass.VALIDATION
 
 
+def _status_error(status: int) -> requests.HTTPError:
+    """Return what requests raises for a response with this status."""
+    response = requests.Response()
+    response.status_code = status
+    response.reason = "Unauthorized" if status == 401 else "Other"
+    response.url = "https://bmc.example/redfish/v1/Systems"
+    with pytest.raises(requests.HTTPError) as raised:
+        response.raise_for_status()
+    return raised.value
+
+
+@pytest.mark.parametrize("status", [401, 403])
+def test_refused_http_credentials_are_a_connection_error_on_both_counters(status: int) -> None:
+    raised = _status_error(status)
+    assert classify_error(raised) is ErrorClass.CONNECTION
+    assert classify_error(_through_temporal(raised), converted=True) is ErrorClass.CONNECTION
+    wrapped = _blanket("Failed to read the firmware inventory", _status_error(status))
+    assert classify_error(wrapped) is ErrorClass.CONNECTION
+    assert classify_error(_through_temporal(wrapped), converted=True) is ErrorClass.CONNECTION
+
+
+def test_refused_http_credentials_are_a_connection_error_for_the_run() -> None:
+    interceptor = WorkflowOutcomeInterceptor(Mock(spec=MetricMeter), REGISTERED_ACTIVITIES, [])
+    failed = _activity_error("validate_hostname", _through_temporal(_status_error(401)))
+    assert interceptor.attribute(failed) == ("device", ErrorClass.CONNECTION)
+
+
+def test_refused_credentials_are_read_from_the_message_httpx_delivers() -> None:
+    delivered = ApplicationError(
+        "Client error '401 Unauthorized' for url 'https://bmc.example/redfish/v1/Systems'",
+        type="HTTPStatusError",
+    )
+    assert classify_error(delivered, converted=True) is ErrorClass.CONNECTION
+
+
+def test_other_http_status_is_not_a_connection_error_on_either_counter() -> None:
+    raised = _status_error(500)
+    assert classify_error(raised) is ErrorClass.INTERNAL
+    assert classify_error(_through_temporal(raised), converted=True) is ErrorClass.INTERNAL
+
+
+def test_status_in_the_message_of_another_error_is_not_read_as_refused_credentials() -> None:
+    delivered = ApplicationError("401 Client Error: Unauthorized for url: x", type="ParseError")
+    assert classify_error(delivered, converted=True) is ErrorClass.INTERNAL
+
+
+def test_refused_credentials_raised_with_another_message_reach_a_workflow_without_a_status() -> (
+    None
+):
+    """The response does not cross Temporal, so only the activity counter sees the status."""
+    response = requests.Response()
+    response.status_code = 401
+    raised = requests.HTTPError("BMC rejected the session", response=response)
+    assert classify_error(raised) is ErrorClass.CONNECTION
+    assert classify_error(_through_temporal(raised), converted=True) is ErrorClass.INTERNAL
+
+
 def test_defect_an_activity_reraised_is_internal_for_the_run() -> None:
     raised = _blanket("Failed to get running firmware", KeyError("actual-firmware"))
     interceptor = WorkflowOutcomeInterceptor(Mock(spec=MetricMeter), REGISTERED_ACTIVITIES, [])
