@@ -241,13 +241,21 @@ def declared_dependency(fn: Callable[..., Any]) -> ActivityDependency | None:
 
 
 def exception_chain(error: BaseException) -> Iterator[BaseException]:
-    """Yield an exception and its causes, outermost first."""
+    """Yield an exception and its causes, outermost first.
+
+    An exception raised while another was being handled leads to that one as
+    well, unless it was raised ``from None``: its author then said that the
+    two are unrelated, and Temporal does not deliver the handled one either.
+    """
     seen: set[int] = set()
     current: BaseException | None = error
     while current is not None and id(current) not in seen and len(seen) < _MAX_CHAIN_DEPTH:
         seen.add(id(current))
         yield current
-        current = current.__cause__ or current.__context__
+        if current.__cause__ is not None or current.__suppress_context__:
+            current = current.__cause__
+        else:
+            current = current.__context__
 
 
 class _Origin(NamedTuple):

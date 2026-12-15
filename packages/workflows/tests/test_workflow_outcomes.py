@@ -378,6 +378,45 @@ def test_refused_device_credentials_are_a_connection_error_for_the_run() -> None
     assert interceptor.attribute(failed) == ("device", ErrorClass.CONNECTION)
 
 
+def _raised_while_handling(handled: BaseException, *, suppress: bool) -> BaseException:
+    """Return what a handler of ``handled`` raises, with or without ``from None``."""
+    try:
+        try:
+            raise handled
+        except ActivityError:
+            if suppress:
+                raise ApplicationError("Request names no device") from None
+            raise ApplicationError("Stage validate failed")
+    except ApplicationError as raised:
+        return raised
+
+
+def test_error_raised_from_none_after_a_failed_activity_is_the_runs_own() -> None:
+    interceptor = WorkflowOutcomeInterceptor(Mock(spec=MetricMeter), REGISTERED_ACTIVITIES, [])
+    failed = _activity_error("validate_hostname", ApplicationError("ssh", type="TimeoutError"))
+    raised = _raised_while_handling(failed, suppress=True)
+    assert interceptor.attribute(raised) == ("none", ErrorClass.VALIDATION)
+
+
+def test_error_raised_while_handling_a_failed_activity_is_attributed_to_it() -> None:
+    interceptor = WorkflowOutcomeInterceptor(Mock(spec=MetricMeter), REGISTERED_ACTIVITIES, [])
+    failed = _activity_error("validate_hostname", ApplicationError("ssh", type="TimeoutError"))
+    raised = _raised_while_handling(failed, suppress=False)
+    assert interceptor.attribute(raised) == ("device", ErrorClass.TIMEOUT)
+
+
+def test_error_raised_from_none_in_an_activity_is_classified_alike_on_both_counters() -> None:
+    """Temporal delivers no cause for it, so the activity counter reads none either."""
+    try:
+        try:
+            raise ConnectionRefusedError(errno.ECONNREFUSED, "Connection refused")
+        except OSError:
+            raise ApplicationError("No management address for leaf1") from None
+    except ApplicationError as raised:
+        assert classify_error(raised) is ErrorClass.VALIDATION
+        assert classify_error(_through_temporal(raised), converted=True) is ErrorClass.VALIDATION
+
+
 def test_defect_an_activity_reraised_is_internal_for_the_run() -> None:
     raised = _blanket("Failed to get running firmware", KeyError("actual-firmware"))
     interceptor = WorkflowOutcomeInterceptor(Mock(spec=MetricMeter), REGISTERED_ACTIVITIES, [])
