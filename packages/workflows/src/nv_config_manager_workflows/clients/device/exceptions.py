@@ -33,6 +33,14 @@ class DeviceAuthenticationException(NetworkDeviceException):
     error the activity raised on purpose.
     """
 
+    def __init__(self, message: str) -> None:
+        """Initialize with a failure type that names this class.
+
+        Temporal hands a workflow an ``ApplicationError`` by its failure type,
+        not by its class, so the workflow outcome metric needs the name there.
+        """
+        super().__init__(message, type="DeviceAuthenticationException")
+
 
 class DiffChangedException(NetworkDeviceException):
     """To be thrown if the approved diff is no longer valid.

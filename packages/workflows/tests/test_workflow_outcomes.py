@@ -66,7 +66,11 @@ from nv_config_manager_workflows.activity_outcomes import (
     activity_dependency,
     classify_error,
 )
-from nv_config_manager_workflows.clients.device.exceptions import ConfigSyntaxException
+from nv_config_manager_workflows.clients.device.exceptions import (
+    ConfigSyntaxException,
+    DeviceAuthenticationException,
+    NetworkDeviceException,
+)
 from nv_config_manager_workflows.decorators.workflow import WorkflowRuntimeFailure
 from nv_config_manager_workflows.stage.exceptions import StageRuntimeFailure
 from nv_config_manager_workflows.workflow_outcomes import (
@@ -358,6 +362,20 @@ def test_wrapper_walk_stops_at_what_was_not_raised_as_an_application_error() -> 
     raised = _blanket("Failed to validate the device", restated)
     assert classify_error(raised) is ErrorClass.VALIDATION
     assert classify_error(_through_temporal(raised), converted=True) is ErrorClass.VALIDATION
+
+
+def test_refused_device_credentials_are_a_connection_error_for_the_run() -> None:
+    """The error carries its class name as its failure type, which a workflow can read."""
+    raised = _chained(
+        NetworkDeviceException("All passwords failed for device leaf1"),
+        DeviceAuthenticationException("Authentication failed: HTTP 401"),
+    )
+    assert classify_error(raised) is ErrorClass.CONNECTION
+    delivered = _through_temporal(raised)
+    assert classify_error(delivered, converted=True) is ErrorClass.CONNECTION
+    interceptor = WorkflowOutcomeInterceptor(Mock(spec=MetricMeter), REGISTERED_ACTIVITIES, [])
+    failed = _activity_error("validate_hostname", delivered)
+    assert interceptor.attribute(failed) == ("device", ErrorClass.CONNECTION)
 
 
 def test_defect_an_activity_reraised_is_internal_for_the_run() -> None:
