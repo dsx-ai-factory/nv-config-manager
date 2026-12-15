@@ -109,7 +109,9 @@ Batch backups report `post_deploy_backup` with `completed` or `failed`. Site
 cable checks report `site_cable_validation` with `checked` or `failed`.
 A check that finds incorrect cabling still counts as checked. These counters
 only describe stages that produced results. Check for stalled workflows and
-verify device state separately.
+verify device state separately. Every series of a registered workflow type
+starts at zero when the worker starts, so the first devices a workflow counts
+are an increase that `rate()` and `increase()` can measure.
 
 The worker has one metrics exporter. When the PodMonitor is rendered, its SDK metrics are scraped instead of pushed over OTLP.
 This also applies when `observability.enabled` is set. Tracing is unaffected.
