@@ -170,8 +170,13 @@ outside Helm, restart workers after changing their configuration.
 
 A stopping worker, whether from a rollout, a configuration change or a KEDA
 scale-down, stops taking new tasks and lets running activities finish for
-`temporal.configManagerWorker.gracefulShutdownSeconds` (default 300) before
+`temporal.configManagerWorker.gracefulShutdownSeconds` (default 750) before
 cancelling them; Temporal retries cancelled activities on another worker. The
+default covers the longest configuration apply; a worker exits as soon as its
+running activities finish, so the drain only lasts that long when such an
+activity is in flight. Firmware installs, OS reloads and BMC factory resets can
+outlast any practical drain, so avoid rollouts and scale-downs while they run.
+The
 chart sets the worker pod's `terminationGracePeriodSeconds` 15 seconds above
 it. Outside Helm, set `graceful_shutdown_seconds` in `[temporal.worker]`
 (default 25) and give the process at least that long to exit.

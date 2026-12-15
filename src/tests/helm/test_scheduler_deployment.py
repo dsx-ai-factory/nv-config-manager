@@ -254,7 +254,7 @@ def test_worker_limits_are_written_to_unified_ini(secret_method: str, template: 
     assert "max_cached_workflows = 200" in default
     assert "max_concurrent_workflow_tasks = 10" in default
     assert "failed_stage_retry_timeout_seconds = 10800" in default
-    assert "graceful_shutdown_seconds = 300" in default
+    assert "graceful_shutdown_seconds = 750" in default
     assert "max_cached_workflows = 400" in overridden
     assert "max_concurrent_workflow_tasks = 20" in overridden
     assert "failed_stage_retry_timeout_seconds = 7200" in overridden

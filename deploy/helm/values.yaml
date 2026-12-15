@@ -2178,11 +2178,14 @@ temporal:
             pods: 1
             periodSeconds: 120
     # Seconds a stopping worker (scale-down, rollout, config change) lets
-    # running activities finish before cancelling them. Device activities run
-    # for minutes, so keep this above the longest activity you expect to finish
-    # cleanly. The pod's terminationGracePeriodSeconds is set 15s above it.
-    # Written to the [temporal.worker] INI section as graceful_shutdown_seconds.
-    gracefulShutdownSeconds: 300
+    # running activities finish before cancelling them. The default covers the
+    # longest configuration apply (12 minutes on IOS XR, 5 minutes elsewhere)
+    # plus connection time; a worker with no running activities exits at once,
+    # so a long drain only costs time while long activities are in flight.
+    # Firmware installs, OS reloads and BMC resets can run longer than any
+    # practical drain. The pod's terminationGracePeriodSeconds is set 15s above
+    # it. Written to the [temporal.worker] INI section as graceful_shutdown_seconds.
+    gracefulShutdownSeconds: 750
     # Written to the [temporal.worker] INI section. Each cached workflow keeps
     # its sandbox in memory, so size the cache to the memory limit below. While
     # the cache is enabled, the task slot count must be at least 2.

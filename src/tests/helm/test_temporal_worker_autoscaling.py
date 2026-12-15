@@ -226,7 +226,7 @@ def test_scale_down_removes_one_worker_at_a_time() -> None:
 
 @pytest.mark.parametrize(
     ("set_args", "drain"),
-    [((), 300), (("temporal.configManagerWorker.gracefulShutdownSeconds=900",), 900)],
+    [((), 750), (("temporal.configManagerWorker.gracefulShutdownSeconds=900",), 900)],
 )
 def test_pod_grace_period_outlasts_the_worker_drain(set_args: tuple[str, ...], drain: int) -> None:
     """The kubelet must not kill a worker while it is still draining activities."""

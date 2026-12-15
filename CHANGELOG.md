@@ -20,7 +20,7 @@ The promotion workflow extracts GitHub release notes from that commit.
   one worker every two minutes.
 - Added `temporal.configManagerWorker.gracefulShutdownSeconds` (INI
   `[temporal.worker] graceful_shutdown_seconds`), how long a stopping worker
-  lets running activities finish. The chart default is 300 seconds, up from the
+  lets running activities finish. The chart default is 750 seconds, up from the
   previous fixed 25, and the worker pod's `terminationGracePeriodSeconds` is
   set 15 seconds above it, so rollouts and scale-downs no longer cancel
   long-running device activities after 25 seconds. With SPIFFE enabled, the
