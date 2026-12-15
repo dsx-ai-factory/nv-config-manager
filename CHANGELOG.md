@@ -28,8 +28,8 @@ The promotion workflow extracts GitHub release notes from that commit.
   requirements for SPIRE-backed Kata workloads. Runtime installation and
   operator-managed dependencies are configured separately.
 - The Temporal worker exports `nv_config_manager_activity_outcomes_total`, a
-  count of activity attempts labelled with `outcome`, the `dependency` each
-  activity declares (`device`, `external`, `dcim`, `internal`, `none`),
+  count of observed activity outcomes labeled with `outcome`, `dependency`
+  (`device`, `external`, `dcim`, `internal`, or `none` for built-in activities),
   and a bounded `error_class`. Alerts can select on these labels instead of a
   list of activity names. Activities in third-party workflow packages are
   reported as `dependency="unclassified"` until they declare one with

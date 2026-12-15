@@ -60,7 +60,7 @@ from nv_config_manager_workflows.activity_outcomes import ActivityDependency, ac
 
 @activity.defn
 @activity_dependency(ActivityDependency.DEVICE)
-def get_device_mac_table(device_data: NetworkDeviceData) -> DeviceMacTable: ...
+def get_device_mac_table() -> None: ...
 ```
 
 The worker reports the declaration as the `dependency` label of

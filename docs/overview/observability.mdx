@@ -112,42 +112,44 @@ The Temporal API, scheduler, and archive continue exporting SDK metrics over OTL
 
 ### Activity outcome metric
 
-The worker also counts every activity attempt in `nv_config_manager_activity_outcomes_total`, exported on the same endpoint as its Temporal SDK metrics.
-Temporal's own activity metrics identify only the activity and workflow type.
-This counter adds what the activity depends on and why an attempt failed, so an alert can tell devices that are powered off from a defect in the platform.
+The Temporal worker records activity outcomes observed by its interceptor in `nv_config_manager_activity_outcomes_total`.
+The worker exports this counter on the same endpoint as its Temporal SDK metrics, with additional labels for the activity's dependency and the error class.
+Use the counter to distinguish device connectivity symptoms from platform defects. Use Temporal's server metrics to track final outcomes, including attempts the worker never observes.
+The worker observes an attempt only while the activity function runs. An attempt that fails before that, such as one whose input cannot be decoded, one that times out in the task queue, or one whose worker stops abruptly, adds no sample. An attempt whose result cannot be encoded is counted as `success` before the SDK reports the failure.
 
 | Label | Values | Meaning |
-| :-- | :-- | :-- |
-| `activity_type`, `workflow_type` | Registered type names | The activity and the workflow that scheduled it. |
-| `outcome` | `success`, `failure`, `timeout`, `cancelled` | How the attempt ended. An attempt that reports anything after its Temporal deadline is a `timeout`, because the server has already discarded it. |
+| :---- | :----- | :------ |
+| `activity_type`, `workflow_type` | Registered type names, or `none` for `workflow_type` on standalone activities | The activity type and, when present, its workflow type. |
+| `outcome` | `success`, `failure`, `timeout`, `cancelled` | What the interceptor observed. It records `timeout` if the SDK reports a timeout or the attempt exits after its calculated deadline. |
 | `dependency` | `device`, `external`, `dcim`, `internal`, `none`, `unclassified` | What the activity must reach. An activity that touches several declares the first one in this order. `device` covers network devices and server BMCs. `external` covers systems such as UFM, Slack, and ticketing. `unclassified` marks an activity from a workflow package that declares nothing. |
-| `error_class` | `none`, `timeout`, `connection`, `dcim_data`, `validation`, `internal` | Why the attempt did not succeed. `validation` is an error the activity raised on purpose, such as a hostname that does not match the DCIM record. `internal` is an unexpected exception or a missing runtime provider. |
+| `error_class` | `none`, `timeout`, `connection`, `dcim_data`, `validation`, `internal` | Why the attempt did not succeed. `connection` includes credentials that a device refused. `validation` is an error the activity raised on purpose, such as a hostname that does not match the DCIM record. `internal` is an unexpected exception or a missing runtime provider. |
 
 An activity often catches an exception and raises another one from it.
-The counter reads the whole chain and applies the first rule that matches:
+The classifier examines up to 12 exceptions in the chain, starting with the outermost exception.
+It applies the first of these rules that matches:
 
-1. A timeout, a connection error, a DCIM error, or a missing runtime provider anywhere in the chain decides the class, however the activity re-raised it.
+1. The first recognized timeout, connection error, DCIM error, or missing runtime provider determines the error class.
 1. A defect in code that the activity re-raised as `ApplicationError("Failed to ...: <error>")` is `internal`. The defects are the attribute, type, name, lookup, arithmetic, assertion, import, recursion, and not-implemented errors that Python raises.
 1. A chain that contains an `ApplicationError` or a Pydantic `ValidationError` is `validation`. This includes any other exception re-raised as an `ApplicationError`, such as an unexpected `ValueError`, so an alert on `error_class="internal"` does not see it.
 1. Everything else is `internal`, including an exception re-raised as a type other than `ApplicationError`.
 
-The counter records attempts, not activities: an activity that fails three times before Temporal gives up adds three.
+Each attempt that the worker observes contributes one count. For example, three failed attempts observed by the worker add three.
 Every series for an activity and workflow type starts at zero when that activity first finishes an attempt on a worker.
 A later failure of a new kind is then an increase from zero that `rate()` and `increase()` can measure.
 A failure on that first attempt, or before Prometheus has scraped the zero, still appears in the counter value but not in `rate()` or `increase()`.
 
-For example, alert on failures that the platform owns and leave unreachable devices to a lower-priority rule:
+These examples use the Kubernetes `namespace` label from the worker PodMonitor. The first rule detects internal activity failures. The second rule tracks device connection errors and timeouts.
 
 ```promql
 sum by (namespace, activity_type) (
   increase(nv_config_manager_activity_outcomes_total{outcome="failure", error_class="internal"}[15m])
-)
+) > 0
 ```
 
 ```promql
 sum by (namespace, workflow_type) (
-  increase(nv_config_manager_activity_outcomes_total{outcome!="success", dependency="device"}[15m])
-)
+  increase(nv_config_manager_activity_outcomes_total{dependency="device", error_class=~"connection|timeout"}[15m])
+) > 0
 ```
 
 ## Tracing
