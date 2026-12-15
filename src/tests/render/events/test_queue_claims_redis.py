@@ -21,7 +21,9 @@ instead of skipping when the Docker daemon is unavailable.
 import asyncio
 import json
 import os
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Callable, Iterator
+from contextlib import asynccontextmanager, suppress
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
@@ -30,7 +32,12 @@ from nats.aio.msg import Msg
 from testcontainers.redis import RedisContainer
 
 from nv_config_manager.common.client.redis import RedisClient
-from nv_config_manager.dcim import DCIMChangeEvent, RenderDeviceStatus, RenderEventRequest
+from nv_config_manager.dcim import (
+    DCIMChangeEvent,
+    DCIMRenderEventRegistry,
+    RenderDeviceStatus,
+    RenderEventRequest,
+)
 from nv_config_manager.render.dispatch import EventDispatcher
 from nv_config_manager.render.events import queue_claims, util
 from nv_config_manager.render.events.queue_claims import (
@@ -46,14 +53,22 @@ from nv_config_manager.render.pull_consumer import PullDCIMConsumer
 
 pytestmark = pytest.mark.timeout(120)
 
+Backend = tuple[RedisClient, str]
+
 
 @pytest.fixture(scope="module")
-def redis_endpoint():
+def redis_endpoint() -> Iterator[tuple[str, int]]:
     """Run the scripts on Redis itself; never connect to a shared database."""
-    container = RedisContainer("redis:7-alpine")
+    container: RedisContainer | None = None
     try:
+        # Constructing the container already queries the Docker daemon.
+        container = RedisContainer("redis:7-alpine")
         container.start()
     except Exception as exc:
+        # start() launches the container before waiting for Redis to answer.
+        if container is not None:
+            with suppress(Exception):
+                container.stop()
         if os.getenv("QUEUE_REDIS_TEST") or os.getenv("CI"):
             raise
         pytest.skip(f"Docker Redis unavailable: {exc}")
@@ -64,14 +79,16 @@ def redis_endpoint():
 
 
 @pytest.fixture(autouse=True)
-def short_in_flight_grace(monkeypatch):
+def short_in_flight_grace(monkeypatch: pytest.MonkeyPatch) -> None:
     """Keep cases that expect an unsettled claim from waiting out a real publish timeout."""
     monkeypatch.setattr(queue_claims, "IN_FLIGHT_GRACE_SECONDS", 0.3)
     monkeypatch.setattr(queue_claims, "IN_FLIGHT_POLL_SECONDS", 0.01)
 
 
 @pytest.fixture
-async def backend(redis_endpoint, custom_ini):
+async def backend(
+    redis_endpoint: tuple[str, int], custom_ini: Callable[[str], None]
+) -> AsyncIterator[Backend]:
     """Give each case unique keys, a fresh async connection, and local config."""
     custom_ini("[nats]\n")
     client = RedisClient(host=redis_endpoint[0], port=redis_endpoint[1])
@@ -79,11 +96,15 @@ async def backend(redis_endpoint, custom_ini):
     try:
         yield client, device
     finally:
-        await client.redis.delete(*queue_keys(device))
-        await client.close()
+        try:
+            await client.redis.delete(*queue_keys(device))
+        finally:
+            await client.close()
 
 
-async def enqueue(client, device, publish):
+async def enqueue(
+    client: RedisClient, device: str, publish: AsyncMock
+) -> util.EnqueueResult | dict[str, str]:
     """Use real enqueue logic and Redis, with only NATS publication substituted."""
     jetstream = MagicMock()
     jetstream.publish = publish
@@ -101,7 +122,7 @@ async def enqueue(client, device, publish):
 
 
 @pytest.mark.asyncio
-async def test_confirmed_claim_deduplicates_without_renewing_ttl(backend):
+async def test_confirmed_claim_deduplicates_without_renewing_ttl(backend: Backend) -> None:
     client, device = backend
     token = uuid4().hex
     legacy, claim = queue_keys(device)
@@ -124,7 +145,9 @@ async def test_confirmed_claim_deduplicates_without_renewing_ttl(backend):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("shape", ["legacy", "pending", "pending_only", "unknown", "unknown_only"])
-async def test_uncertain_claims_never_become_successful_duplicates(backend, shape):
+async def test_uncertain_claims_never_become_successful_duplicates(
+    backend: Backend, shape: str
+) -> None:
     client, device = backend
     legacy, claim = queue_keys(device)
     if not shape.endswith("_only"):
@@ -148,7 +171,9 @@ async def test_uncertain_claims_never_become_successful_duplicates(backend, shap
 
 
 @pytest.mark.asyncio
-async def test_old_consumer_clear_allows_followup_without_stale_owner_cleanup(backend):
+async def test_old_consumer_clear_allows_followup_without_stale_owner_cleanup(
+    backend: Backend,
+) -> None:
     client, device = backend
     legacy, claim = queue_keys(device)
     old, new = uuid4().hex, uuid4().hex
@@ -170,7 +195,9 @@ async def test_old_consumer_clear_allows_followup_without_stale_owner_cleanup(ba
 
 
 @pytest.mark.asyncio
-async def test_old_consumer_clear_during_pending_does_not_allow_early_reclaim(backend):
+async def test_old_consumer_clear_during_pending_does_not_allow_early_reclaim(
+    backend: Backend,
+) -> None:
     client, device = backend
     legacy, claim = queue_keys(device)
     token = uuid4().hex
@@ -184,7 +211,7 @@ async def test_old_consumer_clear_during_pending_does_not_allow_early_reclaim(ba
 
 
 @pytest.mark.asyncio
-async def test_legacy_message_clears_only_legacy_only_flag(backend):
+async def test_legacy_message_clears_only_legacy_only_flag(backend: Backend) -> None:
     client, device = backend
     legacy, claim = queue_keys(device)
     await client.redis.set(legacy, 1, ex=60)
@@ -198,7 +225,9 @@ async def test_legacy_message_clears_only_legacy_only_flag(backend):
 
 
 @pytest.mark.asyncio
-async def test_confirmation_failure_keeps_acknowledged_publication_successful(backend):
+async def test_confirmation_failure_keeps_acknowledged_publication_successful(
+    backend: Backend,
+) -> None:
     client, device = backend
     publish = AsyncMock()
     with patch.object(util, "confirm_queue_claim", side_effect=ConnectionError("Redis down")):
@@ -212,10 +241,10 @@ async def test_confirmation_failure_keeps_acknowledged_publication_successful(ba
 
 
 @pytest.mark.asyncio
-async def test_consumer_can_clear_pending_claim_before_publish_returns(backend):
+async def test_consumer_can_clear_pending_claim_before_publish_returns(backend: Backend) -> None:
     client, device = backend
 
-    async def fast_consumer(**kwargs):
+    async def fast_consumer(**kwargs: Any) -> None:
         token = json.loads(kwargs["payload"])["queue_claim_token"]
         await util.clear_queued(device, client, token=token)
 
@@ -227,11 +256,13 @@ async def test_consumer_can_clear_pending_claim_before_publish_returns(backend):
 
 
 @pytest.mark.asyncio
-async def test_lost_claim_reply_leaves_a_retryable_pending_claim(backend):
+async def test_lost_claim_reply_leaves_a_retryable_pending_claim(backend: Backend) -> None:
     client, device = backend
     actual_state = util.queue_state
 
-    async def lose_claim_reply(redis_client, device_id, token=""):
+    async def lose_claim_reply(
+        redis_client: RedisClient, device_id: str, token: str = ""
+    ) -> QueueState:
         state = await actual_state(redis_client, device_id, token)
         if state is QueueState.CLAIMED:
             raise ConnectionError("claim reply lost")
@@ -246,7 +277,7 @@ async def test_lost_claim_reply_leaves_a_retryable_pending_claim(backend):
 
 
 @pytest.mark.asyncio
-async def test_concurrent_producers_only_one_claims_before_confirmation(backend):
+async def test_concurrent_producers_only_one_claims_before_confirmation(backend: Backend) -> None:
     client, device = backend
     tokens = [uuid4().hex for _ in range(12)]
     states = await asyncio.gather(*(queue_state(client, device, token) for token in tokens))
@@ -260,10 +291,10 @@ async def test_concurrent_producers_only_one_claims_before_confirmation(backend)
 class SyntheticProvider:
     """Register the affected device through the public provider seam."""
 
-    def __init__(self, device):
+    def __init__(self, device: str) -> None:
         self.device = device
 
-    def register_render_event_handlers(self, registry):
+    def register_render_event_handlers(self, registry: DCIMRenderEventRegistry) -> None:
         registry.register_render_event_handler(
             "synthetic.device",
             AsyncMock(
@@ -274,8 +305,8 @@ class SyntheticProvider:
 
 @pytest.mark.asyncio
 async def test_failed_publish_and_cleanup_nak_until_expiry_then_publish_and_ack(
-    backend, redis_endpoint, custom_ini
-):
+    backend: Backend, redis_endpoint: tuple[str, int], custom_ini: Callable[[str], None]
+) -> None:
     """Regression: a leftover flag cannot turn failed publication into an ACK."""
     client, device = backend
     dcim = AsyncMock()
@@ -295,7 +326,7 @@ async def test_failed_publish_and_cleanup_nak_until_expiry_then_publish_and_ack(
     dispatcher = EventDispatcher(SyntheticProvider(device))
 
     @asynccontextmanager
-    async def session():
+    async def session() -> AsyncIterator[AsyncMock]:
         yield dcim
 
     connection = MagicMock(is_closed=False)
@@ -348,7 +379,9 @@ async def test_failed_publish_and_cleanup_nak_until_expiry_then_publish_and_ack(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("publish_fails", [False, True])
-async def test_duplicate_batch_ids_publish_once_and_preserve_input_counts(backend, publish_fails):
+async def test_duplicate_batch_ids_publish_once_and_preserve_input_counts(
+    backend: Backend, publish_fails: bool
+) -> None:
     client, device = backend
     connection = MagicMock(is_closed=False)
     publish = AsyncMock(side_effect=ConnectionError("NATS down") if publish_fails else None)
@@ -375,7 +408,7 @@ async def test_duplicate_batch_ids_publish_once_and_preserve_input_counts(backen
 
 
 @pytest.mark.asyncio
-async def test_tokenless_consumer_retires_stale_confirmed_metadata(backend):
+async def test_tokenless_consumer_retires_stale_confirmed_metadata(backend: Backend) -> None:
     client, device = backend
     legacy, claim = queue_keys(device)
     token = uuid4().hex
@@ -394,7 +427,9 @@ async def test_tokenless_consumer_retires_stale_confirmed_metadata(backend):
 
 
 @pytest.mark.asyncio
-async def test_late_confirmation_after_tokenless_consumer_does_not_bless_recreated_flag(backend):
+async def test_late_confirmation_after_tokenless_consumer_does_not_bless_recreated_flag(
+    backend: Backend,
+) -> None:
     client, device = backend
     legacy, claim = queue_keys(device)
     token = uuid4().hex
@@ -414,7 +449,9 @@ async def test_late_confirmation_after_tokenless_consumer_does_not_bless_recreat
 
 
 @pytest.mark.asyncio
-async def test_only_a_young_pending_claim_is_in_flight(backend, monkeypatch):
+async def test_only_a_young_pending_claim_is_in_flight(
+    backend: Backend, monkeypatch: pytest.MonkeyPatch
+) -> None:
     client, device = backend
     monkeypatch.setattr(queue_claims, "IN_FLIGHT_GRACE_SECONDS", 5.0)
     legacy, claim = queue_keys(device)
@@ -440,14 +477,14 @@ async def test_only_a_young_pending_claim_is_in_flight(backend, monkeypatch):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("first_publish_fails", [False, True])
 async def test_overlapping_producer_waits_for_the_in_flight_publish(
-    backend, monkeypatch, first_publish_fails
-):
+    backend: Backend, monkeypatch: pytest.MonkeyPatch, first_publish_fails: bool
+) -> None:
     """A second producer neither fails its event nor trusts an unconfirmed claim."""
     client, device = backend
     monkeypatch.setattr(queue_claims, "IN_FLIGHT_GRACE_SECONDS", 5.0)
     first_can_finish = asyncio.Event()
 
-    async def slow_publish(**_kwargs):
+    async def slow_publish(**_kwargs: Any) -> None:
         await first_can_finish.wait()
         if first_publish_fails:
             raise ConnectionError("NATS down")
@@ -472,7 +509,7 @@ async def test_overlapping_producer_waits_for_the_in_flight_publish(
 
 
 @pytest.mark.asyncio
-async def test_redelivered_event_publishes_only_devices_it_has_not_queued(backend):
+async def test_redelivered_event_publishes_only_devices_it_has_not_queued(backend: Backend) -> None:
     """The event's record, not the short queued flag, keeps a redelivery from repeating renders."""
     client, device = backend
     other = f"{device}-other"
@@ -482,7 +519,7 @@ async def test_redelivered_event_publishes_only_devices_it_has_not_queued(backen
     published: list[dict] = []
     fail = {other}
 
-    async def publish(**kwargs):
+    async def publish(**kwargs: Any) -> None:
         message = json.loads(kwargs["payload"])
         if message["device_id"] in fail:
             raise ConnectionError("NATS down")
@@ -490,7 +527,7 @@ async def test_redelivered_event_publishes_only_devices_it_has_not_queued(backen
 
     connection.jetstream.return_value.publish = AsyncMock(side_effect=publish)
 
-    async def deliver():
+    async def deliver() -> tuple[int, list[dict[str, str]]]:
         return await util.queue_render_batch(
             [device, other],
             "change",

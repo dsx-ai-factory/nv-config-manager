@@ -15,6 +15,7 @@
 """Regression coverage for eligibility resolution before DCIM render fanout."""
 
 import json
+from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager, nullcontext
 from unittest.mock import AsyncMock, MagicMock, call, patch
 
@@ -27,6 +28,8 @@ from nv_config_manager.dcim import (
     DCIMConnectivityError,
     DCIMInvalidDataError,
     DCIMNotFoundError,
+    DCIMRenderEventHandler,
+    DCIMRenderEventRegistry,
     RenderDeviceStatus,
     RenderEventRequest,
 )
@@ -36,19 +39,22 @@ from nv_config_manager.render.events.util import queue_render_batch
 from nv_config_manager.render.exceptions import RenderEnqueueError
 from nv_config_manager.render.pull_consumer import PullDCIMConsumer, PullNautobotConsumer
 
+Fanout = tuple[EventDispatcher, AsyncMock, AsyncMock, DCIMChangeEvent, AsyncMock]
+ConsumerType = type[PullDCIMConsumer] | type[PullNautobotConsumer]
+
 
 class SyntheticProvider:
     """Register a handler through the same public seam as an external provider."""
 
-    def __init__(self, handler):
+    def __init__(self, handler: DCIMRenderEventHandler) -> None:
         self.handler = handler
 
-    def register_render_event_handlers(self, registry):
+    def register_render_event_handlers(self, registry: DCIMRenderEventRegistry) -> None:
         registry.register_render_event_handler("synthetic.device", self.handler)
 
 
 @pytest.fixture
-def fanout():
+def fanout() -> Iterator[Fanout]:
     """Use a provider-neutral handler and only the existing SDK client methods."""
     handler = AsyncMock(return_value=(RenderEventRequest(device_id="a", commit_message="first"),))
     dispatcher = EventDispatcher(SyntheticProvider(handler))
@@ -68,7 +74,7 @@ def fanout():
     )
 
     @asynccontextmanager
-    async def session():
+    async def session() -> AsyncIterator[AsyncMock]:
         yield client
 
     with (
@@ -83,8 +89,8 @@ def fanout():
 @pytest.mark.asyncio
 @pytest.mark.parametrize("aggregate", [False, True])
 async def test_intersects_all_enabled_ids_before_any_commit_message_group(
-    fanout, custom_ini, aggregate
-):
+    fanout: Fanout, custom_ini: Callable[[str], None], aggregate: bool
+) -> None:
     """Unmanaged and unaffected devices never enter fanout; SDK scope is retained."""
     custom_ini(f"[aggregate]\nis_aggregate_environment={str(aggregate).lower()}\n")
     dispatcher, handler, client, event, queue = fanout
@@ -94,7 +100,7 @@ async def test_intersects_all_enabled_ids_before_any_commit_message_group(
         RenderEventRequest(device_id="b", commit_message="second"),
     )
 
-    async def publish(*args, **kwargs):
+    async def publish(*args: object, **kwargs: object) -> tuple[int, list[dict[str, str]]]:
         client.get_render_enabled_device_ids.assert_awaited_once_with(aggregate)
         return 1, []
 
@@ -129,7 +135,9 @@ async def test_intersects_all_enabled_ids_before_any_commit_message_group(
 @pytest.mark.parametrize(
     "requests", [(), (RenderEventRequest(device_id="unmanaged", commit_message="change"),)]
 )
-async def test_no_fanout_for_empty_or_ineligible_requests(fanout, requests):
+async def test_no_fanout_for_empty_or_ineligible_requests(
+    fanout: Fanout, requests: tuple[RenderEventRequest, ...]
+) -> None:
     """No targets avoids the inventory query; ineligible targets avoid publication."""
     dispatcher, handler, client, event, queue = fanout
     handler.return_value = requests
@@ -146,8 +154,8 @@ async def test_no_fanout_for_empty_or_ineligible_requests(fanout, requests):
 @pytest.mark.parametrize("fail_first", [False, True])
 @pytest.mark.parametrize("fail_second", [False, True])
 async def test_all_commit_message_groups_are_attempted_before_raising(
-    fanout, fail_first, fail_second
-):
+    fanout: Fanout, fail_first: bool, fail_second: bool
+) -> None:
     """A failed group cannot starve later groups; warnings/counts include all failures."""
     dispatcher, handler, client, event, queue = fanout
     groups = {"first": ["a", "b"], "second": ["c"], "third": ["d"]}
@@ -161,7 +169,9 @@ async def test_all_commit_message_groups_are_attempted_before_raising(
         groups["second"] if fail_second else []
     )
 
-    async def publish(devices, *_args, **_kwargs):
+    async def publish(
+        devices: list[str], *_args: object, **_kwargs: object
+    ) -> tuple[int, list[dict[str, str]]]:
         failures = [
             {"device_uuid": device, "error": "NATS down"}
             for device in devices
@@ -203,8 +213,8 @@ async def test_all_commit_message_groups_are_attempted_before_raising(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("consumer_type", [PullDCIMConsumer, PullNautobotConsumer])
 async def test_parent_retries_after_attempting_later_groups_then_acks_recovery(
-    fanout, consumer_type
-):
+    fanout: Fanout, consumer_type: ConsumerType
+) -> None:
     """Persistent first-group failures never prevent attempts for the healthy second group."""
     dispatcher, handler, _, event, queue = fanout
     handler.return_value = (
@@ -214,7 +224,9 @@ async def test_parent_retries_after_attempting_later_groups_then_acks_recovery(
     msg = AsyncMock(spec=Msg)
     msg.data = b"{}"
 
-    async def publish(devices, message, *_args, **_kwargs):
+    async def publish(
+        devices: list[str], message: str, *_args: object, **_kwargs: object
+    ) -> tuple[int, list[dict[str, str]]]:
         # The consumer must not NAK/ACK before the final group is attempted.
         assert msg.nak.await_count == msg.metadata.num_delivered - 1
         msg.ack.assert_not_awaited()
@@ -245,7 +257,9 @@ async def test_parent_retries_after_attempting_later_groups_then_acks_recovery(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("stage", ["discovery", "eligibility", "partial_publish", "connection"])
-async def test_failed_fanout_propagates_and_is_not_counted_as_processed(fanout, stage):
+async def test_failed_fanout_propagates_and_is_not_counted_as_processed(
+    fanout: Fanout, stage: str
+) -> None:
     """An outage at any stage must remain visible to the parent consumer."""
     dispatcher, handler, client, event, queue = fanout
     handler.return_value = tuple(
@@ -277,7 +291,9 @@ async def test_failed_fanout_propagates_and_is_not_counted_as_processed(fanout, 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("consumer_type", [PullDCIMConsumer, PullNautobotConsumer])
 @pytest.mark.parametrize("failure", ["eligibility", "partial_publish"])
-async def test_parent_naks_then_acks_after_successful_redelivery(fanout, consumer_type, failure):
+async def test_parent_naks_then_acks_after_successful_redelivery(
+    fanout: Fanout, consumer_type: ConsumerType, failure: str
+) -> None:
     """Both incoming event formats retry failed handoffs and ACK a successful replay."""
     dispatcher, _, client, event, queue = fanout
     if failure == "eligibility":
@@ -311,7 +327,7 @@ async def test_parent_naks_then_acks_after_successful_redelivery(fanout, consume
 
 
 @pytest.mark.asyncio
-async def test_partial_publish_replays_through_real_enqueue_path(fanout):
+async def test_partial_publish_replays_through_real_enqueue_path(fanout: Fanout) -> None:
     """A completed first device may repeat, but the failed second device is never lost."""
     dispatcher, handler, client, event, _ = fanout
     handler.return_value = tuple(
@@ -321,7 +337,7 @@ async def test_partial_publish_replays_through_real_enqueue_path(fanout):
     published = []
     failed_once = False
 
-    async def claim(_client, device_id, token=""):
+    async def claim(_client: object, device_id: str, token: str = "") -> QueueState:
         key = f"{device_id}_queued"
         if key in flags:
             return QueueState.CONFIRMED
@@ -330,7 +346,7 @@ async def test_partial_publish_replays_through_real_enqueue_path(fanout):
             return QueueState.CLAIMED
         return QueueState.AVAILABLE
 
-    async def publish(*, payload, **kwargs):
+    async def publish(*, payload: bytes, **kwargs: object) -> None:
         nonlocal failed_once
         device = json.loads(payload)["device_id"]
         if device == "b" and not failed_once:
@@ -340,7 +356,7 @@ async def test_partial_publish_replays_through_real_enqueue_path(fanout):
 
     redis = MagicMock()
 
-    async def release(_client, device_id, _token):
+    async def release(_client: object, device_id: str, _token: str | None) -> None:
         flags.discard(f"{device_id}_queued")
 
     connection = MagicMock(is_closed=False)
@@ -386,8 +402,11 @@ async def test_partial_publish_replays_through_real_enqueue_path(fanout):
 @pytest.mark.parametrize("device_ids", [("a",), ("a", "b")])
 @pytest.mark.parametrize("aggregate", [False, True])
 async def test_up_to_two_distinct_devices_resolve_status_before_any_group(
-    fanout, custom_ini, device_ids, aggregate
-):
+    fanout: Fanout,
+    custom_ini: Callable[[str], None],
+    device_ids: tuple[str, ...],
+    aggregate: bool,
+) -> None:
     """Resolve each distinct ID once before publishing, even across commit groups."""
     custom_ini(f"[aggregate]\nis_aggregate_environment={str(aggregate).lower()}\n")
     dispatcher, handler, client, event, queue = fanout
@@ -400,7 +419,7 @@ async def test_up_to_two_distinct_devices_resolve_status_before_any_group(
         for device_id in device_ids
     )
 
-    async def publish(*args, **kwargs):
+    async def publish(*args: object, **kwargs: object) -> tuple[int, list[dict[str, str]]]:
         assert client.get_render_device_status.await_args_list == [
             call(device_id) for device_id in device_ids
         ]
@@ -416,7 +435,9 @@ async def test_up_to_two_distinct_devices_resolve_status_before_any_group(
 
 
 @pytest.mark.asyncio
-async def test_second_device_lookup_failure_retries_parent_before_any_publication(fanout):
+async def test_second_device_lookup_failure_retries_parent_before_any_publication(
+    fanout: Fanout,
+) -> None:
     """A successful first check cannot publish before the second check succeeds."""
     dispatcher, handler, client, event, queue = fanout
     handler.return_value = (
@@ -457,7 +478,7 @@ async def test_second_device_lookup_failure_retries_parent_before_any_publicatio
 
 
 @pytest.mark.asyncio
-async def test_single_device_lookup_failure_never_starts_fanout(fanout):
+async def test_single_device_lookup_failure_never_starts_fanout(fanout: Fanout) -> None:
     """A single-device lookup outage must retry before publishing any renders."""
     dispatcher, _, client, event, queue = fanout
     client.get_render_device_status.side_effect = DCIMConnectivityError("DCIM down")
@@ -478,7 +499,9 @@ async def test_single_device_lookup_failure_never_starts_fanout(fanout):
         RenderDeviceStatus(render_enabled=True, is_aggregate_managed=True),
     ],
 )
-async def test_single_deleted_disabled_or_out_of_scope_device_is_skipped(fanout, status):
+async def test_single_deleted_disabled_or_out_of_scope_device_is_skipped(
+    fanout: Fanout, status: RenderDeviceStatus | None
+) -> None:
     """A missing device and intentional eligibility skips are successful no-ops."""
     dispatcher, _, client, event, queue = fanout
     client.get_render_device_status.return_value = status
@@ -501,8 +524,8 @@ async def test_single_deleted_disabled_or_out_of_scope_device_is_skipped(fanout,
     ],
 )
 async def test_ineligible_peer_does_not_prevent_surviving_device_fanout(
-    fanout, device_ids, peer_status
-):
+    fanout: Fanout, device_ids: tuple[str, ...], peer_status: RenderDeviceStatus | None
+) -> None:
     """Both lookup strategies omit missing, disabled, and out-of-scope peers."""
     dispatcher, handler, client, event, queue = fanout
     handler.return_value = tuple(
@@ -539,7 +562,9 @@ async def test_ineligible_peer_does_not_prevent_surviving_device_fanout(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("error_type", [DCIMInvalidDataError, DCIMNotFoundError])
 @pytest.mark.parametrize("stage", ["discovery", "eligibility"])
-async def test_permanent_dcim_errors_are_counted_without_replaying(fanout, error_type, stage):
+async def test_permanent_dcim_errors_are_counted_without_replaying(
+    fanout: Fanout, error_type: type[Exception], stage: str
+) -> None:
     """Invalid or deleted source data cannot improve by retrying the same event."""
     dispatcher, handler, client, event, queue = fanout
     if stage == "discovery":
@@ -559,7 +584,9 @@ async def test_permanent_dcim_errors_are_counted_without_replaying(fanout, error
 
 
 @pytest.mark.asyncio
-async def test_event_key_reaches_every_commit_message_group(fanout, custom_ini) -> None:
+async def test_event_key_reaches_every_commit_message_group(
+    fanout: Fanout, custom_ini: Callable[[str], None]
+) -> None:
     """Each group shares the event's record, so a redelivery skips devices in all of them."""
     custom_ini("[aggregate]\nis_aggregate_environment=false\n")
     dispatcher, handler, client, event, queue = fanout

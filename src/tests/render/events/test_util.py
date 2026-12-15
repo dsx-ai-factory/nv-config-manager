@@ -15,6 +15,7 @@
 """Tests for provider-backed render event utility functions."""
 
 import json
+from collections.abc import Callable
 from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -204,7 +205,7 @@ async def test_claim_queued_always_claims_without_redis():
 def _enqueue_redis(claimed: bool, queued: bool = False) -> MagicMock:
     redis = MagicMock()
 
-    def respond(script, _numkeys, _legacy, _claim, *args):
+    def respond(script: str, _numkeys: int, _legacy: str, _claim: str, *args: object) -> int:
         if script == _STATE_SCRIPT:
             if args[0]:
                 return QueueState.CLAIMED if claimed else QueueState.CONFIRMED
@@ -333,8 +334,11 @@ async def test_queue_render_does_not_report_skipped_duplicate_as_published(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("enabled", [False, True])
 async def test_batch_uses_precomputed_eligibility_without_status_lookups(
-    mock_dcim_client, mock_nats_connection, custom_ini, enabled
-):
+    mock_dcim_client: AsyncMock,
+    mock_nats_connection: AsyncMock,
+    custom_ini: Callable[[str], None],
+    enabled: bool,
+) -> None:
     """An empty snapshot denies all; a populated one permits only its members."""
     custom_ini("[nats]\n")
     mock_dcim_client.get_render_device_status.side_effect = AssertionError("Unexpected DCIM lookup")
@@ -357,8 +361,8 @@ async def test_batch_uses_precomputed_eligibility_without_status_lookups(
 
 @pytest.mark.asyncio
 async def test_batch_without_snapshot_keeps_per_device_checks(
-    mock_dcim_client, mock_nats_connection, custom_ini
-):
+    mock_dcim_client: AsyncMock, mock_nats_connection: AsyncMock, custom_ini: Callable[[str], None]
+) -> None:
     """Manual batch requests keep eligibility validation through the existing SDK."""
     custom_ini("[aggregate]\nis_aggregate_environment=false\n[nats]\n")
     _enable_device(mock_dcim_client)
@@ -373,8 +377,8 @@ async def test_batch_without_snapshot_keeps_per_device_checks(
 
 @pytest.mark.asyncio
 async def test_prechecked_batch_reports_partial_publish_failure(
-    mock_dcim_client, mock_nats_connection, custom_ini
-):
+    mock_dcim_client: AsyncMock, mock_nats_connection: AsyncMock, custom_ini: Callable[[str], None]
+) -> None:
     """A failed publication keeps the device identity and clears its queued flag."""
     custom_ini("[nats]\n")
     redis = _enqueue_redis(claimed=True)
@@ -401,14 +405,14 @@ async def test_prechecked_batch_reports_partial_publish_failure(
 
 @pytest.mark.asyncio
 async def test_batch_keeps_device_identity_when_cleanup_also_fails(
-    mock_dcim_client, mock_nats_connection, custom_ini
-):
+    mock_dcim_client: AsyncMock, mock_nats_connection: AsyncMock, custom_ini: Callable[[str], None]
+) -> None:
     """Unexpected task exceptions still identify which request needs redelivery."""
     custom_ini("[nats]\n")
     redis = _enqueue_redis(claimed=True)
     original_eval = redis.redis.eval.side_effect
 
-    def fail_cleanup(script, *args):
+    def fail_cleanup(script: str, *args: object) -> object:
         if script == _RELEASE_SCRIPT:
             raise ConnectionError("Redis unavailable")
         return original_eval(script, *args)
@@ -437,8 +441,11 @@ async def test_batch_keeps_device_identity_when_cleanup_also_fails(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("publish_fails", [False, True])
 async def test_duplicate_batch_ids_share_one_enqueue_result(
-    mock_dcim_client, mock_nats_connection, custom_ini, publish_fails
-):
+    mock_dcim_client: AsyncMock,
+    mock_nats_connection: AsyncMock,
+    custom_ini: Callable[[str], None],
+    publish_fails: bool,
+) -> None:
     custom_ini("[nats]\n")
     publish = mock_nats_connection.jetstream.return_value.publish
     if publish_fails:
@@ -546,7 +553,7 @@ def _published(connection: MagicMock) -> list[str]:
 
 @pytest.mark.asyncio
 async def test_redelivered_event_skips_devices_it_already_queued(
-    mock_dcim_client: AsyncMock, mock_nats_connection: MagicMock, custom_ini
+    mock_dcim_client: AsyncMock, mock_nats_connection: AsyncMock, custom_ini: Callable[[str], None]
 ) -> None:
     """A redelivery after a partial failure queues only the devices still missing."""
     custom_ini("[nats]\n")
@@ -574,7 +581,7 @@ async def test_redelivered_event_skips_devices_it_already_queued(
 
 @pytest.mark.asyncio
 async def test_event_record_keeps_queued_devices_and_leaves_out_failures(
-    mock_dcim_client: AsyncMock, mock_nats_connection: MagicMock, custom_ini
+    mock_dcim_client: AsyncMock, mock_nats_connection: AsyncMock, custom_ini: Callable[[str], None]
 ) -> None:
     """Published and confirmed-duplicate devices are recorded; a failed device is not."""
     custom_ini("[nats]\n")
@@ -610,7 +617,10 @@ async def test_event_record_keeps_queued_devices_and_leaves_out_failures(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("broken", ["read", "write"])
 async def test_event_record_failure_queues_devices_rather_than_dropping_them(
-    broken: str, mock_dcim_client: AsyncMock, mock_nats_connection: MagicMock, custom_ini
+    broken: str,
+    mock_dcim_client: AsyncMock,
+    mock_nats_connection: AsyncMock,
+    custom_ini: Callable[[str], None],
 ) -> None:
     """Losing the record repeats renders; it never fails or shrinks the batch."""
     custom_ini("[nats]\n")
@@ -636,7 +646,7 @@ async def test_event_record_failure_queues_devices_rather_than_dropping_them(
 
 @pytest.mark.asyncio
 async def test_batch_without_an_event_key_keeps_no_record(
-    mock_dcim_client: AsyncMock, mock_nats_connection: MagicMock, custom_ini
+    mock_dcim_client: AsyncMock, mock_nats_connection: AsyncMock, custom_ini: Callable[[str], None]
 ) -> None:
     """Manual batches have no event to redeliver, so nothing is read or recorded."""
     custom_ini("[nats]\n")

@@ -816,8 +816,11 @@ async def test_pull_consumer_uses_configured_api_prefix(custom_ini):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("claim_token", [None, "owner-token"])
 async def test_pull_device_change_consumer_success(
-    mock_dispatcher, mock_lock, custom_ini, claim_token
-):
+    mock_dispatcher: MagicMock,
+    mock_lock: MagicMock,
+    custom_ini: Callable[[str], None],
+    claim_token: str | None,
+) -> None:
     """Test PullDeviceChangeConsumer successful message handling."""
     custom_ini(TEST_NATS_CONFIG)
     consumer = PullDeviceChangeConsumer()
@@ -1850,7 +1853,9 @@ def test_event_key_is_absent_without_jetstream_metadata() -> None:
 @pytest.mark.asyncio
 @pytest.mark.parametrize("consumer_class", [PullDCIMConsumer, PullNautobotConsumer])
 async def test_event_consumers_pass_the_stored_message_identity(
-    consumer_class: type[PullConsumer], mock_dispatcher: MagicMock, custom_ini
+    consumer_class: type[PullConsumer],
+    mock_dispatcher: MagicMock,
+    custom_ini: Callable[[str], None],
 ) -> None:
     """Both event consumers let a redelivery skip devices it already queued."""
     custom_ini(TEST_NATS_CONFIG)
@@ -1873,7 +1878,7 @@ def _given_up_by_cause(consumer: PullConsumer, exception_class: str) -> float:
 
 @pytest.mark.asyncio
 async def test_give_up_records_the_last_delivery_failure_class(
-    mock_dispatcher: MagicMock, mock_lock: MagicMock, custom_ini
+    mock_dispatcher: MagicMock, mock_lock: MagicMock, custom_ini: Callable[[str], None]
 ) -> None:
     """A render given up on names why, using the same class as its failed attempts."""
     custom_ini(TEST_NATS_CONFIG)
@@ -1900,7 +1905,7 @@ async def test_give_up_records_the_last_delivery_failure_class(
 
 @pytest.mark.asyncio
 async def test_lock_give_up_has_no_failure_class(
-    mock_dispatcher: MagicMock, mock_lock: MagicMock, custom_ini
+    mock_dispatcher: MagicMock, mock_lock: MagicMock, custom_ini: Callable[[str], None]
 ) -> None:
     """A render that never won its device lock failed no delivery, so it names no cause."""
     custom_ini(TEST_NATS_CONFIG)
@@ -1918,7 +1923,7 @@ async def test_lock_give_up_has_no_failure_class(
 
 @pytest.mark.asyncio
 async def test_event_give_up_records_the_enqueue_failure_class(
-    mock_dispatcher: MagicMock, custom_ini
+    mock_dispatcher: MagicMock, custom_ini: Callable[[str], None]
 ) -> None:
     """A change event lost after its retries is explained on the event consumer."""
     custom_ini(TEST_NATS_CONFIG)
