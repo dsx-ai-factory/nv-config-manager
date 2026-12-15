@@ -43,6 +43,7 @@ from nv_config_manager_workflows.clients.device.base import (
 from nv_config_manager_workflows.clients.device.exceptions import (
     ConfigApplyFailureException,
     ConfigSyntaxException,
+    DeviceAuthenticationException,
     DiffChangedException,
     InvalidConfigException,
     NetworkDeviceException,
@@ -133,7 +134,9 @@ class CumulusConnection(NetworkConnection):
             session.auth = (self._username, password)
             rsp = session.request(method, url, **kwargs)
             if rsp.status_code in (401, 403):
-                raise NetworkDeviceException(f"Authentication failed: HTTP {rsp.status_code}")
+                raise DeviceAuthenticationException(
+                    f"Authentication failed: HTTP {rsp.status_code}"
+                )
             return rsp
 
         if self._authenticated:

@@ -55,6 +55,8 @@ from temporalio.worker import (
 )
 from temporalio.worker import Interceptor as WorkerInterceptor
 
+from nv_config_manager_workflows.clients.device.exceptions import DeviceAuthenticationException
+
 __all__ = [
     "ACTIVITY_OUTCOME_METRIC",
     "UNCLASSIFIED_DEPENDENCY",
@@ -241,7 +243,7 @@ def _specific_class(error: BaseException) -> ErrorClass | None:
     if isinstance(error, TimeoutError) or _has_name_part(names, _TIMEOUT_NAME_PARTS):
         return ErrorClass.TIMEOUT
     if (
-        isinstance(error, ConnectionError | socket.gaierror)
+        isinstance(error, ConnectionError | socket.gaierror | DeviceAuthenticationException)
         or (isinstance(error, OSError) and error.errno in _CONNECTION_ERRNOS)
         or _has_name_part(names, _CONNECTION_NAME_PARTS)
     ):
@@ -379,21 +381,29 @@ class _ActivityOutcomeInbound(ActivityInboundInterceptor):
         try:
             result = await super().execute_activity(input)
         except (asyncio.CancelledError, CancelledError):
-            self._record(input, ActivityOutcome.CANCELLED, ErrorClass.NONE)
+            self._record(input, ActivityOutcome.CANCELLED)
             raise
         except Exception as error:
-            self._record(input, ActivityOutcome.FAILURE, classify_error(error))
+            self._record(input, ActivityOutcome.FAILURE, error)
             raise
-        self._record(input, ActivityOutcome.SUCCESS, ErrorClass.NONE)
+        self._record(input, ActivityOutcome.SUCCESS)
         return result
 
     def _record(
-        self, input: ExecuteActivityInput, outcome: ActivityOutcome, error_class: ErrorClass
+        self,
+        input: ExecuteActivityInput,
+        outcome: ActivityOutcome,
+        error: BaseException | None = None,
     ) -> None:
+        # Everything that can raise stays inside the guard, classification
+        # included: it reads exception messages, which are arbitrary code.
         try:
+            error_class = ErrorClass.NONE
             if _timeout_reported() or _deadline_passed(activity.info()):
                 outcome, error_class = ActivityOutcome.TIMEOUT, ErrorClass.TIMEOUT
+            elif error is not None:
+                error_class = classify_error(error)
             self._root.record(input.fn, outcome, error_class)
         except Exception:  # pylint: disable=broad-exception-caught
-            # Losing a sample must never change what the activity returns.
+            # Losing a sample must never change what the activity returns or raises.
             activity.logger.warning("Could not record the activity outcome", exc_info=True)

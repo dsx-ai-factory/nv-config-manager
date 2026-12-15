@@ -26,6 +26,7 @@ from unittest.mock import Mock, call
 
 import pytest
 import requests
+import responses
 from nv_config_manager_dcim.errors import (
     DCIMConnectivityError,
     DCIMError,
@@ -52,6 +53,11 @@ from nv_config_manager_workflows.activity_outcomes import (
     activity_dependency,
     classify_error,
     declared_dependency,
+)
+from nv_config_manager_workflows.clients.device.cumulus import CumulusConnection
+from nv_config_manager_workflows.clients.device.exceptions import (
+    DeviceAuthenticationException,
+    NetworkDeviceException,
 )
 from nv_config_manager_workflows.registration.contract import activity_name
 from nv_config_manager_workflows.runtime import DeviceConnectionNotConfiguredError
@@ -333,6 +339,38 @@ def test_classify_error_keeps_a_translated_client_error_as_validation() -> None:
     assert classify_error(wrapped) is ErrorClass.VALIDATION
 
 
+@responses.activate
+@pytest.mark.parametrize("status", [401, 403])
+def test_classify_error_counts_refused_cumulus_credentials_as_connection(status: int) -> None:
+    connection = CumulusConnection(
+        "192.0.2.1", settings={"username": "admin", "passwords": ["old", "new"], "mock": False}
+    )
+    responses.add(responses.GET, "https://192.0.2.1:8765/nvue_v1/bridge/domain", status=status)
+
+    with pytest.raises(NetworkDeviceException, match="All passwords failed") as caught:
+        connection.get_mac_table()
+    connection.close()
+
+    assert len(responses.calls) == 2
+    assert isinstance(caught.value.__cause__, DeviceAuthenticationException)
+    assert classify_error(caught.value) is ErrorClass.CONNECTION
+
+
+@responses.activate
+def test_classify_error_leaves_other_cumulus_failures_as_they_were() -> None:
+    connection = CumulusConnection(
+        "192.0.2.1", settings={"username": "admin", "passwords": ["password"], "mock": False}
+    )
+    connection.disable_retries()
+    responses.add(responses.GET, "https://192.0.2.1:8765/nvue_v1/bridge/domain", status=500)
+
+    with pytest.raises(NetworkDeviceException, match="HTTP500") as caught:
+        connection.get_mac_table()
+    connection.close()
+
+    assert classify_error(caught.value) is ErrorClass.VALIDATION
+
+
 def test_classify_error_survives_a_cyclic_chain() -> None:
     first = RuntimeError("first")
     second = RuntimeError("second")
@@ -543,6 +581,18 @@ class TestActivityOutcomeInterceptor:
         recorder = _Recorder()
         recorder.counter.add.side_effect = RuntimeError("exporter is gone")
         assert await recorder.run(_device_activity) == "ok"
+
+    async def test_classification_failure_does_not_mask_the_activity_error(self) -> None:
+        class Unprintable(Exception):
+            def __str__(self) -> str:
+                raise RuntimeError("cannot format this error")
+
+        error = _chained(ApplicationError("Failed to read the device"), Unprintable())
+        recorder = _Recorder()
+        with pytest.raises(ApplicationError) as caught:
+            await recorder.run(_raising(error))
+        assert caught.value is error
+        assert recorder.increments == []
 
     async def test_recording_failure_does_not_mask_the_activity_error(self) -> None:
         recorder = _Recorder()
