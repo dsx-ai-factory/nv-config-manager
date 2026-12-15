@@ -25,15 +25,17 @@ from nv_config_manager.common.config_watch import SERVICE_KEEP_ALIVE_SECONDS
 
 VALUES = Path(__file__).resolve().parents[3] / "deploy" / "helm" / "values.yaml"
 
-# Module, plus any attribute main() calls that would otherwise start real work.
+# Module, how main() starts Uvicorn, and any attribute main() calls that would
+# otherwise start real work. DHCP and ZTP build a uvicorn.Config and run a
+# uvicorn.Server so they can pass their own sockets; the rest call uvicorn.run.
 # The Config Store API reads its INI at import, so its case lives in
 # src/tests/config_store/, whose conftest provides that file.
 API_SERVERS = [
-    ("nv_config_manager.dhcp.api", ()),
-    ("nv_config_manager.mcp.main", ("create_app",)),
-    ("nv_config_manager.render.api.main", ()),
-    ("nv_config_manager.temporal.api.main", ()),
-    ("nv_config_manager.ztp.api.main", ()),
+    ("nv_config_manager.dhcp.api", "Server", ()),
+    ("nv_config_manager.mcp.main", "run", ("create_app",)),
+    ("nv_config_manager.render.api.main", "run", ()),
+    ("nv_config_manager.temporal.api.main", "run", ()),
+    ("nv_config_manager.ztp.api.main", "Server", ()),
 ]
 
 
@@ -51,14 +53,17 @@ def test_keep_alive_outlasts_the_gateway_idle_timeout() -> None:
     assert SERVICE_KEEP_ALIVE_SECONDS > idle
 
 
-@pytest.mark.parametrize(("module_name", "stubs"), API_SERVERS)
-def test_api_server_uses_the_shared_keep_alive(module_name: str, stubs: tuple[str, ...]) -> None:
+@pytest.mark.parametrize(("module_name", "launcher", "stubs"), API_SERVERS)
+def test_api_server_uses_the_shared_keep_alive(
+    module_name: str, launcher: str, stubs: tuple[str, ...]
+) -> None:
     """Uvicorn's 5 second default closes connections the gateway still holds."""
     module = importlib.import_module(module_name)
     with (
         patch("sys.argv", [module_name]),
         patch.object(module, "restart_on_config_change"),
         patch.object(module.uvicorn, "run") as run,
+        patch.object(module.uvicorn, "Server") as server,
     ):
         for name in stubs:
             patch.object(module, name).start()
@@ -67,5 +72,13 @@ def test_api_server_uses_the_shared_keep_alive(module_name: str, stubs: tuple[st
         finally:
             patch.stopall()
 
-    run.assert_called_once()
-    assert run.call_args.kwargs["timeout_keep_alive"] == SERVICE_KEEP_ALIVE_SECONDS
+    if launcher == "Server":
+        run.assert_not_called()
+        server.assert_called_once()
+        server.return_value.run.assert_called_once()
+        config = server.call_args.args[0]
+        assert config.timeout_keep_alive == SERVICE_KEEP_ALIVE_SECONDS
+    else:
+        server.assert_not_called()
+        run.assert_called_once()
+        assert run.call_args.kwargs["timeout_keep_alive"] == SERVICE_KEEP_ALIVE_SECONDS
