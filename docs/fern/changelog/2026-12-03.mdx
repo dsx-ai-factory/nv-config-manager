@@ -37,7 +37,7 @@ tags: ["deployment", "dhcp", "provisioning", "networking", "telemetry", "workflo
   declaration are reported as `unclassified`. See
   [Activity outcome metric](../../overview/observability.mdx#activity-outcome-metric)
   for the labels and example queries.
-- The Temporal worker now exports `nv_config_manager_workflow_outcomes_total`,
+- The Temporal worker exports `nv_config_manager_workflow_outcomes_total`,
   which counts each workflow run the worker closes by `workflow_type` and
   `outcome`. The activity counter records every attempt, so one failed workflow
   can add several samples to it. This counter adds one sample for each run and

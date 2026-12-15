@@ -36,7 +36,7 @@ The promotion workflow extracts GitHub release notes from that commit.
   `@activity_dependency`. See
   [Activity outcome metric](docs/overview/observability.mdx#activity-outcome-metric).
 - The Temporal worker exports `nv_config_manager_workflow_outcomes_total`, a
-  count of the workflow runs it closes, labelled with `workflow_type` and
+  count of the workflow runs it closes, labeled with `workflow_type` and
   `outcome`. A failed run also carries the `dependency` and `error_class` of
   the activity that failed it, so a workflow success objective can leave out
   failures against devices and BMCs. A stage that fails and is retried to

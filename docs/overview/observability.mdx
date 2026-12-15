@@ -157,13 +157,13 @@ sum by (namespace, workflow_type) (
 
 ### Workflow outcome metric
 
-The worker counts every workflow run it closes in `nv_config_manager_workflow_outcomes_total`.
-The activity counter records attempts, so it cannot measure how many workflows failed.
+The Temporal worker records the workflow runs it closes in `nv_config_manager_workflow_outcomes_total`.
+The activity counter records the attempts the worker observes, so it cannot measure how many workflows failed.
 This counter records one sample for each run and labels a failed run with the activity that failed it.
-Use it for a workflow success objective that leaves out failures the platform does not own.
+Use it for a workflow success objective that leaves out failures the platform does not own. Use Temporal's server metrics to track final outcomes, including runs the worker never closes.
 
 | Label | Values | Meaning |
-| :-- | :-- | :-- |
+| :---- | :----- | :------ |
 | `workflow_type` | Registered type names | The workflow that closed. |
 | `outcome` | `success`, `failure`, `cancelled`, `continued_as_new` | How the run closed. |
 | `dependency` | `device`, `external`, `dcim`, `internal`, `none`, `unclassified` | For a failed run, what the activity that failed it depends on. `device` covers network devices and server BMCs. `none` marks a failure in the workflow's own code, and every run that did not fail. `unclassified` marks an activity that declares nothing or is not registered on this worker. |
@@ -192,12 +192,13 @@ sum(increase(nv_config_manager_workflow_outcomes_total{workflow_type="DeviceCabl
 ```
 
 Add `error_class!="dcim_data"` to the denominator to also leave out runs that failed on records in the DCIM.
-Report the excluded failures next to the objective so that a rise in unreachable devices stays visible:
+Report the excluded failures next to the objective so that a rise in unreachable devices stays visible.
+This query uses the Kubernetes `namespace` label from the worker PodMonitor and returns only the series that counted a failure:
 
 ```promql
 sum by (namespace, workflow_type, dependency, error_class) (
   increase(nv_config_manager_workflow_outcomes_total{outcome="failure"}[1d])
-)
+) > 0
 ```
 
 Compare the filtered ratio with the unfiltered one over a baseline period before moving an alert to it.
