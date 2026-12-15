@@ -293,9 +293,8 @@ entry-point, Pydantic model, event, render-data, and test contract.
 ### Automated Review
 
 CodeRabbit reviews each pull request when it opens and again after each push.
-Automatic reviews pause after three reviewed pushes. A push that contains only
-merge commits does not count. The reviewer is not deterministic, so a later
-pass can raise findings that an earlier pass did not.
+The reviewer is not deterministic, so a later pass can raise findings that an
+earlier pass did not.
 
 Control it with pull request comments. The pause and resume commands work only
 when the command is the whole comment, so post each one as a separate comment

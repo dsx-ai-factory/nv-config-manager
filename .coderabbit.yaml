@@ -15,6 +15,4 @@ reviews:
     base_branches:
       - ".*"
     auto_incremental_review: true
-    # Pause automatic reviews after three reviewed pushes. Comment
-    # `@coderabbitai resume` on the pull request to restart them.
-    auto_pause_after_reviewed_commits: 3
+    auto_pause_after_reviewed_commits: 0
