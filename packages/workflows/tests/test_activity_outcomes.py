@@ -314,6 +314,11 @@ def test_classify_error_reads_other_exceptions_behind_a_blanket_wrapper_as_valid
     assert classify_error(wrapped) is ErrorClass.VALIDATION
 
 
+def test_classify_error_needs_an_application_error_to_call_a_wrapper_deliberate() -> None:
+    wrapped = _chained(RuntimeError("Failed: bad value"), ValueError("bad value"))
+    assert classify_error(wrapped) is ErrorClass.INTERNAL
+
+
 def test_classify_error_keeps_a_translated_client_error_as_validation() -> None:
     class RenderRejected(Exception):
         pass

@@ -123,9 +123,13 @@ This counter adds what the activity depends on and why an attempt failed, so an 
 | `dependency` | `device`, `external`, `dcim`, `internal`, `none`, `unclassified` | What the activity must reach. An activity that touches several declares the first one in this order. `device` covers network devices and server BMCs. `external` covers systems such as UFM, Slack, and ticketing. `unclassified` marks an activity from a workflow package that declares nothing. |
 | `error_class` | `none`, `timeout`, `connection`, `dcim_data`, `validation`, `internal` | Why the attempt did not succeed. `validation` is an error the activity raised on purpose, such as a hostname that does not match the DCIM record. `internal` is an unexpected exception or a missing runtime provider. |
 
-An activity that catches every exception and re-raises it as `Failed to ...: <error>` hides what went wrong.
-The counter still reports `internal` when the caught exception is one that Python raises for a defect in code: an attribute, type, name, lookup, arithmetic, assertion, import, recursion, or not-implemented error.
-Any other exception re-raised that way, such as an unexpected `ValueError`, is counted as `validation`, so an alert on `error_class="internal"` does not see it.
+An activity often catches an exception and raises another one from it.
+The counter reads the whole chain and applies the first rule that matches:
+
+1. A timeout, a connection error, a DCIM error, or a missing runtime provider anywhere in the chain decides the class, however the activity re-raised it.
+1. A defect in code that the activity re-raised as `ApplicationError("Failed to ...: <error>")` is `internal`. The defects are the attribute, type, name, lookup, arithmetic, assertion, import, recursion, and not-implemented errors that Python raises.
+1. A chain that contains an `ApplicationError` or a Pydantic `ValidationError` is `validation`. This includes any other exception re-raised as an `ApplicationError`, such as an unexpected `ValueError`, so an alert on `error_class="internal"` does not see it.
+1. Everything else is `internal`, including an exception re-raised as a type other than `ApplicationError`.
 
 The counter records attempts, not activities: an activity that fails three times before Temporal gives up adds three.
 Every series for an activity and workflow type starts at zero when that activity first finishes an attempt on a worker.
