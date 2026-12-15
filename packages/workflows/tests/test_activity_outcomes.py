@@ -263,6 +263,8 @@ def _blanket(context: str, cause: BaseException) -> ApplicationError:
         AttributeError("'NoneType' object has no attribute 'items'"),
         KeyError("actual-firmware"),
         TypeError("string indices must be integers, not 'str'"),
+        # str() of an exception raised without a message is empty.
+        AssertionError(),
     ],
 )
 def test_classify_error_keeps_a_defect_internal_behind_a_blanket_wrapper(
@@ -295,6 +297,20 @@ def test_classify_error_keeps_a_lookup_failure_reported_in_its_own_words() -> No
         ApplicationError("No hostname configured for leaf1", non_retryable=True),
         KeyError("hostname"),
     )
+    assert classify_error(wrapped) is ErrorClass.VALIDATION
+
+
+def test_classify_error_keeps_an_authored_message_that_quotes_the_missing_key() -> None:
+    wrapped = _chained(
+        ApplicationError("No value configured for 'hostname' on leaf1", non_retryable=True),
+        KeyError("hostname"),
+    )
+    assert classify_error(wrapped) is ErrorClass.VALIDATION
+
+
+def test_classify_error_reads_other_exceptions_behind_a_blanket_wrapper_as_validation() -> None:
+    """A ValueError is raised on purpose too often to be counted as a defect."""
+    wrapped = _blanket("Failed to get current OS", ValueError("No version information found"))
     assert classify_error(wrapped) is ErrorClass.VALIDATION
 
 

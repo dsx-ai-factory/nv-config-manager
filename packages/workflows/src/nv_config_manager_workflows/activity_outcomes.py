@@ -252,20 +252,22 @@ def _specific_class(error: BaseException) -> ErrorClass | None:
 
 
 def _restated_error(error: BaseException) -> BaseException:
-    """Return the error behind wrappers that only repeat its message.
+    """Return the error behind wrappers that only put a prefix on its message.
 
     ``except Exception as error: raise ApplicationError(f"Failed: {error}") from error``
-    adds context to whatever went wrong, expected or not. A handler written
-    for one failure states it in its own words instead, such as a missing key
-    reported as "No hostname configured", and is left as it is.
+    adds context to whatever went wrong, expected or not. Only that form
+    counts, a message that ends in a colon, a space and the text of its
+    cause, which may be empty. A handler written for one failure states it in
+    its own words instead, such as a missing key reported as "No value
+    configured for 'hostname'", and is left as it is even when it quotes the
+    key.
     """
     current = error
     for _ in range(_MAX_CHAIN_DEPTH):
         cause = current.__cause__
         if not isinstance(current, ApplicationError) or cause is None:
             break
-        text = str(cause)
-        if not text or text not in current.message:
+        if not current.message.endswith(f": {cause}"):
             break
         current = cause
     return current
@@ -278,7 +280,9 @@ def classify_error(error: BaseException) -> ErrorClass:
     re-raised as a plain ``ApplicationError`` is still a DCIM error. Without
     one, an error the activity raised on purpose is a validation failure and
     anything else is an internal error. A defect in code stays internal when
-    a blanket handler re-raises it with its message repeated.
+    a blanket handler re-raises it as ``"<context>: <error>"``. Any other
+    exception re-raised that way, such as a ``ValueError``, is read as raised
+    on purpose, because the two cannot be told apart.
     """
     deliberate = False
     for link in _exception_chain(error):
