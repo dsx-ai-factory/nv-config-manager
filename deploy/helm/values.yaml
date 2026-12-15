@@ -1107,6 +1107,7 @@ auth:
   # Current read grants also apply to historical executions for these groups.
   # Each service's allowedGroups still controls admission to that service.
   # Use dedicated groups; the universal "all" role is not permitted here.
+  # Group names cannot contain commas.
   # Temporal Web and direct backend interfaces need separate network/RBAC limits.
   readOnlyGroups: []
   # Trust X-Auth-Request-* identity headers on inbound requests.

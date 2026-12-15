@@ -77,3 +77,9 @@
 {{- if has "all" (.Values.auth.readOnlyGroups | default list) }}
 {{- fail "auth.readOnlyGroups cannot contain the universal role 'all'; use a dedicated reporting group to preserve service and device writes" }}
 {{- end }}
+{{- /* The INI list is comma-separated, so a comma would split one group into two. */}}
+{{- range (.Values.auth.readOnlyGroups | default list) }}
+{{- if contains "," (toString .) }}
+{{- fail (printf "auth.readOnlyGroups entry %q cannot contain a comma" (toString .)) }}
+{{- end }}
+{{- end }}

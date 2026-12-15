@@ -90,6 +90,13 @@ def test_read_only_groups_reject_universal_role() -> None:
     assert "cannot contain the universal role 'all'" in error.value.stderr
 
 
+def test_read_only_groups_reject_commas() -> None:
+    """Reject a group name the comma-separated INI list would split."""
+    with pytest.raises(subprocess.CalledProcessError) as error:
+        render("auth.readOnlyGroups[0]=ops\\,read")
+    assert "cannot contain a comma" in error.value.stderr
+
+
 @pytest.mark.parametrize("interval", ["2m", "30s", "0"])
 def test_cookie_refresh_override_reaches_every_proxy(interval: str) -> None:
     """Pass duration strings, including an explicit zero, to every proxy config."""
