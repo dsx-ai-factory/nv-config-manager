@@ -51,6 +51,8 @@ The promotion workflow extracts GitHub release notes from that commit.
   larger fanouts use the existing all-enabled lookup and set intersection,
   allowing deleted IDs to be omitted safely. Provider and SDK contracts, render
   locks, queue subjects, and autoscaling configuration are unchanged.
+- A configuration apply whose approved diff no longer matches the device now
+  fails the stage on the first attempt instead of retrying twice more.
 
 - Migrated shared UI components to NVIDIA Foundations (Kaizen), including
   navigation, form controls, tables, and dialogs. The UI uses a green-tinted

@@ -43,7 +43,10 @@ from nv_config_manager_workflows.activities.deploy import (
     validate_config_diff,
 )
 from nv_config_manager_workflows.activities.nats import publish_nats
-from nv_config_manager_workflows.clients.device.exceptions import ConfigApplyFailureException
+from nv_config_manager_workflows.clients.device.exceptions import (
+    ConfigApplyFailureException,
+    DiffChangedException,
+)
 from nv_config_manager_workflows.converter import get_data_converter
 from nv_config_manager_workflows.workflows.backup import BackupWorkflow
 from nv_config_manager_workflows.workflows.deploy import (
@@ -1491,6 +1494,67 @@ async def test_apply_config_with_ignore_fail_and_retry(
 
         assert apply_stage["state"] == "FAILED"
         assert apply_stage["output"]["display"] == error_message
+
+
+@pytest.mark.asyncio
+@patch("nv_config_manager_workflows.stage.mixin.workflow.time", return_value=float(0))
+async def test_changed_diff_fails_the_apply_without_retrying(
+    _: Any,
+    mock_nats_client: Any,
+    mock_cumulus_connection: Any,
+    env: Any,
+) -> None:
+    """The retry policy names DiffChangedException, so one changed diff ends the stage."""
+    task_queue_name = str(uuid.uuid4())
+    client: Client = env.client
+
+    async with Worker(
+        client,
+        task_queue=task_queue_name,
+        workflows=[DeployWorkflow, BackupWorkflow],
+        activities=[
+            mock_get_network_device,
+            mock_load_intended_configuration,
+            perform_candidate_diff,
+            apply_approved_configuration,
+            load_running_configuration,
+            mock_persist_config_backup,
+            mock_record_backup_config_manager_plugin,
+            publish_nats,
+        ],
+        activity_executor=ThreadPoolExecutor(5),
+    ):
+        mock_cumulus_connection.return_value.get_running_configuration.return_value = (
+            "mock running config"
+        )
+        mock_cumulus_connection.return_value.perform_candidate_diff.return_value = "mock_diff"
+        commit = mock_cumulus_connection.return_value.commit_candidate_config
+        commit.side_effect = DiffChangedException("Diff has changed since approval, aborting.")
+
+        handle: WorkflowHandle = await env.client.start_workflow(
+            DeployWorkflow.run,
+            DeployInput(device_id="mock_device_uuid"),
+            id=str(uuid.uuid4()),
+            task_queue=task_queue_name,
+            run_timeout=timedelta(seconds=30),
+        )
+
+        while await handle.query("pending_approval") is False:
+            await asyncio.sleep(0.5)
+
+        await handle.signal(
+            "approve",
+            {"stage_name": "perform_configuration_diff", "user": "Test"},
+        )
+
+        with pytest.raises(WorkflowFailureError):
+            await handle.result()
+
+        stages = await handle.query("stages")
+        apply_stage = next(s for s in stages if s["name"] == "apply_configuration")
+
+    assert apply_stage["state"] == "FAILED"
+    assert commit.call_count == 1
 
 
 @pytest.mark.asyncio
