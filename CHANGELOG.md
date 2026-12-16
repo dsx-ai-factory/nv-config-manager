@@ -42,6 +42,8 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ### Changed
 
+- A configuration apply whose approved diff no longer matches the device now
+  fails the stage on the first attempt instead of retrying twice more.
 - Arista diff comparison no longer treats an approved empty diff as matching any
   current diff. No workflow applies an empty approved diff, so behavior is
   unchanged; a retry whose current diff is empty still fails, because the earlier
