@@ -15,6 +15,7 @@
 """Tests for Multi-Deploy Workflow."""
 
 import asyncio
+import contextlib
 import json
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -804,6 +805,9 @@ async def test_collect_diffs_limits_devices_in_flight(_: Any, env: Any) -> None:
     in_flight = 0
     peak = 0
     diffed: list[str] = []
+    # Diffs hold their slot until MAX_DEVICES_IN_FLIGHT are running together, so
+    # the peak does not depend on how quickly activities are delivered.
+    limit_reached = asyncio.Event()
 
     @activity.defn(name="get_network_devices")
     async def many_devices(activity_input: GetNetworkDevicesInput) -> GetNetworkDevicesOutput:
@@ -828,7 +832,11 @@ async def test_collect_diffs_limits_devices_in_flight(_: Any, env: Any) -> None:
         nonlocal in_flight, peak
         in_flight += 1
         peak = max(peak, in_flight)
-        await asyncio.sleep(0.2)
+        if in_flight >= MAX_DEVICES_IN_FLIGHT:
+            limit_reached.set()
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(limit_reached.wait(), timeout=10)
+        await asyncio.sleep(0.05)
         in_flight -= 1
         diffed.append(activity_input.device_data.name)
         return ""
