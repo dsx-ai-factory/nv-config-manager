@@ -11,7 +11,8 @@
 # Inputs (pipeline variables): NVCM_PROMOTE_PR, NVCM_PROMOTE_PR_SHA,
 #                             NVCM_PROMOTE_BUILD_PIPELINE_ID, NVCM_PROMOTE_ENV
 #   Optional: NVCM_PROMOTE_REQUIRE_PR_HEAD (default false),
-#             NVCM_PROMOTE_ALLOW_UNVERIFIED_PR_STATE (default false)
+#             NVCM_PROMOTE_ALLOW_UNVERIFIED_PR_STATE (default false),
+#             NVCM_GITHUB_API_TOKEN (read-only GitHub token for the PR check)
 # Requires: NVCM_MIRROR_API_TOKEN (read_api; polling/job-listing endpoints are
 #           not in the CI_JOB_TOKEN allowlist), CI_JOB_TOKEN (repo clone)
 # Output:   promote.env (dotenv + file artifact) - PR_NUM, PR_REF, PR_SHA,
@@ -86,7 +87,7 @@ echo "Promote version: ${PROMOTE_VERSION}"
 # authoritative for PR *state* and the PR's *true* HEAD - unlike the copy-pr-bot
 # pull-request/<n> branch (PR_SHA above), which is a VETTED SNAPSHOT that may
 # lag the PR (untrusted authors only re-copy on /ok to test).
-pr_json="$(curl -fsS --max-time 10 "https://api.github.com/repos/${github_repo}/pulls/${PR_NUM}" || true)"
+pr_json="$(bash "$(dirname "$0")/github_pr_json.sh" "$github_repo" "$PR_NUM" || true)"
 if [[ -n "$pr_json" ]]; then
     pr_state="$(printf '%s' "$pr_json" | jq -r '.state // empty')"
     if [[ "$pr_state" != "open" ]]; then
@@ -112,7 +113,7 @@ elif [[ "${NVCM_PROMOTE_ALLOW_UNVERIFIED_PR_STATE:-false}" = "true" ]]; then
 else
     # Fail closed: don't promote a possibly-closed PR just because GitHub was
     # unreachable. Operator can explicitly override for a GitHub outage.
-    echo "ERROR: could not confirm PR #${PR_NUM} is open (GitHub unreachable or rate-limited)." >&2
+    echo "ERROR: could not confirm PR #${PR_NUM} is open (see the GitHub response above)." >&2
     echo "Re-run when GitHub is reachable, or set NVCM_PROMOTE_ALLOW_UNVERIFIED_PR_STATE=true to override."
     exit 1
 fi

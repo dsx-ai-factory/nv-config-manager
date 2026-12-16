@@ -220,6 +220,7 @@ manifests from the exact audited digests, without resolving the tags again.
 | `NVCM_ARGOCD_PROJECT` | Required ArgoCD project containing the allowlisted Applications |
 | `NVCM_ARGOCD_SYNC_TIMEOUT` / `NVCM_ARGOCD_POLL_INTERVAL` | Optional health-gate tuning in seconds; defaults to 1800 / 10. The sync timeout may be lowered but must not exceed 1800, preserving headroom under the job's 35-minute timeout; the poll interval must be greater than zero |
 | `NVCM_UPSTREAM_GITHUB_REPO` | Optional override for the upstream GitHub repo checked by the stale-HEAD guard (default `dsx-ai-factory/nv-config-manager`) |
+| `NVCM_GITHUB_API_TOKEN` | Optional read-only GitHub token for the PR-open check. A fine-grained token with public-repository read access and no other permissions is enough. Without it the check shares GitHub's 60-requests-per-hour unauthenticated limit with every job on the runner's IP and can fail with HTTP 403. Protected + masked |
 
 For an environment with a shared overlay, Helm renders shared values first,
 then the cell baseline, then human overrides and image digest parameters.
@@ -275,8 +276,11 @@ Runbooks:
     `NVCM_PROMOTE_REQUIRE_PR_HEAD=true` to hard-fail instead when the snapshot
     lags PR HEAD.
   - The run refuses a closed PR, and **fails closed if GitHub can't be reached**
-    to confirm the PR is open. Set `NVCM_PROMOTE_ALLOW_UNVERIFIED_PR_STATE=true`
-    to override during a GitHub outage.
+    to confirm the PR is open. The job log shows GitHub's status, error message
+    and rate-limit headers. Configure `NVCM_GITHUB_API_TOKEN` to avoid the
+    shared unauthenticated rate limit. Set
+    `NVCM_PROMOTE_ALLOW_UNVERIFIED_PR_STATE=true` to override during a GitHub
+    outage.
 - **Rollback** (run a pipeline on the default branch, as a role allowed to set
   pipeline variables): set only
   `NVCM_PROMOTE_ENV`, start `test-rollback-env`. Without
