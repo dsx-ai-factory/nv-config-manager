@@ -42,6 +42,9 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ### Changed
 
+- A configuration apply whose approved diff no longer matches the device now
+  fails the stage on the first attempt instead of retrying twice more.
+
 - Migrated shared UI components to NVIDIA Foundations (Kaizen), including
   navigation, form controls, tables, and dialogs. The UI uses a green-tinted
   palette in both light and dark modes.
@@ -190,6 +193,13 @@ The promotion workflow extracts GitHub release notes from that commit.
   treats `heartbeat_max_age` as a minimum and raises it to cover the sync
   interval plus one full sync iteration at the configured timeouts.
   See [Kea Control Timeouts](docs/dhcp/index.mdx#kea-control-timeouts).
+- The Config Store, DHCP, MCP, render, and Temporal APIs now keep idle HTTP
+  connections open for 75 seconds, as the ZTP API already did, instead of
+  Uvicorn's 5-second default. Envoy Gateway reuses idle upstream connections
+  for up to 60 seconds, so it could send a request on a connection the API was
+  closing and return an occasional 503. With Envoy Gateway, keep
+  `gateway.timeout.connectionIdleTimeout` below 75 seconds: the API keep-alive
+  is set in code, not by a deployment setting.
 - Retrying a failed workflow stage clears its previous output and traceback.
   Workflow queries return no previous-attempt output while the retry starts.
 - The DHCP dashboard filter keeps keyboard focus while search results load or
