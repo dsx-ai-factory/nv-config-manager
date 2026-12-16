@@ -16,9 +16,11 @@
 
 import json
 import ssl
+from functools import partial
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import aiohttp
+import nats.errors
 import pytest
 from nats.aio.msg import Msg
 from nv_config_manager_clients.config_store import ConfigStoreException
@@ -33,6 +35,7 @@ from nv_config_manager_dcim import (
     DCIMRenderEventProvider,
 )
 from nv_config_manager_templates.filters import FilterException
+from redis.exceptions import ConnectionError as RedisConnectionError
 
 from nv_config_manager.render.dispatch import (
     NAUTOBOT_CHANGE_FAILED_COUNTER,
@@ -40,8 +43,11 @@ from nv_config_manager.render.dispatch import (
     EventDispatcher,
 )
 from nv_config_manager.render.exceptions import (
+    GIVE_UP_FAILURE_CLASSES,
+    RenderEnqueueError,
     RenderNotEnabled,
     RenderScopeMismatch,
+    give_up_failure_class,
     is_permanent_dependency_error,
     is_transient_dependency_error,
     render_failure_class,
@@ -124,6 +130,38 @@ def test_certificate_error_stays_permanent_inside_connectivity_wrapper():
     assert not is_transient_dependency_error(error)
 
 
+def _caused_by(cause: BaseException) -> ConfigStoreException:
+    wrapped = ConfigStoreException("request failed")
+    wrapped.__cause__ = cause
+    return wrapped
+
+
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [
+        (RenderEnqueueError("1 device not queued"), "RenderEnqueueError"),
+        (DCIMConnectivityError("down"), "DCIMConnectivityError"),
+        (DCIMReadCancelledError("cancelled"), "DCIMReadCancelledError"),
+        (_caused_by(TimeoutError("slow")), "TimeoutError"),
+        (nats.errors.TimeoutError(), "TimeoutError"),
+        (aiohttp.ClientPayloadError("truncated"), "ClientPayloadError"),
+        (aiohttp.ClientConnectionError("down"), "ConnectionError"),
+        (ConnectionResetError("reset"), "ConnectionError"),
+        (ssl.SSLEOFError("handshake interrupted"), "SSLError"),
+        (_caused_by(RedisConnectionError("down")), "RedisError"),
+        (nats.errors.NoServersError(), "NATSError"),
+        (_caused_by(_http_error(503)), "HTTPStatusError"),
+        (_http_error(408), "HTTPStatusError"),
+        (ValueError("unexpected"), "unknown"),
+        (None, "unknown"),
+    ],
+)
+def test_give_up_class_is_one_of_a_fixed_set(error: BaseException | None, expected: str) -> None:
+    """Subclasses and wrappers collapse onto classes a consumer can export in advance."""
+    assert give_up_failure_class(error) == expected
+    assert expected in GIVE_UP_FAILURE_CLASSES
+
+
 @pytest.fixture
 def worker():
     """Use the actual dispatcher and consumer with only execution and locking mocked."""
@@ -157,17 +195,23 @@ def _message(delivery):
 
 def _counters(consumer, dispatcher):
     completed = NAUTOBOT_CHANGE_PROCESSED_COUNTER.labels(dispatcher.instance, dispatcher.namespace)
-    exhausted = CONSUMER_GIVEN_UP.labels(
-        consumer.queue, consumer.stream, consumer.namespace, "failed"
+    return completed, partial(_failed_give_ups, consumer)
+
+
+def _failed_give_ups(consumer):
+    return sum(
+        CONSUMER_GIVEN_UP.labels(
+            consumer.queue, consumer.stream, consumer.namespace, "failed", exception_class
+        )._value.get()
+        for exception_class in GIVE_UP_FAILURE_CLASSES
     )
-    return completed, exhausted
 
 
 @pytest.mark.asyncio
 async def test_recovered_render_counts_one_success_and_no_giveup(worker):
     consumer, dispatcher, execute = worker
     completed, exhausted = _counters(consumer, dispatcher)
-    good_before, bad_before = completed._value.get(), exhausted._value.get()
+    good_before, bad_before = completed._value.get(), exhausted()
     execute.side_effect = [DCIMConnectivityError("down"), None]
     first, second = _message(1), _message(2)
 
@@ -178,7 +222,7 @@ async def test_recovered_render_counts_one_success_and_no_giveup(worker):
     first.ack.assert_not_awaited()
     second.ack.assert_awaited_once()
     assert completed._value.get() == good_before + 1
-    assert exhausted._value.get() == bad_before
+    assert exhausted() == bad_before
 
 
 @pytest.mark.asyncio
@@ -207,7 +251,7 @@ async def test_retry_attempts_count_one_terminal_service_failure(worker):
     )
     good_before, bad_before, attempts_before = (
         completed._value.get(),
-        exhausted._value.get(),
+        exhausted(),
         attempts._value.get(),
     )
     execute.side_effect = DCIMConnectivityError("down")
@@ -218,7 +262,7 @@ async def test_retry_attempts_count_one_terminal_service_failure(worker):
 
     assert completed._value.get() == good_before
     assert attempts._value.get() == attempts_before + 3
-    assert exhausted._value.get() == bad_before + 1
+    assert exhausted() == bad_before + 1
     messages[-1].term.assert_awaited_once()
     messages[-1].nak.assert_not_awaited()
     for msg in messages:
@@ -238,7 +282,7 @@ async def test_retry_attempts_count_one_terminal_service_failure(worker):
 async def test_data_errors_and_intentional_skips_do_not_count_as_service_failures(worker, error):
     consumer, dispatcher, execute = worker
     completed, exhausted = _counters(consumer, dispatcher)
-    good_before, bad_before = completed._value.get(), exhausted._value.get()
+    good_before, bad_before = completed._value.get(), exhausted()
     execute.side_effect = error
     msg = _message(3)
 
@@ -248,7 +292,7 @@ async def test_data_errors_and_intentional_skips_do_not_count_as_service_failure
     msg.nak.assert_not_awaited()
     msg.term.assert_not_awaited()
     assert completed._value.get() == good_before
-    assert exhausted._value.get() == bad_before
+    assert exhausted() == bad_before
 
 
 @pytest.mark.asyncio
@@ -269,7 +313,7 @@ async def test_unknown_wrapped_errors_retry(worker, error):
 async def test_invalid_timestamp_does_not_retry_successful_render(worker, timestamp):
     consumer, dispatcher, execute = worker
     completed, exhausted = _counters(consumer, dispatcher)
-    good_before, bad_before = completed._value.get(), exhausted._value.get()
+    good_before, bad_before = completed._value.get(), exhausted()
     msg = _message(1)
     data = json.loads(msg.data)
     data["@timestamp"] = timestamp
@@ -281,7 +325,7 @@ async def test_invalid_timestamp_does_not_retry_successful_render(worker, timest
     msg.ack.assert_awaited_once()
     msg.nak.assert_not_awaited()
     assert completed._value.get() == good_before + 1
-    assert exhausted._value.get() == bad_before
+    assert exhausted() == bad_before
 
 
 @pytest.mark.parametrize(

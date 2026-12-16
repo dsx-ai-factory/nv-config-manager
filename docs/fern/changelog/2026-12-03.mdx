@@ -221,12 +221,13 @@ tags: ["deployment", "dcim", "rendering", "dhcp", "provisioning", "networking", 
   failed service outcomes from user input errors and recovered retries. DCIM
   event give-ups use a separate consumer label and must not be mixed into the
   device-render SLI.
-- A new counter,
-  `nv_config_manager_nats_consumer_messages_given_up_by_cause_total`, breaks
-  failed give-ups down by the `exception_class` of the last delivery's failure,
-  so a render-success SLO's bad outcomes can be explained. Keep counting bad
-  outcomes with `nv_config_manager_nats_consumer_messages_given_up_total`: a
-  by-cause series first appears with its first give-up, which a rate can miss.
+- `nv_config_manager_nats_consumer_messages_given_up_total` has a new
+  `exception_class` label, so a render-success SLO's bad outcomes can be
+  explained from the same counter that counts them. Its values are a fixed set
+  of causes, with `unknown` for anything else and `none` for lock give-ups, and
+  every series is exported at 0 from startup so a rate sees a consumer's first
+  give-up. Queries and alerts that read one series per `reason` must now
+  aggregate across `exception_class`, for example with `sum by (reason)`.
 
 <Warning>
 When upgrading from a version older than **1.5.0**, DCIM changes made while old

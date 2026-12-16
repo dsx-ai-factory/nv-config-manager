@@ -220,10 +220,11 @@ The promotion workflow extracts GitHub release notes from that commit.
   skips and permanent input failures do not enter that terminal-failure count.
   Transient DCIM events also use the configured delivery budget and can appear
   in the same give-up metric under their own consumer name.
-- Added `nv_config_manager_nats_consumer_messages_given_up_by_cause_total`,
-  which breaks failed give-ups down by the `exception_class` of the last
-  delivery's failure. Use it to explain give-ups; keep counting them with
-  `nv_config_manager_nats_consumer_messages_given_up_total`.
+- `nv_config_manager_nats_consumer_messages_given_up_total` has a new
+  `exception_class` label naming the cause of the last failed delivery, from a
+  fixed set that includes `unknown`; lock give-ups use `none`. Every series is
+  still exported at 0 from startup. Queries that read one series per `reason`
+  must now aggregate across `exception_class`.
 - The Config Store, DHCP, MCP, render, and Temporal APIs now keep idle HTTP
   connections open for 75 seconds, as the ZTP API already did, instead of
   Uvicorn's 5-second default. Envoy Gateway reuses idle upstream connections

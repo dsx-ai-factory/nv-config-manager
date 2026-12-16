@@ -64,7 +64,11 @@ from nv_config_manager.common.nats_admin import (
 from nv_config_manager.dcim import normalize_dcim_event
 from nv_config_manager.render.dispatch import EventDispatcher
 from nv_config_manager.render.events.util import DeviceNotEnabledError, clear_queued
-from nv_config_manager.render.exceptions import RenderException, render_failure_class
+from nv_config_manager.render.exceptions import (
+    GIVE_UP_FAILURE_CLASSES,
+    RenderException,
+    give_up_failure_class,
+)
 from nv_config_manager.render.lock import create_lock
 
 configure_logging(service="render")
@@ -111,18 +115,12 @@ CONSUMER_WAITING = Gauge(
 
 GIVE_UP_FAILED = "failed"
 GIVE_UP_LOCK = "lock"
+# A lock give-up failed no delivery, so it has no exception to report.
+GIVE_UP_NO_EXCEPTION = "none"
 CONSUMER_GIVEN_UP = Counter(
     "nv_config_manager_nats_consumer_messages_given_up",
     "Messages terminated on their last delivery without being processed",
-    [*CONSUMER_METRIC_LABELS, "reason"],
-)
-# Kept apart from the counter above, whose series are all exported from startup
-# so a rate over it sees a consumer's first give-up. A series here first appears
-# when its exception class does, so use it to explain give-ups, not to count them.
-CONSUMER_GIVEN_UP_BY_CAUSE = Counter(
-    "nv_config_manager_nats_consumer_messages_given_up_by_cause",
-    "Messages terminated after every delivery failed, by the last delivery's exception class",
-    [*CONSUMER_METRIC_LABELS, "exception_class"],
+    [*CONSUMER_METRIC_LABELS, "reason", "exception_class"],
 )
 
 # Stall detection. The retry loop exits on its own once fetches keep failing,
@@ -202,8 +200,13 @@ class PullConsumer:
         self.metrics_refresh_interval = 15.0
         # The existing durable's limit, which is what JetStream enforces.
         self.max_deliver = CONSUMER_MAX_DELIVER
-        for reason in (GIVE_UP_FAILED, GIVE_UP_LOCK):
-            CONSUMER_GIVEN_UP.labels(self.queue, self.stream, self.namespace, reason)
+        for exception_class in GIVE_UP_FAILURE_CLASSES:
+            CONSUMER_GIVEN_UP.labels(
+                self.queue, self.stream, self.namespace, GIVE_UP_FAILED, exception_class
+            )
+        CONSUMER_GIVEN_UP.labels(
+            self.queue, self.stream, self.namespace, GIVE_UP_LOCK, GIVE_UP_NO_EXCEPTION
+        )
         self._metric_labels = (self.queue, self.stream, self.namespace)
         # Export every series from startup so an alert never reads a missing one.
         CONSUMER_LAST_PROGRESS.labels(*self._metric_labels).set_to_current_time()
@@ -774,11 +777,15 @@ class PullConsumer:
         except Exception:  # pylint: disable=broad-exception-caught
             return
         if terminated:
-            CONSUMER_GIVEN_UP.labels(self.queue, self.stream, self.namespace, metric_reason).inc()
-            if error is not None:
-                CONSUMER_GIVEN_UP_BY_CAUSE.labels(
-                    self.queue, self.stream, self.namespace, render_failure_class(error)
-                ).inc()
+            CONSUMER_GIVEN_UP.labels(
+                self.queue,
+                self.stream,
+                self.namespace,
+                metric_reason,
+                GIVE_UP_NO_EXCEPTION
+                if metric_reason == GIVE_UP_LOCK
+                else give_up_failure_class(error),
+            ).inc()
 
     async def _drain_active_handler(self) -> None:
         """Give the message being handled time to finish before the connection closes.

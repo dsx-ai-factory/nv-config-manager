@@ -18,6 +18,7 @@ import ssl
 from collections.abc import Iterator
 
 import aiohttp
+import nats.errors
 from nv_config_manager_dcim import (
     DCIMAuthenticationError,
     DCIMAuthorizationError,
@@ -28,6 +29,7 @@ from nv_config_manager_dcim import (
     DCIMOperationNotSupportedError,
     DCIMReadCancelledError,
 )
+from redis.exceptions import RedisError
 
 # Client-error statuses that report a timeout or throttling, not a rejected request.
 RETRYABLE_CLIENT_STATUSES = frozenset({408, 429})
@@ -160,3 +162,40 @@ def render_failure_class(error: BaseException) -> str:
     """Label failed attempts by their concrete transient cause where available."""
     cause = _transient_cause(error)
     return (cause if cause is not None else error).__class__.__name__
+
+
+GIVE_UP_HTTP_STATUS = "HTTPStatusError"
+GIVE_UP_UNKNOWN = "unknown"
+_GIVE_UP_CLASSES: tuple[tuple[type[BaseException], str], ...] = (
+    (RenderEnqueueError, "RenderEnqueueError"),
+    (DCIMConnectivityError, "DCIMConnectivityError"),
+    (DCIMReadCancelledError, "DCIMReadCancelledError"),
+    (TimeoutError, "TimeoutError"),
+    (aiohttp.ClientPayloadError, "ClientPayloadError"),
+    (aiohttp.ClientConnectionError, "ConnectionError"),
+    (ConnectionError, "ConnectionError"),
+    (ssl.SSLError, "SSLError"),
+    (RedisError, "RedisError"),
+    (nats.errors.Error, "NATSError"),
+)
+# Every value give_up_failure_class can return. The set is fixed so a consumer
+# can export each give-up series at 0 from startup; a series that first appears
+# at 1 is an increase a rate() cannot see.
+GIVE_UP_FAILURE_CLASSES: tuple[str, ...] = (
+    *dict.fromkeys(name for _, name in _GIVE_UP_CLASSES),
+    GIVE_UP_HTTP_STATUS,
+    GIVE_UP_UNKNOWN,
+)
+
+
+def give_up_failure_class(error: BaseException | None) -> str:
+    """Label a give-up with one of a fixed set of causes."""
+    if error is None:
+        return GIVE_UP_UNKNOWN
+    transient = _transient_cause(error)
+    for cause in (transient,) if transient is not None else _error_chain(error):
+        for failure_type, name in _GIVE_UP_CLASSES:
+            if isinstance(cause, failure_type):
+                return name
+    # A transient cause matched by no type was recognised by its HTTP status.
+    return GIVE_UP_HTTP_STATUS if transient is not None else GIVE_UP_UNKNOWN
