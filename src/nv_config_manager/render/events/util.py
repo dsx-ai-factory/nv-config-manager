@@ -56,8 +56,6 @@ if TYPE_CHECKING:
     from nv_config_manager.common.client.redis import RedisClient
 
 
-# Outlasts the default delivery limit's retries of one change event.
-PUBLISHED_RECORD_TTL_SECONDS = 3600
 # Outlasts the retries of one queued render, after which no older request remains.
 NEWEST_REQUEST_TTL_SECONDS = 3600
 
@@ -225,49 +223,6 @@ async def should_run(device_uuid: str, dcim_client: DCIMClient) -> bool:
 
     env_aggregate_managed = is_aggregate_environment()
     return env_aggregate_managed == device.is_aggregate_managed
-
-
-def _published_record_key(event_key: str) -> str:
-    return f"render_event_published:{event_key}"
-
-
-async def _load_published(
-    event_key: str | None,
-    client: RedisClient | None,
-    logger: logging.Logger | logging.LoggerAdapter,
-) -> set[str]:
-    """Return the devices an earlier delivery of this event already queued."""
-    if event_key is None or client is None:
-        return set()
-    try:
-        members = await async_result(client.redis.smembers(_published_record_key(event_key)))
-    except Exception as exc:  # pylint: disable=broad-exception-caught
-        logger.warning(
-            "Could not read the devices this event already queued, queueing all of them: %s", exc
-        )
-        return set()
-    return {member.decode() if isinstance(member, bytes) else str(member) for member in members}
-
-
-async def _record_published(
-    event_key: str | None,
-    device_uuids: list[str],
-    client: RedisClient | None,
-    logger: logging.Logger | logging.LoggerAdapter,
-) -> None:
-    """Remember the devices this delivery queued so a redelivery skips them."""
-    if event_key is None or client is None or not device_uuids:
-        return
-    key = _published_record_key(event_key)
-    try:
-        async with client.redis.pipeline(transaction=True) as pipe:
-            pipe.sadd(key, *device_uuids)
-            pipe.expire(key, PUBLISHED_RECORD_TTL_SECONDS)
-            await pipe.execute()
-    except Exception as exc:  # pylint: disable=broad-exception-caught
-        logger.warning(
-            "Could not record queued devices, so a redelivery may queue them again: %s", exc
-        )
 
 
 def _log_duplicate(logger: logging.Logger | logging.LoggerAdapter, device_uuid: str) -> None:
@@ -454,7 +409,6 @@ async def queue_render_batch(
     dcim_client: DCIMClient | None = None,
     *,
     eligible_device_ids: frozenset[str] | None = None,
-    event_key: str | None = None,
 ) -> tuple[int, list[dict[str, str]]]:
     """
     Queue renders for multiple devices in parallel with controlled concurrency.
@@ -467,10 +421,6 @@ async def queue_render_batch(
         max_concurrency: Maximum number of concurrent operations
         eligible_device_ids: Precomputed in-scope render-enabled IDs. When supplied,
             use this snapshot instead of performing per-device DCIM status checks.
-        event_key: Identifies a change event across its redeliveries. Devices an
-            earlier delivery queued are skipped, so a redelivery after a partial
-            failure queues only the rest. Best effort: without Redis every
-            device is queued again.
 
     Returns:
         Tuple of (queued_count, failed_devices)
@@ -523,55 +473,26 @@ async def queue_render_batch(
                 )
 
         try:
-            already_published = await _load_published(event_key, queue_client, logger)
-            pending_device_uuids = [
-                device_uuid
-                for device_uuid in distinct_device_uuids
-                if device_uuid not in already_published
-            ]
-            if already_published:
-                logger.info(
-                    "Skipping %d devices an earlier delivery of this event already queued",
-                    len(distinct_device_uuids) - len(pending_device_uuids),
-                )
-
             if dcim_client is None:
                 async with dcim_client_session() as session_client:
                     tasks = [
                         process_single_device(device_uuid, session_client)
-                        for device_uuid in pending_device_uuids
+                        for device_uuid in distinct_device_uuids
                     ]
                     results = await asyncio.gather(*tasks, return_exceptions=True)
             else:
                 tasks = [
                     process_single_device(device_uuid, dcim_client)
-                    for device_uuid in pending_device_uuids
+                    for device_uuid in distinct_device_uuids
                 ]
                 results = await asyncio.gather(*tasks, return_exceptions=True)
-
-            results_by_device = dict(zip(pending_device_uuids, results, strict=True))
-            # A confirmed duplicate counts too: its render has not read DCIM
-            # data yet, so it will include this event's change. Recorded even
-            # when this batch succeeds, because another batch of the same event
-            # can still fail and have the event redelivered.
-            await _record_published(
-                event_key,
-                [
-                    device_uuid
-                    for device_uuid, result in results_by_device.items()
-                    if isinstance(result, EnqueueResult)
-                ],
-                queue_client,
-                logger,
-            )
         finally:
             await _close_queue_redis_client(queue_client)
 
         failed_devices = []
+        results_by_device = dict(zip(distinct_device_uuids, results, strict=True))
 
         for device_uuid in device_uuids:
-            if device_uuid in already_published:
-                continue
             result = results_by_device[device_uuid]
             if isinstance(result, Exception):
                 # This shouldn't happen due to our exception handling, but just in case

@@ -19,7 +19,7 @@ import json
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime
-from unittest.mock import AsyncMock, MagicMock, PropertyMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import nats.errors
 import pytest
@@ -52,7 +52,6 @@ from nv_config_manager.render.pull_consumer import (
     PullDCIMConsumer,
     PullDeviceChangeConsumer,
     PullNautobotConsumer,
-    _event_key,
     _lock_retry_delay,
 )
 
@@ -705,7 +704,7 @@ async def test_pull_dcim_consumer_normalizes_before_dispatch(mock_dispatcher, cu
         await consumer.message_handler(mock_msg)
 
     normalize.assert_called_once_with({"provider": "synthetic"})
-    mock_dispatcher.dcim_event_dispatch.assert_awaited_once_with(normalized_event, event_key=None)
+    mock_dispatcher.dcim_event_dispatch.assert_awaited_once_with(normalized_event)
     mock_msg.ack.assert_called_once()
 
 
@@ -725,7 +724,7 @@ async def test_pull_nautobot_consumer_message_handler_success(mock_dispatcher, c
     ):
         await consumer.message_handler(mock_msg)
 
-    mock_dispatcher.dcim_event_dispatch.assert_awaited_once_with(normalized_event, event_key=None)
+    mock_dispatcher.dcim_event_dispatch.assert_awaited_once_with(normalized_event)
     mock_msg.ack.assert_called_once()
 
 
@@ -748,7 +747,7 @@ async def test_pull_nautobot_consumer_device_not_enabled_error(mock_dispatcher, 
     ):
         await consumer.message_handler(mock_msg)
 
-    mock_dispatcher.dcim_event_dispatch.assert_awaited_once_with(normalized_event, event_key=None)
+    mock_dispatcher.dcim_event_dispatch.assert_awaited_once_with(normalized_event)
     mock_msg.ack.assert_called_once()
 
 
@@ -771,7 +770,7 @@ async def test_pull_nautobot_consumer_exception_handling(mock_dispatcher, custom
     ):
         await consumer.message_handler(mock_msg)
 
-    mock_dispatcher.dcim_event_dispatch.assert_awaited_once_with(normalized_event, event_key=None)
+    mock_dispatcher.dcim_event_dispatch.assert_awaited_once_with(normalized_event)
     mock_msg.nak.assert_called_once()
 
 
@@ -1814,60 +1813,6 @@ async def test_simplified_fetch_with_heartbeat_no_timeout(custom_ini):
     assert consumer.heartbeat_interval == 1.0
     # Verify timeout was removed
     assert not hasattr(consumer, "pull_timeout")
-
-
-def _stored_msg(stream: str = "DCIM", sequence: int = 7, second: int = 0) -> AsyncMock:
-    msg = AsyncMock(spec=Msg)
-    msg.data = json.dumps({"provider": "synthetic"}).encode()
-    msg.metadata = MagicMock()
-    msg.metadata.num_delivered = 1
-    msg.metadata.stream = stream
-    msg.metadata.sequence.stream = sequence
-    msg.metadata.sequence.consumer = 1
-    msg.metadata.timestamp = datetime(2026, 12, 14, 12, 0, second, tzinfo=UTC)
-    return msg
-
-
-def test_event_key_is_stable_across_redeliveries_and_distinct_per_message() -> None:
-    """Only the stored message's identity matters, not which delivery this is."""
-    first = _stored_msg()
-    redelivered = _stored_msg()
-    redelivered.metadata.num_delivered = 5
-    redelivered.metadata.sequence.consumer = 9
-
-    assert _event_key(first) == _event_key(redelivered)
-    assert _event_key(first) != _event_key(_stored_msg(sequence=8))
-    assert _event_key(first) != _event_key(_stored_msg(stream="OTHER"))
-    # A re-created stream reuses sequence numbers but stores at another time.
-    assert _event_key(first) != _event_key(_stored_msg(second=1))
-
-
-def test_event_key_is_absent_without_jetstream_metadata() -> None:
-    """A message that cannot be identified keeps no record instead of a wrong one."""
-    plain = AsyncMock(spec=Msg)
-    type(plain).metadata = PropertyMock(side_effect=nats.errors.NotJSMessageError)
-    assert _event_key(plain) is None
-    assert _event_key(_delivered_msg("device", 1)) is None
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("consumer_class", [PullDCIMConsumer, PullNautobotConsumer])
-async def test_event_consumers_pass_the_stored_message_identity(
-    consumer_class: type[PullConsumer],
-    mock_dispatcher: MagicMock,
-    custom_ini: Callable[[str], None],
-) -> None:
-    """Both event consumers let a redelivery skip devices it already queued."""
-    custom_ini(TEST_NATS_CONFIG)
-    consumer = consumer_class()
-    msg = _stored_msg()
-    event = MagicMock()
-
-    with patch("nv_config_manager.render.pull_consumer.normalize_dcim_event", return_value=event):
-        await consumer.message_handler(msg)
-
-    mock_dispatcher.dcim_event_dispatch.assert_awaited_once_with(event, event_key=_event_key(msg))
-    assert _event_key(msg) is not None
 
 
 def _given_up_by_cause(consumer: PullConsumer, exception_class: str) -> float:

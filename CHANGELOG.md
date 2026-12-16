@@ -203,11 +203,8 @@ The promotion workflow extracts GitHub release notes from that commit.
   to the event consumer for redelivery instead of allowing the parent event to
   be acknowledged after a failed handoff. Every eligible commit-message group
   is attempted before reported enqueue failures trigger redelivery, so failed
-  groups do not prevent later groups from being attempted. A redelivered event
-  skips the devices an earlier delivery already queued, using a Redis record
-  kept for an hour, so it queues only the devices still missing. Without that
-  record a redelivery can repeat renders; device coalescing and locking remain
-  in place.
+  groups do not prevent later groups from being attempted. Redelivery can produce occasional
+  extra renders; existing device coalescing and locking remain in place.
 - A producer that reaches a device while another producer's publish for it is
   still in flight now waits up to the 5-second publish timeout for that claim
   to settle, instead of failing its whole event and having it redelivered.

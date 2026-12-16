@@ -251,15 +251,11 @@ HTTP status or typed cause: malformed queries reported that way can exhaust
 the retry budget until the provider supplies a precise error classification.
 
 Partial enqueue failures retry the parent event, and the retry runs the whole
-fanout again. Each delivery records in Redis the devices it queued, under the
-stored event message's identity, and a redelivery skips them. The retry
-therefore queues only the devices that are still missing, even after the
-earlier renders have started and cleared their queued flags. The record expires
-an hour after the last delivery that queued a device. It is best effort: if
-Redis cannot read or write it, or the retries outlast it, the redelivery queues
-those devices again rather than dropping any. Device locks still serialize
-repeated renders, and a repeat that finds no configuration change stores
-nothing new.
+fanout again. A device is skipped only while its queued flag is still set, so
+the retry queues again every device whose render has already started or whose
+60-second flag has expired. On a large fanout a retry can therefore repeat most
+of the batch. Device locks still serialize those renders, and a repeat that
+finds no configuration change stores nothing new.
 
 A queued render that finds no configuration change re-syncs the DCIM with the
 latest stored version under the request's author and commit message. A request

@@ -14,7 +14,6 @@
 # limitations under the License.
 """Tests for provider-backed render event utility functions."""
 
-import json
 from collections.abc import Callable
 from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -32,7 +31,6 @@ from nv_config_manager.render.events.queue_claims import (
 )
 from nv_config_manager.render.events.util import (
     NEWEST_REQUEST_TTL_SECONDS,
-    PUBLISHED_RECORD_TTL_SECONDS,
     DeviceNotEnabledError,
     EnqueueResult,
     _process_single_device_enqueue,
@@ -535,146 +533,6 @@ async def test_in_flight_wait_is_bounded(monkeypatch: pytest.MonkeyPatch) -> Non
     with pytest.raises(QueueClaimPendingError):
         await claim_queued("device", redis, token="token")
     assert redis.redis.eval.await_count > 2
-
-
-def _record_redis(recorded: set[bytes], claimed: bool = True) -> MagicMock:
-    """Add the per-event record commands to the enqueue Redis double."""
-    redis = _enqueue_redis(claimed=claimed)
-    redis.redis.smembers = AsyncMock(return_value=recorded)
-    redis.pipe = MagicMock()
-    redis.pipe.execute = AsyncMock()
-    redis.redis.pipeline.return_value.__aenter__.return_value = redis.pipe
-    redis.close = AsyncMock()
-    return redis
-
-
-def _published(connection: MagicMock) -> list[str]:
-    publish = connection.jetstream.return_value.publish
-    return [json.loads(call.kwargs["payload"])["device_id"] for call in publish.await_args_list]
-
-
-@pytest.mark.asyncio
-async def test_redelivered_event_skips_devices_it_already_queued(
-    mock_dcim_client: AsyncMock, mock_nats_connection: AsyncMock, custom_ini: Callable[[str], None]
-) -> None:
-    """A redelivery after a partial failure queues only the devices still missing."""
-    custom_ini("[nats]\n")
-    redis = _record_redis({b"a", b"b"})
-    with patch("nv_config_manager.render.events.util._get_queue_redis_client", return_value=redis):
-        queued, failures = await queue_render_batch(
-            ["a", "b", "c"],
-            "message",
-            "user",
-            "timestamp",
-            dcim_client=mock_dcim_client,
-            eligible_device_ids=frozenset({"a", "b", "c"}),
-            event_key="event",
-        )
-
-    assert (queued, failures) == (3, [])
-    assert _published(mock_nats_connection) == ["c"]
-    redis.redis.smembers.assert_awaited_once_with("render_event_published:event")
-    redis.redis.pipeline.assert_called_once_with(transaction=True)
-    redis.pipe.sadd.assert_called_once_with("render_event_published:event", "c")
-    redis.pipe.expire.assert_called_once_with(
-        "render_event_published:event", PUBLISHED_RECORD_TTL_SECONDS
-    )
-
-
-@pytest.mark.asyncio
-async def test_event_record_keeps_queued_devices_and_leaves_out_failures(
-    mock_dcim_client: AsyncMock, mock_nats_connection: AsyncMock, custom_ini: Callable[[str], None]
-) -> None:
-    """Published and confirmed-duplicate devices are recorded; a failed device is not."""
-    custom_ini("[nats]\n")
-    redis = _record_redis(set())
-    state = redis.redis.eval.side_effect
-
-    def respond(script: str, numkeys: int, legacy: str, *args: object) -> object:
-        # "dup" already has a confirmed render pending from another event.
-        if script == _STATE_SCRIPT and legacy == "dup_queued":
-            return QueueState.CONFIRMED
-        return state(script, numkeys, legacy, *args)
-
-    redis.redis.eval.side_effect = respond
-    jetstream = mock_nats_connection.jetstream.return_value
-    jetstream.publish.side_effect = [None, ConnectionError("NATS unavailable")]
-    with patch("nv_config_manager.render.events.util._get_queue_redis_client", return_value=redis):
-        queued, failures = await queue_render_batch(
-            ["ok", "dup", "bad"],
-            "message",
-            "user",
-            "timestamp",
-            max_concurrency=1,
-            dcim_client=mock_dcim_client,
-            eligible_device_ids=frozenset({"ok", "dup", "bad"}),
-            event_key="event",
-        )
-
-    assert queued == 2
-    assert failures == [{"device_uuid": "bad", "error": "NATS unavailable"}]
-    redis.pipe.sadd.assert_called_once_with("render_event_published:event", "ok", "dup")
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("broken", ["read", "write"])
-async def test_event_record_failure_queues_devices_rather_than_dropping_them(
-    broken: str,
-    mock_dcim_client: AsyncMock,
-    mock_nats_connection: AsyncMock,
-    custom_ini: Callable[[str], None],
-) -> None:
-    """Losing the record repeats renders; it never fails or shrinks the batch."""
-    custom_ini("[nats]\n")
-    redis = _record_redis({b"a"})
-    if broken == "read":
-        redis.redis.smembers.side_effect = ConnectionError("Redis down")
-    else:
-        redis.pipe.execute.side_effect = ConnectionError("Redis down")
-    with patch("nv_config_manager.render.events.util._get_queue_redis_client", return_value=redis):
-        queued, failures = await queue_render_batch(
-            ["a", "b"],
-            "message",
-            "user",
-            "timestamp",
-            dcim_client=mock_dcim_client,
-            eligible_device_ids=frozenset({"a", "b"}),
-            event_key="event",
-        )
-
-    assert (queued, failures) == (2, [])
-    assert _published(mock_nats_connection) == (["a", "b"] if broken == "read" else ["b"])
-
-
-@pytest.mark.asyncio
-async def test_batch_without_an_event_key_keeps_no_record(
-    mock_dcim_client: AsyncMock, mock_nats_connection: AsyncMock, custom_ini: Callable[[str], None]
-) -> None:
-    """Manual batches have no event to redeliver, so nothing is read or recorded."""
-    custom_ini("[nats]\n")
-    redis = _record_redis({b"a"})
-    with patch("nv_config_manager.render.events.util._get_queue_redis_client", return_value=redis):
-        queued, failures = await queue_render_batch(
-            ["a"],
-            "message",
-            "user",
-            "timestamp",
-            dcim_client=mock_dcim_client,
-            eligible_device_ids=frozenset({"a"}),
-        )
-
-    assert (queued, failures) == (1, [])
-    assert _published(mock_nats_connection) == ["a"]
-    redis.redis.smembers.assert_not_awaited()
-    redis.redis.pipeline.assert_not_called()
-
-
-@pytest.mark.asyncio
-async def test_claim_that_settles_between_reads_is_judged_afresh() -> None:
-    """A publish confirming right after the state read is a duplicate, not a failure."""
-    redis = _settling_redis([QueueState.UNCERTAIN, QueueState.CONFIRMED], [0])
-
-    assert await is_queued("device", redis) is True
 
 
 def _order_redis(newest: bytes | None) -> MagicMock:

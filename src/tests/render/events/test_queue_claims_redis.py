@@ -509,58 +509,6 @@ async def test_overlapping_producer_waits_for_the_in_flight_publish(
 
 
 @pytest.mark.asyncio
-async def test_redelivered_event_publishes_only_devices_it_has_not_queued(backend: Backend) -> None:
-    """The event's record, not the short queued flag, keeps a redelivery from repeating renders."""
-    client, device = backend
-    other = f"{device}-other"
-    event_key = uuid4().hex
-    record = f"render_event_published:{event_key}"
-    connection = MagicMock(is_closed=False)
-    published: list[dict] = []
-    fail = {other}
-
-    async def publish(**kwargs: Any) -> None:
-        message = json.loads(kwargs["payload"])
-        if message["device_id"] in fail:
-            raise ConnectionError("NATS down")
-        published.append(message)
-
-    connection.jetstream.return_value.publish = AsyncMock(side_effect=publish)
-
-    async def deliver() -> tuple[int, list[dict[str, str]]]:
-        return await util.queue_render_batch(
-            [device, other],
-            "change",
-            "test",
-            "ts",
-            dcim_client=AsyncMock(),
-            eligible_device_ids=frozenset({device, other}),
-            event_key=event_key,
-        )
-
-    try:
-        with (
-            patch.object(util, "NATSConnectionManager") as manager,
-            patch.object(util, "_get_queue_redis_client", return_value=client),
-            patch.object(util, "_close_queue_redis_client", AsyncMock()),
-        ):
-            manager.return_value.get_connection.return_value = connection
-            assert await deliver() == (1, [{"device_uuid": other, "error": "NATS down"}])
-            assert await client.redis.smembers(record) == {device.encode()}
-            assert 0 < await client.redis.ttl(record) <= util.PUBLISHED_RECORD_TTL_SECONDS
-
-            # The device consumer starts the first render and clears its claim,
-            # so only the record can stop the redelivery from queueing it again.
-            await util.clear_queued(device, client, token=published[0]["queue_claim_token"])
-            fail.clear()
-            assert await deliver() == (2, [])
-            assert [message["device_id"] for message in published] == [device, other]
-            assert await client.redis.smembers(record) == {device.encode(), other.encode()}
-    finally:
-        await client.redis.delete(record, *queue_keys(other))
-
-
-@pytest.mark.asyncio
 async def test_request_order_survives_redelivery_to_another_process(
     backend: Backend, redis_endpoint: tuple[str, int]
 ) -> None:

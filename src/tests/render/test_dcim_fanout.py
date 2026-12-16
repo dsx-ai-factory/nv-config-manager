@@ -116,7 +116,6 @@ async def test_intersects_all_enabled_ids_before_any_commit_message_group(
             event.timestamp,
             dcim_client=client,
             eligible_device_ids=eligible,
-            event_key=None,
         ),
         call(
             ["b"],
@@ -125,7 +124,6 @@ async def test_intersects_all_enabled_ids_before_any_commit_message_group(
             event.timestamp,
             dcim_client=client,
             eligible_device_ids=eligible,
-            event_key=None,
         ),
     ]
     client.get_render_device_status.assert_not_awaited()
@@ -199,7 +197,6 @@ async def test_all_commit_message_groups_are_attempted_before_raising(
             event.timestamp,
             dcim_client=client,
             eligible_device_ids=frozenset({"a", "b", "c", "d"}),
-            event_key=None,
         )
         for message, devices in groups.items()
     ]
@@ -555,7 +552,6 @@ async def test_ineligible_peer_does_not_prevent_surviving_device_fanout(
         event.timestamp,
         dcim_client=client,
         eligible_device_ids=frozenset({"a"}),
-        event_key=None,
     )
 
 
@@ -581,22 +577,3 @@ async def test_permanent_dcim_errors_are_counted_without_replaying(
     processed.labels.assert_not_called()
     failed.labels.return_value.inc.assert_called_once()
     queue.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-async def test_event_key_reaches_every_commit_message_group(
-    fanout: Fanout, custom_ini: Callable[[str], None]
-) -> None:
-    """Each group shares the event's record, so a redelivery skips devices in all of them."""
-    custom_ini("[aggregate]\nis_aggregate_environment=false\n")
-    dispatcher, handler, client, event, queue = fanout
-    handler.return_value = (
-        RenderEventRequest(device_id="a", commit_message="first"),
-        RenderEventRequest(device_id="b", commit_message="second"),
-        RenderEventRequest(device_id="c", commit_message="second"),
-    )
-    client.get_render_enabled_device_ids.return_value = ["a", "b", "c"]
-
-    await dispatcher.dcim_event_dispatch(event, event_key="stored-message")
-
-    assert [c.kwargs["event_key"] for c in queue.await_args_list] == ["stored-message"] * 2
