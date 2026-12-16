@@ -16,6 +16,7 @@
 
 import json
 import ssl
+from collections.abc import Iterator
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import aiohttp
@@ -33,6 +34,7 @@ from nv_config_manager_dcim import (
     DCIMRenderEventProvider,
 )
 from nv_config_manager_templates.filters import FilterException
+from prometheus_client import Counter
 
 from nv_config_manager.render.dispatch import (
     NAUTOBOT_CHANGE_FAILED_COUNTER,
@@ -48,8 +50,10 @@ from nv_config_manager.render.exceptions import (
 )
 from nv_config_manager.render.pull_consumer import CONSUMER_GIVEN_UP, PullDeviceChangeConsumer
 
+Worker = tuple[PullDeviceChangeConsumer, EventDispatcher, AsyncMock]
 
-def _http_error(status):
+
+def _http_error(status: int) -> aiohttp.ClientResponseError:
     return aiohttp.ClientResponseError(MagicMock(), (), status=status)
 
 
@@ -71,7 +75,7 @@ def _http_error(status):
         _http_error(503),
     ],
 )
-def test_transient_errors_survive_client_wrapping(error):
+def test_transient_errors_survive_client_wrapping(error: BaseException) -> None:
     """Existing Config Store wrappers preserve enough cause information to retry."""
     wrapped = ConfigStoreException("request failed")
     wrapped.__cause__ = error
@@ -101,7 +105,7 @@ def test_transient_errors_survive_client_wrapping(error):
         _http_error(422),
     ],
 )
-def test_permanent_errors_are_not_retried(error):
+def test_permanent_errors_are_not_retried(error: BaseException) -> None:
     wrapped = ConfigStoreException("request failed")
     wrapped.__cause__ = error
 
@@ -109,7 +113,7 @@ def test_permanent_errors_are_not_retried(error):
     assert is_permanent_dependency_error(wrapped)
 
 
-def test_cyclic_causes_do_not_loop():
+def test_cyclic_causes_do_not_loop() -> None:
     error = ConfigStoreException("failed")
     error.__cause__ = error
 
@@ -117,15 +121,16 @@ def test_cyclic_causes_do_not_loop():
     assert not is_permanent_dependency_error(error)
 
 
-def test_certificate_error_stays_permanent_inside_connectivity_wrapper():
+def test_certificate_error_stays_permanent_inside_connectivity_wrapper() -> None:
     error = DCIMConnectivityError("failed")
     error.__cause__ = ssl.SSLCertVerificationError("bad certificate")
 
     assert not is_transient_dependency_error(error)
+    assert is_permanent_dependency_error(error)
 
 
 @pytest.fixture
-def worker():
+def worker() -> Iterator[Worker]:
     """Use the actual dispatcher and consumer with only execution and locking mocked."""
     dispatcher = EventDispatcher(MagicMock(spec=DCIMRenderEventProvider))
     lock = AsyncMock()
@@ -141,7 +146,7 @@ def worker():
         yield consumer, dispatcher, execute
 
 
-def _message(delivery):
+def _message(delivery: int) -> AsyncMock:
     msg = AsyncMock(spec=Msg)
     msg.data = json.dumps(
         {
@@ -155,7 +160,9 @@ def _message(delivery):
     return msg
 
 
-def _counters(consumer, dispatcher):
+def _counters(
+    consumer: PullDeviceChangeConsumer, dispatcher: EventDispatcher
+) -> tuple[Counter, Counter]:
     completed = NAUTOBOT_CHANGE_PROCESSED_COUNTER.labels(dispatcher.instance, dispatcher.namespace)
     exhausted = CONSUMER_GIVEN_UP.labels(
         consumer.queue, consumer.stream, consumer.namespace, "failed"
@@ -164,7 +171,7 @@ def _counters(consumer, dispatcher):
 
 
 @pytest.mark.asyncio
-async def test_recovered_render_counts_one_success_and_no_giveup(worker):
+async def test_recovered_render_counts_one_success_and_no_giveup(worker: Worker) -> None:
     consumer, dispatcher, execute = worker
     completed, exhausted = _counters(consumer, dispatcher)
     good_before, bad_before = completed._value.get(), exhausted._value.get()
@@ -183,7 +190,7 @@ async def test_recovered_render_counts_one_success_and_no_giveup(worker):
 
 @pytest.mark.asyncio
 async def test_http_request_timeout_is_retried_until_the_render_recovers(
-    worker: tuple[PullDeviceChangeConsumer, EventDispatcher, AsyncMock],
+    worker: Worker,
 ) -> None:
     """A 408 from a dependency is a timeout, not a rejected request."""
     consumer, _, execute = worker
@@ -199,7 +206,7 @@ async def test_http_request_timeout_is_retried_until_the_render_recovers(
 
 
 @pytest.mark.asyncio
-async def test_retry_attempts_count_one_terminal_service_failure(worker):
+async def test_retry_attempts_count_one_terminal_service_failure(worker: Worker) -> None:
     consumer, dispatcher, execute = worker
     completed, exhausted = _counters(consumer, dispatcher)
     attempts = NAUTOBOT_CHANGE_FAILED_COUNTER.labels(
@@ -235,7 +242,9 @@ async def test_retry_attempts_count_one_terminal_service_failure(worker):
         RenderScopeMismatch("outside scope"),
     ],
 )
-async def test_data_errors_and_intentional_skips_do_not_count_as_service_failures(worker, error):
+async def test_data_errors_and_intentional_skips_do_not_count_as_service_failures(
+    worker: Worker, error: Exception
+) -> None:
     consumer, dispatcher, execute = worker
     completed, exhausted = _counters(consumer, dispatcher)
     good_before, bad_before = completed._value.get(), exhausted._value.get()
@@ -253,7 +262,7 @@ async def test_data_errors_and_intentional_skips_do_not_count_as_service_failure
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("error", [ConfigStoreException("unknown"), RuntimeError("unknown")])
-async def test_unknown_wrapped_errors_retry(worker, error):
+async def test_unknown_wrapped_errors_retry(worker: Worker, error: Exception) -> None:
     consumer, _, execute = worker
     execute.side_effect = error
     msg = _message(1)
@@ -266,7 +275,9 @@ async def test_unknown_wrapped_errors_retry(worker, error):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("timestamp", ["bad timestamp", "2026-12-03T12:00:00", None])
-async def test_invalid_timestamp_does_not_retry_successful_render(worker, timestamp):
+async def test_invalid_timestamp_does_not_retry_successful_render(
+    worker: Worker, timestamp: str | None
+) -> None:
     consumer, dispatcher, execute = worker
     completed, exhausted = _counters(consumer, dispatcher)
     good_before, bad_before = completed._value.get(), exhausted._value.get()
@@ -292,7 +303,7 @@ async def test_invalid_timestamp_does_not_retry_successful_render(worker, timest
         "TLSV13_ALERT_CERTIFICATE_REQUIRED",
     ],
 )
-def test_peer_certificate_rejections_are_permanent(reason):
+def test_peer_certificate_rejections_are_permanent(reason: str) -> None:
     error = ssl.SSLError("peer rejected certificate")
     error.reason = reason
     wrapped = ConfigStoreException("failed")

@@ -19,7 +19,7 @@ import json
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, call, patch
 
 import nats.errors
 import pytest
@@ -1844,6 +1844,11 @@ async def test_give_up_logs_the_last_delivery_failure_class(
         assert not [c for c in log_error.call_args_list if c.args[0].startswith("Giving up on")]
         await consumer.message_handler(_delivered_msg("test-device", 3))
 
+    # Both deliveries dispatched the device's own payload.
+    assert (
+        mock_dispatcher.nautobot_change_dispatch.await_args_list
+        == [call({"device_id": "test-device"})] * 2
+    )
     assert _given_up(consumer, "failed") == failed_before + 1
     assert _give_up_fields(log_error) == {
         "event_type": "consumer_message_given_up",
@@ -1887,11 +1892,12 @@ async def test_event_give_up_logs_the_enqueue_failure_class(
     msg = _delivered_msg("unused", 2)
 
     with (
-        patch("nv_config_manager.render.pull_consumer.normalize_dcim_event"),
+        patch("nv_config_manager.render.pull_consumer.normalize_dcim_event") as normalize,
         patch.object(consumer.logger, "error") as log_error,
     ):
         await consumer.message_handler(msg)
 
+    mock_dispatcher.dcim_event_dispatch.assert_awaited_once_with(normalize.return_value)
     msg.term.assert_awaited_once()
     fields = _give_up_fields(log_error)
     assert (fields["reason"], fields["exception_class"], fields["device_id"]) == (

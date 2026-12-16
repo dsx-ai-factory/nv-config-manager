@@ -14,6 +14,7 @@
 # limitations under the License.
 """Tests for provider-backed render execution."""
 
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -94,7 +95,7 @@ async def test_render_accepts_devices_owned_by_environment(aggregate):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("require_enabled", [False, True])
-async def test_disabled_device_is_skipped_only_for_queued_renders(require_enabled):
+async def test_disabled_device_is_skipped_only_for_queued_renders(require_enabled: bool) -> None:
     """Queued eligibility is rechecked; explicit manual renders retain their behavior."""
     client = AsyncMock()
     client.get_render_device_status.return_value = RenderDeviceStatus(
@@ -102,7 +103,7 @@ async def test_disabled_device_is_skipped_only_for_queued_renders(require_enable
     )
 
     @asynccontextmanager
-    async def session():
+    async def session() -> AsyncIterator[AsyncMock]:
         yield client
 
     with (
@@ -124,7 +125,9 @@ async def test_disabled_device_is_skipped_only_for_queued_renders(require_enable
 @pytest.mark.parametrize(
     "error_type", [DCIMConnectivityError, DCIMInvalidDataError, TimeoutError, RuntimeError]
 )
-async def test_render_data_errors_retain_their_classification(error_type):
+async def test_render_data_errors_retain_their_classification(
+    error_type: type[Exception],
+) -> None:
     """A DCIM outage must not become a terminal template RenderException."""
     client = AsyncMock()
     client.get_render_device_status.return_value = RenderDeviceStatus(
@@ -134,7 +137,7 @@ async def test_render_data_errors_retain_their_classification(error_type):
     client.get_render_data.side_effect = failure
 
     @asynccontextmanager
-    async def session():
+    async def session() -> AsyncIterator[AsyncMock]:
         yield client
 
     with (

@@ -330,7 +330,8 @@ External SLO definitions and burn-rate alerts are not configured by this change.
 - `DCIMError` - Provider errors. Transient causes are counted and retried; permanent data or authorization errors are logged, counted, and acknowledged. Event discovery and eligibility errors increment the event failed counter; device execution errors increment the render failed-attempt counter
 - `RenderException` - Template rendering failures, ACK (do not retry)
 - `FilterException` - Missing or invalid template inputs, HTTP 422 for manual renders and ACK for queued renders
-- `DeviceNotEnabledError` - Device not enabled for rendering, ACK
+- `RenderNotEnabled` - Queued device no longer enabled for rendering, skipped and ACK
+- `RenderScopeMismatch` - Device outside this deployment's aggregate-management scope, skipped and ACK for queued renders
 - `EventParseError` - Malformed event data, fail counter incremented
 - `ConfigStoreException` - Persistence errors. Transient underlying causes are counted and retried; permanent errors are logged, counted, and acknowledged
 - `RenderEnqueueError` - One or more eligible device requests failed to enqueue; retry the parent DCIM event
