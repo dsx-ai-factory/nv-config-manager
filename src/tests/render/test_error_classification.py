@@ -133,10 +133,6 @@ def worker():
         patch("nv_config_manager.render.pull_consumer.EventDispatcher", return_value=dispatcher),
         patch("nv_config_manager.render.pull_consumer.create_lock", AsyncMock(return_value=lock)),
         patch("nv_config_manager.render.pull_consumer.clear_queued", AsyncMock()),
-        patch(
-            "nv_config_manager.render.pull_consumer.superseded_by_newer_request",
-            AsyncMock(return_value=False),
-        ),
         patch("nv_config_manager.render.dispatch.execute_render", AsyncMock()) as execute,
     ):
         consumer = PullDeviceChangeConsumer()

@@ -506,27 +506,3 @@ async def test_overlapping_producer_waits_for_the_in_flight_publish(
         assert await first is util.EnqueueResult.PUBLISHED
         assert await second is util.EnqueueResult.ALREADY_QUEUED
         second_publish.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-async def test_request_order_survives_redelivery_to_another_process(
-    backend: Backend, redis_endpoint: tuple[str, int]
-) -> None:
-    """An older request redelivered after a newer one started is the only one superseded."""
-    client, device = backend
-    key = f"{device}_newest_render_request"
-    older, newer = "2026-12-04T00:00:00Z", "2026-12-04T00:00:30Z"
-    other = RedisClient(host=redis_endpoint[0], port=redis_endpoint[1])
-    try:
-        # The older request fails and is scheduled for redelivery.
-        assert not await util.superseded_by_newer_request(device, older, client)
-        # The newer request renders on another consumer process.
-        assert not await util.superseded_by_newer_request(device, newer, other)
-        assert 0 < await client.redis.ttl(key) <= util.NEWEST_REQUEST_TTL_SECONDS
-        assert await util.superseded_by_newer_request(device, older, client)
-        # Retries of the newer request, and anything after it, are not.
-        assert not await util.superseded_by_newer_request(device, newer, client)
-        assert not await util.superseded_by_newer_request(device, "2026-12-04T00:01:00Z", other)
-    finally:
-        await client.redis.delete(key)
-        await other.close()

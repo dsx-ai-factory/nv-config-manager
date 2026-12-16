@@ -144,23 +144,7 @@ async def test_nautobot_change_dispatch(mock_render):
     await dispatcher.nautobot_change_dispatch(message)
 
     mock_render.assert_called_once_with(
-        "device-1", "test commit message", "test", require_enabled=True, superseded=False
-    )
-
-
-@patch("nv_config_manager.render.dispatch.execute_render")
-@pytest.mark.asyncio
-async def test_nautobot_change_dispatch_passes_on_an_overtaken_request(
-    mock_render: MagicMock,
-) -> None:
-    """A request a newer one overtook renders without taking the stored version's attribution."""
-    dispatcher = EventDispatcher(SyntheticRenderEventProvider())
-    message = {"device_id": "device-1", "commit_message": "message", "user": "test"}
-
-    await dispatcher.nautobot_change_dispatch(message, superseded=True)
-
-    mock_render.assert_called_once_with(
-        "device-1", "message", "test", require_enabled=True, superseded=True
+        "device-1", "test commit message", "test", require_enabled=True
     )
 
 

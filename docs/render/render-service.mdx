@@ -257,16 +257,6 @@ the retry queues again every device whose render has already started or whose
 of the batch. Device locks still serialize those renders, and a repeat that
 finds no configuration change stores nothing new.
 
-A queued render that finds no configuration change re-syncs the DCIM with the
-latest stored version under the request's author and commit message. A request
-redelivered after a failure or a lost device lock can run after a later request
-for the same device has already started. Such an overtaken request leaves the
-stored version's own author and commit message in place, so it cannot attribute
-the later request's version to itself. Requests are ordered by their timestamps,
-and the newest one seen for each device is kept in Redis for an hour. Without
-Redis or a usable timestamp, every request is treated as the newest. Manual
-renders and the template updater always use their own attribution.
-
 Queued renders recheck whether a device is enabled after acquiring its lock.
 Unmanaged, disabled, and out-of-scope devices are intentionally skipped. Manual
 renders retain their existing behavior. Each failed delivery increments the

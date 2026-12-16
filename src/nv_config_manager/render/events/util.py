@@ -21,13 +21,11 @@ import inspect
 import json
 import logging
 import time
-from datetime import datetime
 from enum import Enum
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
 import nats.js
-from nv_config_manager_infrastructure.redis import async_result
 
 from nv_config_manager.common.client.factory import redis_client
 from nv_config_manager.common.config.environment import (
@@ -54,10 +52,6 @@ from nv_config_manager.render.events.queue_claims import (
 
 if TYPE_CHECKING:
     from nv_config_manager.common.client.redis import RedisClient
-
-
-# Outlasts the retries of one queued render, after which no older request remains.
-NEWEST_REQUEST_TTL_SECONDS = 3600
 
 
 class DeviceNotEnabledError(Exception):
@@ -160,56 +154,6 @@ async def clear_queued(
 
     try:
         await release_queue_claim(client, device_uuid, token)
-    finally:
-        if owned_client:
-            await _close_queue_redis_client(client)
-
-
-async def superseded_by_newer_request(
-    device_uuid: str, timestamp: object, client: RedisClient | None = None
-) -> bool:
-    """Note this render request's time and report whether a newer one already started.
-
-    A request redelivered after a failure or a lost lock can run after a later
-    request for the same device. Its render must not claim that later request's
-    stored version as its own. Call this while holding the device lock, which
-    keeps the read and the write below from interleaving.
-
-    Best effort: without Redis, or without a usable request time, the request
-    is treated as the newest.
-    """
-    if not isinstance(timestamp, str):
-        return False
-    try:
-        requested = datetime.fromisoformat(timestamp)
-    except ValueError:
-        return False
-    if requested.tzinfo is None:
-        return False
-    owned_client = client is None
-    client = client or _get_queue_redis_client()
-    if client is None:
-        return False
-
-    key = f"{device_uuid}_newest_render_request"
-    try:
-        newest = await async_result(client.redis.get(key))
-        try:
-            if newest is not None and float(newest) > requested.timestamp():
-                return True
-        except ValueError:
-            pass
-        await async_result(
-            client.redis.set(key, repr(requested.timestamp()), ex=NEWEST_REQUEST_TTL_SECONDS)
-        )
-        return False
-    except Exception as exc:  # pylint: disable=broad-exception-caught
-        get_logger(__name__, category=LogCategory.RENDER_EVENT).warning(
-            "Could not compare render requests for %s, treating this one as the newest: %s",
-            device_uuid,
-            exc,
-        )
-        return False
     finally:
         if owned_client:
             await _close_queue_redis_client(client)

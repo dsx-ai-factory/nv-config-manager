@@ -208,13 +208,6 @@ tags: ["deployment", "dcim", "rendering", "dhcp", "provisioning", "networking", 
   settle. It skips the device if the publish confirmed and publishes if the
   claim was released. Previously it failed that device at once, and the whole
   parent event was redelivered.
-- A queued render that finds no configuration change re-syncs the DCIM with
-  the stored version. If a newer request for the same device has already
-  started, the overtaken request now leaves that version's own author and
-  commit message in place. Now that renders are retried, an older request
-  could otherwise run last and attribute a newer version to itself. The newest
-  request per device is tracked in Redis for an hour; renders that are the
-  newest for their device behave as before.
 - Queued renders retry temporary DCIM and Config Store failures with the
   consumer's existing backoff and delivery limit. This includes transport errors,
   timeouts, truncated responses, HTTP 429/5xx responses, and cancelled DCIM reads.
