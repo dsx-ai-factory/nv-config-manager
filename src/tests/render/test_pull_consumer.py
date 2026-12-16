@@ -841,7 +841,7 @@ async def test_pull_device_change_consumer_success(
 
     mock_clear_queued.assert_awaited_once_with("test-device", token=claim_token)
     mock_msg.ack.assert_called_once()
-    mock_dispatcher.nautobot_change_dispatch.assert_called_once_with(data)
+    mock_dispatcher.nautobot_change_dispatch.assert_called_once_with(data, superseded=False)
     mock_lock.release.assert_called_once()
 
 
@@ -1938,3 +1938,35 @@ async def test_event_give_up_records_the_enqueue_failure_class(
 
     msg.term.assert_awaited_once()
     assert _given_up_by_cause(consumer, "RenderEnqueueError") == before + 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("superseded", [False, True])
+async def test_device_consumer_tells_the_render_whether_a_newer_request_overtook_it(
+    mock_dispatcher: MagicMock,
+    mock_lock: MagicMock,
+    custom_ini: Callable[[str], None],
+    superseded: bool,
+) -> None:
+    """The request's order is settled under the device lock and passed to the render."""
+    custom_ini(TEST_NATS_CONFIG)
+    consumer = PullDeviceChangeConsumer()
+    data = {"device_id": "test-device", "@timestamp": "2026-12-03T12:00:00Z"}
+    msg = AsyncMock(spec=Msg)
+    msg.data = json.dumps(data).encode()
+    mock_lock.acquire.return_value = True
+    mock_dispatcher.nautobot_change_dispatch = AsyncMock()
+
+    with (
+        patch("nv_config_manager.render.pull_consumer.clear_queued", new_callable=AsyncMock),
+        patch(
+            "nv_config_manager.render.pull_consumer.superseded_by_newer_request",
+            AsyncMock(return_value=superseded),
+        ) as order,
+    ):
+        await consumer.message_handler(msg)
+
+    mock_lock.acquire.assert_awaited_once()
+    order.assert_awaited_once_with("test-device", "2026-12-03T12:00:00Z")
+    mock_dispatcher.nautobot_change_dispatch.assert_awaited_once_with(data, superseded=superseded)
+    msg.ack.assert_awaited_once()

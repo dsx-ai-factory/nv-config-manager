@@ -209,6 +209,10 @@ The promotion workflow extracts GitHub release notes from that commit.
 - A producer that reaches a device while another producer's publish for it is
   still in flight now waits up to the 5-second publish timeout for that claim
   to settle, instead of failing its whole event and having it redelivered.
+- A queued render that a newer request for the same device has overtaken no
+  longer writes its own author and commit message onto the stored version when
+  it finds no configuration change. Retried renders could otherwise attribute a
+  newer version to an older request in the DCIM.
 - Queued renders retry transient DCIM and Config Store failures, including
   connection errors, timeouts, truncated responses, HTTP 429/5xx responses, and
   cancelled DCIM reads. Permanent data, authorization, and template errors are

@@ -31,6 +31,7 @@ from nv_config_manager.render.events.queue_claims import (
     QueueState,
 )
 from nv_config_manager.render.events.util import (
+    NEWEST_REQUEST_TTL_SECONDS,
     PUBLISHED_RECORD_TTL_SECONDS,
     DeviceNotEnabledError,
     EnqueueResult,
@@ -41,6 +42,7 @@ from nv_config_manager.render.events.util import (
     queue_render,
     queue_render_batch,
     should_run,
+    superseded_by_newer_request,
 )
 
 
@@ -673,3 +675,71 @@ async def test_claim_that_settles_between_reads_is_judged_afresh() -> None:
     redis = _settling_redis([QueueState.UNCERTAIN, QueueState.CONFIRMED], [0])
 
     assert await is_queued("device", redis) is True
+
+
+def _order_redis(newest: bytes | None) -> MagicMock:
+    redis = MagicMock()
+    redis.redis.get = AsyncMock(return_value=newest)
+    redis.redis.set = AsyncMock()
+    return redis
+
+
+OLDER, NEWER = "2026-12-03T12:00:00Z", "2026-12-03T12:00:05+00:00"
+OLDER_SECONDS, NEWER_SECONDS = 1796299200.0, 1796299205.0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("newest", [None, repr(OLDER_SECONDS).encode(), b"not-a-number"])
+async def test_newest_request_for_a_device_is_recorded(newest: bytes | None) -> None:
+    """The first, a later, and an equal-or-unreadable-predecessor request all count as newest."""
+    redis = _order_redis(newest)
+
+    assert await superseded_by_newer_request("device", NEWER, redis) is False
+    redis.redis.get.assert_awaited_once_with("device_newest_render_request")
+    redis.redis.set.assert_awaited_once_with(
+        "device_newest_render_request", repr(NEWER_SECONDS), ex=NEWEST_REQUEST_TTL_SECONDS
+    )
+
+
+@pytest.mark.asyncio
+async def test_request_older_than_one_already_started_is_superseded() -> None:
+    """A redelivered request that a newer one overtook does not replace the newer time."""
+    redis = _order_redis(repr(NEWER_SECONDS).encode())
+
+    assert await superseded_by_newer_request("device", OLDER, redis) is True
+    redis.redis.set.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_redelivery_of_the_newest_request_is_not_superseded() -> None:
+    """A retry of the same request compares equal to itself."""
+    redis = _order_redis(repr(NEWER_SECONDS).encode())
+
+    assert await superseded_by_newer_request("device", NEWER, redis) is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("timestamp", [None, 7, "yesterday", "2026-12-03T12:00:00"])
+async def test_request_without_a_usable_time_is_treated_as_newest(timestamp: object) -> None:
+    """Missing, malformed, and zone-less times cannot be ordered, so nothing is compared."""
+    redis = _order_redis(repr(NEWER_SECONDS).encode())
+
+    assert await superseded_by_newer_request("device", timestamp, redis) is False
+    redis.redis.get.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_request_order_failure_never_fails_the_render() -> None:
+    """Attribution is not worth a retry: a Redis failure treats the request as newest."""
+    redis = _order_redis(None)
+    redis.redis.get.side_effect = ConnectionError("Redis down")
+    redis.close = AsyncMock()
+    with patch("nv_config_manager.render.events.util._get_queue_redis_client", return_value=redis):
+        assert await superseded_by_newer_request("device", NEWER) is False
+    redis.close.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_request_order_is_skipped_without_redis() -> None:
+    with patch("nv_config_manager.render.events.util._get_queue_redis_client", return_value=None):
+        assert await superseded_by_newer_request("device", NEWER) is False

@@ -92,6 +92,7 @@ async def _persist_rendered_files(
     commit_message: str,
     user: str,
     user_domain: str,
+    superseded: bool = False,
 ) -> list[FileCommit]:
     """Persist rendered files and synchronize the resulting provider state."""
     csclient = config_store_client()
@@ -137,6 +138,12 @@ async def _persist_rendered_files(
                     latest.commit,
                     candidate,
                 )
+                if superseded:
+                    # A newer request has rendered this device since this one
+                    # was made, so the stored version is that request's work.
+                    user = latest.author.rsplit("@", 1)[0] if latest.author else user
+                    if latest.commit_message is not None:
+                        commit_message = latest.commit_message
                 await _update_intended_configuration(
                     dcim_client,
                     device_uuid,
@@ -156,9 +163,19 @@ async def _persist_rendered_files(
 
 
 async def execute_render(
-    device_uuid: str, commit_message: str, user: str, *, require_enabled: bool = False
+    device_uuid: str,
+    commit_message: str,
+    user: str,
+    *,
+    require_enabled: bool = False,
+    superseded: bool = False,
 ) -> list[FileCommit]:
-    """Execute a render for a device."""
+    """Execute a render for a device.
+
+    ``superseded`` marks a queued request that a newer request for the device
+    has overtaken. If it changes nothing, the DCIM keeps the stored version's
+    own author and commit message instead of taking this request's.
+    """
     logger.info(
         "Rendering configuration for %s with commit message '%s'",
         device_uuid,
@@ -206,6 +223,7 @@ async def execute_render(
                 commit_message,
                 user,
                 user_domain,
+                superseded,
             )
         except Exception as exc:
             if not is_transient_dependency_error(exc):

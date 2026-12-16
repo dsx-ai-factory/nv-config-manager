@@ -64,7 +64,11 @@ from nv_config_manager.common.nats_admin import (
 )
 from nv_config_manager.dcim import normalize_dcim_event
 from nv_config_manager.render.dispatch import EventDispatcher
-from nv_config_manager.render.events.util import DeviceNotEnabledError, clear_queued
+from nv_config_manager.render.events.util import (
+    DeviceNotEnabledError,
+    clear_queued,
+    superseded_by_newer_request,
+)
 from nv_config_manager.render.exceptions import RenderException, render_failure_class
 from nv_config_manager.render.lock import create_lock
 
@@ -938,8 +942,9 @@ class PullDeviceChangeConsumer(PullConsumer):
         try:
             # Clear the queued flag only after successfully acquiring the lock
             await clear_queued(device_id, token=data.get("queue_claim_token"))
+            superseded = await superseded_by_newer_request(device_id, data.get("@timestamp"))
             # Dispatch is now async, so we can await it directly
-            await self.dispatcher.nautobot_change_dispatch(data)
+            await self.dispatcher.nautobot_change_dispatch(data, superseded=superseded)
             await self.ack(msg)
         except (FilterException, RenderException):
             # No need to redeliver render exceptions, they won't succeed on retry

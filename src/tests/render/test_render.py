@@ -14,6 +14,7 @@
 # limitations under the License.
 """Tests for provider-backed render execution."""
 
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -296,6 +297,19 @@ async def test_execute_render_updates_template_version_without_deployable_file(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("superseded", "stored", "expected"),
+    [
+        # The newest request for the device takes the attribution, as before.
+        (False, ("alice@example.com", "stored message"), ("user", "message")),
+        # A request a newer one overtook leaves the stored version's own.
+        (True, ("alice@example.com", "stored message"), ("alice", "stored message")),
+        # An empty stored message is still the stored version's message.
+        (True, ("alice@example.com", ""), ("alice", "")),
+        # A stored version without attribution keeps the request's.
+        (True, (None, None), ("user", "message")),
+    ],
+)
 @patch("nv_config_manager.render.render.config_store_client")
 @patch("nv_config_manager.render.render.Renderer")
 @patch("nv_config_manager.render.render.template_version_key", return_value=TEMPLATE_VERSION)
@@ -303,15 +317,21 @@ async def test_execute_render_updates_template_version_without_deployable_file(
     "nv_config_manager.render.render.config_store_ui_url", return_value="https://config-manager/"
 )
 async def test_execute_render_resyncs_unchanged_deployable_file(
-    mock_config_store_ui_url, mock_template_version_key, mock_renderer, mock_config_store
-):
-    """No-diff renders retain the existing Config Store re-sync behavior."""
+    mock_config_store_ui_url: MagicMock,
+    mock_template_version_key: MagicMock,
+    mock_renderer: MagicMock,
+    mock_config_store: MagicMock,
+    superseded: bool,
+    stored: tuple[str | None, str | None],
+    expected: tuple[str, str],
+) -> None:
+    """A no-diff render re-syncs the stored version; only an overtaken request keeps its attribution."""
     dcim_client = AsyncMock()
     dcim_client.get_render_device_status.return_value = MagicMock(is_aggregate_managed=False)
     dcim_client.get_render_data.return_value = _render_data()
 
     @asynccontextmanager
-    async def session():
+    async def session() -> AsyncIterator[AsyncMock]:
         yield dcim_client
 
     mock_renderer.return_value.render_entrypoints.return_value = {"startup.yaml": "test"}
@@ -324,12 +344,17 @@ async def test_execute_render_resyncs_unchanged_deployable_file(
         filename="startup.yaml",
         sha="abc123",
         created_at="2024-03-15T10:30:00.000000",
+        author=stored[0],
+        commit_message=stored[1],
     )
     config_store.__aenter__.return_value = config_store
     mock_config_store.return_value = config_store
 
     with patch("nv_config_manager.render.render.dcim_client_session", session):
-        assert await execute_render("device-id", "message", "user") == []
+        assert await execute_render("device-id", "message", "user", superseded=superseded) == []
 
     dcim_client.upsert_intended_configuration.assert_awaited_once()
-    assert dcim_client.upsert_intended_configuration.await_args.args[0].commit_id == "42"
+    update = dcim_client.upsert_intended_configuration.await_args.args[0]
+    assert update.commit_id == "42"
+    assert update.updated == "2024-03-15T10:30:00.000000"
+    assert (update.updated_by, update.commit_message) == expected

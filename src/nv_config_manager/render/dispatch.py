@@ -259,8 +259,13 @@ class EventDispatcher(DCIMRenderEventRegistry):  # pylint: disable=too-few-publi
                 return
             raise
 
-    async def nautobot_change_dispatch(self, data: dict[str, Any]) -> None:
-        """Invoke a device render for a nautobot change."""
+    async def nautobot_change_dispatch(
+        self, data: dict[str, Any], *, superseded: bool = False
+    ) -> None:
+        """Invoke a device render for a nautobot change.
+
+        ``superseded`` marks a request that a newer one for the device overtook.
+        """
         NAUTOBOT_CHANGE_RECEIVED_COUNTER.labels(self.instance, self.namespace).inc()
         try:
             with NAUTOBOT_CHANGE_PROCESSING_TIME.labels(self.instance, self.namespace).time():
@@ -269,6 +274,7 @@ class EventDispatcher(DCIMRenderEventRegistry):  # pylint: disable=too-few-publi
                     data["commit_message"],
                     data["user"],
                     require_enabled=True,
+                    superseded=superseded,
                 )
                 NAUTOBOT_CHANGE_PROCESSED_COUNTER.labels(self.instance, self.namespace).inc()
                 try:
