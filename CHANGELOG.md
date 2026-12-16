@@ -183,6 +183,11 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ### Fixed
 
+- Multi-device deploys now diff and apply at most 25 devices at a time per
+  workflow. Scheduling activities for hundreds of devices at once made Temporal
+  reject most of them with `BusyWorkflow` and retry, so every activity waited
+  seconds to start while workers sat idle. Deploys already running keep their
+  previous behavior.
 - The Config Store, DHCP, MCP, render, and Temporal APIs now keep idle HTTP
   connections open for 75 seconds, as the ZTP API already did, instead of
   Uvicorn's 5-second default. Envoy Gateway reuses idle upstream connections
