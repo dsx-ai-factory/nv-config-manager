@@ -65,6 +65,7 @@ def _http_error(status):
         ssl.SSLEOFError("handshake interrupted"),
         ssl.SSLError("handshake reset"),
         aiohttp.ClientConnectorSSLError(MagicMock(), ssl.SSLEOFError("reset")),
+        _http_error(408),
         _http_error(429),
         _http_error(500),
         _http_error(503),
@@ -178,6 +179,23 @@ async def test_recovered_render_counts_one_success_and_no_giveup(worker):
     second.ack.assert_awaited_once()
     assert completed._value.get() == good_before + 1
     assert exhausted._value.get() == bad_before
+
+
+@pytest.mark.asyncio
+async def test_http_request_timeout_is_retried_until_the_render_recovers(
+    worker: tuple[PullDeviceChangeConsumer, EventDispatcher, AsyncMock],
+) -> None:
+    """A 408 from a dependency is a timeout, not a rejected request."""
+    consumer, _, execute = worker
+    execute.side_effect = [_http_error(408), None]
+    first, second = _message(1), _message(2)
+
+    await consumer.message_handler(first)
+    await consumer.message_handler(second)
+
+    first.nak.assert_awaited_once_with(delay=1)
+    first.ack.assert_not_awaited()
+    second.ack.assert_awaited_once()
 
 
 @pytest.mark.asyncio

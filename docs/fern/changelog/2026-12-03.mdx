@@ -210,7 +210,7 @@ tags: ["deployment", "dcim", "rendering", "dhcp", "provisioning", "networking", 
   parent event was redelivered.
 - Queued renders retry temporary DCIM and Config Store failures with the
   consumer's existing backoff and delivery limit. This includes transport errors,
-  timeouts, truncated responses, HTTP 429/5xx responses, and cancelled DCIM reads.
+  timeouts, truncated responses, HTTP 408/429/5xx responses, and cancelled DCIM reads.
   Permanent data, authorization, and template errors are acknowledged rather
   than retried. Queued devices that are now disabled are skipped; manual renders
   retain their behavior.

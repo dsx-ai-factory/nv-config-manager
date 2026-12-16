@@ -209,7 +209,7 @@ The promotion workflow extracts GitHub release notes from that commit.
   still in flight now waits up to the 5-second publish timeout for that claim
   to settle, instead of failing its whole event and having it redelivered.
 - Queued renders retry transient DCIM and Config Store failures, including
-  connection errors, timeouts, truncated responses, HTTP 429/5xx responses, and
+  connection errors, timeouts, truncated responses, HTTP 408/429/5xx responses, and
   cancelled DCIM reads. Permanent data, authorization, and template errors are
   acknowledged without using the delivery budget. Queued devices disabled
   since enqueueing are skipped; manual renders retain their existing behavior.

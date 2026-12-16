@@ -29,6 +29,9 @@ from nv_config_manager_dcim import (
     DCIMReadCancelledError,
 )
 
+# Client-error statuses that report a timeout or throttling, not a rejected request.
+RETRYABLE_CLIENT_STATUSES = frozenset({408, 429})
+
 
 class RenderEnqueueError(Exception):
     """One or more render requests could not be published and need retrying."""
@@ -110,7 +113,7 @@ def _transient_cause(error: BaseException) -> BaseException | None:
         if not isinstance(status, int):
             status = getattr(cause, "status", None)
         if isinstance(status, int) and status > 0:
-            return cause if status == 429 or 500 <= status < 600 else None
+            return cause if status in RETRYABLE_CLIENT_STATUSES or 500 <= status < 600 else None
     return None
 
 
@@ -144,7 +147,11 @@ def is_permanent_dependency_error(error: BaseException) -> bool:
         status = getattr(cause, "status_code", None)
         if not isinstance(status, int):
             status = getattr(cause, "status", None)
-        if isinstance(status, int) and 400 <= status < 500 and status != 429:
+        if (
+            isinstance(status, int)
+            and 400 <= status < 500
+            and status not in RETRYABLE_CLIENT_STATUSES
+        ):
             return True
     return False
 

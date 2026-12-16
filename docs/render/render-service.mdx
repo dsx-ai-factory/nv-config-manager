@@ -242,7 +242,7 @@ omitted without blocking surviving devices. Eligibility is resolved before any
 commit-message group is published, and enqueueing does not repeat those lookups.
 
 Transient DCIM and Config Store failures are retried: connection errors,
-timeouts, truncated responses, HTTP 429/5xx responses, and cancelled DCIM reads.
+timeouts, truncated responses, HTTP 408/429/5xx responses, and cancelled DCIM reads.
 Existing client wrappers retain their causes, which the classifier follows.
 Permanent data, missing-object, authorization, certificate, and template errors
 are logged and acknowledged. Unknown errors still reach the retry path rather
