@@ -82,17 +82,16 @@ spec:
           port: {{ .Values.temporal.archive.metricsPort }}  # archive consumer metrics (temporal.archive.metricsPort)
         {{- end }}
     {{- end }}
-    {{- if include "nv-config-manager.kedaQueriesBundledPrometheus" . }}
-    # Allow KEDA to read the render-consumer and worker slot-utilization trigger
-    # metrics from the Prometheus this release deploys. KEDA runs in its own
-    # namespace, so its queries are cross-namespace ingress that the
-    # same-namespace rule above does not cover; without this the ScaledObjects
-    # never resolve a value.
+    {{- if and .Values.renderService.enabled .Values.renderService.autoscaling.enabled (include "nv-config-manager.inClusterPrometheusAddress" .) }}
+    # Allow KEDA to read the render-consumer trigger metric from the Prometheus
+    # this release deploys. KEDA runs in its own namespace, so its queries are
+    # cross-namespace ingress that the same-namespace rule above does not cover;
+    # without this the ScaledObjects never resolve a value.
     #
-    # Keyed on the same helpers the ScaledObjects use for their serverAddress,
-    # so this opens only when that in-cluster Prometheus is genuinely an
-    # endpoint KEDA queries. Explicit serverAddresses (external Prometheus)
-    # yield no rule, rather than granting access to a port KEDA never dials here.
+    # Keyed on the same helper the ScaledObject uses for its serverAddress, so
+    # this opens only when that in-cluster Prometheus is genuinely the endpoint
+    # KEDA queries. An explicit serverAddress (external Prometheus) yields no
+    # rule, rather than granting access to a port KEDA never dials here.
     - from:
         - namespaceSelector:
             matchLabels:

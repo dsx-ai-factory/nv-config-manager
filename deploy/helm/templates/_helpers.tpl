@@ -1755,47 +1755,9 @@ but expect subchart scope, hence the synthesised dict. Chart.Name must be
 "prometheus" because that is what upstream falls back to for nameOverride.
 */}}
 {{- define "nv-config-manager.inClusterPrometheusAddress" -}}
-{{- if not .Values.renderService.autoscaling.prometheus.serverAddress -}}
-{{- include "nv-config-manager.bundledPrometheusAddress" . -}}
-{{- end -}}
-{{- end }}
-
-{{/*
-Address of the Prometheus this release deploys, or nothing when the prometheus
-subchart is off. Callers decide whether KEDA actually queries it; see
-inClusterPrometheusAddress for why the name comes from the subchart helper.
-*/}}
-{{- define "nv-config-manager.bundledPrometheusAddress" -}}
-{{- if .Values.prometheus.enabled -}}
+{{- if and .Values.prometheus.enabled (not .Values.renderService.autoscaling.prometheus.serverAddress) -}}
 {{- $name := include "prometheus.server.fullname" (dict "Values" .Values.prometheus "Chart" (dict "Name" "prometheus") "Release" .Release) -}}
 {{- printf "http://%s.%s.svc.cluster.local:9090" $name .Release.Namespace -}}
-{{- end -}}
-{{- end }}
-
-{{/*
-Prometheus that the Temporal worker's slot-utilization trigger queries: the
-configured serverAddress, else the bundled Prometheus, else nothing. Shared
-with the NetworkPolicy so the two cannot disagree.
-*/}}
-{{- define "nv-config-manager.temporalWorkerSlotPrometheusAddress" -}}
-{{- if include "nv-config-manager.temporalWorkerSlotTriggerEnabled" . -}}
-{{- $prometheus := dig "autoscaling" "slotUtilization" "prometheus" dict .Values.temporal.configManagerWorker -}}
-{{- $prometheus.serverAddress | default (include "nv-config-manager.bundledPrometheusAddress" .) -}}
-{{- end -}}
-{{- end }}
-
-{{/*
-Renders "true" when a KEDA trigger queries the Prometheus this release deploys,
-so the NetworkPolicy must admit KEDA to it, and nothing otherwise.
-*/}}
-{{- define "nv-config-manager.kedaQueriesBundledPrometheus" -}}
-{{- $bundled := include "nv-config-manager.bundledPrometheusAddress" . -}}
-{{- if $bundled -}}
-{{- if and .Values.renderService.enabled .Values.renderService.autoscaling.enabled (include "nv-config-manager.inClusterPrometheusAddress" .) -}}
-true
-{{- else if eq (include "nv-config-manager.temporalWorkerSlotPrometheusAddress" .) $bundled -}}
-true
-{{- end -}}
 {{- end -}}
 {{- end }}
 
@@ -1939,16 +1901,6 @@ Usage: {{- if include "nv-config-manager.temporalWorkerAutoscalingEnabled" . }}
 */}}
 {{- define "nv-config-manager.temporalWorkerAutoscalingEnabled" -}}
 {{- if and .Values.temporal.enabled (dig "autoscaling" "enabled" false .Values.temporal.configManagerWorker) -}}
-true
-{{- end -}}
-{{- end }}
-
-{{/*
-Renders "true" when the worker ScaledObject also scales on activity slots in
-use, and nothing otherwise.
-*/}}
-{{- define "nv-config-manager.temporalWorkerSlotTriggerEnabled" -}}
-{{- if and (include "nv-config-manager.temporalWorkerAutoscalingEnabled" .) (dig "autoscaling" "slotUtilization" "enabled" false .Values.temporal.configManagerWorker) -}}
 true
 {{- end -}}
 {{- end }}

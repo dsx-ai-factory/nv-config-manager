@@ -3,8 +3,7 @@
 # KEDA ScaledObject for the NVIDIA Config Manager Temporal Worker
 # =============================================================================
 # Scales the worker on its task-queue backlog using KEDA's temporal scaler,
-# which calls DescribeTaskQueue on the frontend directly. Optionally also on
-# activity slots in use, read from the worker's SDK metrics in Prometheus.
+# which calls DescribeTaskQueue on the frontend directly.
 # =============================================================================
 {{- if include "nv-config-manager.temporalWorkerAutoscalingEnabled" . }}
 {{- $namespace := .Values.global.namespace }}
@@ -45,33 +44,6 @@
 {{- end }}
 {{- $scaleUpWindow := $windows.scaleUp }}
 {{- $scaleDownWindow := $windows.scaleDown }}
-{{- $slot := $autoscaling.slotUtilization | default dict }}
-{{- $slotPrometheus := $slot.prometheus | default dict }}
-{{- $slotTLS := $slotPrometheus.tls | default dict }}
-{{- $slotTarget := 70 }}
-{{- if include "nv-config-manager.temporalWorkerSlotTriggerEnabled" . }}
-{{- if not (include "nv-config-manager.temporalWorkerMetricsEnabled" .) }}
-{{- fail "temporal.configManagerWorker.autoscaling.slotUtilization needs the worker's SDK metrics in Prometheus: enable monitoring.enabled and monitoring.podMonitors.enabled" }}
-{{- end }}
-{{- if hasKey $slot "targetSlotsPerReplica" }}
-{{- $slotTarget = $slot.targetSlotsPerReplica }}
-{{- if not (regexMatch "^[0-9]+$" (toString $slotTarget)) }}
-{{- fail (printf "temporal.configManagerWorker.autoscaling.slotUtilization.targetSlotsPerReplica must be a whole number from 1 to 100, got %q" (toString $slotTarget)) }}
-{{- end }}
-{{- $slotTarget = int $slotTarget }}
-{{- if or (lt $slotTarget 1) (gt $slotTarget 100) }}
-{{- fail (printf "temporal.configManagerWorker.autoscaling.slotUtilization.targetSlotsPerReplica must be a whole number from 1 to 100, got %d" $slotTarget) }}
-{{- end }}
-{{- end }}
-{{- range $label, $value := $slotPrometheus.metricsLabels }}
-{{- if not (regexMatch "^[a-zA-Z_][a-zA-Z0-9_]*$" $label) }}
-{{- fail (printf "temporal.configManagerWorker.autoscaling.slotUtilization.prometheus.metricsLabels has invalid label name %q" $label) }}
-{{- end }}
-{{- if has $label (list "__name__" "worker_type" "task_queue" "namespace" "pod") }}
-{{- fail (printf "temporal.configManagerWorker.autoscaling.slotUtilization.prometheus.metricsLabels cannot override reserved label %q" $label) }}
-{{- end }}
-{{- end }}
-{{- end }}
 ---
 apiVersion: keda.sh/v1alpha1
 kind: ScaledObject
@@ -102,28 +74,6 @@ spec:
         {{- with (include "nv-config-manager.temporalTLSServerName" $) }}
         tlsServerName: {{ . | quote }}
         {{- end }}
-    {{- if include "nv-config-manager.temporalWorkerSlotTriggerEnabled" $ }}
-    {{- /*
-    The backlog only grows once every activity slot is taken, so on its own it
-    adds workers after tasks have started waiting, and lets them go while long
-    activities are still running. Activity slots in use cover both: KEDA wants
-    ceil(slots in use / target) workers and HPA follows whichever trigger asks
-    for more.
-    */}}
-    - type: prometheus
-      {{- if $slotTLS.enabled }}
-      authenticationRef:
-        name: {{ $workerName }}-prometheus-auth
-      {{- end }}
-      metadata:
-        serverAddress: {{ required "temporal.configManagerWorker.autoscaling.slotUtilization is enabled but no Prometheus endpoint is available. Set slotUtilization.prometheus.serverAddress, or enable the in-cluster one via prometheus.enabled." (include "nv-config-manager.temporalWorkerSlotPrometheusAddress" $) | quote }}
-        query: |
-          sum(temporal_worker_task_slots_used{worker_type="ActivityWorker", task_queue="default-task-queue", namespace="{{ $namespace }}", pod=~"{{ $workerName }}-[a-z0-9]+-[a-z0-9]+"{{- range $label, $value := $slotPrometheus.metricsLabels }}, {{ $label }}={{ $value | toString | toJson }}{{- end }}})
-        threshold: {{ $slotTarget | quote }}
-        {{- if $slotTLS.enabled }}
-        authModes: "tls"
-        {{- end }}
-    {{- end }}
   advanced:
     horizontalPodAutoscalerConfig:
       behavior:
@@ -168,28 +118,5 @@ spec:
     - parameter: key
       name: {{ $tls.secretName }}
       key: tls.key
-{{- end }}
-{{- if and (include "nv-config-manager.temporalWorkerSlotTriggerEnabled" .) $slotTLS.enabled }}
-{{- $slotSecret := $slotTLS.secretName | default "keda-prometheus-certs" }}
----
-apiVersion: keda.sh/v1alpha1
-kind: TriggerAuthentication
-metadata:
-  name: {{ $workerName }}-prometheus-auth
-  namespace: {{ $namespace }}
-  labels:
-    app.kubernetes.io/name: nv-config-manager
-    app.kubernetes.io/component: temporal-worker-autoscaling
-spec:
-  secretTargetRef:
-    - parameter: ca
-      name: {{ $slotSecret }}
-      key: {{ include "nv-config-manager.vault.keyName" (dict "root" $ "secret" "kedaPrometheusCerts" "key" "caCert") }}
-    - parameter: cert
-      name: {{ $slotSecret }}
-      key: {{ include "nv-config-manager.vault.keyName" (dict "root" $ "secret" "kedaPrometheusCerts" "key" "tlsCert") }}
-    - parameter: key
-      name: {{ $slotSecret }}
-      key: {{ include "nv-config-manager.vault.keyName" (dict "root" $ "secret" "kedaPrometheusCerts" "key" "tlsKey") }}
 {{- end }}
 {{- end }}

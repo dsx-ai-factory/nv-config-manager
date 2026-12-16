@@ -2136,8 +2136,7 @@ temporal:
     # KEDA Autoscaling (Temporal task-queue backlog)
     # -------------------------------------------------------------------------
     # Scales the worker on the backlog of its Temporal task queue, read by
-    # KEDA's native temporal scaler from the frontend. No Prometheus needed
-    # unless autoscaling.slotUtilization (below) is enabled.
+    # KEDA's native temporal scaler from the frontend. No Prometheus needed.
     #
     # Prerequisites:
     #   - KEDA >= 2.18 installed in the cluster (keda-operator); earlier
@@ -2178,35 +2177,6 @@ temporal:
             percent: 50
             pods: 1
             periodSeconds: 120
-      # Optional second trigger on activity slots in use. Each worker runs up to
-      # 100 activities at once, and the backlog only grows once all of them are
-      # taken, so the backlog trigger adds workers after tasks start waiting
-      # and can remove workers that still have long activities running. This
-      # trigger asks for ceil(activity slots in use / targetSlotsPerReplica)
-      # workers; HPA follows whichever trigger asks for more.
-      #
-      # Reads temporal_worker_task_slots_used from the worker's SDK metrics, so
-      # monitoring.enabled and monitoring.podMonitors.enabled are required. Its
-      # reaction time is the age of that metric in the queried Prometheus plus
-      # KEDA's 30s poll: query a Prometheus that scrapes the worker directly
-      # rather than a long-term store fed by a slow federation or remote-write.
-      slotUtilization:
-        enabled: false
-        # Activity slots in use per worker before KEDA adds one (1-100).
-        targetSlotsPerReplica: 70
-        prometheus:
-          # Empty uses the Prometheus this release deploys (prometheus.enabled).
-          serverAddress: ""
-          # Extra label matchers for a Prometheus shared across clusters, where
-          # the Kubernetes namespace alone does not identify this deployment.
-          # Example: {cluster: "example-cluster"}
-          metricsLabels: {}
-          tls:
-            # Client mTLS to the Prometheus. The Secret needs the keys from
-            # secrets.vault.paths.kedaPrometheusCerts.keys; the render
-            # autoscaling Secret can be reused.
-            enabled: false
-            secretName: "keda-prometheus-certs"
     # Seconds a stopping worker (scale-down, rollout, config change) lets
     # running activities finish before cancelling them. The default covers the
     # longest configuration apply (12 minutes on IOS XR, 5 minutes elsewhere)

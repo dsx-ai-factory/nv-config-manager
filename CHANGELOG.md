@@ -17,11 +17,7 @@ The promotion workflow extracts GitHub release notes from that commit.
   2.18 or later and no Prometheus. Client mTLS settings are reused, the bundled
   frontend is opened only to the KEDA operator pods, and `minReplicas` must be
   at least 1. Scale-down waits for 10 minutes without a backlog, then removes
-  one worker every two minutes. An optional second trigger,
-  `autoscaling.slotUtilization`, also scales on activity slots in use (by
-  default 70 of each worker's 100) read from the worker's SDK metrics in
-  Prometheus, so workers are added before a backlog forms and kept while long
-  activities run.
+  one worker every two minutes.
 - Added `temporal.configManagerWorker.gracefulShutdownSeconds` (INI
   `[temporal.worker] graceful_shutdown_seconds`), how long a stopping worker
   lets running activities finish. The chart default is 750 seconds, up from the
