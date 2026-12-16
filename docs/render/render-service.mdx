@@ -221,7 +221,7 @@ The chart exposes it to these workloads as `NV_CONFIG_MANAGER_DOMAIN`.
 
 **Consumer delivery**:
 
-- `nv_config_manager_nats_consumer_messages_given_up_total` - Messages terminated on the final delivery the durable allows (by consumer, stream, namespace, `reason`, and `exception_class`). `reason` is `failed` when every delivery failed and `lock` when the render never acquired the device lock. `exception_class` is the cause of the last failed delivery, from a fixed set: `RenderEnqueueError`, `DCIMConnectivityError`, `DCIMReadCancelledError`, `TimeoutError`, `ClientPayloadError`, `ConnectionError`, `SSLError`, `RedisError`, `NATSError`, `HTTPStatusError` for a failure recognized by its HTTP status, and `unknown` for anything else. Lock give-ups use `none`. Every series is exported at 0 from startup, so a rate sees a consumer's first give-up
+- `nv_config_manager_nats_consumer_messages_given_up_total` - Messages terminated on the final delivery the durable allows (by consumer, stream, namespace, and `reason`: `failed` when every delivery failed, `lock` when the render never acquired the device lock)
 - `nv_config_manager_nats_consumer_last_progress_timestamp_seconds` - Unix time the consumer last completed a fetch, idle fetches included, or finished handling a message. Alert when `time()` minus this value keeps growing while `processing_start_timestamp_seconds` is 0
 - `nv_config_manager_nats_consumer_processing_start_timestamp_seconds` - Unix time the consumer started handling its current message, or 0 when idle. A nonzero value that stays unchanged for longer than your longest render is a handler that is not returning
 - `nv_config_manager_nats_consumer_processing_duration_seconds` - Histogram of time spent handling a message, recorded when the handler returns or raises
@@ -306,8 +306,7 @@ as a duplicate.
 Use completed device renders from
 `nv_config_manager_nautobot_change_messages_processed_total` as good outcomes.
 Use `nv_config_manager_nats_consumer_messages_given_up_total{reason="failed"}`
-filtered to the device-render consumer and summed across `exception_class` as
-bad outcomes. Aggregate both counters
+filtered to the device-render consumer as bad outcomes. Aggregate both counters
 over the same deployment and time window. Recovered retries count one eventual
 success; repeated failed attempts do not independently count as bad outcomes.
 Permanent input, authorization, and certificate failures and intentional skips
@@ -316,8 +315,11 @@ credential and certificate outages.
 
 The failed-attempt counter retains the concrete transient exception class,
 including through client wrappers, and is diagnostic rather than the SLO bad
-count. To see why bad outcomes occurred, group the give-up counter by
-`exception_class`. The render SLI covers work that reached the device-render queue. Monitor
+count. To see why bad outcomes occurred, use the log entry each give-up
+writes. It carries structured fields: `event_type` (`consumer_give_up`),
+`consumer_name`, `stream_name`, `give_up_reason` (`failed` or `lock`),
+`exception_class` (the cause of the last failed delivery; null for lock
+give-ups), `device_id` (device renders only), and `max_deliver`. The render SLI covers work that reached the device-render queue. Monitor
 DCIM event failures and give-ups separately for discovery or fanout failures.
 The proposed SLI excludes lock-contention give-ups (`reason="lock"`); monitor
 those separately because they can also discard pending work.

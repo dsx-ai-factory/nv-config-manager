@@ -33,11 +33,7 @@ from nv_config_manager.common.lock import LOCK_TIMEOUT_SECONDS
 from nv_config_manager.common.nats_admin import CONSUMER_MAX_DELIVER
 from nv_config_manager.render import pull_consumer
 from nv_config_manager.render.events.util import DeviceNotEnabledError
-from nv_config_manager.render.exceptions import (
-    GIVE_UP_FAILURE_CLASSES,
-    RenderEnqueueError,
-    RenderException,
-)
+from nv_config_manager.render.exceptions import RenderEnqueueError, RenderException
 from nv_config_manager.render.pull_consumer import (
     CONSUMER_ACK_PENDING,
     CONSUMER_ACK_WAIT_SECONDS,
@@ -920,23 +916,10 @@ async def test_pull_device_change_consumer_general_exception(
     mock_lock.release.assert_awaited_once()
 
 
-def _given_up_series(consumer: PullConsumer) -> dict[tuple[str, str], float]:
-    """Return this consumer's give-up counts by (reason, exception_class)."""
-    return {
-        (sample.labels["reason"], sample.labels["exception_class"]): sample.value
-        for sample in CONSUMER_GIVEN_UP.collect()[0].samples
-        if sample.name.endswith("_total")
-        and sample.labels["consumer_name"] == consumer.queue
-        and sample.labels["stream_name"] == consumer.stream
-    }
-
-
 def _given_up(consumer: PullConsumer, reason: str) -> float:
-    return sum(
-        value
-        for (series_reason, _), value in _given_up_series(consumer).items()
-        if series_reason == reason
-    )
+    return CONSUMER_GIVEN_UP.labels(
+        consumer.queue, consumer.stream, consumer.namespace, reason
+    )._value.get()
 
 
 def _delivered_msg(device_id: str, num_delivered: int) -> AsyncMock:
@@ -1831,51 +1814,50 @@ async def test_simplified_fetch_with_heartbeat_no_timeout(custom_ini):
     assert not hasattr(consumer, "pull_timeout")
 
 
-def test_every_give_up_series_is_exported_from_startup(
-    custom_ini: Callable[[str], None],
-) -> None:
-    """A series that first appears with a give-up is an increase a rate() cannot see."""
-    custom_ini(TEST_NATS_CONFIG)
-    consumer = PullConsumer(
-        stream="give-up-series-stream",
-        subject="give-up-series-subject",
-        queue_suffix="give-up-series-consumer",
-    )
-
-    assert _given_up_series(consumer) == {
-        **{("failed", exception_class): 0.0 for exception_class in GIVE_UP_FAILURE_CLASSES},
-        ("lock", "none"): 0.0,
-    }
+def _give_up_fields(log_error: MagicMock) -> dict[str, object]:
+    """Return the structured fields of the single give-up log entry."""
+    give_ups = [c for c in log_error.call_args_list if c.args[0].startswith("Giving up on")]
+    assert len(give_ups) == 1
+    return give_ups[0].kwargs["extra"]
 
 
 @pytest.mark.asyncio
-async def test_give_up_records_the_last_delivery_failure_class(
+async def test_give_up_logs_the_last_delivery_failure_class(
     mock_dispatcher: MagicMock, mock_lock: MagicMock, custom_ini: Callable[[str], None]
 ) -> None:
-    """A render given up on names the cause behind a client wrapper."""
+    """A render given up on is logged with the cause behind a client wrapper and its device."""
     custom_ini(TEST_NATS_CONFIG)
     consumer = PullDeviceChangeConsumer()
     consumer.max_deliver = 3
     mock_lock.acquire.return_value = True
     wrapped = RuntimeError("client wrapper")
     wrapped.__cause__ = TimeoutError("DCIM timed out")
-    before = _given_up_series(consumer)
+    failed_before = _given_up(consumer, "failed")
 
-    with patch("nv_config_manager.render.pull_consumer.clear_queued", new_callable=AsyncMock):
+    with (
+        patch("nv_config_manager.render.pull_consumer.clear_queued", new_callable=AsyncMock),
+        patch.object(consumer.logger, "error") as log_error,
+    ):
         mock_dispatcher.nautobot_change_dispatch = AsyncMock(side_effect=wrapped)
         # Only the final delivery is a give-up.
         await consumer.message_handler(_delivered_msg("test-device", 2))
-        assert _given_up_series(consumer) == before
+        assert not [c for c in log_error.call_args_list if c.args[0].startswith("Giving up on")]
         await consumer.message_handler(_delivered_msg("test-device", 3))
 
-    assert _given_up_series(consumer) == {
-        **before,
-        ("failed", "TimeoutError"): before[("failed", "TimeoutError")] + 1,
+    assert _given_up(consumer, "failed") == failed_before + 1
+    assert _give_up_fields(log_error) == {
+        "event_type": "consumer_give_up",
+        "consumer_name": consumer.queue,
+        "stream_name": consumer.stream,
+        "give_up_reason": "failed",
+        "exception_class": "TimeoutError",
+        "device_id": "test-device",
+        "max_deliver": 3,
     }
 
 
 @pytest.mark.asyncio
-async def test_lock_give_up_has_no_failure_class(
+async def test_lock_give_up_logs_no_failure_class(
     mock_dispatcher: MagicMock, mock_lock: MagicMock, custom_ini: Callable[[str], None]
 ) -> None:
     """A render that never won its device lock failed no delivery, so it names no cause."""
@@ -1883,18 +1865,20 @@ async def test_lock_give_up_has_no_failure_class(
     consumer = PullDeviceChangeConsumer()
     consumer.max_deliver = 3
     mock_lock.acquire.return_value = False
-    before = _given_up_series(consumer)
 
-    await consumer.message_handler(_delivered_msg("test-device", 3))
+    with patch.object(consumer.logger, "error") as log_error:
+        await consumer.message_handler(_delivered_msg("test-device", 3))
 
-    assert _given_up_series(consumer) == {
-        **before,
-        ("lock", "none"): before[("lock", "none")] + 1,
-    }
+    fields = _give_up_fields(log_error)
+    assert (fields["give_up_reason"], fields["exception_class"], fields["device_id"]) == (
+        "lock",
+        None,
+        "test-device",
+    )
 
 
 @pytest.mark.asyncio
-async def test_event_give_up_records_the_enqueue_failure_class(
+async def test_event_give_up_logs_the_enqueue_failure_class(
     mock_dispatcher: MagicMock, custom_ini: Callable[[str], None]
 ) -> None:
     """A change event lost after its retries is explained on the event consumer."""
@@ -1902,14 +1886,18 @@ async def test_event_give_up_records_the_enqueue_failure_class(
     consumer = PullDCIMConsumer()
     consumer.max_deliver = 2
     mock_dispatcher.dcim_event_dispatch.side_effect = RenderEnqueueError("1 device not queued")
-    before = _given_up_series(consumer)
     msg = _delivered_msg("unused", 2)
 
-    with patch("nv_config_manager.render.pull_consumer.normalize_dcim_event"):
+    with (
+        patch("nv_config_manager.render.pull_consumer.normalize_dcim_event"),
+        patch.object(consumer.logger, "error") as log_error,
+    ):
         await consumer.message_handler(msg)
 
     msg.term.assert_awaited_once()
-    assert _given_up_series(consumer) == {
-        **before,
-        ("failed", "RenderEnqueueError"): before[("failed", "RenderEnqueueError")] + 1,
-    }
+    fields = _give_up_fields(log_error)
+    assert (fields["give_up_reason"], fields["exception_class"], fields["device_id"]) == (
+        "failed",
+        "RenderEnqueueError",
+        None,
+    )
