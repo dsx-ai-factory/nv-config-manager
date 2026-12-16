@@ -223,10 +223,10 @@ tags: ["deployment", "dcim", "rendering", "dhcp", "provisioning", "networking", 
   device-render SLI.
 - The log entry a render consumer writes when it gives up on a message now
   carries structured fields, so a render-success SLO's bad outcomes can be
-  explained from logs: `event_type` (`consumer_give_up`), `consumer_name`,
-  `stream_name`, `give_up_reason` (`failed` or `lock`), `exception_class` (the
-  cause of the last failed delivery), `device_id` for device renders, and
-  `max_deliver`. The give-up metric and its labels are unchanged.
+  explained from logs: `event_type` (`consumer_message_given_up`),
+  `consumer_name`, `reason` (`failed` or `lock`), `exception_class` (the cause
+  of the last failed delivery), and `device_id` for device renders. The names
+  match the metric labels. The give-up metric and its labels are unchanged.
 
 <Warning>
 When upgrading from a version older than **1.5.0**, DCIM changes made while old

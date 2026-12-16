@@ -773,14 +773,14 @@ class PullConsumer:
             subject,
             self.max_deliver,
             reason,
+            # Named like the give-up and failed-attempt metric labels, so a log
+            # query lines up with those counters.
             extra={
-                "event_type": "consumer_give_up",
+                "event_type": "consumer_message_given_up",
                 "consumer_name": self.queue,
-                "stream_name": self.stream,
-                "give_up_reason": metric_reason,
+                "reason": metric_reason,
                 "exception_class": render_failure_class(error) if error is not None else None,
                 "device_id": escape_log_newlines(device_id) if device_id is not None else None,
-                "max_deliver": self.max_deliver,
             },
         )
         try:

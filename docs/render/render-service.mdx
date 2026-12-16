@@ -316,10 +316,10 @@ credential and certificate outages.
 The failed-attempt counter retains the concrete transient exception class,
 including through client wrappers, and is diagnostic rather than the SLO bad
 count. To see why bad outcomes occurred, use the log entry each give-up
-writes. It carries structured fields: `event_type` (`consumer_give_up`),
-`consumer_name`, `stream_name`, `give_up_reason` (`failed` or `lock`),
-`exception_class` (the cause of the last failed delivery; null for lock
-give-ups), `device_id` (device renders only), and `max_deliver`. The render SLI covers work that reached the device-render queue. Monitor
+writes. It carries structured fields named like the metric labels:
+`event_type` (`consumer_message_given_up`), `consumer_name`, `reason` (`failed`
+or `lock`), `exception_class` (the cause of the last failed delivery; null for
+lock give-ups), and `device_id` (null for change events). The render SLI covers work that reached the device-render queue. Monitor
 DCIM event failures and give-ups separately for discovery or fanout failures.
 The proposed SLI excludes lock-contention give-ups (`reason="lock"`); monitor
 those separately because they can also discard pending work.

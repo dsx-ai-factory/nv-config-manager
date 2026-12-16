@@ -1846,13 +1846,11 @@ async def test_give_up_logs_the_last_delivery_failure_class(
 
     assert _given_up(consumer, "failed") == failed_before + 1
     assert _give_up_fields(log_error) == {
-        "event_type": "consumer_give_up",
+        "event_type": "consumer_message_given_up",
         "consumer_name": consumer.queue,
-        "stream_name": consumer.stream,
-        "give_up_reason": "failed",
+        "reason": "failed",
         "exception_class": "TimeoutError",
         "device_id": "test-device",
-        "max_deliver": 3,
     }
 
 
@@ -1870,7 +1868,7 @@ async def test_lock_give_up_logs_no_failure_class(
         await consumer.message_handler(_delivered_msg("test-device", 3))
 
     fields = _give_up_fields(log_error)
-    assert (fields["give_up_reason"], fields["exception_class"], fields["device_id"]) == (
+    assert (fields["reason"], fields["exception_class"], fields["device_id"]) == (
         "lock",
         None,
         "test-device",
@@ -1896,7 +1894,7 @@ async def test_event_give_up_logs_the_enqueue_failure_class(
 
     msg.term.assert_awaited_once()
     fields = _give_up_fields(log_error)
-    assert (fields["give_up_reason"], fields["exception_class"], fields["device_id"]) == (
+    assert (fields["reason"], fields["exception_class"], fields["device_id"]) == (
         "failed",
         "RenderEnqueueError",
         None,
