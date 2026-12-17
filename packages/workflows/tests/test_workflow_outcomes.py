@@ -642,7 +642,10 @@ class _NotAWorkflow:
 
 
 class _CurrentRun:
-    """The run whose code is executing, which ``workflow.info()`` describes."""
+    """The run whose code is executing, which ``workflow.info()`` describes.
+
+    The ``runtime`` fixture starts both attributes afresh for each test.
+    """
 
     numbers = itertools.count(1)
     run_id = "run-0"
@@ -744,6 +747,9 @@ class _WorkflowRuntime:
         self.replaying = False
         # None until the server asks the run to cancel, as the SDK reports it.
         self.cancellation_reason: str | None = None
+        # Run IDs start again with each test, whatever ran before it.
+        monkeypatch.setattr(_CurrentRun, "numbers", itertools.count(1))
+        monkeypatch.setattr(_CurrentRun, "run_id", "run-0")
         monkeypatch.setattr(
             workflow,
             "info",
