@@ -499,13 +499,16 @@ to another client, which causes a duplicate IP address.
 
 ### Convert a Pool Lease to a Reservation
 
-To keep the address a switch received from a larger pool, reserve it for that
-switch first:
+To keep an address that an interface received from a larger pool, reserve it
+for that interface first. The interface can be a management, front-panel, or
+in-band port on any device.
 
 1. In the DHCP dashboard, select **Active leases** and note the MAC address of
-   the switch's lease. Refer to [Manage Leases](index.mdx#manage-leases).
-1. In Nautobot, set that MAC address on the switch's management interface and
-   assign the IP address to that interface.
+   the lease. Refer to [Manage Leases](index.mdx#manage-leases).
+1. Identify the interface that should hold the address long term and confirm it
+   is modeled in Nautobot.
+1. In Nautobot, set that MAC address on the interface and assign the IP address
+   to it.
 1. On the IP address, replace the `dhcp-pool` tag with `dhcp-reserve`.
 1. After the next DHCP configuration refresh, confirm the address appears under
    **Reservations** in the dashboard.
