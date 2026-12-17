@@ -54,6 +54,7 @@ with workflow.unsafe.imports_passed_through():
     from nv_config_manager_workflows.decorators import (
         run_nv_config_manager_workflow,
     )
+    from nv_config_manager_workflows.device_outcomes import record_device_outcomes
     from nv_config_manager_workflows.metadata import WorkflowMetadataMixin
     from nv_config_manager_workflows.mixins.archive import ArchiveMixin
     from nv_config_manager_workflows.mixins.device import DeviceMixin
@@ -385,14 +386,19 @@ class DeployWorkflow(WorkflowMetadataMixin, StageMixin, DeviceMixin, ArchiveMixi
         )
 
         if diff_output.diff and diff_output.approved:
-            await self.apply_configuration(
-                DeployWorkflow.ApplyStageInput(
-                    device_id=workflow_input.device_id,
-                    intended_config=load_config_output.intended_config,
-                    approved_diff=diff_output.diff,
-                    commit_confirm=workflow_input.commit_confirm,
+            try:
+                await self.apply_configuration(
+                    DeployWorkflow.ApplyStageInput(
+                        device_id=workflow_input.device_id,
+                        intended_config=load_config_output.intended_config,
+                        approved_diff=diff_output.diff,
+                        commit_confirm=workflow_input.commit_confirm,
+                    )
                 )
-            )
+            except Exception:
+                record_device_outcomes("deploy", failed=1)
+                raise
+            record_device_outcomes("deploy", applied=1)
 
             await self.perform_backup(
                 DeployWorkflow.BackupStageInput(
@@ -401,10 +407,12 @@ class DeployWorkflow(WorkflowMetadataMixin, StageMixin, DeviceMixin, ArchiveMixi
                 )
             )
         elif diff_output.diff:
+            record_device_outcomes("deploy", rejected=1)
             # Rejected diff, no apply or backup
             self.set_stage_state("apply_configuration", StateEnum.UNREACHABLE)
             self.set_stage_state("perform_backup", StateEnum.UNREACHABLE)
         else:
+            record_device_outcomes("deploy", no_change=1)
             # No diff, backup still useful for keeping
             # NVIDIA Config Manager UI in sync
             self.set_stage_state("apply_configuration", StateEnum.UNREACHABLE)

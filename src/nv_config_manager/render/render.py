@@ -158,7 +158,17 @@ async def _persist_rendered_files(
 async def execute_render(
     device_uuid: str, commit_message: str, user: str, *, require_enabled: bool = False
 ) -> list[FileCommit]:
-    """Execute a render for a device."""
+    """Preserve the API's empty commit list when no template matches."""
+    return (
+        await render_device(device_uuid, commit_message, user, require_enabled=require_enabled)
+        or []
+    )
+
+
+async def render_device(
+    device_uuid: str, commit_message: str, user: str, *, require_enabled: bool = False
+) -> list[FileCommit] | None:
+    """Return None for no matching templates and an empty list for no new commits."""
     logger.info(
         "Rendering configuration for %s with commit message '%s'",
         device_uuid,
@@ -191,7 +201,7 @@ async def execute_render(
             )
             if not files:
                 logger.info("No entrypoint templates matched for %s", device_uuid)
-                return []
+                return None
             files = {key.split("/")[-1].replace(".j2", ""): value for key, value in files.items()}
         except FilterException:
             raise

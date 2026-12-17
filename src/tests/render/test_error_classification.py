@@ -139,7 +139,7 @@ def worker() -> Iterator[Worker]:
         patch("nv_config_manager.render.pull_consumer.EventDispatcher", return_value=dispatcher),
         patch("nv_config_manager.render.pull_consumer.create_lock", AsyncMock(return_value=lock)),
         patch("nv_config_manager.render.pull_consumer.clear_queued", AsyncMock()),
-        patch("nv_config_manager.render.dispatch.execute_render", AsyncMock()) as execute,
+        patch("nv_config_manager.render.dispatch.render_device", AsyncMock()) as execute,
     ):
         consumer = PullDeviceChangeConsumer()
         consumer.max_deliver = 3

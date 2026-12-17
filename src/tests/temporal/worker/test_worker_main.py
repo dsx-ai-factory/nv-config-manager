@@ -35,6 +35,10 @@ from temporalio.worker.workflow_sandbox import SandboxedWorkflowRunner
 from nv_config_manager.temporal.worker import main as worker_main
 from nv_config_manager_workflows.activities.builtin import BUILTIN_ACTIVITIES
 from nv_config_manager_workflows.activity_outcomes import ACTIVITY_OUTCOME_METRIC, ErrorClass
+from nv_config_manager_workflows.device_outcomes import (
+    DEVICE_OUTCOME_METRIC,
+    DEVICE_OUTCOME_SERIES,
+)
 from nv_config_manager_workflows.metadata import WorkflowMetadataMixin
 from nv_config_manager_workflows.registration import registry as registry_module
 from nv_config_manager_workflows.registration.builtin import builtin_plugin
@@ -50,6 +54,7 @@ from nv_config_manager_workflows.workflow_outcomes import WORKFLOW_OUTCOME_METRI
 from nv_config_manager_workflows.workflows.builtin import BUILTIN_WORKFLOWS
 from nv_config_manager_workflows.workflows.hello_world import HelloWorldRunning
 
+NAMESPACE = "default"
 _REGISTERED_TYPE_NAMES = Path(__file__).parents[1] / "fixtures" / "registered_type_names.json"
 
 
@@ -59,6 +64,17 @@ class ConflictingHelloWorldWorkflow(WorkflowMetadataMixin, StageMixin):
 
     @workflow.run
     async def run(self, workflow_input: BaseModel) -> None: ...
+
+
+def _counters_by_name() -> dict[str, Mock]:
+    """Give the worker a meter that keeps each counter apart, and return them by name."""
+    counters: dict[str, Mock] = {}
+    meter = Mock(spec=MetricMeter)
+    meter.create_counter.side_effect = lambda name, *_args, **_options: counters.setdefault(
+        name, Mock()
+    )
+    cast(Mock, worker_main.setup_telemetry).return_value = Mock(metric_meter=meter)
+    return counters
 
 
 def _mock_worker_startup(mocker: MockerFixture) -> Mock:
@@ -73,7 +89,7 @@ def _mock_worker_startup(mocker: MockerFixture) -> Mock:
     mocker.patch.object(
         worker_main.Client,
         "connect",
-        new=AsyncMock(return_value=mocker.sentinel.client),
+        new=AsyncMock(return_value=Mock(namespace=NAMESPACE)),
     )
     worker_constructor = mocker.patch.object(worker_main, "Worker")
     worker_constructor.return_value.run = AsyncMock()
@@ -139,7 +155,7 @@ async def test_runtime_is_configured_before_worker_construction(mocker: MockerFi
 
     async def connect(*args: Any, **kwargs: Any) -> Any:
         startup_events.append("connect-client")
-        return mocker.sentinel.client
+        return Mock(namespace=NAMESPACE)
 
     mocker.patch.object(worker_main.Client, "connect", side_effect=connect)
     mocker.patch.object(
@@ -366,6 +382,7 @@ async def test_worker_counts_outcomes_on_the_runtime_meter(
     assert isinstance(activity_outcomes, worker_main.ActivityOutcomeInterceptor)
     assert isinstance(workflow_outcomes, worker_main.WorkflowOutcomeInterceptor)
     assert [created.args[0] for created in meter.create_counter.call_args_list] == [
+        DEVICE_OUTCOME_METRIC,
         ACTIVITY_OUTCOME_METRIC,
         WORKFLOW_OUTCOME_METRIC,
     ]
@@ -385,8 +402,7 @@ async def test_worker_starts_every_registered_workflow_series_at_zero(
 ) -> None:
     """A series that first appears with a run already counted is invisible to increase()."""
     worker_constructor = _mock_worker_startup(mocker)
-    meter = Mock(spec=MetricMeter)
-    cast(Mock, worker_main.setup_telemetry).return_value = Mock(metric_meter=meter)
+    counters = _counters_by_name()
 
     await worker_main.main()
 
@@ -394,11 +410,42 @@ async def test_worker_starts_every_registered_workflow_series_at_zero(
         workflow_type_name(workflow)
         for workflow in worker_constructor.call_args.kwargs["workflows"]
     }
-    samples = meter.create_counter.return_value.add.call_args_list
+    samples = counters[WORKFLOW_OUTCOME_METRIC].add.call_args_list
     assert registered
     assert {sample.args[1]["workflow_type"] for sample in samples} == registered
     assert len(samples) == 33 * len(registered)
     assert {sample.args[0] for sample in samples} == {0}
+
+
+async def test_worker_starts_every_device_outcome_series_at_zero(mocker: MockerFixture) -> None:
+    """The zeros carry the labels the SDK adds to a workflow's own metric meter."""
+    worker_constructor = _mock_worker_startup(mocker)
+    counters = _counters_by_name()
+
+    await worker_main.main()
+
+    registered = {
+        workflow_type_name(workflow)
+        for workflow in worker_constructor.call_args.kwargs["workflows"]
+    }
+    # The built-in worker registers every workflow that records device outcomes.
+    assert set(DEVICE_OUTCOME_SERIES) <= registered
+    samples = counters[DEVICE_OUTCOME_METRIC].add.call_args_list
+    assert {sample.args[0] for sample in samples} == {0}
+    assert [sample.args[1] for sample in samples if sample.args[1]["outcome"] == "checked"] == [
+        {
+            "namespace": NAMESPACE,
+            "task_queue": worker_constructor.call_args.kwargs["task_queue"],
+            "workflow_type": "SiteCableValidationWorkflow",
+            "operation": "site_cable_validation",
+            "outcome": "checked",
+        }
+    ]
+    assert len(samples) == sum(
+        len(outcomes)
+        for operations in DEVICE_OUTCOME_SERIES.values()
+        for outcomes in operations.values()
+    )
 
 
 async def test_worker_attributes_workflow_failures_to_registered_activities(

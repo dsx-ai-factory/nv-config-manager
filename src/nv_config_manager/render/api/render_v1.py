@@ -173,7 +173,7 @@ async def render_all(
     timestamp = datetime.now(UTC).isoformat()
 
     queued_count, failed_devices = await queue_render_batch(
-        device_uuids, commit_message, user, timestamp
+        device_uuids, commit_message, user, timestamp, source="bulk"
     )
 
     response.status_code = 202
@@ -212,6 +212,7 @@ async def render_batch(
         user,
         timestamp,
         max_concurrency=body.max_concurrency,
+        source="bulk",
     )
 
     response.status_code = 202
