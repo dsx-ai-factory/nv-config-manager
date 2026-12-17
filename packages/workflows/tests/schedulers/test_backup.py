@@ -494,6 +494,16 @@ async def test_device_schedule_uses_a_stable_phase_within_the_window(
         assert schedule.spec.jitter is None
 
 
+@pytest.fixture
+def existing_backup_action() -> ScheduleActionStartWorkflow:
+    return ScheduleActionStartWorkflow(
+        BackupWorkflow.run,
+        BackupInput(device_id="device-1", trigger=TriggerEnum.SCHEDULED),
+        id="existing",
+        task_queue="default",
+    )
+
+
 @pytest.mark.parametrize(
     ("old_spec", "window", "offset"),
     [
@@ -532,6 +542,7 @@ async def test_device_schedule_uses_a_stable_phase_within_the_window(
 async def test_reconciliation_updates_existing_schedule_in_place(
     scheduler_runtime: SchedulerMocks,
     client: Mock,
+    existing_backup_action: ScheduleActionStartWorkflow,
     old_spec: ScheduleSpec | None,
     window: int,
     offset: int,
@@ -544,7 +555,7 @@ async def test_reconciliation_updates_existing_schedule_in_place(
     )
     schedule_id = "backup-device-1"
     existing = Schedule(
-        action=ScheduleActionStartWorkflow(BackupWorkflow.run, id="existing", task_queue="default"),
+        action=existing_backup_action,
         spec=old_spec or ScheduleSpec(jitter=timedelta(hours=1)),
         state=ScheduleState(paused=True, note="maintenance"),
     )
@@ -594,13 +605,14 @@ async def test_timing_update_race_does_not_interrupt_other_devices(
     scheduler_runtime: SchedulerMocks,
     builtin_runtime: BackupMocks,
     client: Mock,
+    existing_backup_action: ScheduleActionStartWorkflow,
     status: RPCStatusCode,
 ) -> None:
     ids = ("backup-device-1", "backup-device-2")
     builtin_runtime.desired_backup_devices.return_value = {"device-1", "device-2"}
     client.list_schedules = AsyncMock(return_value=async_schedule_listing(*ids))
     legacy = Schedule(
-        action=ScheduleActionStartWorkflow(BackupWorkflow.run, id="existing", task_queue="default"),
+        action=existing_backup_action,
         spec=ScheduleSpec(jitter=timedelta(hours=1)),
     )
     client.workflow_service.describe_schedule = AsyncMock(
@@ -622,6 +634,7 @@ async def test_timing_update_race_does_not_interrupt_other_devices(
 @pytest.mark.asyncio
 async def test_temporal_rejects_a_timing_update_racing_with_pause(
     monkeypatch: pytest.MonkeyPatch,
+    existing_backup_action: ScheduleActionStartWorkflow,
 ) -> None:
     async with await WorkflowEnvironment.start_local() as env:
         client = env.client
@@ -633,9 +646,7 @@ async def test_temporal_rejects_a_timing_update_racing_with_pause(
         handle = await client.create_schedule(
             schedule_id,
             Schedule(
-                action=ScheduleActionStartWorkflow(
-                    BackupWorkflow.run, id="existing", task_queue="default"
-                ),
+                action=existing_backup_action,
                 spec=legacy,
             ),
         )
