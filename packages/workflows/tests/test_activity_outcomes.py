@@ -27,6 +27,7 @@ from unittest.mock import Mock, call
 import pytest
 import requests
 import responses
+from aioresponses import aioresponses
 from nv_config_manager_dcim.errors import (
     DCIMConnectivityError,
     DCIMError,
@@ -49,6 +50,7 @@ from nv_config_manager_workflows.activities.bmc import (
 )
 from nv_config_manager_workflows.activities.builtin import BUILTIN_ACTIVITIES
 from nv_config_manager_workflows.activities.device import validate_hostname
+from nv_config_manager_workflows.activities.ufm import GetUFMPortsInput, get_ib_ports
 from nv_config_manager_workflows.activity_outcomes import (
     ACTIVITY_OUTCOME_METRIC,
     UNCLASSIFIED_DEPENDENCY,
@@ -66,10 +68,16 @@ from nv_config_manager_workflows.clients.device.exceptions import (
 )
 from nv_config_manager_workflows.clients.redfish.bluefield import Bluefield3RedfishConnection
 from nv_config_manager_workflows.clients.redfish.models import RedfishHost, RedfishVendor
+from nv_config_manager_workflows.clients.ufm import (
+    UFMAuthError,
+    UFMClient,
+    UFMCredentialsRejectedError,
+)
 from nv_config_manager_workflows.registration.contract import activity_name
 from nv_config_manager_workflows.runtime import (
     DeviceConnectionNotConfiguredError,
     configure_redfish_connection,
+    configure_ufm_client,
 )
 
 
@@ -682,3 +690,62 @@ class TestRedfishCredentialFailures:
             await recorder.run(functools.partial(power_on_host, RedfishHostInput(host=_BMC)))
 
         assert recorder.increments == [_labels("failure", "internal")]
+
+
+_UFM_PORTS = "https://ufm.example.test/ufmRest/resources/ports"
+_UFM_INPUT = GetUFMPortsInput(host="ufm.example.test", site="site-1", unhealthy=False)
+
+
+def _use_ufm(passwords: list[str]) -> None:
+    configure_ufm_client(
+        lambda _host, _site: UFMClient(
+            base_url="https://ufm.example.test/ufmRest",
+            username="ufm-user",
+            passwords=passwords,
+        )
+    )
+
+
+class TestUFMCredentialFailures:
+    """Credentials UFM rejects are a connection failure; a missing password is not."""
+
+    @pytest.mark.parametrize("status", [401, 403])
+    async def test_credentials_rejected_for_every_password_are_a_connection_failure(
+        self, status: int
+    ) -> None:
+        _use_ufm(["new-password", "old-password"])
+        recorder = _Recorder()
+
+        with aioresponses() as mocked:
+            mocked.get(_UFM_PORTS, status=status)
+            mocked.get(_UFM_PORTS, status=status)
+
+            with pytest.raises(UFMCredentialsRejectedError, match="All 2 password attempts"):
+                await recorder.run(functools.partial(get_ib_ports, _UFM_INPUT))
+
+        assert recorder.increments == [_labels("failure", "connection", "external")]
+
+    async def test_missing_passwords_stay_an_internal_failure(self) -> None:
+        _use_ufm([])
+        recorder = _Recorder()
+
+        with aioresponses() as mocked:
+            with pytest.raises(UFMAuthError, match="No UFM passwords configured"):
+                await recorder.run(functools.partial(get_ib_ports, _UFM_INPUT))
+
+            mocked.assert_not_called()
+
+        assert recorder.increments == [_labels("failure", "internal", "external")]
+
+    async def test_fallback_to_the_second_password_is_a_success(self) -> None:
+        _use_ufm(["new-password", "old-password"])
+        recorder = _Recorder()
+
+        with aioresponses() as mocked:
+            mocked.get(_UFM_PORTS, status=401)
+            mocked.get(_UFM_PORTS, payload=[{"system_name": "ufm-1", "number": "1"}])
+
+            result = await recorder.run(functools.partial(get_ib_ports, _UFM_INPUT))
+
+        assert [port["system_name"] for port in result.ports] == ["ufm-1"]
+        assert recorder.increments == [_labels("success", "none", "external")]

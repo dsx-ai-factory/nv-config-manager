@@ -143,6 +143,7 @@ _CONNECTION_NAME_PARTS: Final = (
     "SSHException",
     "SSHError",
     "AuthenticationException",
+    "CredentialsRejectedError",
     "NoValidConnectionsError",
     "NoServersError",
     "TransportError",
