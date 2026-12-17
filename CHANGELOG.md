@@ -42,6 +42,26 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ### Changed
 
+- The bundled NATS server pod template now carries
+  `app.kubernetes.io/component: nats-server`, and the chart's NATS
+  `PodMonitor` selects it on the positive `app.kubernetes.io/name` +
+  `app.kubernetes.io/component: nats-server` match. Downstream selectors
+  (`podAntiAffinity`, `topologySpreadConstraints`, custom `PodMonitor`s)
+  that previously distinguished the server from the `nats-box` utility pod
+  by requiring `app.kubernetes.io/component` to be `DoesNotExist` — the
+  pattern the chart's own NATS `PodMonitor` used before this release —
+  will silently stop matching the server after upgrade. Migrate those
+  selectors to `operator: In, values: [nats-server]`, or to `operator:
+  NotIn, values: [<fullname>-nats-box]` — where `<fullname>-nats-box` is
+  the actual value of the nats-box pod's `app.kubernetes.io/component`
+  label, which equals the release name followed by `-nats-box` for a
+  release that already contains the chart name, or
+  `<release>-nv-config-manager-nats-box` otherwise (Kubernetes treats a
+  missing label as satisfying `NotIn`, so the `NotIn` form is safe to
+  roll out ahead of the chart upgrade). The server Deployment's
+  `spec.selector.matchLabels` is unchanged, so no Deployment replace is
+  required on upgrade.
+
 - Queued-render failed-attempt metrics now label transient dependency failures by
   their underlying exception class rather than the client wrapper, and count
   unknown failures on every delivery. Update exception-class dashboard filters.
