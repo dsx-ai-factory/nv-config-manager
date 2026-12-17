@@ -9,6 +9,7 @@
     "start": "next start",
     "fixtures:workflows": "sh ../scripts/sync-workflow-fixtures.sh",
     "lint": "npm run fixtures:workflows && eslint src/",
+    "lint:sonar": "npm run fixtures:workflows && eslint --no-config-lookup --config eslint.sonar.config.mjs src/",
     "ui-sync-skills": "kui-sync-skills --dir .kui-docs && kui-sync-skills --dir .claude",
     "test:e2e": "npm run fixtures:workflows && npx playwright test --ui",
     "test:e2e:ci": "npm run fixtures:workflows && npx playwright test",
@@ -16,6 +17,7 @@
     "test:e2e:headed": "npm run fixtures:workflows && npx playwright test --headed --project=chromium",
     "test:e2e:debug": "npm run fixtures:workflows && npx playwright test --debug --project=chromium",
     "test:unit": "npm run fixtures:workflows && vitest run",
+    "test:sonar": "node --test ../ci/tests/ui-sonar.test.mjs",
     "test:setup": "test -f .env.local || (echo 'Creating .env.local from .env.example...' && cp .env.example .env.local && echo 'Done! Edit .env.local with your values.')"
   },
   "dependencies": {
@@ -59,6 +61,7 @@
     "@types/react-dom": "^18",
     "eslint": "^9",
     "eslint-config-next": "^15.5.28",
+    "eslint-plugin-sonarjs": "4.2.2",
     "jsdom": "^26.1.0",
     "msw": "^2.7.3",
     "postcss": "^8.5.23",
