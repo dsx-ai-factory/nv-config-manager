@@ -19,12 +19,19 @@
 {{- $queueTypes = append $queueTypes $queueType }}
 {{- end }}
 {{- /* Not `default`: sprig treats 0 as empty, which would turn an explicit 0 into the default instead of rejecting it. */}}
-{{- $minReplicas := 1 }}
+{{- $minReplicas := 3 }}
 {{- if hasKey $autoscaling "minReplicas" }}
 {{- $minReplicas = int $autoscaling.minReplicas }}
 {{- end }}
 {{- if lt $minReplicas 1 }}
 {{- fail "temporal.configManagerWorker.autoscaling.minReplicas must be at least 1: the task-queue backlog does not count running activities, so scaling to zero could stop a worker mid-activity" }}
+{{- end }}
+{{- $maxReplicas := 12 }}
+{{- if hasKey $autoscaling "maxReplicas" }}
+{{- $maxReplicas = int $autoscaling.maxReplicas }}
+{{- end }}
+{{- if lt $maxReplicas $minReplicas }}
+{{- fail (printf "temporal.configManagerWorker.autoscaling.maxReplicas (%d) must be at least minReplicas (%d)" $maxReplicas $minReplicas) }}
 {{- end }}
 {{- $behavior := $autoscaling.behavior | default dict }}
 {{- $scaleUp := $behavior.scaleUp | default dict }}
@@ -36,8 +43,8 @@
 {{- range $direction, $settings := dict "scaleUp" $scaleUp "scaleDown" $scaleDown }}
 {{- if hasKey $settings "stabilizationWindowSeconds" }}
 {{- $window := $settings.stabilizationWindowSeconds }}
-{{- if not (regexMatch "^[0-9]+$" (toString $window)) }}
-{{- fail (printf "temporal.configManagerWorker.autoscaling.behavior.%s.stabilizationWindowSeconds must be a whole number of seconds, got %q" $direction (toString $window)) }}
+{{- if or (not (regexMatch "^[0-9]+$" (toString $window))) (gt (int $window) 3600) }}
+{{- fail (printf "temporal.configManagerWorker.autoscaling.behavior.%s.stabilizationWindowSeconds must be a whole number of seconds from 0 to 3600, got %q" $direction (toString $window)) }}
 {{- end }}
 {{- $_ := set $windows $direction (int $window) }}
 {{- end }}
@@ -57,7 +64,7 @@ spec:
   scaleTargetRef:
     name: {{ $workerName }}
   minReplicaCount: {{ $minReplicas }}
-  maxReplicaCount: {{ $autoscaling.maxReplicas | default 12 }}
+  maxReplicaCount: {{ $maxReplicas }}
   triggers:
     - type: temporal
       {{- if $tls.enabled }}

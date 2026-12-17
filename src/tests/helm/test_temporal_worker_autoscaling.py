@@ -166,6 +166,26 @@ def test_rejects_scale_to_zero(min_replicas: int) -> None:
     assert "minReplicas must be at least 1" in result.stderr
 
 
+@pytest.mark.parametrize(
+    "set_args",
+    [
+        ("temporal.configManagerWorker.autoscaling.maxReplicas=2",),
+        (
+            "temporal.configManagerWorker.autoscaling.minReplicas=5",
+            "temporal.configManagerWorker.autoscaling.maxReplicas=4",
+        ),
+        ("temporal.configManagerWorker.autoscaling.maxReplicas=0",),
+    ],
+)
+def test_rejects_max_replicas_below_min(set_args: tuple[str, ...]) -> None:
+    """KEDA rejects maxReplicas below minReplicas at apply time, so the render fails first."""
+    result = _helm_template(_ENABLED, *set_args)
+
+    assert result.returncode != 0
+    assert "maxReplicas" in result.stderr
+    assert "must be at least minReplicas" in result.stderr
+
+
 def test_queue_types_are_emitted_as_validated() -> None:
     """Whitespace around queue types is trimmed before the value reaches KEDA."""
     docs = _render(
@@ -197,7 +217,7 @@ def test_enabling_on_reused_values_falls_back_to_defaults() -> None:
 
     scaled_object = _find(docs, "ScaledObject", _WORKER)
     assert scaled_object is not None
-    assert scaled_object["spec"]["minReplicaCount"] == 1
+    assert scaled_object["spec"]["minReplicaCount"] == 3
     assert scaled_object["spec"]["maxReplicaCount"] == 12
     assert _trigger(docs)["metadata"]["queueTypes"] == "workflow,activity"
     behavior = scaled_object["spec"]["advanced"]["horizontalPodAutoscalerConfig"]["behavior"]
@@ -288,9 +308,9 @@ def test_zero_stabilization_window_is_preserved(direction: str) -> None:
     assert behavior[direction]["stabilizationWindowSeconds"] == 0
 
 
-@pytest.mark.parametrize("window", ["300s", "-1", "1.5"])
-def test_rejects_non_integer_stabilization_window(window: str) -> None:
-    """A malformed window fails the render instead of silently disabling stabilization."""
+@pytest.mark.parametrize("window", ["300s", "-1", "1.5", "3601"])
+def test_rejects_invalid_stabilization_window(window: str) -> None:
+    """A malformed or over-limit window fails the render instead of failing at apply time."""
     result = _helm_template(
         _ENABLED,
         f"temporal.configManagerWorker.autoscaling.behavior.scaleDown.stabilizationWindowSeconds={window}",

@@ -171,15 +171,21 @@ outside Helm, restart workers after changing their configuration.
 A stopping worker, whether from a rollout, a configuration change or a KEDA
 scale-down, stops taking new tasks and lets running activities finish for
 `temporal.configManagerWorker.gracefulShutdownSeconds` (default 750) before
-cancelling them; Temporal retries cancelled activities on another worker. The
-default covers the longest configuration apply; a worker exits as soon as its
-running activities finish, so the drain only lasts that long when such an
-activity is in flight. Firmware installs, OS reloads and BMC factory resets can
-outlast any practical drain, so avoid rollouts and scale-downs while they run.
-The
-chart sets the worker pod's `terminationGracePeriodSeconds` 15 seconds above
-it. Outside Helm, set `graceful_shutdown_seconds` in `[temporal.worker]`
-(default 25) and give the process at least that long to exit.
+cancelling them. Temporal retries a cancelled activity on another worker only
+while its retry policy and timeouts allow; otherwise the workflow receives the
+failure. The default covers the longest configuration apply; a worker exits as
+soon as its running activities finish, so the drain only lasts that long when
+such an activity is in flight. Firmware installs, OS reloads and BMC factory
+resets can outlast any practical drain, so avoid rollouts and scale-downs while
+they run. The chart sets the worker pod's `terminationGracePeriodSeconds` 15
+seconds above it. Node drains can cap that grace period: cluster-autoscaler
+waits at most `--max-graceful-termination-sec` (600 seconds by default), and a
+Karpenter NodePool waits at most its `terminationGracePeriod`. After that, a
+running apply is killed without being cancelled. An upgrade with
+`--reuse-values` from a release that predates `gracefulShutdownSeconds` writes
+25 seconds, the previous drain; set the value explicitly to get 750. Outside
+Helm, set `graceful_shutdown_seconds` in `[temporal.worker]` (default 25) and
+give the process at least that long to exit.
 
 For deployments outside Helm, set `max_cached_workflows` and
 `max_concurrent_workflow_tasks` in the `[temporal.worker]` INI section.
