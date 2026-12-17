@@ -480,36 +480,22 @@ The `ztp_enabled` flag is separate from the `dhcp-reserve` tag:
 
 ## Static Management Addresses After ZTP
 
-DHCP gives a switch the address it needs to reach the ZTP service. Whether the
-switch keeps using DHCP on its management interface afterwards is decided by the
-configuration template, not by Config Manager's DHCP service. Config Manager has
-no separate tag or setting for it.
-
-A template can render the management address, prefix length, and gateway as
-static configuration, so the switch no longer depends on lease renewal once the
-rendered configuration is applied. The address still comes from Nautobot: the
-template reads it from the management interface. For how to write that block,
+Whether a switch keeps using DHCP on its management interface after ZTP is
+decided by its configuration template, not by a tag or setting in Config
+Manager. To use a static address, render it in the template. For an example,
 refer to
 [Static management address](../render/index.mdx#static-management-address).
 
-Only render an address as static on the device when DHCP cannot lease that
-address to a different client:
+Render an address as static only when DHCP cannot lease it to another client:
 
-| Address in Nautobot | Safe to configure as static on the device |
-| :------------------ | :---------------------------------------- |
-| Tagged `dhcp-reserve` and assigned to the device's interface | Yes. Kea holds the address for that device only. |
-| Tagged `dhcp-pool`, where the pool contains exactly one address, such as the device side of a front-panel /31 | Yes. No other address is left in the pool for another client to take. |
-| Tagged `dhcp-pool` in a pool with more than one address | No. |
+- The address is tagged `dhcp-reserve`.
+- The address is tagged `dhcp-pool` and is the only address in its pool, such
+  as the device side of a front-panel /31.
 
 <Warning>
-Do not configure an address from a multi-address `dhcp-pool` as static on a
-device. Kea does not know the address is in use and can lease it to another
-client, which results in a duplicate IP address on the management network.
+Do not make an address from a larger `dhcp-pool` static. Kea can still lease it
+to another client, which causes a duplicate IP address.
 </Warning>
-
-Keep the `dhcp-reserve` tag or the single-address pool in place after the switch
-is provisioned. The switch needs DHCP again when it is reprovisioned or replaced,
-and the tag keeps the address out of dynamic allocation in the meantime.
 
 ## Troubleshooting
 
