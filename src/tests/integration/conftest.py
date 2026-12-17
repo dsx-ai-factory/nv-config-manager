@@ -222,6 +222,9 @@ def pytest_addoption(parser: pytest.Parser) -> None:
 def pytest_configure(config: pytest.Config) -> None:
     config.addinivalue_line("markers", "integration: marks tests as integration tests")
     config.addinivalue_line(
+        "markers", "ipv6: exercises IPv6 support required by the standard integration deployment"
+    )
+    config.addinivalue_line(
         "markers", "timeout: set a per-test timeout in seconds (via pytest-timeout)"
     )
     config.addinivalue_line(

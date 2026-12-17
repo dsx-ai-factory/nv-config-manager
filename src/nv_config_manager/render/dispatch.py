@@ -21,6 +21,7 @@ from collections import defaultdict
 from datetime import UTC, datetime
 from typing import Any
 
+from nv_config_manager_templates.filters import FilterException
 from prometheus_client import Counter, Histogram
 
 from nv_config_manager.common.client.config_store import ConfigStoreException
@@ -239,7 +240,7 @@ class EventDispatcher(DCIMRenderEventRegistry):  # pylint: disable=too-few-publi
 
         except RenderScopeMismatch as exc:
             self.logger.info("Skipping render outside aggregate scope: %s", exc)
-        except (RenderException, ConfigStoreException, DCIMError) as exc:
+        except (FilterException, RenderException, ConfigStoreException, DCIMError) as exc:
             self.logger.exception("Error processing nautobot device change event: %s", data)
             NAUTOBOT_CHANGE_FAILED_COUNTER.labels(
                 self.instance, exc.__class__.__name__, self.namespace

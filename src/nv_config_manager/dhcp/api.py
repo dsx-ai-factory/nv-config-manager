@@ -18,6 +18,7 @@ import argparse
 import asyncio
 import base64
 import binascii
+import socket
 from collections.abc import AsyncGenerator, Coroutine
 from contextlib import asynccontextmanager
 from ipaddress import ip_address
@@ -35,6 +36,11 @@ from pydantic import IPvAnyAddress, IPvAnyNetwork
 
 from nv_config_manager.common.auth import install_identity_probe
 from nv_config_manager.common.config.loader import load_config
+from nv_config_manager.common.config_watch import (
+    SERVICE_DRAIN_SECONDS,
+    SERVICE_KEEP_ALIVE_SECONDS,
+    restart_on_config_change,
+)
 from nv_config_manager.common.log import configure_logging
 from nv_config_manager.common.telemetry import (
     group_fastapi_status_codes,
@@ -68,6 +74,17 @@ configure_logging(service="dhcp")
 setup_tracing("dhcp")
 
 _MAX_KEA_LEASE_PAGES_PER_REQUEST = 10
+
+# The one setting this process reads only at startup. Its Kea and Redis
+# clients and its auth settings are built from the file on each request, so
+# restarting for any other change would only take the pod out of service
+# while the API starts up again.
+STARTUP_ONLY_SETTINGS = (
+    "dhcp.cors_origins",
+    "dhcp.listen_host",
+    "dhcp.api_port",
+    "dhcp.healthcheck_port",
+)
 
 
 def _install_cors(application: FastAPI) -> None:
@@ -320,18 +337,51 @@ def main() -> None:
     """CLI entrypoint for DHCP API."""
 
     parser = argparse.ArgumentParser(description="DHCP API Server")
-    parser.add_argument("--port", type=int, default=9000, help="Port to listen on")
-    parser.add_argument("--host", type=str, default="0.0.0.0", help="Host to bind to")
+    parser.add_argument("--port", type=int, default=None, help="Override the INI listen port")
+    parser.add_argument("--host", type=str, default=None, help="Override the INI listen host")
+    parser.add_argument("--healthcheck", action="store_true", help="Run the healthcheck listener")
+    parser.add_argument(
+        "--ip-version",
+        type=int,
+        choices=(4, 6),
+        default=None,
+        help="Probe only this serving role; omitted preserves legacy probes",
+    )
     args = parser.parse_args()
+    app.state.probe_ip_version = args.ip_version
+    ini = load_config()
+    host = (
+        args.host if args.host is not None else ini.get("dhcp", "listen_host", fallback="0.0.0.0")
+    )
+    port = (
+        args.port
+        if args.port is not None
+        else ini.getint(
+            "dhcp",
+            "healthcheck_port" if args.healthcheck else "api_port",
+            fallback=9090 if args.healthcheck else 9000,
+        )
+    )
 
-    uvicorn.run(
+    restart_on_config_change(only=STARTUP_ONLY_SETTINGS)
+    config = uvicorn.Config(
         "nv_config_manager.dhcp.api:app",
-        host=args.host,
-        port=args.port,
+        host=host,
+        port=port,
         proxy_headers=True,
         log_config=None,
+        timeout_keep_alive=SERVICE_KEEP_ALIVE_SECONDS,
         loop="asyncio",
+        timeout_graceful_shutdown=SERVICE_DRAIN_SECONDS,
     )
+    server = uvicorn.Server(config)
+    if host == "::":
+        with socket.create_server(
+            (host, port), family=socket.AF_INET6, dualstack_ipv6=True
+        ) as listener:
+            server.run(sockets=[listener])
+    else:
+        server.run()
 
 
 def sanitize_config(config: Any) -> None:
@@ -592,10 +642,18 @@ async def metrics() -> Response:
     )
 
 
-async def _assert_kea_online(client: KeaClient) -> None:
-    """Raise 500 unless the Kea DHCPv4 server itself is alive.
+def _enabled_ip_versions() -> tuple[int, ...]:
+    """Return the families enabled by the chart for process and config probes."""
+    role = getattr(app.state, "probe_ip_version", None)
+    if role is not None:
+        return (role,)
+    return (4, 6) if load_config().getboolean("dhcp.kea", "dhcp6_enabled", fallback=False) else (4,)
 
-    This is the *liveness* signal: it only reflects whether kea-dhcp4 is running
+
+async def _assert_kea_online(client: KeaClient, ip_version: int = 4) -> None:
+    """Raise 500 unless the selected Kea DHCP server itself is alive.
+
+    This is the *liveness* signal: it only reflects whether the selected Kea server is running
     and reachable over the control channel. It deliberately says nothing about
     whether the desired configuration has been applied, so a config mismatch
     never restarts a live Kea.
@@ -605,14 +663,15 @@ async def _assert_kea_online(client: KeaClient) -> None:
     in place without recycling the container, so an unscoped check reports a
     healthy control agent while the DHCP server is dead.
     """
-    status = await client.status(version=4)
+    status = await client.status(version=ip_version)
     for process in status:
         if process["result"] != 0:
-            raise HTTPException(status_code=500, detail="Kea DHCPv4 is unavailable")
+            raise HTTPException(status_code=500, detail=f"Kea DHCPv{ip_version} is unavailable")
 
 
 def _assert_desired_config_applied(
     running_hash: str | None,
+    ip_version: int = 4,
 ) -> None:
     """Raise 500 unless Kea is running the last configuration verified by sync.
 
@@ -627,7 +686,7 @@ def _assert_desired_config_applied(
     ``config-hash-get`` agree. Comparing that value with Kea's lightweight
     ``config-hash-get`` response avoids transferring the full effective config.
     """
-    expected_hash = read_expected_config_hash()
+    expected_hash = read_expected_config_hash(ip_version)
     if expected_hash is None:
         raise HTTPException(
             status_code=500, detail="Verified KEA configuration hash is unavailable"
@@ -652,7 +711,8 @@ async def livez() -> str:
     """
     client = KeaClient.from_config(attached=True)
     try:
-        await _assert_kea_online(client)
+        for ip_version in _enabled_ip_versions():
+            await _assert_kea_online(client, ip_version)
         return "OK"
     except TimeoutError as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
@@ -676,9 +736,10 @@ async def healthcheck() -> str:
     """
     client = KeaClient.from_config(attached=True)
     try:
-        await _assert_kea_online(client)
-        running_hash = await client.get_config_hash(4)
-        _assert_desired_config_applied(running_hash)
+        for ip_version in _enabled_ip_versions():
+            await _assert_kea_online(client, ip_version)
+            running_hash = await client.get_config_hash(ip_version)
+            _assert_desired_config_applied(running_hash, ip_version)
         return "OK"
     except TimeoutError as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc

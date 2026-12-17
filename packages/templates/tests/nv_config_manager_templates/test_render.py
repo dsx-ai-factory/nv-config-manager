@@ -20,14 +20,16 @@ import json
 import os
 import re
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import yaml
 from jinja2 import DictLoader
 from nv_config_manager_dcim import RenderData, RenderDataExtension
 
+from nv_config_manager_templates import render as render_module
 from nv_config_manager_templates.dataclasses.interface import ConnectedDevice
-from nv_config_manager_templates.filters import FilterException
+from nv_config_manager_templates.filters import FilterException, TemplateConfigurationException
 from nv_config_manager_templates.filters.device import uuid as device_uuid
 from nv_config_manager_templates.filters.device import ztp_servers
 from nv_config_manager_templates.render import Renderer
@@ -49,6 +51,14 @@ def test_connected_device_peer_group_is_provider_neutral() -> None:
     )
 
     assert device.peer_group == "EDGE-ROUTER"
+
+
+def test_conflicting_filter_registration_is_a_configuration_error(monkeypatch) -> None:
+    """Broken filter registration must not be reported as invalid device input."""
+    module = SimpleNamespace(example_filter=lambda value: value)
+    monkeypatch.setattr(render_module, "FILTER_MODULES", [module, module])
+    with pytest.raises(TemplateConfigurationException, match="Conflicting filter names"):
+        Renderer(enable_plugins=False)
 
 
 def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
@@ -151,6 +161,56 @@ def test_missing_site_aggregate_fails_edge_render() -> None:
 
     with pytest.raises(FilterException, match="Found no aggregates in role 'Site-Aggregate'"):
         renderer.render(template, render_data)
+
+
+def test_mlnx_management_address_is_required_before_split(
+    public_leaf_data,
+    public_location_data,
+) -> None:
+    """An unaddressed management interface reports its field, not a Jinja error."""
+    device = public_leaf_data.model_copy(
+        update={
+            "interfaces": tuple(
+                interface.model_copy(update={"addresses": ()})
+                if interface.name == "eth0"
+                else interface
+                for interface in public_leaf_data.interfaces
+            ),
+        }
+    )
+    with pytest.raises(FilterException) as caught:
+        Renderer(enable_plugins=False).render(
+            "mlnx-os/role-common/base/full-config.j2",
+            RenderData(device=device, location=public_location_data),
+        )
+    assert device.identity.name in str(caught.value)
+    assert "device.interfaces[name=eth0].primary_ipv4" in str(caught.value)
+
+
+@pytest.mark.parametrize("expression", ["device_data.services.ztp", "device_data.absent_field"])
+def test_template_required_filter_prevents_null_method_access(
+    expression,
+    public_leaf_data,
+    public_location_data,
+) -> None:
+    """Both explicit nulls and Jinja undefined values produce field diagnostics."""
+    device = public_leaf_data.model_copy(
+        update={
+            "services": public_leaf_data.services.model_copy(update={"ztp": None}),
+        }
+    )
+    renderer = Renderer(enable_plugins=False)
+    renderer.environment.loader = DictLoader(
+        {
+            "required-test.j2": "{{ ("
+            + expression
+            + '|required("device.example", device_data)).split("/") }}',
+        }
+    )
+    with pytest.raises(FilterException, match="device.example"):
+        renderer.render(
+            "required-test.j2", RenderData(device=device, location=public_location_data)
+        )
 
 
 def test_renderer_exposes_plugin_extension_data(public_leaf_data, public_location_data) -> None:

@@ -50,7 +50,9 @@ from paramiko.sftp import (
 from paramiko.transport import Transport
 from prometheus_client import start_http_server
 
+from nv_config_manager.common.config.loader import load_config
 from nv_config_manager.common.config.storage import get_storage_client
+from nv_config_manager.common.config_watch import restart_on_config_change
 from nv_config_manager.common.log import (
     EscapingLoggerAdapter,
     LogCategory,
@@ -61,6 +63,7 @@ from nv_config_manager.common.log import (
 from nv_config_manager.dcim import dcim_client_session
 from nv_config_manager.ztp.device import DeviceData
 from nv_config_manager.ztp.download_control import ThreadDownloadLimiter, get_positive_int_config
+from nv_config_manager.ztp.network import normalize_address
 from nv_config_manager.ztp.storage import (
     ObjectStorageClient,
     ObjectStorageDownload,
@@ -73,6 +76,14 @@ logger = get_logger(__name__, category=LogCategory.ZTP)
 
 # Global flag to control server shutdown
 shutdown_event = threading.Event()
+
+# Shared by every session thread, so open sessions cannot stack their waits
+# past the pod's termination grace period.
+SHUTDOWN_JOIN_TIMEOUT_SECONDS = 30.0
+
+# A configuration restart has no kubelet deadline behind it, so the watcher's
+# own deadline has to leave room for the session wait above to finish.
+CONFIG_RESTART_GRACE_SECONDS = SHUTDOWN_JOIN_TIMEOUT_SECONDS + 10.0
 
 # SFTP clients normally issue small, sequential reads. Keeping one bounded range
 # in memory avoids a full-object buffer while limiting S3 requests for large files.
@@ -87,7 +98,7 @@ SFTP_DOWNLOAD_LIMITER = ThreadDownloadLimiter(
 
 def is_localhost(addr: tuple[str, int]) -> bool:
     """Check if the connection is from localhost."""
-    return addr[0] in ("127.0.0.1", "::1", "localhost")
+    return normalize_address(addr[0]) in ("127.0.0.1", "::1", "localhost")
 
 
 def get_logger_for_addr(addr: tuple[str, int]) -> logging.Logger | logging.LoggerAdapter:
@@ -429,13 +440,16 @@ class ZTPSFTPServer(SFTPServerInterface):
         )
 
         # Check if client is from localhost (bypass IP auth for testing/healthchecks)
-        client_is_localhost = self._client_addr in ("127.0.0.1", "::1", "localhost")
+        client_addr = self._client_addr or ""
+        client_is_localhost = is_localhost((client_addr, 0))
 
         async def get_device_and_file() -> tuple[Any, str | None]:
             async with dcim_client_session() as client:
                 device = DeviceData.from_dcim(await client.get_ztp_device(device_id))
             # Bypass IP validation for localhost connections (testing/port-forward)
-            if not client_is_localhost and self._client_addr not in device.addresses:
+            if not client_is_localhost and normalize_address(client_addr) not in {
+                normalize_address(address) for address in device.addresses
+            }:
                 raise PermissionError(
                     f"Access denied. Expected IP(s): {device.addresses}, Actual IP: {self._client_addr}"
                 )
@@ -770,7 +784,16 @@ def handle_connection(
         logger.info("Connection from %s closed", addr)
 
 
-def start_server(host: str = "0.0.0.0", port: int = 8222, level: str = "INFO") -> None:  # nosec: B104
+def _join_sessions(sessions: list[threading.Thread], timeout: float) -> None:
+    """Wait for open sessions to finish, sharing one deadline between them."""
+    deadline = time.monotonic() + timeout
+    for thread in sessions:
+        if thread.is_alive():
+            logger.info("Waiting for thread %s to complete", thread.name)
+            thread.join(timeout=max(0.0, deadline - time.monotonic()))
+
+
+def start_server(host: str = "0.0.0.0", port: int = 2222, level: str = "INFO") -> None:  # nosec: B104
     """Start the SFTP server and listen for incoming connections."""
     # Set up signal handlers for graceful shutdown
     signal.signal(signal.SIGTERM, signal_handler)
@@ -791,12 +814,19 @@ def start_server(host: str = "0.0.0.0", port: int = 8222, level: str = "INFO") -
     host_keys = _generate_host_keys()
     logger.info("RSA and ECDSA host keys generated")
 
-    server_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    family = socket.AF_INET6 if ":" in host else socket.AF_INET
+    server_socket = socket.socket(family, socket.SOCK_STREAM)
+    if family == socket.AF_INET6:
+        server_socket.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
     server_socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, True)
     server_socket.bind((host, port))
     server_socket.listen(10)
 
     logger.info("SFTP server listening on %s:%d", host, port)
+
+    # Only session threads are waited on at shutdown. The metrics server and
+    # the configuration watcher run for the life of the process and never end.
+    sessions: list[threading.Thread] = []
 
     try:
         while not shutdown_event.is_set():
@@ -808,6 +838,8 @@ def start_server(host: str = "0.0.0.0", port: int = 8222, level: str = "INFO") -
                 t = threading.Thread(target=handle_connection, args=(conn, addr, host_keys))
                 t.daemon = True
                 t.start()
+                sessions = [session for session in sessions if session.is_alive()]
+                sessions.append(t)
             except TimeoutError:
                 # Timeout occurred, check if we should shutdown
                 continue
@@ -819,12 +851,12 @@ def start_server(host: str = "0.0.0.0", port: int = 8222, level: str = "INFO") -
 
         logger.info("Server shutting down gracefully")
 
+        # Stop accepting first, so a client that connects during the wait is
+        # refused rather than left in the backlog with nothing to serve it.
+        server_socket.close()
+
         # Wait for all active connections to complete
-        active_threads = threading.enumerate()
-        for thread in active_threads:
-            if thread != threading.current_thread() and thread.is_alive():
-                logger.info("Waiting for thread %s to complete", thread.name)
-                thread.join(timeout=30)  # Give threads 30 seconds to complete
+        _join_sessions(sessions, SHUTDOWN_JOIN_TIMEOUT_SECONDS)
 
     except Exception as e:
         logger.error("Server error: %s", e)
@@ -838,10 +870,10 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Start the SFTP server")
     parser.add_argument(
         "--host",
-        default="0.0.0.0",  # nosec: B104
+        default=None,
         help="Host to bind to (default: 0.0.0.0)",
     )
-    parser.add_argument("--port", type=int, default=8222, help="Port to listen on (default: 8222)")
+    parser.add_argument("--port", type=int, default=None, help="Override the INI SFTP port")
     parser.add_argument(
         "--level",
         default="INFO",
@@ -850,7 +882,11 @@ def main() -> None:
     )
 
     args = parser.parse_args()
-    start_server(host=args.host, port=args.port, level=args.level)
+    ini = load_config()
+    host = args.host if args.host is not None else ini.get("ztp", "listen_host", fallback="0.0.0.0")
+    port = args.port if args.port is not None else ini.getint("ztp", "sftp_port", fallback=2222)
+    restart_on_config_change(shutdown_grace=CONFIG_RESTART_GRACE_SECONDS)
+    start_server(host=host, port=port, level=args.level)
 
 
 if __name__ == "__main__":

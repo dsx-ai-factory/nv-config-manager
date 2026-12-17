@@ -26,6 +26,11 @@ from pydantic import BaseModel
 
 from nv_config_manager.common.auth import install_identity_probe
 from nv_config_manager.common.config.loader import load_config
+from nv_config_manager.common.config_watch import (
+    SERVICE_DRAIN_SECONDS,
+    SERVICE_KEEP_ALIVE_SECONDS,
+    restart_on_config_change,
+)
 from nv_config_manager.common.log import LogCategory, configure_logging, get_logger
 from nv_config_manager.common.telemetry import (
     group_fastapi_status_codes,
@@ -96,8 +101,12 @@ instrumentator.expose(app, include_in_schema=False)
 
 
 @app.get("/healthcheck")
-def healthcheck() -> Literal["OK"]:
+async def healthcheck() -> Literal["OK"]:
     """Execute healthcheck."""
+    # Async so the readiness probe runs on the event loop. A sync handler shares
+    # the anyio threadpool with other sync handlers, and a saturated pool would
+    # fail readiness on every replica at once and leave the Service without
+    # endpoints.
     return "OK"
 
 
@@ -162,6 +171,7 @@ def rbac_config_status() -> RBACConfigResponse:
 
 def main() -> None:
     """CLI entrypoint for Temporal API."""
+    restart_on_config_change()
 
     uvicorn.run(
         "nv_config_manager.temporal.api.main:app",
@@ -169,5 +179,7 @@ def main() -> None:
         port=9000,
         proxy_headers=True,
         log_config=None,
+        timeout_keep_alive=SERVICE_KEEP_ALIVE_SECONDS,
         loop="asyncio",
+        timeout_graceful_shutdown=SERVICE_DRAIN_SECONDS,
     )

@@ -34,7 +34,7 @@
   rules: &pulse-scan-rules
     # Skip default-branch triggered pipelines without trusting their supplied
     # variables; the promote validators authorize their dedicated jobs.
-    - if: (($CI_PIPELINE_SOURCE == "pipeline" || $CI_PIPELINE_SOURCE == "trigger") && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH) || (($CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api") && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $NVCM_PROMOTE_ENV =~ /^(test|test01|kiwi-qa|demo01)$/)
+    - if: (($CI_PIPELINE_SOURCE == "pipeline" || $CI_PIPELINE_SOURCE == "trigger") && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH) || (($CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api") && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $NVCM_PROMOTE_ENV)
       when: never
     - if: $CI_COMMIT_TAG
       when: on_success
@@ -93,7 +93,7 @@
       export PULSE_REGISTRY_NGC_PASSWORD="$image_token"
 
 include:
-  - component: $CI_SERVER_FQDN/security/devops-tools/ci-cd-components/pulse-container-scanner/scan-images@3.0.5
+  - component: $CI_SERVER_FQDN/security/devops-tools/ci-cd-components/pulse-container-scanner/scan-images@3.0.15
     inputs:
       nspect_id: "$PULSE_NSPECT_ID"
       use_default_policy: true

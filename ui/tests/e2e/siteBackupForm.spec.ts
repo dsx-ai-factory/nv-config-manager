@@ -50,7 +50,7 @@ import {
 } from "./shared/workflowFormTests";
 
 const PATH = formPath("SiteBackupWorkflow");
-const TITLE = "New Site Configuration Backup Workflow";
+const TITLE = "New Site Configuration Backup workflow";
 const ENDPOINT = "/v1/workflow/ngc/site_backup";
 const DEFAULT_STATUSES = `${STATUS_LIST.active}, ${STATUS_LIST.provisioned}`;
 

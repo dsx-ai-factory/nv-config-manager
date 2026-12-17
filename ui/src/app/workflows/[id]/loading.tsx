@@ -39,6 +39,11 @@ import {
   ResizablePanelGroup,
 } from "@/components/ui/resizable";
 import { Skeleton } from "@/components/ui/skeleton";
+import { PageHeader } from "@/components/layout/page-header";
+import {
+  WorkflowDetailFrame,
+  workflowStagesDefaultSize,
+} from "@/components/stage-details/workflow-detail-frame";
 
 const SkeletonDataTable = () => {
   const rows = ["row-1", "row-2", "row-3", "row-4", "row-5"];
@@ -60,23 +65,23 @@ const SkeletonDataTable = () => {
 
 const WorkflowLoadingPage = () => {
   return (
-    <div className="h-screen">
-      <ResizablePanelGroup className="h-full" direction="horizontal">
-        <ResizablePanel defaultSize={25}>
-          <div className="flex flex-col h-full items-center overflow-auto">
-            <span className="font-bold text-lg mb-2">Stages</span>
-            <SkeletonDataTable />
-          </div>
+    <WorkflowDetailFrame>
+      <PageHeader title="Workflow details" description={<Skeleton className="h-5 w-48 max-w-full" />} descriptionAs="div" />
+      {/* The route fallback and page loading tree must share panel identities during hydration. */}
+      <ResizablePanelGroup id="workflow-loading-panels" className="min-h-0 flex-1" orientation="horizontal">
+        <ResizablePanel id="workflow-loading-stages" value="stages" aria-label="Workflow stages" defaultSize={workflowStagesDefaultSize} minSize="200px">
+          <h2 className="mb-2 px-density-xs text-body-bold-lg sm:px-density-xl">Stages</h2>
+          <SkeletonDataTable />
         </ResizablePanel>
-        <ResizableHandle />
-        <ResizablePanel>
-          <div className="flex w-full h-full items-center justify-center p-6">
-            <Card className="w-full h-full justify-center overflow-auto">
+        <ResizableHandle id="workflow-loading-resize" />
+        <ResizablePanel id="workflow-loading-details" value="details" aria-label="Stage details" minSize="240px">
+          <div className="flex w-full h-full min-w-0 items-center justify-center pl-6 [[data-stacked]_&]:pl-0 [[data-stacked]_&]:pt-4">
+            <Card className="w-full h-full min-h-0 justify-start overflow-auto">
               <CardHeader>
                 <CardTitle>
                   <Skeleton className="h-6 w-40" />
                 </CardTitle>
-                <div className="flex space-x-2">
+                <div className="flex gap-density-md">
                   <Skeleton className="h-6 w-20" />{" "}
                   <Skeleton className="h-6 w-32" />
                 </div>
@@ -87,7 +92,7 @@ const WorkflowLoadingPage = () => {
                   <Skeleton className="h-5 w-full mt-2" />
                 </>
                 <Accordion type="multiple">
-                  <AccordionItem value="item-1">
+                  <AccordionItem id="workflow-loading-output" value="item-1">
                     <AccordionTrigger>
                       <Skeleton className="h-6 w-40" />
                     </AccordionTrigger>
@@ -108,7 +113,7 @@ const WorkflowLoadingPage = () => {
                       </Table>
                     </AccordionContent>
                   </AccordionItem>
-                  <AccordionItem value="item-2">
+                  <AccordionItem id="workflow-loading-input" value="item-2">
                     <AccordionTrigger>
                       <Skeleton className="h-6 w-20" />
                     </AccordionTrigger>
@@ -126,7 +131,7 @@ const WorkflowLoadingPage = () => {
           </div>
         </ResizablePanel>
       </ResizablePanelGroup>
-    </div>
+    </WorkflowDetailFrame>
   );
 };
 

@@ -21,6 +21,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from pydantic import ValidationError
 
 from nv_config_manager_installer.schema import (
     ClusterConfig,
@@ -28,6 +29,7 @@ from nv_config_manager_installer.schema import (
     ContentConfig,
     DCIMConfig,
     DeploySize,
+    DHCPConfig,
     ExternalPostgresConfig,
     ExternalRedisConfig,
     ExternalServicesConfig,
@@ -39,6 +41,7 @@ from nv_config_manager_installer.schema import (
     ImagesConfig,
     ImageSource,
     InfrastructureConfig,
+    KeaMultiThreadingConfig,
     LBProvider,
     LoadBalancerConfig,
     MonitoringConfig,
@@ -902,3 +905,108 @@ class TestGitTokenConfig:
         assert loaded.redfish.enabled is True
         assert loaded.redfish.vendors["lenovo"].default_user == "admin"
         assert loaded.redfish.vendors["lenovo"].config_manager_password == "kpw"
+
+
+class TestKeaMultiThreadingConfig:
+    def test_defaults_keep_kea_auto_detection(self) -> None:
+        kea = NVConfigManagerInstallConfig().dhcp.kea_multi_threading
+
+        assert kea.size_from_cpu_request is False
+        assert kea.thread_pool_size is None
+        assert kea.packet_queue_size is None
+
+    @pytest.mark.parametrize(
+        ("field", "value"),
+        [("thread_pool_size", -1), ("packet_queue_size", 0)],
+    )
+    def test_rejects_out_of_range_sizes(self, field: str, value: int) -> None:
+        with pytest.raises(ValidationError):
+            KeaMultiThreadingConfig(**{field: value})
+
+    @pytest.mark.parametrize("pool_size", [0, 4])
+    def test_rejects_cpu_sizing_with_explicit_thread_pool(self, pool_size: int) -> None:
+        with pytest.raises(ValidationError, match="mutually exclusive"):
+            KeaMultiThreadingConfig(size_from_cpu_request=True, thread_pool_size=pool_size)
+
+    def test_cpu_request_accepts_a_quantity_and_rejects_other_text(self) -> None:
+        assert DHCPConfig(cpu_request=" 1500m ").cpu_request == "1500m"
+        with pytest.raises(ValidationError, match="cpu_request"):
+            DHCPConfig(cpu_request="lots")
+
+    def test_yaml_round_trip(self, tmp_path: Path) -> None:
+        config = NVConfigManagerInstallConfig(
+            dhcp=DHCPConfig(
+                kea_multi_threading=KeaMultiThreadingConfig(
+                    size_from_cpu_request=True, packet_queue_size=32
+                ),
+                cpu_request="2",
+            )
+        )
+        path = tmp_path / "config.yaml"
+
+        config.to_yaml(path)
+
+        loaded = NVConfigManagerInstallConfig.from_yaml(path)
+        assert loaded.dhcp == config.dhcp
+
+
+@pytest.mark.parametrize("provider", ["metallb", "cilium", "nlb"])
+@pytest.mark.parametrize("service,flag", [("ztp", "ztp_ipv6"), ("dhcp", "dhcp6")])
+def test_ipv6_service_requires_supported_dedicated_ingress(provider, service, flag):
+    with pytest.raises(ValidationError, match="IPv6"):
+        NVConfigManagerInstallConfig.model_validate(
+            {
+                "services": {service: True, flag: True},
+                "infrastructure": {"load_balancer": {"provider": provider}},
+            }
+        )
+
+
+@pytest.mark.parametrize("provider", ["", "nlb"])
+def test_inactive_static_ipv6_values_are_pruned(provider):
+    config = NVConfigManagerInstallConfig.model_validate(
+        {
+            "infrastructure": {
+                "load_balancer": {
+                    "provider": provider,
+                    "ztp_lb_ipv6": "fd00::1",
+                    "dhcp_lb_ipv6": "fd00::2",
+                    "allowed_ipv6_prefixes": ["fd00::/64"],
+                }
+            },
+        }
+    )
+    lb = yaml.safe_load(config.to_yaml_str())["infrastructure"]["load_balancer"]
+    assert not {"ztp_lb_ipv6", "dhcp_lb_ipv6", "allowed_ipv6_prefixes"}.intersection(lb)
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("ztp_lb_ipv6", "192.0.2.1"),
+        ("dhcp_lb_ipv6", "192.0.2.2"),
+        ("ztp_lb_ipv6", "bad-address"),
+        ("dhcp_lb_ipv6", "fd00::1/64"),
+        ("ztp_lb_ipv6", "fd00::10%eth0"),
+        ("dhcp_lb_ipv6", "fe80::10%2"),
+        ("allowed_ipv6_prefixes", ["192.0.2.0/24"]),
+        ("allowed_ipv6_prefixes", ["invalid"]),
+        ("allowed_ipv6_prefixes", ["fd00::1"]),
+        ("allowed_ipv6_prefixes", ["fe80::1%eth0/64"]),
+        ("allowed_ipv6_prefixes", ["fe80::%2/64"]),
+    ],
+)
+def test_ipv6_load_balancer_fields_reject_invalid_families(field, value):
+    with pytest.raises(ValidationError):
+        LoadBalancerConfig.model_validate({field: value})
+
+
+@pytest.mark.parametrize("value", ["", "fd00::10"])
+def test_ipv6_load_balancer_vips_accept_optional_and_unscoped_addresses(value):
+    config = LoadBalancerConfig(ztp_lb_ipv6=value, dhcp_lb_ipv6=value)
+    assert config.ztp_lb_ipv6 == config.dhcp_lb_ipv6 == value
+
+
+def test_ipv6_load_balancer_prefixes_are_canonical_networks():
+    config = LoadBalancerConfig(allowed_ipv6_prefixes=["fd00::123/64", "2001:db8::/48"])
+    assert config.allowed_ipv6_prefixes == ["fd00::/64", "2001:db8::/48"]

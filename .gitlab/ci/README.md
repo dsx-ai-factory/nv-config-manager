@@ -90,11 +90,14 @@ the release tags there, `publish-images-release` copies all ten project images
 to the other configured image targets. Copies preserve every architecture and
 the source digests, with separate credentials for each destination. Stable
 releases then run `publish-latest-release` under a shared resource lock. That
-job rechecks all versioned image digests before updating any `latest` tag,
-including the build source. It fetches Git tags inside the lock and skips older
-stable versions, preventing overlapping or retried pipelines from moving
-`latest` backward. RCs never update `latest`. Chart publishing waits for image
-copies and, for stable releases, the latest-tag phase to succeed.
+job rechecks all versioned image digests before updating `latest` and
+`major.minor-latest` tags, including the build source. It fetches Git tags inside
+the lock: only the newest stable release updates `latest`, and only the newest
+stable patch in each minor updates its alias (for example, `1.3-latest`).
+Maintenance releases can advance their minor alias while `latest` stays on a
+newer minor. Older retries cannot move either alias backward. RCs update neither
+alias. Chart publishing waits for image copies and, for stable releases, the
+latest-tag phase to succeed.
 Adding a chart destination alone does not configure an image destination: add
 its image target and `image_target` mapping together. Use masked, protected
 service-key variables for CI publishing.
@@ -113,7 +116,6 @@ charts or updating downstream values.
 | `linux/arm64` | Literal GitLab runner architecture tag for native arm64 image builds |
 | `docker` | Literal GitLab runner capability tag for jobs that need Docker-capable runners |
 | `NVCM_CI_IMAGE_ALPINE` | Alpine CI image |
-| `NVCM_CI_IMAGE_AWS_CLI` | AWS CLI CI image |
 | `NVCM_CI_IMAGE_DOCKER` | Docker CLI CI image |
 | `NVCM_CI_IMAGE_DOCKER_DIND` | Docker-in-Docker service image |
 | `NVCM_CI_IMAGE_GO` | Go CI image |
@@ -174,7 +176,7 @@ stored SSA CI variables. Configure the Vault variables as protected, and grant
 the JWT role only `read` on `<mount>/issue/creds`, bound to the mirror project
 and protected refs. Remove the old SSA variables after a Vault-backed scan succeeds.
 
-## Non-Production Promote Pipeline (test / test01 / kiwi-qa)
+## Non-Production Promote Pipeline
 
 The GitOps promote flow (`pr-build.yml` + `promote-test-envs.yml`) builds a PR
 once into immutable artifacts (a versioned OCI Helm chart plus images referenced
@@ -209,7 +211,8 @@ manifests from the exact audited digests, without resolving the tags again.
 | `NVCM_VALUES_REPO_PATH` | Downstream values repository path |
 | `NV_CONFIG_MANAGER_VALUES_REPO_URL` | Optional full downstream values repo override |
 | `NVCM_MIRROR_API_TOKEN` | Project access token (Reporter, `read_api`) used to verify the source pipeline/job and artifact jobs; protected + masked |
-| `NVCM_TEST_ENV_TARGETS` | One record per env: `env\|env_branch\|namespace\|release_name\|baseline_values\|state_dir\|argocd_application[\|shared_values]`. The optional eighth field supplies a shared overlay (see `scripts/test_env_config.sh`). |
+| `NVCM_TEST_ENV_TARGETS` | One record per env: `env\|env_branch\|namespace\|release_name\|baseline_values\|state_dir\|argocd_application[\|shared_values]`. The optional eighth field supplies a shared overlay (see `scripts/test_env_config.sh`). Only environments with a record can be promoted, rolled back or released, so this variable is the non-production allowlist. |
+| `NVCM_PR_PROMOTION_ENVS` | Space-separated environments that accept PR builds, each with an `NVCM_TEST_ENV_TARGETS` record. The request pipeline generates one **promote-to-&lt;env&gt;** button per entry, up to 100. Protected, scope `*` (the request and button pipelines have no GitLab environment). |
 | `NVCM_CHART_REPO` | Helm repo URL ArgoCD reads the promoted chart from, e.g. `https://helm.ngc.nvidia.com/nvidian/cfa` (must match the `ngc` target in `NVCM_CHART_TARGETS`); written into deploy-state as `chartRepo` |
 | `NVCM_ARGOCD_SERVER` | ArgoCD API base URL used by the post-deployment health gate |
 | `NVCM_ARGOCD_AUTH_TOKEN` | Protected, masked, and hidden token for a read-only ArgoCD role allowed to `get` only the allowlisted Applications; disable **Expand variable reference** and confirm the saved variable remains masked |
@@ -247,8 +250,8 @@ Runbooks:
 
 - **Deploy a PR**: a vetted `pull-request/<n>` mirror sync automatically starts
   the no-secrets build and a protected `main` request pipeline named for the
-  PR. Select **promote-to-test**, **promote-to-test01**, or
-  **promote-to-kiwi-qa**; there is no separate
+  PR. That pipeline generates a child pipeline with one **promote-to-&lt;env&gt;**
+  button per environment in `NVCM_PR_PROMOTION_ENVS`; select one. There is no separate
   **Run pipeline** step and no variables to enter. The runnerless button creates
   a same-project child pipeline, which waits for the build if necessary. The
   request validator does not occupy a runner while the PR build runs, and the
@@ -274,14 +277,15 @@ Runbooks:
   - The run refuses a closed PR, and **fails closed if GitHub can't be reached**
     to confirm the PR is open. Set `NVCM_PROMOTE_ALLOW_UNVERIFIED_PR_STATE=true`
     to override during a GitHub outage.
-- **Rollback** (run a pipeline on the default branch): set only
+- **Rollback** (run a pipeline on the default branch, as a role allowed to set
+  pipeline variables): set only
   `NVCM_PROMOTE_ENV`, start `test-rollback-env`. Without
   `NVCM_ROLLBACK_TO` it lists recent deploy-states and fails; re-run with
   `NVCM_ROLLBACK_TO=<env-branch commit sha>` to restore that exact snapshot -
   chart version, digests, and the baseline values that state was rendered
   against. Both the deploy-state and the baseline snapshot are taken from that
   one commit, so the restore does not depend on the values repo's `main`.
-- **Free a slot** (run a pipeline on the default branch): set only
+- **Free a slot** (run a pipeline on the default branch, as above): set only
   `NVCM_PROMOTE_ENV`, start `test-release-env`. It
   resets the env's deploy-state, overrides and baseline snapshot to the
   canonicals on the values repo's `main`.
@@ -318,8 +322,16 @@ Project settings required (GitLab UI):
 - On GitLab Self-Managed, the administrator must allow webhook requests to the
   instance's own hostname (Settings > Network > Outbound requests), or add that
   hostname to the local-request allowlist.
-- Protect the `test`, `test01`, and `kiwi-qa` GitLab environments and grant deploy access
-  only to the people or groups allowed to use the promotion buttons.
+- Protect the GitLab environment of every `NVCM_TEST_ENV_TARGETS` record,
+  including environments that take no PR builds, and grant deploy access only
+  to the people or groups allowed to promote, roll back or release it.
+- Set **Minimum role to use pipeline variables** to Maintainer or Owner.
+  Pipeline variables outrank project variables, so anyone allowed to set them
+  on a default-branch pipeline could supply their own `NVCM_PROMOTE_ENV` and
+  `NVCM_TEST_ENV_TARGETS` and point rollback or release at another
+  environment's branch, outside that environment's deploy access list. Do not
+  select No one: rollback and release are started by setting
+  `NVCM_PROMOTE_ENV` on a new pipeline.
 - The **values repo** (`NVCM_VALUES_REPO_PATH`) must allow this project in its
   inbound **job token allowlist**. `test-promote-chart` reads the baseline and
   overrides with `CI_JOB_TOKEN` rather than the push token, since it only reads;
@@ -327,14 +339,43 @@ Project settings required (GitLab UI):
   deploy-state / rollback / release jobs use
   `NV_CONFIG_MANAGER_VALUES_PUSH_TOKEN`, and only they write.
 
-## Air-Gapped Bundles
+### Adding or removing an environment
 
-| Variable | Purpose |
-| -------- | ------- |
-| `AWS_ACCESS_KEY_ID` | AWS access key for air-gapped bundle uploads |
-| `AWS_SECRET_ACCESS_KEY` | AWS secret key for air-gapped bundle uploads |
-| `NVCM_AIRGAPPED_S3_BUCKET` | S3 bucket for air-gapped bundles |
-| `NVCM_AIRGAPPED_S3_REGION` | AWS region for air-gapped bundle uploads |
+Each path reads its environments from a different place:
+
+| Path | Environments come from |
+| ---- | ---------------------- |
+| PR promotion | `NVCM_PR_PROMOTION_ENVS`; each entry also needs a record |
+| Rollback and release | The `NVCM_TEST_ENV_TARGETS` records |
+| Main and RC promotion | The buttons in `deploy-main-test-envs.yml` and the list in `scripts/prepare_main_promotion.sh`; each also needs a record |
+
+An environment added only to the variables therefore gets PR, rollback and
+release jobs, but no main or RC button.
+
+To add an environment, first make its ApplicationSet read the env branch, seed
+the branch and configure its ArgoCD connection. Then add its record, and list
+it in `NVCM_PR_PROMOTION_ENVS` if it accepts PR builds. Nothing checks
+readiness before a write: the record alone enables rollback and release, and
+the convergence check of a PR promotion runs only after the values push.
+
+To stop PR promotion to an environment, remove it from
+`NVCM_PR_PROMOTION_ENVS`. The promotion validator rereads the variable, so
+generated buttons that already exist are then rejected. Request pipelines
+created before buttons were generated have fixed buttons that do not read the
+variable, so cancel those pipelines as well. Do not rely on their artifacts
+expiring after 3 days: when the project keeps artifacts from the most recent
+successful jobs, the latest one stays usable until a newer default-branch
+pipeline succeeds.
+
+To remove an environment, remove it from `NVCM_PR_PROMOTION_ENVS` and delete
+its record, which disables rollback and release. A PR entry with an invalid
+name, no record or a malformed record gets no button and is rejected by the
+validator; the button generator logs a warning and the other environments are
+unaffected.
+
+A default-branch pipeline started with any `NVCM_PROMOTE_ENV` value skips the
+regular build, test and scan jobs. A mistyped name therefore offers no
+rollback or release job and does not rebuild or republish images.
 
 ### Deploy a main build
 
@@ -350,7 +391,10 @@ Every target needs a protected environment with the existing operator ACL,
 a protected `NVCM_TEST_ENV_TARGETS` record, and a seeded env branch in the values
 repository. Demo uses target `demo01`; adopt its ApplicationSet into the state
 flow and configure its demo-scoped ArgoCD connection before setting the protected
-`NVCM_DEMO_PROMOTION_READY=true` variable to expose its button. Main promotions preserve overrides and use the
+`NVCM_DEMO_PROMOTION_READY=true` variable to expose its main and RC buttons. The
+flag gates only those two buttons; it does not gate PR promotion, rollback or
+release. Scope it to all environments (`*`) so the button rules can read it.
+Main promotions preserve overrides and use the
 same rendering, hold, rollback, and ArgoCD convergence checks as PR promotions.
 CI configuration changes also rebuild artifacts so their pipeline can offer the
 buttons. Documentation-only commits continue to skip artifact builds.
@@ -373,8 +417,7 @@ Stable release tags and other prerelease names do not expose these RC buttons.
 The child preparation job must run as the operator who started its parent
 button. Another operator retrying only that child job is rejected. To take over,
 start the target's parent promotion button yourself so GitLab records matching
-operator provenance. Demo's readiness flag gates rollback/reset jobs as well as
-main and RC promotion buttons.
+operator provenance.
 
 ### Upstream release-tag trust
 
@@ -390,3 +433,46 @@ a repository write deploy key stored as `RELEASE_TAG_SSH_KEY` in the main-only
 `release-tagging` environment. Allow deploy keys in the tag ruleset bypass;
 this applies to every write deploy key on the repository. Keep other deploy
 keys read-only and do not give `GITHUB_TOKEN` a repository-wide tag bypass.
+
+## Offline Installer Resources
+
+`build:installer` builds `nvcm-installer-<version>.tar.gz` and its SHA-256
+sidecar automatically for every release tag, including RCs. Installer changes
+also build on the default branch; other pipelines can build manually.
+`test:installer-offline` verifies the checksum, bootstraps the bundled Python
+and wheels with package-index access disabled, and checks the test and PVC
+updater commands. `publish:installer-ngc` publishes only after those checks pass.
+The archive contains one root directory with `install.sh`, the installer wheel,
+vendor wheels, and runtimes for Linux and macOS on AMD64 and ARM64. It contains
+no charts or container images. Charts and all ten release images use the
+existing destination lists above.
+
+Configure these variables on the internal mirror:
+
+| Variable | Purpose |
+| -------- | ------- |
+| `NVCM_CI_IMAGE_NGC` | Pinned CI image containing Bash, curl, and the NGC CLI |
+| `NVCM_INSTALLER_NGC_PATH` | Resource destination as `org/team` |
+| `NVCM_INSTALLER_NGC_RESOURCE` | Resource name; defaults to `nvcm-installer` |
+| `NVCM_INSTALLER_NGC_TOKEN_VAR` | Name of the masked/protected token variable |
+
+The upload retains versioned filenames and includes the checksum sidecar.
+The publisher reserves each version with an atomic NGC create request before
+uploading. Lookup errors and reservation conflicts fail closed, including an
+existing unfinished upload. A failed reservation or upload needs investigation;
+the job never deletes or resumes a version from an earlier attempt. NGC CLI
+4.8.2 was verified to upload into a newly reserved version and finalize it.
+Existing published versions are never overwritten. Configure image and chart
+destinations using the same service key where its permissions allow, with a
+chart `image_target` mapping to the matching image destination. Destination
+names and service keys belong in GitLab variables, never in this repository.
+
+For a local build, run:
+
+```bash
+bash deploy/airgapped/create-installer.sh 1.2.3 /tmp/nvcm-installer-dist
+bash .gitlab/ci/scripts/test_installer_bundle.sh /tmp/nvcm-installer-dist
+```
+
+The full bundle builder remains available for deployments that need local
+image archives. CI no longer bundles images or uploads full bundles to S3.

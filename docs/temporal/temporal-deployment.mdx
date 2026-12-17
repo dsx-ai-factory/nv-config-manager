@@ -144,6 +144,105 @@ and approval waits. When an unanswered failure wait expires, the workflow closes
 as **Failed** with a `StageRetryTimeout` cause. Existing shorter run or execution
 deadlines continue to apply. See [Workflow Lifecycle](../user-guides/workflow-lifecycle/index.mdx#retry).
 
+## Worker Cache and Task Limits
+
+The Config Manager worker limits its sticky workflow cache and concurrent
+workflow tasks to bound memory use during large workflow batches. Configure
+the limits directly in Helm values:
+
+```yaml
+temporal:
+  configManagerWorker:
+    maxCachedWorkflows: 200
+    maxConcurrentWorkflowTasks: 10
+```
+
+The installer configuration does not expose these worker limits or
+`temporal.dynamicConfig`. Maintain overrides in a Helm values file applied
+after generated values in your Helm or GitOps workflow. `nvcm-installer
+deploy` regenerates values without that file and can reset these settings.
+
+These are the Config Manager defaults, replacing the Temporal SDK defaults
+of 1,000 cached workflows and 100 concurrent workflow tasks. Each worker
+process reads the values at startup. Helm rolls the worker pods when these
+settings change; existing workflow histories stay in Temporal. For deployments
+outside Helm, restart workers after changing their configuration.
+
+For deployments outside Helm, set `max_cached_workflows` and
+`max_concurrent_workflow_tasks` in the `[temporal.worker]` INI section.
+The cache must be a nonnegative integer; `0` disables it. Task concurrency
+must be a positive integer and at least `2` while the cache is enabled.
+Invalid values stop worker startup. Size the cache against each worker's
+memory limit. Workflow-task slots limit workflow execution tasks, rather
+than the number of open workflows or activity executions.
+
+Custom workflow plugins should follow the
+[workflow module import pattern](https://github.com/dsx-ai-factory/nv-config-manager/blob/main/packages/workflows/README.md#workflow-module-imports)
+to share deterministic dependencies with the worker instead of re-importing
+them in every cached sandbox.
+
+## API Container Probes
+
+The Temporal API container has liveness, readiness, and startup probes on
+`GET /healthcheck` on port 9000. The Service sends traffic to a pod after its
+readiness probe succeeds. The startup probe gives the API about 150 seconds
+(30 checks every 5 seconds) to respond before the kubelet restarts the
+container. Kubernetes runs readiness and liveness checks after the startup
+probe succeeds.
+
+Set `temporal.api.probes` in a Helm values override to tune them. The installer
+configuration does not expose these settings, so layer the override after
+`values-generated.yaml` in your Helm or GitOps workflow. The following
+override requires six consecutive readiness failures before Kubernetes marks
+the pod unready.
+
+```yaml
+temporal:
+  api:
+    probes:
+      readiness:
+        failureThreshold: 6
+```
+
+Each of `liveness`, `readiness`, and `startup` accepts the same settings as a
+[DHCP container probe](../dhcp/index.mdx#configure-container-probes): `enabled:
+false` omits the probe, Kubernetes probe fields override the chart defaults,
+`null` removes an inherited default, and a custom handler replaces or merges
+with the default `httpGet`. Setting a whole entry such as `readiness` to `null`
+keeps that probe with the chart defaults; use `enabled: false` to omit it. The
+liveness defaults match the probe that earlier chart versions hardcoded.
+
+After `helm upgrade --reuse-values` from a release that predates these
+settings, `temporal.api.probes` is unset or contains only the probe overrides
+you supply in a values file (`-f`) or with `--set`. The chart fills each
+probe's missing fields, including when you set only `enabled`, preserving
+defaults such as the 5-second probe timeout. The chart recognizes its own
+values by the `temporal.api.probes.chartDefaults` marker, so do not override
+that key.
+
+## Server Dynamic Configuration
+
+For the managed Temporal server, `temporal.dynamicConfig` uses Temporal's
+native map of configuration keys to lists of values. For example:
+
+```yaml
+temporal:
+  dynamicConfig:
+    frontend.namespaceRPS.visibility:
+      - value: 50
+      - value: 25
+        constraints:
+          namespace: example-namespace
+```
+
+The chart writes this structure directly to `dynamic_config.yaml`, preserving
+each value and its constraints. Do not wrap the map in another `value` key.
+The example sets a per-frontend visibility limit of 50 requests per second
+per Temporal namespace, with 25 for `example-namespace`. Other server rate
+limits can also apply. The namespace is a **Temporal namespace**, not a Kubernetes
+namespace; replace it with the namespace used by your workflows. When using
+an external Temporal server, configure dynamic settings on that server.
+
 ## Temporal Images
 
 The managed Temporal deployment uses three independently scoped distroless
@@ -179,6 +278,11 @@ The chart's role mappings therefore need no change. Operators of external
 Temporal servers with authorization enabled must review their caller roles.
 See the
 [Temporal 1.31.5 release notes](https://github.com/temporalio/temporal/releases/tag/v1.31.5).
+
+Temporal 1.31.6 is a patch release on the same schema versions. It updates
+Apache Thrift to 0.25.0, klauspost/compress to 1.20.2 or later, and
+golang.org/x/net to 0.62.0. See the
+[Temporal 1.31.6 release notes](https://github.com/temporalio/temporal/releases/tag/v1.31.6).
 
 The container build checks the copied server and admin-tool binaries' Go build
 metadata. It accepts patched Go 1.26 and 1.27 releases, including experiment

@@ -15,7 +15,12 @@
 """Location filter tests."""
 
 import pytest
-from nv_config_manager_dcim import LocationRenderData, RenderLocation
+from nv_config_manager_dcim import (
+    LocationRenderData,
+    RenderLocation,
+    RenderLocationAddressSpace,
+    RenderPrefix,
+)
 
 from nv_config_manager_templates.filters import FilterException
 from nv_config_manager_templates.filters.location import location_has_tag, site_aggregates
@@ -57,3 +62,17 @@ def test_location_has_tag() -> None:
         )
         is False
     )
+
+
+def test_site_aggregates_support_both_address_families() -> None:
+    """Valid dual-stack data is sorted deterministically rather than raising TypeError."""
+    data = LocationRenderData(
+        location=RenderLocation(name="TEST-SITE"),
+        address_space=RenderLocationAddressSpace(
+            prefixes=(
+                RenderPrefix(prefix="2001:db8::/32", role="Loopback"),
+                RenderPrefix(prefix="192.0.2.0/24", role="Loopback"),
+            )
+        ),
+    )
+    assert site_aggregates(data, "Loopback") == ["192.0.2.0/24", "2001:db8::/32"]

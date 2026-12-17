@@ -82,6 +82,47 @@ dcim:
 # Global Configuration
 # =============================================================================
 global:
+  # Optional pre-installed Kubernetes RuntimeClass for chart-owned pods/Jobs.
+  # Empty uses the node default. This does not configure operators, CNPG
+  # database pods, gateways, or optional observability subcharts.
+  runtimeClassName: ""
+  # Per-component overrides; an explicit empty string uses the node default.
+  # Keys: configStore, dhcp, healthCheck, mcp, nats, natsSetup, nautobot,
+  # nautobotWorker, nautobotBeat, oidcProxy, redis, render, secretJobs,
+  # temporal, temporalWorker, temporalApi, temporalScheduler, temporalArchive,
+  # temporalUi, ui, ztp.
+  runtimeClassOverrides: {}
+  # Optional budgets for waits, config generation, plugins and migrations.
+  # No init/migration requests or limits are added by default, even when a
+  # RuntimeClass is selected. Use {} for an empty budget.
+  # Explicit maps are used as supplied; partial maps inherit no hidden bounds.
+  # Suggested starting limits for Kata (uncomment and tune for your workloads):
+  # Kata sandbox sizing requires CPU/memory limits on every container/sidecar.
+  # initContainerResources:
+  #   requests:
+  #     cpu: 50m
+  #     memory: 64Mi
+  #   limits:
+  #     cpu: "1"
+  #     memory: 512Mi
+  # migrationResources:
+  #   requests:
+  #     cpu: 100m
+  #     memory: 128Mi
+  #   limits:
+  #     cpu: "1"
+  #     memory: 512Mi
+  # Omitting healthCheckResources preserves its pre-existing budget:
+  # requests: {cpu: 10m, memory: 16Mi}, limits: {cpu: 50m, memory: 32Mi}.
+  # Set healthCheckResources: {} to clear it, or supply a replacement map.
+  # Suggested Kata budget for a standalone health-check guest:
+  # healthCheckResources:
+  #   requests:
+  #     cpu: 10m
+  #     memory: 16Mi
+  #   limits:
+  #     cpu: "1"
+  #     memory: 256Mi
   # Base domain for all services
   # Services will be accessible at: *.nv-config-manager.{environment}.{baseDomain}
   baseDomain: config-manager.example.com
@@ -994,6 +1035,33 @@ gateway:
       - /readyz
       - /ping
       - /healthcheck
+    # Container probes on GET /, port 8080 (http-echo answers "OK" on every
+    # path). Each entry takes the same keys as each networkDhcp.probes.<container>
+    # entry: enabled, any Kubernetes probe field (null drops a default), or an
+    # httpGet / tcpSocket / exec / grpc handler override. Use enabled: false to
+    # omit a probe; nulling a whole entry keeps it with these defaults. The
+    # template repeats these defaults and fills them into the map that helm
+    # upgrade --reuse-values from an older chart leaves missing or holding only
+    # overrides; keep both in sync.
+    probes:
+      # Marks this map as the chart's own, so the template fills defaults only
+      # into entries that are missing. Leave it set.
+      chartDefaults: true
+      liveness:
+        enabled: true
+        periodSeconds: 10
+        timeoutSeconds: 3
+        failureThreshold: 3
+      readiness:
+        enabled: true
+        periodSeconds: 5
+        timeoutSeconds: 3
+        failureThreshold: 3
+      startup:
+        enabled: true
+        periodSeconds: 2
+        timeoutSeconds: 3
+        failureThreshold: 15
   # ---------------------------------------------------------------------------
   # Auth Bypass Configuration (per-service path-based auth bypass)
   # ---------------------------------------------------------------------------
@@ -1391,8 +1459,26 @@ renderService:
 # =============================================================================
 # Service: Network ZTP
 # =============================================================================
+# ExternalDNS itself is managed by the platform. Opt in only after verifying
+# Route53 alias A/AAAA support (ExternalDNS >=0.22.0) and configuring
+# --annotation-prefix=external-dns.alpha.kubernetes.io/ for our annotations.
+# Required only when setting a hostname on an IPv6 NLB; otherwise manage DNS
+# explicitly. IPv4 hostname annotations retain their legacy behavior by default.
+externalDns:
+  aliasRecordTypesSupported: false
+
 networkZtp:
   enabled: true
+  # Empty selects :: when IPv6 is enabled, otherwise 0.0.0.0.
+  # Wildcards only: localhost SFTP probes must reach the same listener.
+  listenHost: ""
+  ipv6:
+    enabled: false
+    # Configure one provider independently from the existing IPv4 ingress.
+    # Example: metallb: {staticIP: "2001:db8::10"}
+    # NLB: use a distinct name, target_type: ip, and IPv6-capable subnets.
+    # Optional NLB ipv6_addresses selects one IPv6 frontend address per subnet.
+    ingress: {}
   # Gateway routing - subdomain based
   gateway:
     # Hostname: ztp.<baseHostname> (OIDC+JWT, browser access)
@@ -1424,6 +1510,9 @@ networkZtp:
     #   sg: "sg-xxxxxxxxx,sg-yyyyyyyyy"
     #   subnets: "subnet-xxxxxxxx,subnet-yyyyyyyy"
     #   ips: "10.x.x.x,10.y.y.y"
+    #   # Optional: ask the controller to manage backend SG rules.
+    #   # Otherwise maintain backend rules yourself, as in existing deployments.
+    #   # manage_backend_security_group_rules: true
     #   cross_zone_load_balancing_enabled: true  # Set false to disable cross-zone load balancing
     #   dns_name: "ztp-ext.config-manager.example.com"
 
@@ -1614,6 +1703,21 @@ networkZtp:
 # =============================================================================
 networkDhcp:
   enabled: true
+  # Rendered into [dhcp.sync] in every INI provider. Keep overrides in your
+  # Helm values so upgrades preserve them; legacy CONFIG_SYNC_* env inputs
+  # apply only when the corresponding INI option is absent.
+  sync:
+    redisTimeout: 10
+    keaTimeout: 15
+    startupApplyAttempts: 30
+    heartbeatMaxAge: 90
+  dhcp6:
+    enabled: false
+    # Configure one provider independently from the existing IPv4 ingress.
+    # Example: metallb: {staticIP: "2001:db8::10"}
+    # NLB: use a distinct name, target_type: ip, and IPv6-capable subnets.
+    # Optional NLB ipv6_addresses selects one IPv6 frontend address per subnet.
+    ingress: {}
   # Gateway routing - subdomain based
   gateway:
     # Hostname: dhcp.<baseHostname> (OIDC+JWT, browser access)
@@ -1630,7 +1734,8 @@ networkDhcp:
   # ---------------------------------------------------------------------------
   # LoadBalancer Configuration (for network device access)
   # ---------------------------------------------------------------------------
-  # The LoadBalancer exposes DHCP (UDP 67) and healthcheck (9090) to devices.
+  # IPv4 exposes DHCP UDP 67 and healthcheck TCP 80 -> 9090.
+  # The optional IPv6 Service exposes UDP 547 and the same healthcheck.
   # NOTE: The API is NOT exposed on LoadBalancer - only via Ingress for users.
   # This is SEPARATE from the Ingress/Gateway which provides user/SSO access.
   # Choose ONE provider: nlb (AWS), cilium, or metallb.
@@ -1646,6 +1751,9 @@ networkDhcp:
     #   sg: "sg-xxxxxxxxx,sg-yyyyyyyyy"
     #   subnets: "subnet-xxxxxxxx,subnet-yyyyyyyy"
     #   ips: "10.x.x.x,10.y.y.y"
+    #   # Optional: ask the controller to manage backend SG rules.
+    #   # Otherwise maintain backend rules yourself, as in existing deployments.
+    #   # manage_backend_security_group_rules: true
     #   cross_zone_load_balancing_enabled: true  # Set false to disable cross-zone load balancing
     #   dns_name: "dhcp-ext.config-manager.example.com"
 
@@ -1804,7 +1912,22 @@ networkDhcp:
           topologyKey: kubernetes.io/hostname
   # Kea configuration
   kea:
+    # Pod interface receiving DHCP traffic; rendered into [dhcp.kea] interface.
+    interface: eth0
     storkAgentPort: 9457
+    # Empty values keep Kea's current settings: thread-pool-size 0 and
+    # packet-queue-size 64. Set sizeFromCpuRequest to size the pool from
+    # networkDhcp.resources.dhcp.requests.cpu, rounding fractional requests up
+    # to at least one thread, and the queue to eight times that pool.
+    # threadPoolSize may be 0 to keep auto-detection, but setting it together
+    # with sizeFromCpuRequest fails the render. packetQueueSize, when set, must
+    # be a positive integer.
+    # ISC recommendations on multi-threading settings:
+    # https://kea.readthedocs.io/en/kea-3.2.0/arm/dhcp4-srv.html#multi-threading-settings
+    multiThreading:
+      sizeFromCpuRequest: false
+      threadPoolSize: ""
+      packetQueueSize: ""
 # See docs/overview/observability.mdx (Tracing) for configuration details.
 observability:
   enabled: false
@@ -1973,6 +2096,34 @@ temporal:
         memory: 512Mi
     nodeSelector: null
     affinity: null
+    # Container probes on GET /healthcheck, port 9000. Each entry takes the same
+    # keys as each networkDhcp.probes.<container> entry: enabled, any Kubernetes
+    # probe field (null drops a default), or an httpGet / tcpSocket / exec / grpc
+    # handler override. Startup allows 150s (30 x 5s) before kubelet restarts a
+    # container that never answers; liveness only starts once startup has
+    # succeeded. The template repeats these defaults and fills them into the
+    # map that helm upgrade --reuse-values from an older chart leaves missing or
+    # holding only overrides; keep both in sync.
+    probes:
+      # Marks this map as the chart's own, so the template fills defaults only
+      # into entries that are missing. Leave it set.
+      chartDefaults: true
+      liveness:
+        enabled: true
+        initialDelaySeconds: 30
+        periodSeconds: 30
+        timeoutSeconds: 5
+        failureThreshold: 3
+      readiness:
+        enabled: true
+        periodSeconds: 10
+        timeoutSeconds: 5
+        failureThreshold: 3
+      startup:
+        enabled: true
+        periodSeconds: 5
+        timeoutSeconds: 5
+        failureThreshold: 30
   # NVIDIA Config Manager Temporal Worker
   configManagerWorker:
     # Optional resource name controls for migrations. By default the worker
@@ -2078,6 +2229,8 @@ temporal:
   archive:
     enabled: false
     replicas: 1
+    # Port the archive consumer serves its Prometheus metrics on
+    metricsPort: 8000
     resources:
       requests:
         cpu: 200m
@@ -2142,6 +2295,12 @@ configStore:
   # API service
   api:
     replicas: 3
+    # Each API pod migrates the schema before it starts. If the database is at
+    # a revision the image does not have, the pod does not start. In a rolling
+    # update the previous pods keep serving; with Recreate none remain. Set
+    # true only for a rollback, after confirming that the older release can
+    # read the newer schema; the schema is left as is.
+    allowNewerSchema: false
     resources:
       requests:
         cpu: 500m
@@ -2457,10 +2616,16 @@ networkPolicy:
   allowFromGatewayNamespace: true
   gatewayNamespace: envoy-gateway-system
   # Allow ingress from LoadBalancer provider namespace
-  # Set to true if using MetalLB, Cilium LB, or AWS NLB
-  # Namespace defaults: metallb-system (MetalLB), kube-system (Cilium/NLB)
+  # Covers traffic from controller pods, not external load-balancer health checks.
+  # Namespace defaults: metallb-system (MetalLB), kube-system (Cilium)
   allowFromLBNamespace: false
   lbNamespace: metallb-system
+  # External LB health-check sources are distinct from device source ranges.
+  # For AWS NLB, supply the private IPv4/IPv6 CIDRs of its subnets as applicable.
+  # Only TCP 9090 (DHCP) / 8000 (ZTP) is admitted, never DHCP or SFTP traffic.
+  loadBalancerHealthCheckPrefixes:
+    dhcp: []
+    ztp: []
   # Additional namespaces to allow ingress from
   # Useful for: cnpg-system (CNPG operator needs HTTP to instance status port 8000),
   # monitoring (prometheus), logging, or other platform services

@@ -73,3 +73,20 @@ def test_rejects_job_without_module_name() -> None:
         NautobotJobRunner(MagicMock(), "nv-config-manager", "nv-config-manager").run(
             "SiteBootstrap", {}
         )
+
+
+def test_failed_job_reports_its_traceback_when_log_entries_are_unavailable() -> None:
+    proxy = MagicMock()
+    proxy.request.side_effect = [
+        json.dumps({"status": {"value": "failure"}, "traceback": "ValueError: invalid design"}),
+        RuntimeError("Job log endpoint unavailable"),
+    ]
+    on_log = MagicMock()
+    runner = NautobotJobRunner(
+        MagicMock(), "nv-config-manager", "nv-config-manager", on_log=on_log, poll_interval=0
+    )
+
+    assert runner._poll_job_result(proxy, "result-id", {}, timeout=1) is False
+
+    on_log.assert_any_call("Job failed (status: failure)")
+    on_log.assert_any_call("ValueError: invalid design")

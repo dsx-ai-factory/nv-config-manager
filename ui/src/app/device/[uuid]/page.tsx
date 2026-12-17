@@ -19,10 +19,14 @@
 import { useState, useEffect, use } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useDeviceConfigs } from "@/lib/config-store-api";
+import { PageContainer } from "@/components/layout/page-container";
+import { PageHeader } from "@/components/layout/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent, TabsList, TabsTrigger,   segmentedTabsListClassName,
+ segmentedTabTriggerClassName,
+ } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { formatRelativeTime } from "@/lib/utils";
 import { useRuntimeConfig } from "@/config/runtime";
@@ -38,7 +42,7 @@ export default function DevicePage({ params }: Readonly<{ params: Promise<{ uuid
   const [fileType, setFileType] = useState<"intended" | "backup">(initialFileType);
   const [isDownloading, setIsDownloading] = useState(false);
   const { data: configs, error, isLoading } = useDeviceConfigs(uuid, fileType);
-  const { config: runtimeConfig } = useRuntimeConfig();
+  const { config: runtimeConfig, isError: configError } = useRuntimeConfig();
 
   const device = configs?.[0]?.device;
   const deviceUrl = device?.device_url ?? device?.nautobot_url;
@@ -72,76 +76,81 @@ export default function DevicePage({ params }: Readonly<{ params: Promise<{ uuid
     }
   }, [searchParams]);
 
-  if (isLoading) {
+  if (isLoading || (!runtimeConfig && !configError)) {
     return (
-      <div className="container py-6">
+      <PageContainer as="main" className="flex flex-col gap-8">
+        <PageHeader title={device?.name || uuid} headingClassName="[overflow-wrap:anywhere]" />
         <div className="flex items-center justify-center">
           <p>Loading device configs...</p>
         </div>
-      </div>
+      </PageContainer>
     );
   }
 
-  if (error) {
+  const loadError = error ?? configError;
+  if (loadError) {
     return (
-      <div className="container py-6">
-        <Card className="border-destructive">
+      <PageContainer as="main" className="flex flex-col gap-8">
+        <PageHeader title={device?.name || uuid} headingClassName="[overflow-wrap:anywhere]" />
+        <Card className="border-feedback-danger">
           <CardHeader>
-            <CardTitle className="text-destructive">Error Loading Configs</CardTitle>
-            <CardDescription>{error.message}</CardDescription>
+            <CardTitle className="text-feedback-danger">Error Loading Configs</CardTitle>
+            <CardDescription>{loadError.message}</CardDescription>
           </CardHeader>
         </Card>
-      </div>
+      </PageContainer>
     );
   }
 
   return (
-    <div className="container py-6">
-      <div className="flex flex-col gap-6">
-        <div>
-          <div className="flex items-center justify-between">
-            <div>
-              <h1 className="text-3xl font-bold tracking-tight">
-                {device?.name || uuid}
-              </h1>
+    <PageContainer as="main">
+      <div className="flex flex-col gap-8">
+        <PageHeader
+          title={device?.name || uuid}
+          className="min-w-0"
+          headingClassName="[overflow-wrap:anywhere]"
+          descriptionAs="div"
+          descriptionClassName="flex min-w-0 flex-col gap-2"
+          description={
+            <>
               {device && (
-                <div className="flex gap-2 mt-2">
+                <div className="flex flex-wrap gap-2 [&>*]:max-w-full [&>*]:whitespace-normal [&>*]:[overflow-wrap:anywhere]">
                   <Badge variant="outline">{device.site}</Badge>
                   {device.platform && <Badge variant="outline">{device.platform}</Badge>}
                   {device.role && <Badge variant="outline">{device.role}</Badge>}
                   {device.rack && <Badge variant="secondary">{device.rack}</Badge>}
                 </div>
               )}
-            </div>
-            {deviceUrl && (
-              <Button variant="outline" asChild>
-                <a
-                  href={deviceUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="no-underline"
-                >
-                  <ExternalLink className="mr-2 h-4 w-4" />
-                  View in {dcimDisplayName}
-                </a>
-              </Button>
-            )}
-          </div>
-          <p className="text-muted-foreground mt-2">
-            UUID: <code className="text-xs bg-muted px-1 py-0.5 rounded">{uuid}</code>
-          </p>
-        </div>
+              <span className="[overflow-wrap:anywhere]">
+                UUID: <code className="rounded-sm bg-surface-sunken px-density-xs py-density-xxs text-mono-sm">{uuid}</code>
+              </span>
+            </>
+          }
+          actions={deviceUrl && (
+            <Button variant="outline" asChild>
+              <a
+                href={deviceUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="no-underline"
+              >
+                <ExternalLink className="mr-2 h-4 w-4" />
+                View in {dcimDisplayName}
+              </a>
+            </Button>
+          )}
+        />
 
         <Tabs value={fileType} onValueChange={(value) => setFileType(value as "intended" | "backup")}>
-          <TabsList className="grid w-full max-w-md grid-cols-2">
-            <TabsTrigger value="intended">Intended Configs</TabsTrigger>
-            <TabsTrigger value="backup">Backup Configs</TabsTrigger>
+          <TabsList className={`grid w-full max-w-md grid-cols-2 ${segmentedTabsListClassName}`}>
+            <TabsTrigger value="intended" className={segmentedTabTriggerClassName}>Intended Configs</TabsTrigger>
+            <TabsTrigger value="backup" className={segmentedTabTriggerClassName}>Backup Configs</TabsTrigger>
           </TabsList>
 
-          <TabsContent value={fileType} className="space-y-6">
+          <TabsContent value={fileType} className="flex flex-col gap-density-2xl">
             <Card>
               <CardHeader>
-                <div className="flex items-start justify-between gap-4">
+                <div className="flex flex-wrap items-start justify-between gap-4">
                   <div>
                     <CardTitle>Configuration Files</CardTitle>
                     <CardDescription>
@@ -176,18 +185,18 @@ export default function DevicePage({ params }: Readonly<{ params: Promise<{ uuid
                   {configs.map((config) => (
                     <TableRow
                       key={config.id}
-                      className="cursor-pointer hover:bg-muted/50"
+                      className="cursor-pointer hover:bg-background-subtle"
                       onClick={() => navigateToConfig(config.filename)}
                     >
-                      <TableCell className="font-mono text-sm">
+                      <TableCell className="text-mono-sm">
                         <FileText className="inline mr-2 h-4 w-4" />
                         {config.filename}
                       </TableCell>
                       <TableCell>
                         <Badge variant="secondary">v{config.version}</Badge>
                       </TableCell>
-                      <TableCell className="text-sm">{config.author}</TableCell>
-                      <TableCell className="text-sm text-muted-foreground">
+                      <TableCell className="text-body-regular-md">{config.author}</TableCell>
+                      <TableCell className="text-body-regular-md text-secondary">
                         {formatRelativeTime(config.created_at)}
                       </TableCell>
                       <TableCell onClick={(e) => e.stopPropagation()}>
@@ -216,7 +225,7 @@ export default function DevicePage({ params }: Readonly<{ params: Promise<{ uuid
                 </TableBody>
               </Table>
             ) : (
-              <p className="text-center text-muted-foreground py-8">
+              <p className="text-center text-secondary py-8">
                 No configuration files found for this device
               </p>
             )}
@@ -225,6 +234,6 @@ export default function DevicePage({ params }: Readonly<{ params: Promise<{ uuid
           </TabsContent>
         </Tabs>
       </div>
-    </div>
+    </PageContainer>
   );
 }

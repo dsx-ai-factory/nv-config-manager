@@ -25,6 +25,11 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.types import ASGIApp
 
+from nv_config_manager.common.config_watch import (
+    SERVICE_DRAIN_SECONDS,
+    SERVICE_KEEP_ALIVE_SECONDS,
+    restart_on_config_change,
+)
 from nv_config_manager.common.log import configure_logging
 from nv_config_manager.common.telemetry import instrument_asgi_app, setup_tracing
 from nv_config_manager.mcp.auth import (
@@ -189,11 +194,14 @@ def main() -> None:
     parser.add_argument("--host", type=str, default="0.0.0.0", help="Host to bind to")
     args = parser.parse_args()
 
+    restart_on_config_change()
     uvicorn.run(
         create_app(),
         host=args.host,
         port=args.port,
         proxy_headers=True,
         log_config=None,
+        timeout_keep_alive=SERVICE_KEEP_ALIVE_SECONDS,
         loop="asyncio",
+        timeout_graceful_shutdown=SERVICE_DRAIN_SECONDS,
     )

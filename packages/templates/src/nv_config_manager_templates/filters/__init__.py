@@ -16,4 +16,12 @@
 
 
 class FilterException(Exception):
-    """Exception to be thrown when bad input is supplied to a filter."""
+    """Missing or invalid render input that the caller can correct.
+
+    Dependency failures, service configuration errors, and programming defects
+    must retain a different exception type.
+    """
+
+
+class TemplateConfigurationException(Exception):
+    """The template service or its filters are configured incorrectly."""

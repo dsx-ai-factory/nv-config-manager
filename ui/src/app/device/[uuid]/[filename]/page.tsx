@@ -19,13 +19,16 @@
 import { use } from "react";
 import { useSearchParams } from "next/navigation";
 import { useConfigFile, useConfigVersions } from "@/lib/config-store-api";
+import { useRuntimeConfig } from "@/config/runtime";
+import { PageContainer } from "@/components/layout/page-container";
+import { PageHeader } from "@/components/layout/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { CodeBlock } from "@/components/ui/code-block";
 import { formatDate } from "@/lib/utils";
 import { downloadConfigFile } from "@/lib/download-config";
-import { ArrowLeft, History, FileText, Download } from "lucide-react";
+import { ArrowLeft, History, Download } from "lucide-react";
 import Link from "next/link";
 
 export default function ConfigFilePage({ 
@@ -39,6 +42,7 @@ export default function ConfigFilePage({
   const versionParam = searchParams?.get("version");
   const version = versionParam ? Number.parseInt(versionParam, 10) : undefined;
   const decodedFilename = decodeURIComponent(filename);
+  const { config: runtimeConfig, isError: configError } = useRuntimeConfig();
   const { data: config, error, isLoading } = useConfigFile(uuid, decodedFilename, fileType, version);
   const { data: versions } = useConfigVersions(uuid, decodedFilename, fileType);
   
@@ -46,66 +50,64 @@ export default function ConfigFilePage({
   const isLatestVersion = versions ? config?.version === versions.versions[0]?.version : !version;
   const isViewingHistoricVersion = version && !isLatestVersion;
 
-  if (isLoading) {
+  if (isLoading || (!runtimeConfig && !configError)) {
     return (
-      <div className="container py-6">
+      <PageContainer as="main" className="flex flex-col gap-8">
+        <PageHeader title={decodedFilename} headingClassName="[overflow-wrap:anywhere]" />
         <div className="flex items-center justify-center">
           <p>Loading config file...</p>
         </div>
-      </div>
+      </PageContainer>
     );
   }
 
-  if (error) {
+  const loadError = error ?? configError;
+  if (loadError) {
     return (
-      <div className="container py-6">
-        <Card className="border-destructive">
+      <PageContainer as="main" className="flex flex-col gap-8">
+        <PageHeader title={decodedFilename} headingClassName="[overflow-wrap:anywhere]" />
+        <Card className="border-feedback-danger">
           <CardHeader>
-            <CardTitle className="text-destructive">Error Loading Config</CardTitle>
-            <CardDescription>{error.message}</CardDescription>
+            <CardTitle className="text-feedback-danger">Error Loading Config</CardTitle>
+            <CardDescription>{loadError.message}</CardDescription>
           </CardHeader>
         </Card>
-      </div>
+      </PageContainer>
     );
   }
 
   if (!config) {
     return (
-      <div className="container py-6">
+      <PageContainer as="main" className="flex flex-col gap-8">
+        <PageHeader title={decodedFilename} headingClassName="[overflow-wrap:anywhere]" />
         <Card>
           <CardHeader>
             <CardTitle>Config Not Found</CardTitle>
           </CardHeader>
         </Card>
-      </div>
+      </PageContainer>
     );
   }
 
   return (
-    <div className="container py-6">
-      <div className="flex flex-col gap-6">
-        <div>
-          <div className="flex items-center gap-4 mb-2">
-            <Button variant="ghost" size="sm" asChild>
-              <Link href={`/device/${uuid}?file_type=${fileType}`} className="no-underline">
-                <ArrowLeft className="mr-2 h-4 w-4" />
-                Back to Device
-              </Link>
-            </Button>
-          </div>
-          <div className="flex items-center justify-between">
-            <div>
-              <h1 className="text-3xl font-bold tracking-tight flex items-center gap-2">
-                <FileText className="h-8 w-8" />
-                {decodedFilename}
-              </h1>
-              {config.device && (
-                <p className="text-muted-foreground mt-2">
-                  {config.device.name} - {config.device.site}
-                </p>
-              )}
-            </div>
-            <div className="flex gap-2">
+    <PageContainer as="main" className="flex flex-col gap-8">
+      <div className="min-w-0">
+        <div className="mb-2 flex items-center gap-4">
+          <Button variant="ghost" size="sm" asChild>
+            <Link href={`/device/${uuid}?file_type=${fileType}`} className="no-underline">
+              <ArrowLeft className="mr-2 h-4 w-4" />
+              Back to Device
+            </Link>
+          </Button>
+        </div>
+        <PageHeader
+          title={decodedFilename}
+          className="min-w-0"
+          description={config.device ? `${config.device.name} - ${config.device.site}` : undefined}
+          headingClassName="[overflow-wrap:anywhere]"
+          descriptionClassName="[overflow-wrap:anywhere]"
+          actions={
+            <div className="flex flex-wrap items-center gap-2">
               <Button
                 variant="outline"
                 onClick={() =>
@@ -138,68 +140,65 @@ export default function ConfigFilePage({
                 </Link>
               </Button>
             </div>
-          </div>
-        </div>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>File Metadata</CardTitle>
-            {isViewingHistoricVersion && (
-              <CardDescription className="flex items-center gap-2">
-                <Badge variant="outline" className="text-amber-600 border-amber-600">
-                  Viewing Historic Version
-                </Badge>
-              </CardDescription>
-            )}
-          </CardHeader>
-          <CardContent>
-            <div className="grid gap-4 md:grid-cols-2">
-              <div>
-                <span className="text-sm text-muted-foreground">Version:</span>{" "}
-                <Badge variant={isViewingHistoricVersion ? "outline" : "secondary"}>v{config.version}</Badge>
-                {isLatestVersion && <span className="text-xs text-muted-foreground ml-2">(latest)</span>}
-              </div>
-              <div>
-                <span className="text-sm text-muted-foreground">Author:</span>{" "}
-                <span className="text-sm">{config.author}</span>
-              </div>
-              <div>
-                <span className="text-sm text-muted-foreground">Modified:</span>{" "}
-                <span className="text-sm">{formatDate(config.created_at)}</span>
-              </div>
-              <div>
-                <span className="text-sm text-muted-foreground">Hash:</span>{" "}
-                <code className="text-xs bg-muted px-1 py-0.5 rounded">
-                  {config.content_hash.substring(0, 12)}...
-                </code>
-              </div>
-            </div>
-            {config.commit_message && (
-              <div className="mt-4">
-                <span className="text-sm text-muted-foreground">Commit Message:</span>
-                <p className="text-sm mt-1 bg-muted p-2 rounded">
-                  {config.commit_message}
-                </p>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>File Content</CardTitle>
-            <CardDescription>
-              {config.content.split('\n').length} lines
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <CodeBlock 
-              code={config.content} 
-              filename={decodedFilename}
-            />
-          </CardContent>
-        </Card>
+          }
+        />
       </div>
-    </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>File Metadata</CardTitle>
+          {isViewingHistoricVersion && (
+            <div className="flex">
+              <Badge variant="outline" className="text-feedback-warning border-feedback-warning">
+                Viewing Historic Version
+              </Badge>
+            </div>
+          )}
+        </CardHeader>
+        <CardContent>
+          <div className="grid gap-4 md:grid-cols-2">
+            <div>
+              <span className="text-body-regular-md text-secondary">Version:</span>{" "}
+              <Badge variant={isViewingHistoricVersion ? "outline" : "secondary"}>v{config.version}</Badge>
+              {isLatestVersion && <span className="text-body-regular-sm text-secondary ml-2">(latest)</span>}
+            </div>
+            <div>
+              <span className="text-body-regular-md text-secondary">Author:</span>{" "}
+              <span className="text-body-regular-md">{config.author}</span>
+            </div>
+            <div>
+              <span className="text-body-regular-md text-secondary">Modified:</span>{" "}
+              <span className="text-body-regular-md">{formatDate(config.created_at)}</span>
+            </div>
+            <div>
+              <span className="text-body-regular-md text-secondary">Hash:</span>{" "}
+              <code className="rounded-sm bg-surface-sunken px-density-xs py-density-xxs text-mono-sm">
+                {config.content_hash.substring(0, 12)}...
+              </code>
+            </div>
+          </div>
+          {config.commit_message && (
+            <div className="mt-4">
+              <span className="text-body-regular-md text-secondary">Commit Message:</span>
+              <p className="mt-density-xs rounded-md bg-surface-sunken p-density-md text-body-regular-md">
+                {config.commit_message}
+              </p>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>File Content</CardTitle>
+          <CardDescription>
+            {config.content.split('\n').length} lines
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <CodeBlock code={config.content} filename={decodedFilename} />
+        </CardContent>
+      </Card>
+    </PageContainer>
   );
 }

@@ -89,6 +89,10 @@ class SimConfig:
     wait_timeout: int = 1800
     deploy_timeout: int = 3600
 
+    ipv6_enabled: bool = False
+
+    # Deprecated compatibility no-ops for saved configs; remove in 2.0.
+    # Air preserves native DHCP retries and never resets switches or ZTP.
     no_aggressive_dhcp: bool = False
     no_reset_before_dhcp: bool = False
 

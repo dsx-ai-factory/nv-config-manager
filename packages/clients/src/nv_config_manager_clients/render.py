@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+from aiohttp import ClientResponseError
 from nv_config_manager_logging import LogCategory, get_logger
 from pydantic import BaseModel
 
@@ -35,6 +36,11 @@ class FileCommit(BaseModel):
 
 class RenderClientException(Exception):
     """An unsuccessful render request."""
+
+    def __init__(self, message: str, *, status_code: int | None = None) -> None:
+        """Preserve HTTP status for callers that decide whether to retry."""
+        super().__init__(message)
+        self.status_code = status_code
 
 
 class RenderClient(ServiceClient):
@@ -77,4 +83,7 @@ class RenderClient(ServiceClient):
             return [FileCommit.model_validate(item) for item in data.get("updated_files", [])]
         except Exception as exc:
             self.logger.exception("Failed to render device %s: %s", device_id, exc)
-            raise RenderClientException(f"Failed to render device: {exc}") from exc
+            raise RenderClientException(
+                f"Failed to render device: {exc}",
+                status_code=exc.status if isinstance(exc, ClientResponseError) else None,
+            ) from exc

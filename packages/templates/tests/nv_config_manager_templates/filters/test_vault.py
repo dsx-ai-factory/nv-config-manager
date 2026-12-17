@@ -16,11 +16,17 @@
 
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
+from hvac.exceptions import Forbidden
 from passlib.hash import cisco_type7, md5_crypt, sha512_crypt
 
-from nv_config_manager_templates.filters import FilterException, vault
+from nv_config_manager_templates.filters import (
+    FilterException,
+    TemplateConfigurationException,
+    vault,
+)
 from nv_config_manager_templates.filters.vault import encrypt, load_secret
 
 
@@ -60,7 +66,7 @@ def fake_vault(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> _FakeVault:
 
 def test_load_secret_requires_vault_address(fake_vault: _FakeVault) -> None:
     """Without a Vault address or another secret source, the lookup fails closed."""
-    with pytest.raises(FilterException, match="No Vault address configured"):
+    with pytest.raises(TemplateConfigurationException, match="No Vault address configured"):
         load_secret("bgp_password_r1", site="TEST-SITE")
     assert fake_vault.client_kwargs is None
 
@@ -168,3 +174,94 @@ def test_encrypt_rejects_invalid_ciscot7_salt(monkeypatch: pytest.MonkeyPatch) -
 
     with pytest.raises(FilterException, match="Invalid ciscot7 salt value"):
         vault.encrypt("secret", "ciscot7", site="test-site")
+
+
+@pytest.mark.parametrize(
+    "algo,salt",
+    [
+        ("sha512", "invalid!salt"),
+        ("md5", "invalid!salt"),
+        ("ciscot7", "private-salt"),
+        ("md5", ""),
+        ("sha512", None),
+    ],
+)
+def test_invalid_hash_salts_are_safe_input_errors(monkeypatch, algo, salt) -> None:
+    """Hash validation errors do not expose secret values or underlying messages."""
+    monkeypatch.delenv("NV_CONFIG_MANAGER_SKIP_VAULT", raising=False)
+    monkeypatch.setattr(vault, "load_secret", lambda *args, **kwargs: salt)
+    with pytest.raises(FilterException) as caught:
+        encrypt("private-password", algo, site="test-site")
+    assert algo in str(caught.value)
+    assert "private-password" not in str(caught.value)
+    if salt:
+        assert salt not in str(caught.value)
+    assert caught.value.__cause__ is None
+    assert caught.value.__context__ is None or caught.value.__suppress_context__
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        ConnectionError("unavailable"),
+        TimeoutError(),
+        Forbidden("forbidden"),
+        ValueError("broken client"),
+        RuntimeError("defect"),
+    ],
+)
+def test_encrypt_preserves_secret_dependency_failures(monkeypatch, failure) -> None:
+    """The hashing validation block never reclassifies failures fetching the salt."""
+    monkeypatch.delenv("NV_CONFIG_MANAGER_SKIP_VAULT", raising=False)
+    monkeypatch.setattr(vault, "load_secret", Mock(side_effect=failure))
+    with pytest.raises(type(failure)) as caught:
+        encrypt("private-password", "sha512", site="test-site")
+    assert caught.value is failure
+
+
+@pytest.mark.parametrize(
+    "failure", [ConnectionError("unavailable"), TimeoutError(), Forbidden("forbidden")]
+)
+def test_load_secret_preserves_vault_failures(fake_vault, monkeypatch, failure) -> None:
+    """Vault connectivity and authentication retain their operational error types."""
+    monkeypatch.setenv("VAULT_ADDR", "https://vault.example.com")
+    fake_vault.secrets.kv.read_secret_version = Mock(side_effect=failure)
+    with pytest.raises(type(failure)) as caught:
+        load_secret("bgp_password_r1", site="TEST-SITE")
+    assert caught.value is failure
+
+
+def test_load_secret_preserves_missing_token_file(fake_vault, monkeypatch, tmp_path) -> None:
+    """A missing service credential file is not a template input error."""
+    monkeypatch.setenv("VAULT_ADDR", "https://vault.example.com")
+    monkeypatch.setenv("HOME", str(tmp_path / "missing-home"))
+    with pytest.raises(FileNotFoundError):
+        load_secret("bgp_password_r1", site="TEST-SITE")
+
+
+def test_load_secret_rejects_unreadable_config_file(fake_vault, monkeypatch, tmp_path) -> None:
+    """ConfigParser's silent missing-file fallback must not look like a missing key."""
+    monkeypatch.setenv("NV_CONFIG_MANAGER_CONFIG_SECRET_PATH", str(tmp_path / "absent.ini"))
+    with pytest.raises(TemplateConfigurationException, match="configured secrets file"):
+        load_secret("bgp_password_r1", site="TEST-SITE")
+
+
+def test_load_secret_classifies_missing_key_but_not_malformed_response(
+    fake_vault, monkeypatch
+) -> None:
+    """A missing selected key differs from an invalid Vault response envelope."""
+    monkeypatch.setenv("VAULT_ADDR", "https://vault.example.com")
+    with pytest.raises(FilterException, match="Secret absent not found"):
+        load_secret("absent", site="TEST-SITE")
+    fake_vault.secrets.kv.read_secret_version = Mock(return_value={})
+    with pytest.raises(KeyError):
+        load_secret("absent", site="TEST-SITE")
+
+
+def test_encrypt_preserves_unexpected_hashing_failures(monkeypatch) -> None:
+    """Only documented input-validation failures in the hash library are translated."""
+    failure = RuntimeError("broken hashing backend")
+    monkeypatch.setattr(vault, "sha512_crypt", SimpleNamespace(using=Mock(side_effect=failure)))
+    with pytest.raises(RuntimeError) as caught:
+        encrypt("private-password", "sha512")
+    assert caught.value is failure

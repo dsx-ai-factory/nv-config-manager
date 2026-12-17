@@ -1,3 +1,40 @@
+{{/*
+Init and migration resources are opt-in, independently of RuntimeClass selection.
+Render explicit maps without merging defaults: a request-only override must not
+inherit a smaller limit. Only the health-check service had resources before these
+settings existed; retain that budget when its key is omitted. An explicit empty
+map clears it. Keep these legacy defaults documented in values.yaml.
+*/}}
+{{- define "nv-config-manager.globalResources" -}}
+{{- if and (eq .key "healthCheckResources") (not (hasKey .root.Values.global .key)) -}}
+{{- toYaml (dict "requests" (dict "cpu" "10m" "memory" "16Mi") "limits" (dict "cpu" "50m" "memory" "32Mi")) -}}
+{{- else -}}
+{{- toYaml (get .root.Values.global .key | default dict) -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Runtime selection for chart-owned pods. An explicit empty component override
+opts out of the global runtime. Operators own RuntimeClass installation,
+scheduling constraints and overhead; this chart only selects a class.
+*/}}
+{{- define "nv-config-manager.runtimeClass" -}}
+{{- $name := get .root.Values.global "runtimeClassName" -}}
+{{- $overrides := .root.Values.global.runtimeClassOverrides | default dict -}}
+{{- if hasKey $overrides .component -}}
+{{- $name = get $overrides .component -}}
+{{- end -}}
+{{- if not (kindIs "string" $name) -}}
+{{- fail "runtimeClassName and runtimeClassOverrides values must be strings" -}}
+{{- end -}}
+{{- if $name -}}
+{{- if or (gt (len $name) 253) (not (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$" $name)) -}}
+{{- fail "runtimeClassName must be a Kubernetes DNS subdomain name" -}}
+{{- end -}}
+runtimeClassName: {{ $name | quote }}
+{{- end -}}
+{{- end -}}
+
 {{- define "nv-config-manager.failedStageRetryTimeoutSeconds" -}}
 {{- $seconds := .Values.temporal.configManagerWorker.failedStageRetryTimeoutSeconds -}}
 {{- /*
@@ -193,6 +230,34 @@ The nats-ready binary embeds 20 GiB; the nats CLI path uses streamMaxBytes.
 {{- else -}}
 21474836480
 {{- end -}}
+{{- end -}}
+
+{{/*
+The NATS CLI parses a 32-bit integer before applying its binary unit suffix.
+Scale large stream limits exactly; never round the configured byte count.
+*/}}
+{{- define "nv-config-manager.natsCliStreamMaxBytes" -}}
+{{- $limit := include "nv-config-manager.localStreamMaxBytes" . | int64 -}}
+{{- $bytes := $limit -}}
+{{- $scale := int64 1 -}}
+{{- $suffix := "" -}}
+{{- range $unit := list "K" "M" "G" "T" -}}
+{{- if gt $bytes 2147483647 -}}
+{{- $bytes = div $bytes 1024 -}}
+{{- $scale = mul $scale 1024 -}}
+{{- $suffix = $unit -}}
+{{- end -}}
+{{- end -}}
+{{- $remainder := mod $limit $scale -}}
+{{- if ne $remainder 0 -}}
+{{- $suggestion := sub $limit $remainder -}}
+{{- $increase := sub $scale $remainder -}}
+{{- if le $limit (sub 9223372036854775807 $increase) -}}
+{{- $suggestion = add $limit $increase -}}
+{{- end -}}
+{{- fail (printf "nautobotNats.natsReady.streamMaxBytes=%d cannot be expressed exactly by the NATS CLI; try nautobotNats.natsReady.streamMaxBytes=%d" $limit $suggestion) -}}
+{{- end -}}
+{{- printf "%d%s" $bytes $suffix -}}
 {{- end -}}
 
 {{/*
@@ -1156,6 +1221,8 @@ Usage: {{ include "nv-config-manager.copyTemplatePluginImages" . | nindent 6 }}
 {{- range .Values.renderService.templatePlugins.images }}
 {{- $name := .name | lower | replace "_" "-" | trunc 45 | trimSuffix "-" }}
 - name: copy-template-plugin-{{ $name }}
+  resources:
+    {{- include "nv-config-manager.globalResources" (dict "root" $ "key" "initContainerResources") | nindent 4 }}
   image: {{ required "renderService.templatePlugins.images[].image is required" .image }}
   imagePullPolicy: {{ .pullPolicy | default "IfNotPresent" }}
   command: ["/bin/sh", "-c"]
@@ -1187,6 +1254,8 @@ Usage: {{ include "nv-config-manager.installTemplatePlugins" . | nindent 6 }}
 {{- define "nv-config-manager.installTemplatePlugins" -}}
 {{- if .Values.renderService.templatePlugins.enabled }}
 - name: install-template-plugins
+  resources:
+    {{- include "nv-config-manager.globalResources" (dict "root" $ "key" "initContainerResources") | nindent 4 }}
   image: {{ .Values.renderService.templatePlugins.installerImage | default "python:3.13-alpine" }}
   imagePullPolicy: IfNotPresent
   command: ["/bin/sh", "-c"]
@@ -1266,6 +1335,8 @@ wheels must be present under /plugin-wheels.
 {{- range .Values.dcim.providerPackages.images }}
 {{- $name := required "dcim.providerPackages.images[].name is required" .name | lower | replace "_" "-" | trunc 45 | trimSuffix "-" }}
 - name: copy-dcim-provider-{{ $name }}
+  resources:
+    {{- include "nv-config-manager.globalResources" (dict "root" $ "key" "initContainerResources") | nindent 4 }}
   image: {{ required "dcim.providerPackages.images[].image is required" .image }}
   imagePullPolicy: {{ .pullPolicy | default "IfNotPresent" }}
   command: ["/bin/sh", "-c"]
@@ -1289,6 +1360,8 @@ wheels must be present under /plugin-wheels.
 {{- define "nv-config-manager.installDCIMProviderPackages" -}}
 {{- if .Values.dcim.providerPackages.enabled }}
 - name: install-dcim-provider-packages
+  resources:
+    {{- include "nv-config-manager.globalResources" (dict "root" $ "key" "initContainerResources") | nindent 4 }}
   image: {{ .Values.dcim.providerPackages.installerImage | default "python:3.13-bookworm" }}
   imagePullPolicy: IfNotPresent
   command: ["/bin/sh", "-c"]
@@ -1376,6 +1449,8 @@ plugin cannot shadow a package that ships in the service image.
 {{- end }}
 {{- $_ := set $seen $name true }}
 - name: copy-workflow-plugin-{{ $name }}
+  resources:
+    {{- include "nv-config-manager.globalResources" (dict "root" $ "key" "initContainerResources") | nindent 4 }}
   image: {{ required "temporal.workflowPlugins.images[].image is required" .image }}
   imagePullPolicy: {{ .pullPolicy | default "IfNotPresent" }}
   command: ["/bin/sh", "-c"]
@@ -1400,6 +1475,8 @@ plugin cannot shadow a package that ships in the service image.
 {{- define "nv-config-manager.installWorkflowPlugins" -}}
 {{- if .Values.temporal.workflowPlugins.enabled }}
 - name: install-workflow-plugins
+  resources:
+    {{- include "nv-config-manager.globalResources" (dict "root" $ "key" "initContainerResources") | nindent 4 }}
   image: {{ .Values.temporal.workflowPlugins.installerImage | default "python:3.13-bookworm" }}
   imagePullPolicy: IfNotPresent
   command: ["/bin/sh", "-c"]
@@ -2304,10 +2381,144 @@ Fails fast when neither is available so pods never point at a dead OTLP target.
 {{- end -}}
 
 {{/*
+Convert a Kubernetes CPU quantity to whole millicores.
+
+Accepts decimal cores ("1", "1.5", "+1"), exponent cores ("1e0", "1.5e0"), and
+millicore quantities ("500m", "1500m"). An exponent and a suffix together,
+such as "1e3m", are not a valid quantity.
+*/}}
+{{- define "nv-config-manager.dhcp.cpuMillicores" -}}
+{{- $raw := . | toString | trim -}}
+{{- if not (regexMatch `^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)(([eE][+-]?[0-9]+)|m)?$` $raw) -}}
+{{- fail (printf "networkDhcp.resources.dhcp.requests.cpu %q is not a valid CPU quantity" $raw) -}}
+{{- end -}}
+{{- if hasSuffix "m" $raw -}}
+{{- $millis := trimSuffix "m" $raw | float64 | ceil | int -}}
+{{- if le $millis 0 -}}
+{{- fail (printf "networkDhcp.resources.dhcp.requests.cpu %q must request a positive amount of CPU" $raw) -}}
+{{- end -}}
+{{- $millis -}}
+{{- else -}}
+{{- $millis := mulf ($raw | float64) 1000.0 | ceil | int -}}
+{{- if le $millis 0 -}}
+{{- fail (printf "networkDhcp.resources.dhcp.requests.cpu %q must request a positive amount of CPU" $raw) -}}
+{{- end -}}
+{{- $millis -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Return an explicit multi-threading override, or an empty value when unset.
+
+The chart default is an empty string. A missing key or a null override is
+treated the same way. threadPoolSize may be zero; packetQueueSize may not.
+Context: (dict "root" . "name" "threadPoolSize|packetQueueSize" "allowZero" true)
+*/}}
+{{- define "nv-config-manager.dhcp.threadingOverride" -}}
+{{- $kea := .root.Values.networkDhcp.kea | default dict -}}
+{{- $threading := $kea.multiThreading | default dict -}}
+{{- $raw := "" -}}
+{{- if hasKey $threading .name -}}
+{{- $value := index $threading .name -}}
+{{- /* Values files decode numbers as float64. toString then prints 1000000 as 1e+06, which is not an integer. --set keeps the same number as an int and prints it in decimal. */ -}}
+{{- if or (kindIs "float64" $value) (kindIs "int" $value) (kindIs "int64" $value) -}}
+{{- $number := $value | float64 -}}
+{{- if ne $number (floor $number) -}}
+{{- fail (printf "networkDhcp.kea.multiThreading.%s must be %s" .name (ternary "zero or a positive integer" "a positive integer" .allowZero)) -}}
+{{- end -}}
+{{- $raw = printf "%.0f" $number -}}
+{{- else -}}
+{{- $raw = $value | toString | trim -}}
+{{- end -}}
+{{- end -}}
+{{- if or (eq $raw "") (eq $raw "<no value>") (eq $raw "<nil>") -}}
+{{- "" -}}
+{{- else if not (regexMatch (ternary `^(0|[1-9][0-9]*)$` `^[1-9][0-9]*$` .allowZero) $raw) -}}
+{{- fail (printf "networkDhcp.kea.multiThreading.%s must be %s" .name (ternary "zero or a positive integer" "a positive integer" .allowZero)) -}}
+{{- else -}}
+{{- $raw -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+True when the chart should size workers from the DHCP CPU request.
+
+Accepts a boolean or the strings "true" and "false". A quoted "false" must
+stay off; any other type or string fails the render.
+*/}}
+{{- define "nv-config-manager.dhcp.sizeFromCpuRequest" -}}
+{{- $kea := .Values.networkDhcp.kea | default dict -}}
+{{- $threading := $kea.multiThreading | default dict -}}
+{{- if hasKey $threading "sizeFromCpuRequest" -}}
+{{- $flag := index $threading "sizeFromCpuRequest" -}}
+{{- if or (kindIs "invalid" $flag) (eq ($flag | toString | trim) "<nil>") (eq ($flag | toString | trim) "<no value>") -}}
+{{- else if kindIs "bool" $flag -}}
+{{- if $flag }}true{{ end -}}
+{{- else if kindIs "string" $flag -}}
+{{- $normalized := $flag | trim | lower -}}
+{{- if eq $normalized "true" -}}
+true
+{{- else if ne $normalized "false" -}}
+{{- fail (printf "networkDhcp.kea.multiThreading.sizeFromCpuRequest must be a boolean, got %q" $flag) -}}
+{{- end -}}
+{{- else -}}
+{{- fail (printf "networkDhcp.kea.multiThreading.sizeFromCpuRequest must be a boolean, got %q" ($flag | toString)) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Kea worker count. An empty threadPoolSize keeps Kea auto-detection (0) unless
+sizeFromCpuRequest is set, in which case the DHCP CPU request is rounded up
+to at least one thread. Setting both is ambiguous, so the render fails; an
+explicit threadPoolSize of 0 counts as set.
+*/}}
+{{- define "nv-config-manager.dhcp.threadPoolSize" -}}
+{{- $override := include "nv-config-manager.dhcp.threadingOverride" (dict "root" . "name" "threadPoolSize" "allowZero" true) -}}
+{{- $sizeFromCpu := include "nv-config-manager.dhcp.sizeFromCpuRequest" . -}}
+{{- if and (ne $override "") $sizeFromCpu -}}
+{{- fail "networkDhcp.kea.multiThreading.sizeFromCpuRequest and threadPoolSize are mutually exclusive; set only one" -}}
+{{- else if ne $override "" -}}
+{{- $override -}}
+{{- else if $sizeFromCpu -}}
+{{- $resources := .Values.networkDhcp.resources | default dict -}}
+{{- $dhcpResources := index $resources "dhcp" | default dict -}}
+{{- $requests := index $dhcpResources "requests" | default dict -}}
+{{- $cpu := index $requests "cpu" -}}
+{{- if or (not (hasKey $requests "cpu")) (kindIs "invalid" $cpu) (eq ($cpu | toString | trim) "") (eq ($cpu | toString | trim) "<nil>") (eq ($cpu | toString | trim) "<no value>") -}}
+{{- fail "networkDhcp.resources.dhcp.requests.cpu is required when networkDhcp.kea.multiThreading.sizeFromCpuRequest is true" -}}
+{{- end -}}
+{{- $millis := include "nv-config-manager.dhcp.cpuMillicores" $cpu | int -}}
+{{- div (add $millis 999) 1000 -}}
+{{- else -}}
+{{- 0 -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Kea packet queue. An empty packetQueueSize keeps 64 while the pool is
+auto-detected, and otherwise defaults to eight packets per worker.
+*/}}
+{{- define "nv-config-manager.dhcp.packetQueueSize" -}}
+{{- $override := include "nv-config-manager.dhcp.threadingOverride" (dict "root" . "name" "packetQueueSize" "allowZero" false) -}}
+{{- if ne $override "" -}}
+{{- $override -}}
+{{- else -}}
+{{- $threads := include "nv-config-manager.dhcp.threadPoolSize" . | int -}}
+{{- if eq $threads 0 -}}
+{{- 64 -}}
+{{- else -}}
+{{- mul $threads 8 -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
 Render one container probe (livenessProbe / readinessProbe / startupProbe) from
 a chart-provided default handler plus operator-supplied values.
 
-  Context: (dict "kind" "liveness" "handler" <dict> "probes" <values map> "indent" <int>)
+  Context: (dict "kind" "liveness" "handler" <dict> "probes" <values map> "indent" <int>
+                 ["defaults" <dict>])
 
   kind     liveness | readiness | startup; rendered as "<kind>Probe:".
   handler  The probe's default action as a dict, e.g.
@@ -2316,8 +2527,18 @@ a chart-provided default handler plus operator-supplied values.
   probes   The container's values map holding the liveness / readiness / startup
            entries (e.g. .Values.networkDhcp.probes.api); the entry named by
            `kind` is used. May be nil/empty (the probe is then rendered with the
-           default handler and no timing fields).
+           default handler and no timing fields, unless `defaults` is given).
   indent   Spaces to indent the rendered block (it starts on a new line).
+  defaults Optional. The entry's values.yaml defaults, e.g.
+           (dict "periodSeconds" 10 "timeoutSeconds" 5). Callers that pass this
+           must set `chartDefaults: true` on the probes map in values.yaml. A map
+           without it did not come from those defaults: helm upgrade
+           --reuse-values from an older chart renders with that chart's values,
+           so the map is missing or holds only what the upgrade passed with
+           -f / --set. Each entry of such a map gets every default field it
+           lacks, whatever its `enabled`. In a marked map only a missing or
+           null entry gets the defaults (--reuse-values can keep a stored
+           null), so a field set to null in an override stays removed.
 
 Entry in the probes map:
   enabled  false omits the probe entirely (default true when the key is absent).
@@ -2335,7 +2556,16 @@ Renders nothing when the probe is disabled.
 */}}
 {{- define "nv-config-manager.probe" -}}
 {{- $handlerKeys := list "httpGet" "tcpSocket" "exec" "grpc" -}}
-{{- $user := deepCopy (get (.probes | default dict) .kind | default dict) -}}
+{{- $probes := .probes | default dict -}}
+{{- $user := deepCopy (get $probes .kind | default dict) -}}
+{{- $defaults := get . "defaults" -}}
+{{- if and $defaults (or (not (get $probes "chartDefaults")) (not (hasKey $probes .kind)) (kindIs "invalid" (get $probes .kind))) -}}
+{{- range $k, $v := $defaults -}}
+{{- if not (hasKey $user $k) -}}
+{{- $_ := set $user $k $v -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
 {{- $enabled := true -}}
 {{- if hasKey $user "enabled" -}}
 {{- $enabled = $user.enabled -}}

@@ -6,7 +6,8 @@ no cli default prefix-modes enable
 ##
 ## Network interface configuration
 ##
-{% set mgmt_int = (device_data|interface_by_name("eth0")).primary_ipv4.split("/") %}
+{% set mgmt_ipv4 = (device_data|interface_by_name("eth0")).primary_ipv4|required("device.interfaces[name=eth0].primary_ipv4", device_data) %}
+{% set mgmt_int = mgmt_ipv4.split("/") %}
 no interface mgmt0 dhcp
    interface mgmt0 ip address {{ mgmt_int[0] }} /{{ mgmt_int[1] }}
 

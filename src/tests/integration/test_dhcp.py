@@ -22,6 +22,7 @@ import ipaddress
 import json
 import subprocess
 import time
+from contextlib import ExitStack
 from copy import deepcopy
 from itertools import islice
 from typing import Any, cast
@@ -64,7 +65,7 @@ json.dump(responses, sys.stdout)
 
 
 def _get_dhcp_pod(namespace: str) -> str:
-    """Return the live DHCP pod used by the ephemeral Kind integration cluster."""
+    """Return the IPv4 serving pod without relying on deployment list order."""
     deployment = subprocess.run(
         [
             "kubectl",
@@ -75,7 +76,7 @@ def _get_dhcp_pod(namespace: str) -> str:
             "-l",
             "app.kubernetes.io/component=network-dhcp",
             "-o",
-            "jsonpath={.items[0].spec.selector.matchLabels.app}",
+            "json",
             "--request-timeout=15s",
         ],
         capture_output=True,
@@ -89,6 +90,17 @@ def _get_dhcp_pod(namespace: str) -> str:
             f"{deployment.stderr.strip() or 'empty kubectl response'}"
         )
 
+    candidates = [
+        item["spec"]["selector"]["matchLabels"]["app"]
+        for item in json.loads(deployment.stdout)["items"]
+        if any(
+            container["name"] == "config-sync-v4"
+            for container in item["spec"]["template"]["spec"]["containers"]
+        )
+    ]
+    if len(candidates) != 1:
+        pytest.fail(f"Expected one IPv4 DHCP deployment for scale setup, found {candidates!r}")
+
     result = subprocess.run(
         [
             "kubectl",
@@ -97,7 +109,7 @@ def _get_dhcp_pod(namespace: str) -> str:
             "-n",
             namespace,
             "-l",
-            f"app={deployment.stdout.strip()}",
+            f"app={candidates[0]}",
             "-o",
             "jsonpath={.items[0].metadata.name}",
             "--request-timeout=15s",
@@ -247,25 +259,67 @@ def _fetch_exact_collection_pages(
     pytest.fail(f"DHCP {resource} pagination did not finish within 100 pages")
 
 
-def _set_kea_dhcp4_config(
-    namespace: str,
-    pod: str,
-    dhcp4: dict[str, Any],
-) -> None:
-    """Apply an ephemeral DHCPv4 configuration through Kea's control agent."""
-    responses = _run_kea_commands(
-        namespace,
-        pod,
+def _refresh_kea_dhcp4_config(namespace: str, pod: str) -> None:
+    """Publish normal desired data; let the running sync loop apply it."""
+    result = subprocess.run(
         [
-            {
-                "command": "config-set",
-                "service": ["dhcp4"],
-                "arguments": {"Dhcp4": dhcp4},
-            }
+            "kubectl",
+            "exec",
+            "-n",
+            namespace,
+            pod,
+            "-c",
+            "api",
+            "--",
+            "nv-config-manager-dhcp-confgen",
+            "refresh-kea-configuration",
+            "--ip-version",
+            "4",
         ],
+        capture_output=True,
+        check=False,
+        text=True,
+        timeout=60,
     )
-    if len(responses) != 1 or len(responses[0]) != 1 or responses[0][0].get("result") != 0:
-        pytest.fail(f"Failed to apply Kea scale configuration: {responses}")
+    if result.returncode != 0:
+        pytest.fail(f"DHCP scale fixture refresh failed: {result.stderr.strip()}")
+
+
+def _wait_for_scale_subnet(
+    dhcp_api_url: str,
+    dhcp_client: requests.Session,
+    subnet: str,
+    expected_count: int,
+    timeout: float = 60,
+) -> None:
+    """Wait for both fixture collections to converge through normal reconciliation."""
+    deadline = time.monotonic() + timeout
+    observed: dict[str, int | str] = {}
+    while time.monotonic() < deadline:
+        try:
+            for resource in ("reservation", "pool"):
+                response = dhcp_client.get(
+                    f"{dhcp_api_url}/{resource}",
+                    params={"limit": 1, "subnet": subnet},
+                    timeout=10,
+                )
+                response.raise_for_status()
+                observed[resource] = int(response.json()["total_count"])
+            if all(
+                observed.get(resource) == expected_count for resource in ("reservation", "pool")
+            ):
+                return
+        except requests.RequestException as exc:
+            if (
+                isinstance(exc, requests.HTTPError)
+                and exc.response is not None
+                and exc.response.status_code < 500
+            ):
+                raise
+            # A configuration change can briefly make the Ready-only Service unavailable.
+            observed = {"status": "waiting for Ready DHCP service"}
+        time.sleep(1)
+    pytest.fail(f"DHCP scale fixture did not converge to {expected_count} records: {observed}")
 
 
 def _scaled_dhcp4_config(
@@ -305,6 +359,9 @@ def _scaled_dhcp4_config(
     scale_subnet = {
         "id": max(subnet_ids, default=0) + 1,
         "subnet": str(scale_network),
+        "option-data": [],
+        "reservations-global": False,
+        "reservations-in-subnet": True,
         "pools": [{"pool": f"{address}/32"} for address in addresses],
         "reservations": [
             {
@@ -756,12 +813,13 @@ class TestDHCPAPI:
                 )
 
     @pytest.mark.ci_only
-    @pytest.mark.timeout(240)
+    @pytest.mark.timeout(360)
     def test_reservation_and_pool_pagination_and_search_at_scale(
         self,
         dhcp_api_url: str,
         dhcp_client: requests.Session,
         config_manager_namespace: str,
+        dcim_adapter: DCIMIntegrationAdapter,
     ) -> None:
         """Traverse multi-page reservation and pool collections with exact totals."""
         print("\n=== Verifying DHCP reservation and pool pagination at scale ===")
@@ -770,7 +828,6 @@ class TestDHCPAPI:
         dhcp_pod = _get_dhcp_pod(config_manager_namespace)
         dhcp4 = _get_kea_dhcp4_config(config_manager_namespace, dhcp_pod)
 
-        original_dhcp4 = deepcopy(dhcp4)
         scaled_dhcp4, scale_subnet = _scaled_dhcp4_config(
             dhcp4,
             DHCP_SCALE_CONFIG_RECORD_COUNT,
@@ -781,8 +838,15 @@ class TestDHCPAPI:
         }
         seeded_pools = {pool["pool"] for pool in scale_config["pools"]}
 
-        try:
-            _set_kea_dhcp4_config(config_manager_namespace, dhcp_pod, scaled_dhcp4)
+        with ExitStack() as cleanup:
+            # LIFO cleanup: delete test desired data, refresh, then wait for removal.
+            cleanup.callback(_wait_for_scale_subnet, dhcp_api_url, dhcp_client, scale_subnet, 0)
+            cleanup.callback(_refresh_kea_dhcp4_config, config_manager_namespace, dhcp_pod)
+            cleanup.enter_context(dcim_adapter.temporary_dhcp_subnet(scale_config))
+            _refresh_kea_dhcp4_config(config_manager_namespace, dhcp_pod)
+            _wait_for_scale_subnet(
+                dhcp_api_url, dhcp_client, scale_subnet, DHCP_SCALE_CONFIG_RECORD_COUNT
+            )
 
             reservation_pages, reservation_total = _fetch_exact_collection_pages(
                 dhcp_api_url,
@@ -896,8 +960,6 @@ class TestDHCPAPI:
                 f"pools in {scale_subnet} across {len(reservation_pages)} and "
                 f"{len(pool_pages)} pages"
             )
-        finally:
-            _set_kea_dhcp4_config(config_manager_namespace, dhcp_pod, original_dhcp4)
 
     # SMN roles use DHCP pools on /31 subnets, not reservations
     SMN_ROLES = {"SMN-Core", "SMN-Spine", "SMN-Leaf", "SMN-Aggleaf", "SMN-ZTPLeaf"}

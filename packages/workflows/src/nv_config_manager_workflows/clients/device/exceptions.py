@@ -27,7 +27,16 @@ class NetworkDeviceException(ApplicationError):
 
 
 class DiffChangedException(NetworkDeviceException):
-    """To be thrown if the approved diff is no longer valid."""
+    """To be thrown if the approved diff is no longer valid.
+
+    Not retryable: the device would have to change back on its own for a retry
+    to match the approved diff. Retry policies list the class name, but Temporal
+    matches them against the failure type, which this exception leaves unset so
+    the stage message stays unprefixed.
+    """
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message, non_retryable=True)
 
 
 class InvalidConfigException(NetworkDeviceException):

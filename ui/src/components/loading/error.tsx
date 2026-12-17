@@ -18,7 +18,9 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
+import { PageContainer } from "@/components/layout/page-container";
+import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
@@ -97,18 +99,16 @@ const WorkflowErrorPage: React.FC<WorkflowErrorPageProps> = ({
   };
 
   return (
-    <div className="flex items-center justify-center min-h-screen p-6">
-      <Card className="w-full max-w-lg">
-        <CardHeader>
-          <CardTitle>{errorConfig?.title || 'Error'}</CardTitle>
-        </CardHeader>
-        <CardContent>
+    <PageContainer as="main" className="flex flex-col gap-8">
+      <PageHeader title={errorConfig?.title || "Error"} />
+      <Card className="w-full max-w-3xl">
+        <CardContent className="pt-6">
           <Alert variant="destructive" className="mb-4">
             <AlertCircle className="h-4 w-4" />
             <AlertTitle>{errorConfig?.title || 'Something went wrong'}</AlertTitle>
             <AlertDescription>{errorConfig?.message || error.message}</AlertDescription>
           </Alert>
-          <div className="flex space-x-4">
+          <div className="flex flex-wrap gap-density-xl">
             <Button className="w-32" disabled={isLoading} onClick={handleClick}>
               {isLoading ? <LoadingSpinner /> : "Try Again"}
             </Button>
@@ -120,7 +120,7 @@ const WorkflowErrorPage: React.FC<WorkflowErrorPageProps> = ({
           </div>
         </CardContent>
       </Card>
-    </div>
+    </PageContainer>
   );
 };
 

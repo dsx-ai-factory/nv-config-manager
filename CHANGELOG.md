@@ -4,96 +4,453 @@ Notable user-facing changes for NVIDIA Config Manager should be recorded here.
 
 This project uses release tags for published versions. Add entries under
 `Unreleased` while changes are in flight, then finalize them under the release
-version before the selected release candidate is promoted.
+version before creating the release candidate tag selected for promotion.
+The promotion workflow extracts GitHub release notes from that commit.
 
 ## Unreleased
 
+### Added
+
+- Opt-in DHCPv6 serving, configuration synchronization, and dual-stack DHCP/ZTP
+  load balancers. Configure IPv6 networking, addresses, allowed prefixes, and
+  firewall rules before enabling `networkDhcp.dhcp6.enabled`. Cumulus ZTP over
+  DHCP remains IPv4-only as of Cumulus 5.19; DHCPv6 address allocation outside
+  bringup is supported through the NVUE client. Device DHCPv6 option templates
+  use `dhcp.options.ipv6`, independently of legacy IPv4 options.
+
+- Added opt-in RuntimeClass selection for chart-owned application Deployments
+  and hook Jobs through `global.runtimeClassName` and per-component
+  `global.runtimeClassOverrides`, including support for pre-installed Kata
+  runtimes. Added optional init-container and Config Store migration resource
+  budgets and configurable health-check resources. Runtime selection adds no
+  resource bounds; Kata users must configure CPU/memory limits explicitly.
+  The installation guide includes suggested budgets and links the proxy
+  requirements for SPIRE-backed Kata workloads. Runtime installation and
+  operator-managed dependencies are configured separately.
+- The `health-check` container now uses liveness, readiness, and startup
+  probes that send `GET /` requests to port 8080. Kubernetes restarts the
+  container after repeated liveness failures and marks the pod's Service
+  endpoint unready after repeated readiness failures. Configure the probes
+  through `gateway.healthChecks.probes`. Upgrades with `--reuse-values` use
+  the chart's probe timings for settings you leave unset.
+- The Temporal API container now has readiness and startup probes on
+  `GET /healthcheck` on port 9000. The Service sends traffic to a pod after
+  its readiness probe succeeds. The startup probe gives the API time to
+  start before liveness checks begin. The liveness probe keeps its previous
+  defaults. Configure all three probes through
+  [`temporal.api.probes`](docs/temporal/temporal-deployment.mdx#api-container-probes).
+
 ### Changed
 
+- A configuration apply whose approved diff no longer matches the device now
+  fails the stage on the first attempt instead of retrying twice more.
+
+- Migrated shared UI components to NVIDIA Foundations (Kaizen), including
+  navigation, form controls, tables, and dialogs. The UI uses a green-tinted
+  palette in both light and dark modes.
+
+- Air simulations preserve native DHCP retries without signaling DHCP clients
+  or resetting switches/ZTP after deployment. This avoids terminating management
+  DHCP clients and interrupting in-flight provisioning. Legacy saved settings
+  `no_aggressive_dhcp` and `no_reset_before_dhcp` remain accepted as deprecated
+  no-ops until 2.0. Post-deploy exceptions now mark the UI step failed;
+  DHCP refresh rollout failures remain logged without failing the step.
+
+- Chart ZTP listeners must use a wildcard address so localhost SFTP probes
+  remain reachable. `networkZtp.listenHost` accepts empty (automatic),
+  `0.0.0.0`, or `::`; IPv6 requires automatic or `::`.
+
+- External load-balancer health-check source CIDRs can be admitted separately
+  with `networkPolicy.loadBalancerHealthCheckPrefixes.dhcp` and `.ztp`, limited
+  to their health ports. NLB deployments with NetworkPolicy must configure
+  these sources as well as device prefixes. The SFTP function and CLI both
+  default to port 2222.
+
+- DHCPv6 bootstrap and sync reject an interface that does not own the supplied
+  pod IPv6 address. Installer cache refresh names now follow chart naming for
+  custom releases as well as the default release.
+
+- DHCPv4 and DHCPv6 now use separate serving and refresh Deployments,
+  family-specific control endpoints, and independent readiness/liveness checks.
+  Enabling IPv6 adds a second set of pods using the configured replica/resource
+  settings. Kea interfaces use `[dhcp.kea] interface` (Helm
+  `networkDhcp.kea.interface`, default `eth0`) consistently at bootstrap and sync.
+- IPv6 boot URL substitution preserves other addresses with the same prefix
+  and keeps explicitly templated ports outside address brackets. ZTP device
+  request metrics now increment their counter for each eligible request.
+
+- Local Kind profiles now require host IPv6 support and dual-stack pod networking.
+  Existing IPv4-only local clusters must be recreated with `make kind-down`
+  followed by the target that created them: `make kind-up`, `make kind-up-sec`,
+  or `make kind-up-sec-kgateway`; deleting the cluster removes its local data.
+  Pass the original `KIND_CLUSTER_NAME` and profile overrides to both commands
+  when using a custom cluster, so the same cluster is deleted and recreated.
+  For a custom `KIND_CONFIG`, set `networking.ipFamily: dual` in that file
+  before recreating the cluster and pass its path to the creation target.
+  Update explicit `podSubnet` and `serviceSubnet` values to include both IP
+  families, or remove those overrides to use Kind's dual-stack defaults.
+  The guard requires both IPv4 and IPv6 pod CIDRs on every node.
+
+- Air lab setup preserves device/relay source IPs by removing the legacy
+  destination masquerade rule and admitting only OOB device ports to the Kind
+  load-balancer pool through Docker bridge isolation.
+
+- DHCP and ZTP use separate IPv4 and optional IPv6 external Services across
+  AWS NLB, Cilium, and MetalLB. Existing IPv4 Service names are retained; IPv6
+  adds `-v6`. Configure `networkDhcp.dhcp6.ingress` and
+  `networkZtp.ipv6.ingress` separately, with family-matched VIPs and source
+  ranges; installer IPv6 VIPs reject interface scope identifiers, and source
+  prefixes are normalized to network addresses. Local traffic
+  routing and same-family targets preserve client IPs;
+  publish A records from IPv4 and AAAA records from IPv6. IPv6 NLB hostname
+  automation requires explicit confirmation of DNS alias-family support in
+  chart values; manually managed DNS remains supported. Backend security-group
+  rule management remains an explicit per-ingress choice.
+
+- The built-in Air trial and SuperPOD demos now include IPv6 management IPAM
+  data, primary IPv6 assignments, and DUID templates through their normal topology
+  job. Both presets enable IPv6 services by default, including management gateways,
+  IPv6 BGP service routes, and Kind return routes through the Docker network's
+  configured IPv6 gateway. CI uses the same data path;
+  the separate IPv6 lab directory and post-deployment seed scripts are removed.
+  Seeded external BGP peerings retain IPv4 transport on dual-stack interfaces.
+  Air templates configure IPv4 and IPv6 BGP neighbors and management routes
+  independently, including IPv6-only links. Numbered IPv6 peers skip link-local
+  addresses when selecting their transport address.
+  Air refresh restarts and log monitoring cover both DHCP family Deployments.
+  Air package setup refreshes metadata on each bounded install/upgrade retry;
+  failed cloud-init setup is reported as a failed launch, not successful completion.
+  Failed post-deploy jobs report their stored traceback in installer logs.
+
+- DHCPv6 startup, DHCP/ZTP listeners, bootstrap Kea endpoints, reconciliation
+  timing, and family-specific state paths use the shared INI. Released Kea
+  endpoint and `CONFIG_SYNC_*` environment inputs remain compatibility fallbacks
+  for container-only upgrades when the corresponding INI option is absent.
+  These variables are deprecated for removal in the next major release (2.0).
+  New charts emit configuration through the INI; pod IPs remain runtime metadata.
+
+- DHCP sync validates a positive, finite `heartbeat_max_age` before starting.
+  Heartbeat CLI help describes INI-first settings and legacy environment
+  fallbacks; explicit heartbeat CLI options retain precedence.
+
+- Chart-generated `[dhcp.sync]` values override the corresponding legacy
+  environment variables. Before upgrading, migrate custom numeric settings to
+  persistent Helm values under `networkDhcp.sync`; manual edits to the generated
+  INI are overwritten by Helm. Upgrades using `--reuse-values` retain historical
+  defaults when the old values omit the sync map or individual settings.
+  The mappings and defaults are:
+
+  | INI setting | Default | Legacy environment variable | Helm value under `networkDhcp.sync` |
+  | --- | --- | --- | --- |
+  | `redis_timeout` | `10` | `CONFIG_SYNC_REDIS_TIMEOUT` | `redisTimeout` |
+  | `kea_timeout` | `15` | `CONFIG_SYNC_KEA_TIMEOUT` | `keaTimeout` |
+  | `startup_apply_attempts` | `30` | `CONFIG_SYNC_STARTUP_APPLY_ATTEMPTS` | `startupApplyAttempts` |
+  | `heartbeat_max_age` | `90` | `CONFIG_SYNC_HEARTBEAT_MAX_AGE` | `heartbeatMaxAge` |
+
+  The chart also sets `heartbeat_file_v4 = /tmp/config-sync-v4.heartbeat` and
+  `heartbeat_file_v6 = /tmp/config-sync-v6.heartbeat`, overriding
+  `CONFIG_SYNC_HEARTBEAT_FILE`. It sets `expected_hash_file_v4` and
+  `expected_hash_file_v6` to `/tmp/nv-config-manager-dhcp-state/expected-config-hash-v4`
+  and `/tmp/nv-config-manager-dhcp-state/expected-config-hash-v6`, overriding
+  `CONFIG_SYNC_EXPECTED_HASH_FILE`. Review custom state-path overrides before
+  upgrading; chart deployments use these shared, family-specific paths.
+  Legacy variables remain fallbacks for older INIs that omit these settings.
+
+- DHCP sync and refresh containers now pass `--watch`, which images built before
+  this release do not support. Before upgrading the chart, update pinned service
+  image tags and `global.images.nvConfigManager.digest` to an image from this
+  release or newer. A digest takes precedence over a tag. Alternatively, remove
+  both pins to use the chart's `appVersion` default, which upgrades with the chart.
+
+- The template `asn` filter now returns an ASPLAIN decimal string, including
+  when the device ASN is supplied in ASDOT notation. Templates using
+  `device_data|asn` no longer need to chain `|asplain`. The `asplain` filter
+  remains available for raw ASDOT values, including connected-peer ASNs.
+- Manual renders return HTTP 422 with an actionable device/input diagnostic
+  for template `FilterException` failures. The render client and Temporal render
+  activity do not retry these input errors; transient failures retain their
+  existing retry behavior. Input failures are logged once at the API, queued
+  dispatcher, or template-updater entry boundary.
+- Input failures in the
+  `nv_config_manager_nautobot_change_messages_failed_total` metric now use
+  `exception_class="FilterException"` rather than `exception_class="RenderException"`.
+  The metric name and label names are unchanged. Update dashboards and alerts
+  that filter specifically on the previous exception-class value.
+- Updated the bundled Temporal server, bootstrap, and admin tools from 1.31.5
+  to 1.31.6. This patch release rebuilds Temporal with Apache Thrift 0.25.0,
+  klauspost/compress 1.20.2 or later, and golang.org/x/net 0.62.0, and keeps the
+  same PostgreSQL schema versions, so no database migration is needed.
+
+### Fixed
+
+- The Config Store, DHCP, MCP, render, and Temporal APIs now keep idle HTTP
+  connections open for 75 seconds, as the ZTP API already did, instead of
+  Uvicorn's 5-second default. Envoy Gateway reuses idle upstream connections
+  for up to 60 seconds, so it could send a request on a connection the API was
+  closing and return an occasional 503. With Envoy Gateway, keep
+  `gateway.timeout.connectionIdleTimeout` below 75 seconds: the API keep-alive
+  is set in code, not by a deployment setting.
+- Retrying a failed workflow stage clears its previous output and traceback.
+  Workflow queries return no previous-attempt output while the retry starts.
+- The DHCP dashboard filter keeps keyboard focus while search results load or
+  fail, so typing character by character no longer replaces the screen.
+- The workflow detail page no longer leaves Approve and Reject disabled for
+  later approval stages. After you reviewed one stage, the buttons stayed
+  disabled for every other stage until the page was reloaded. They now lock
+  only the stage you just reviewed, until it leaves pending approval.
+- Restored the `nautobot_firewall_models` app in the bundled Nautobot image
+  and its enabled apps. 1.4.3 removed the app, which was an incompatible
+  change for a patch release. The image again bundles Firewall Models 2.4.0,
+  the same version as 1.4.2. The 1.4.3 upgrade did not drop firewall tables
+  or content types, so firewall data that was not explicitly deleted becomes
+  available again. If an operator ran
+  `nautobot-server migrate nautobot_firewall_models zero`, the upgrade
+  recreates empty tables; restore those records from the backup taken before
+  cleanup.
+- Config Store schema migrations now run in a `migrate` init container on each
+  Config Store API pod, so a new API image never serves against the previous
+  schema. The `config-store-db-init` Job, a `post-install,post-upgrade` hook,
+  is removed: it ran only after every chart resource was healthy (Argo CD
+  PostSync), and upgrades that change the schema, such as migration `004`,
+  returned HTTP 500 for config reads until then. Replicas that start together
+  serialize on a PostgreSQL advisory lock. If the database is at a revision the
+  image does not have, `migrate` fails with a message naming the revision. In a
+  rolling update the previous pods keep serving; with the `Recreate` strategy
+  they are already gone. To roll back across a schema change, downgrade
+  the schema with the newer release first, or set
+  `configStore.api.allowNewerSchema: true` once you have confirmed that the older
+  release can read the newer schema; the schema is then left unchanged. Images
+  built before this change ignore that setting.
+  The chart sets the database host, port and name in the environment of both
+  containers, so changing the target through Helm replaces the pod and migrates
+  that target even while ESO is still updating the INI. Credentials continue to
+  come from the INI, so if the new target needs different ones, `migrate`
+  retries until the INI has them.
+
+## 1.4.3
+
+Changes since 1.4.2.
+
+### Added
+
+- Added a standalone [integration-test command](https://github.com/dsx-ai-factory/nv-config-manager/blob/cf5cc32323f1e5a9c1a81f8ac50900160561a1fb/docs/install/install-airgapped.mdx#run-integration-tests-after-deployment)
+  for an existing deployment: `nvcm-installer test install.yaml`. It runs the
+  tests bundled in the deployed image without redeploying. The runner requires
+  bundled Nautobot and a ready ZTP SFTP container. SSO deployments can
+  use Keycloak client credentials or a supplied access-token file. Check the
+  [suite prerequisites](https://github.com/dsx-ai-factory/nv-config-manager/blob/cf5cc32323f1e5a9c1a81f8ac50900160561a1fb/docs/install/install-airgapped.mdx#test-prerequisites-and-results)
+  for topology and gateway hostname assumptions before running it.
+- Added a [standalone offline installer archive](https://github.com/dsx-ai-factory/nv-config-manager/blob/cf5cc32323f1e5a9c1a81f8ac50900160561a1fb/installer/README.md#from-an-offline-installer-archive)
+  that bundles Python and dependency wheels for Linux and macOS on AMD64 and
+  ARM64. It bootstraps without internet access or system Python. Stage the
+  Helm chart and container images separately.
+- Added [Kea DHCPv4 thread and queue controls](https://github.com/dsx-ai-factory/nv-config-manager/blob/cf5cc32323f1e5a9c1a81f8ac50900160561a1fb/docs/dhcp/index.mdx#kea-multi-threading)
+  through `networkDhcp.kea.multiThreading` and installer
+  `dhcp.kea_multi_threading`. CPU-based sizing rounds the DHCP container's CPU
+  request up to at least one thread. Explicit thread and queue sizes are also
+  supported. Defaults retain Kea's automatic thread count and 64-packet queue;
+  CPU-based sizing and an explicit thread count cannot be combined.
+- Added [`oidc.proxy.cookieRefresh`](https://github.com/dsx-ai-factory/nv-config-manager/blob/cf5cc32323f1e5a9c1a81f8ac50900160561a1fb/docs/install/gateway-api.mdx#oidc-session-refresh)
+  to configure request-driven OIDC session refresh. The default remains `"1h"`.
+  Set an interval shorter than the forwarded ID token's lifetime; refresh also
+  depends on the identity provider and does not extend token lifetimes.
+
+### Changed
+
+- Long-lived services restart when settings in `nv-config-manager.ini`
+  change, so changes such as credential rotation take effect after the
+  mounted configuration updates. Watching containers in a pod aim to restart
+  together 30 to 150 seconds after the file changes.
+  Restart logs include only the names of changed settings. Comment,
+  whitespace, and ordering changes do not trigger a restart. Restoring a
+  value before the delay expires also cancels the restart for that change.
+  If parsing fails, the watcher logs the error and leaves
+  the process running. A process that does not exit within 30 seconds of the
+  restart request is stopped. The DHCP API reads settings on each request
+  and restarts only if `dhcp.cors_origins` changes.
+- API services allow up to 25 seconds for open requests to finish after
+  SIGTERM. DHCP refresh and sync loops and the Config Store cache refresh
+  service also stop promptly on SIGTERM.
+- Render consumers stop fetching on shutdown and give in-flight messages
+  up to 25 seconds to finish before closing the NATS connection. This gives
+  completed renders time to acknowledge their messages.
+- The Config Manager Temporal worker stops taking new tasks on SIGTERM and
+  gives running activities 25 seconds to finish before cancelling them.
+- Stable image publishing advances the `major.minor-latest` alias for its
+  minor series in configured registries. An older maintenance release can
+  advance its minor alias independently of the global `latest` alias.
+  Release candidates and stale patches cannot move either alias backward.
+- Cable-status persistence now passes each device's full change set to bulk-capable
+  DCIM providers, which control their write strategy. The Nautobot plugin uses
+  two concurrent updates and one GraphQL interface-to-cable lookup per device
+  filtered to the requested names,
+  replacing per-batch REST interface lookups. Cable statuses are read live before
+  deciding to skip or write each update. Malformed records do not prevent valid
+  matches from being saved. The full-device activity timeout increases from
+  fifteen minutes to one hour per attempt, with up to three attempts in total;
+  single-update providers remain supported.
+  Persistence sends background heartbeats with a two-minute heartbeat timeout
+  to detect lost workers promptly. Single-update providers keep ten concurrent
+  writes; bulk-capable providers control their own concurrency.
+  REST GETs retry transient connection failures, timeouts, and HTTP 502/503/504
+  once with jittered backoff, excluding TLS verification failures. New standalone
+  device cable validations allow a manual retry of transient persistence failures
+  without collecting device tables again; site children still fail promptly, and
+  released workflow histories retain their previous failure behavior on replay.
+- Bundled Nautobot now assigns the MCP read-only token to the dedicated
+  `nvcm-mcp-read-only` inventory account. Before upgrading, ensure
+  `NAUTOBOT_READ_ONLY_API_TOKEN` differs from the admin token. If its key already
+  belongs to another user, the `run-migrations` init container stops. Prefer a
+  fresh token of exactly 40 lowercase hexadecimal characters in the
+  [configured Nautobot secret](https://github.com/dsx-ai-factory/nv-config-manager/blob/cf5cc32323f1e5a9c1a81f8ac50900160561a1fb/docs/overview/mcp.mdx#nautobot-inventory-with-sign-in-disabled).
+  Wait for secret synchronization, then rerun the migration init container.
+  Registration deletes other tokens owned by `nvcm-mcp-read-only`; MCP clients
+  using those Nautobot tokens lose access. Update every affected consumer to use
+  the configured token, then reload the MCP server configuration.
+  Reassign an existing token only if it is dedicated to MCP, since initialization
+  disables writes and restricts its access to inventory. Create `nvcm-mcp-read-only`
+  if needed before reassigning. The installer generates a separate token for
+  bundled Nautobot. Existing deployments must populate `readOnlyToken` before
+  rerunning migrations. External Nautobot deployments need their own view-only
+  account and token for inventory tools without sign-in.
 - Cable validation now allows five minutes per ARP collection attempt, up from
   two, to accommodate switches with large interface inventories and slow NVUE
   responses. New site validations allow thirty minutes per device, up from ten,
   so the ARP retries and remaining validation stages fit within the child
   workflow deadline. Already-started child workflows keep their existing deadline.
 - A render consumer whose NATS fetches keep failing now exits, and Kubernetes
-  restarts the pod, once no round trip to NATS has completed for
+  restarts the container, once no round trip to NATS has completed for
   `CONSUMER_LIVENESS_TIMEOUT_SECONDS` (default 600). Before, it kept retrying
   on a connection that was not coming back while the pod stayed `Running`.
   Expect a container restart where a consumer used to stall. The render
   consumers also export progress metrics for stalls the exit cannot catch,
-  such as a handler that never returns. See
-  [Render service](docs/render/render-service.mdx).
+  such as a handler that never returns. Refer to
+  [Render service](https://github.com/dsx-ai-factory/nv-config-manager/blob/cf5cc32323f1e5a9c1a81f8ac50900160561a1fb/docs/render/render-service.mdx).
+- The Temporal archive service now exits, and Kubernetes restarts the pod, once
+  its durable consumer has made no progress for
+  `CONSUMER_LIVENESS_TIMEOUT_SECONDS` (default 600). Before, a subscription that
+  stopped receiving left the pod `Running` while archiving nothing. A pod that
+  is still receiving and retrying messages during an archive backend outage is
+  not restarted. A durable deleted while the service runs is re-created after
+  its last acknowledged message, so events published in between are still
+  archived. The archive pod also serves progress metrics on
+  `temporal.archive.metricsPort` (default 8000), scraped by a new PodMonitor when
+  `monitoring.podMonitors.enabled` and `temporal.archive.enabled` are set. See
+  [Render service](https://github.com/dsx-ai-factory/nv-config-manager/blob/cf5cc32323f1e5a9c1a81f8ac50900160561a1fb/docs/render/render-service.mdx).
 - Retryable failed workflow stages now wait for a manual retry for a configurable
   window (three hours by default) after automatic activity or child retries are
   exhausted, instead of indefinitely. An unanswered retry wait closes the
-  workflow as Failed with a non-retryable `StageRetryTimeout` cause. The durable
+  workflow as **Failed** with a non-retryable `StageRetryTimeout` cause. The durable
   timer survives worker restarts and does not limit healthy work or approval
   waits. Existing histories that already took the indefinite failure-wait path
   retain it for replay compatibility.
 - Helm `temporal.configManagerWorker.failedStageRetryTimeoutSeconds` configures
   the failed-stage manual retry window in positive integer seconds (default
-  10800, maximum 31536000, or 365 days). It is rendered for every secrets
-  method and recorded in new workflow histories and schedule actions so replay
-  and child runs keep their original value across worker restarts and later
-  configuration changes. An unset key, such as after `helm upgrade
+  10,800, maximum 31,536,000, or 365 days). The chart renders this setting for
+  every secrets method. New workflow histories and schedule actions record the
+  value so replay and child runs preserve it across restarts and configuration
+  changes. Recreate existing schedules to apply a changed retry window. An unset
+  key, such as after `helm upgrade
   --reuse-values` from an earlier release, renders the default. Installer
   deployments set it with `temporal.failed_stage_retry_timeout_seconds` in
-  `nv-config-manager-install.yaml`. See
-  [Failed-stage retry window](docs/temporal/temporal-deployment.mdx#failed-stage-retry-window).
+  `nv-config-manager-install.yaml`. Refer to
+  [Failed-stage retry window](https://github.com/dsx-ai-factory/nv-config-manager/blob/cf5cc32323f1e5a9c1a81f8ac50900160561a1fb/docs/temporal/temporal-deployment.mdx#failed-stage-retry-window).
 - The Config Manager Temporal worker now serves its Temporal SDK metrics on a
   Prometheus endpoint, scraped by a new PodMonitor, whenever
-  `monitoring.enabled` and `monitoring.podMonitors.enabled` are set. Series now carry the pod's
-  Kubernetes `namespace` label, so workflow results can be separated per
-  deployment. These metrics are no longer pushed over OTLP, and their `job`
-  label changes from `nv-config-manager-temporal-worker` to the PodMonitor's
-  `<namespace>/<worker deployment name>`; update dashboards and alerts that
-  match the old `job`. The scraped endpoint adds no unit suffix, so deployments
-  whose OTLP collector does (such as the bundled Alloy, which stores
-  `temporal_request_latency_milliseconds_*`) also see the `_milliseconds` part
-  of those metric names disappear. See
-  [Temporal worker metrics](docs/overview/observability.mdx#temporal-worker-metrics).
+  `monitoring.enabled` and `monitoring.podMonitors.enabled` are set. Series now
+  carry the pod's Kubernetes `namespace` label, so workflow results can be
+  separated per deployment. The SDK's Temporal `namespace` label becomes
+  `exported_namespace`;
+  update selectors and grouping that identify a Temporal namespace. These
+  metrics no longer use OTLP. Their `job` label changes from
+  `nv-config-manager-temporal-worker` to the PodMonitor's
+  `<namespace>/<worker deployment name>`. Update dashboards and alerts that
+  match the old `job`. The scraped endpoint adds no unit suffix. If your OTLP
+  collector adds one, as bundled Alloy does, the `_milliseconds` part disappears
+  from the corresponding metric names, such as
+  `temporal_request_latency_milliseconds_*`. Duration values remain in
+  milliseconds. Refer to
+  [Temporal worker metrics](https://github.com/dsx-ai-factory/nv-config-manager/blob/cf5cc32323f1e5a9c1a81f8ac50900160561a1fb/docs/overview/observability.mdx#temporal-worker-metrics).
 - CNPG clusters now accept `cnpg.<cluster>.affinity.podAntiAffinityType`
   (`preferred` or `required`). The chart defaults now set
   `enablePodAntiAffinity: true` and `podAntiAffinityType: preferred`, which
   match the scheduling CloudNativePG already applied when they were unset.
 - The Config Manager Temporal worker's sticky workflow cache now defaults to 200
-  entries (the Temporal SDK default is 1,000) and the worker runs at most 10
-  workflow tasks at once (the SDK default is 100), so bursts of new workflows
-  queue instead of all exceeding the workflow task timeout, and the memory held
-  by cached runs is bounded. Both limits are set in the new
+  entries, compared with the Temporal SDK default of 1,000. It runs at most 10
+  workflow tasks concurrently, compared with the SDK default of 100. These
+  limits bound the memory retained by cached runs and queue workflow bursts to
+  reduce workflow task timeouts. Both limits are set in the new
   `[temporal.worker]` INI section (`max_cached_workflows`,
   `max_concurrent_workflow_tasks`), which the Helm chart renders from
   `temporal.configManagerWorker.maxCachedWorkflows` and
   `maxConcurrentWorkflowTasks`. Invalid values fail worker startup.
 - `nv_config_manager_nautobot_change_message_end_to_end_time` gains buckets at
-  900, 1200, 1800, 2700, 3600, and 7200 seconds. Its time includes queue wait,
-  which can pass ten minutes when one change fans out to many devices, and the
-  old 600-second top bucket left everything beyond that in `+Inf`. Existing
+  900, 1,200, 1,800, 2,700, 3,600, and 7,200 seconds. The metric includes queue
+  wait, which can exceed ten minutes when one change affects many devices. The
+  previous 600-second top bucket grouped longer waits in `+Inf`. Existing
   bucket boundaries are unchanged, so queries on them keep working.
 - `nv_config_manager_workflows.workflows` now imports each exported name from
-  its defining module when the name is accessed. Importing one workflow module no longer
-  imports all of them, so each workflow run's sandbox re-imports only the
-  modules that run uses instead of all 29 workflow modules. The package's
+  its defining module when the name is accessed. Importing one workflow module
+  no longer imports all of them, so each workflow run's sandbox re-imports only
+  the modules that run uses instead of all 29 workflow modules. The package's
   public names are unchanged.
+- The bundled Nautobot image no longer includes `nautobot_firewall_models`.
+  Deployments that used the app must review their firewall data and plan its
+  retention or cleanup before upgrading. Removing the app does not provide a
+  migration to a replacement firewall model.
+- New render consumers use a default delivery limit of 20. Retryable handler
+  failures and device-lock contention count toward that limit; a message that
+  still fails on its final allowed delivery is logged and terminated. Existing
+  NATS durables retain their own
+  `max_deliver`, including `-1` for unlimited retries. Review externally managed
+  consumers and the [delivery-limit guidance](https://github.com/dsx-ai-factory/nv-config-manager/blob/cf5cc32323f1e5a9c1a81f8ac50900160561a1fb/docs/render/render-service.mdx#external-nats-administration).
+- Workflow archive writes now retain their backlog in JetStream while the
+  backend is unavailable, with at most two concurrent writes. New archive
+  consumers default to 288 deliveries with five-minute retry delays. Permanently
+  rejected records and records still failing at the durable's delivery limit
+  are logged and discarded. Existing durables retain their configured limits;
+  review the [archive consumer settings](https://github.com/dsx-ai-factory/nv-config-manager/blob/cf5cc32323f1e5a9c1a81f8ac50900160561a1fb/docs/render/render-service.mdx#external-nats-administration).
 
 ### Fixed
 
+- Switch OS upgrades keep polling during temporary device outages instead of
+  letting transport retries stall the workflow heartbeat. Image verification
+  polls for up to 55 minutes per attempt, with at most two attempts and a
+  one-hour activity timeout per attempt.
+- The Nautobot NATS initialization job now supports stream limits above 2 GiB
+  by formatting them with exact whole-unit suffixes for the NATS CLI. Helm
+  rejects limits that the CLI cannot represent exactly and suggests a
+  supported value.
+- A workflow now reports completion and logs a warning if publishing its
+  result to NATS still fails after three attempts.
+- The DHCP config refresh no longer restarts when the DCIM times out, cannot be
+  reached, or returns a server error, as it does for a minute or two while its
+  database fails over. It skips that cycle, keeps Kea on its last good
+  configuration, and tries again after the refresh interval. Previously the
+  container exited and could enter `CrashLoopBackOff`. Skips are counted under
+  `nv_config_manager_dhcp_query_errors_total{error_type="unavailable"}`, and a
+  sustained outage still stops `cache_last_refresh_timestamp` from advancing.
+  Client errors and data that fails validation still restart the container, and
+  one-shot refreshes still fail.
 - Backup stages in deployment, tenant deployment, password rotation, OS upgrade,
   NVLink firmware upgrade, and reprovisioning now await the backup child's result
   so failures and timeouts reach stage failure handling. Previously a failed or
   timed-out backup was reported as backed up and the workflow continued. These
-  workflows now stop at the backup stage even when the configuration change was
-  already applied: retry the stage to start a new backup, or the workflow closes
-  as **Failed** after the failed-stage retry window. A backup child keeps its own
-  stage retry until the earlier of the failed-stage retry window or its 10-minute
-  run timeout, so the parent stage then reports a failure or timeout; the backup
-  workflow's page shows the underlying error. Histories that already used the old
-  child-completion check retain that path for replay compatibility.
-- Workflow API approve, reject, and retry requests for a workflow that closed
-  before the signal arrived now return `409 Conflict` with the workflow status
-  instead of `500`, and return `404` if the workflow no longer exists. The UI
-  no longer offers Retry for a failed stage once its workflow has closed, and on
-  a `409` it reports that the workflow is no longer running and refreshes it.
+  workflows now stop at the backup stage even if the configuration change
+  already took effect. Retry the stage to start a new backup. Without a retry,
+  the workflow closes as **Failed** after the failed-stage retry window. A backup
+  child can retry its stage until the failed-stage retry window or its 10-minute
+  run timeout expires, whichever comes first. The parent then reports a failure
+  or timeout. Refer to the backup workflow's page for the underlying error.
+  Histories that already used the old child-completion check retain that path
+  for replay compatibility.
+- Workflow API approve, reject, and retry requests now return `409 Conflict`
+  with the status if the workflow closes before the signal arrives. They return
+  `404` if the workflow no longer exists. Previously, an unhandled signal
+  error could return `500` when a workflow closed before the signal arrived.
+  The UI hides **Retry** after a failed stage's workflow closes. On a `409`
+  response, it reports that the workflow is no longer running and refreshes
+  the workflow.
 - `cnpg.<cluster>.affinity.enablePodAntiAffinity: false` now disables pod
   anti-affinity on the CNPG `Cluster`. The chart previously dropped `false`,
   and CloudNativePG then enabled preferred anti-affinity by default.
@@ -108,25 +465,62 @@ version before the selected release candidate is promoted.
 - With `secrets.method: vault-agent`, pods now carry a `checksum/vault-agent-ini`
   annotation, so a change to the rendered `nv-config-manager.ini` template rolls
   them. Before, the injector kept serving the old template until pods restarted.
-- The Temporal worker no longer re-imports pydantic and the shared workflow
+- The Temporal worker no longer re-imports `pydantic` and the shared workflow
   libraries in the sandbox for every workflow run. This cuts the per-run startup
   CPU and per-run memory that contributed to workflow task timeouts, deadlock
   errors, and OOMKills during large fan-outs such as site cable validation.
-  Every built-in workflow module now imports everything except the standard
+  Every built-in workflow module imports dependencies other than the standard
   library and `temporalio` inside its
-  `workflow.unsafe.imports_passed_through()` block, a test enforces this, and
-  the workflows package README documents the pattern for plugin workflows. The
+  `workflow.unsafe.imports_passed_through()` block. A test enforces this pattern.
+  The workflows package README documents it for plugin workflows. The
   worker also passes through `annotated_types`, which Pydantic imports lazily
   after those blocks have closed.
 - `workflow-cli` now sends the default of a list option as a list when the
-  option is omitted. Before, it sent the default's text split on commas, for
-  example `["['Active'", "'Provisioned']"]` for `--status`, so commands such as
-  `site-cable-validation` failed at their first stage unless every list option
-  was passed explicitly.
+  option is omitted. Previously, it split the default's text on commas,
+  producing values such as `["['Active'", "'Provisioned']"]` for `--status`.
+  Commands such as `site-cable-validation` then failed at the first stage unless
+  you supplied every list option explicitly.
+- Helm now rejects CNPG backup configurations with an unsupported destination
+  or missing S3 bucket or path. When enabling backups, set
+  `cnpg.backup.destinationType: s3`, `cnpg.backup.s3.bucket`, and
+  `cnpg.backup.s3.path`. Backup-credential ExternalSecrets now follow the backup
+  settings of enabled clusters, including Nautobot, instead of the unused
+  `cnpg.backup.enabled` value.
+- Cumulus neighbor discovery now collects IPv4 and IPv6 neighbors through the
+  split NVUE endpoints on Cumulus Linux 5.15 and later, while retaining the
+  legacy endpoint for earlier versions. Missing data for one address family no
+  longer discards the other family's neighbors.
+- Render queue claims are atomic, preventing concurrent producers from
+  publishing duplicate render requests or clearing another producer's queued
+  flag after a failed publish.
+- Helm and Argo CD run the template updater after Config Store migrations,
+  so template loading no longer races database initialization.
+- AIR deployment checks now use the Temporal bootstrap image's CLI to verify
+  search attributes. Failed checks retain their diagnostics, and workers restart
+  only when a successful check confirms missing attributes.
+- The ZTP SFTP server offers ECDSA as well as RSA host keys, allowing Cumulus
+  clients without RSA SHA-2 support to negotiate a host key after the Paramiko
+  dependency update.
+- Helm renders `temporal.dynamicConfig` in Temporal's native key-to-values
+  mapping format, preserving configured values and namespace constraints.
+
+### Security
+
+- Config Manager 1.2.x no longer receives security updates. Upgrade to a
+  supported series, 1.3.x or 1.4.x, to continue receiving security updates.
+- Updated Python, Go, installer, UI, and runtime-image dependencies to
+  incorporate security fixes. Bundled oauth2-proxy is now 7.15.6 and the Stork
+  agent is 2.6.0. SSH dependencies require Paramiko 5.0.1 or later.
+- Updated the Temporal Web UI's Markdown dependency and preserved the
+  Nautobot runtime image's patched zlib library instead of replacing it with
+  the builder's copy.
+- Updated Temporal Web UI to 2.58.1, Next.js to 15.5.29, and
+  `graphql-core` to 3.2.14. The Temporal Web UI server build now uses
+  `golang.org/x/net` 0.63.0.
 
 ## 1.4.2
 
-Changes since 1.4.1, prepared against `1.4.2-rc.2`. Release promotion is pending.
+Changes since 1.4.1. Released November 16, 2026.
 
 ### Added
 

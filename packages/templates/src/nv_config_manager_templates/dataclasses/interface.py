@@ -182,7 +182,12 @@ class Interface:  # pylint: disable=too-many-instance-attributes
             (str(address.host) for address in connected.addresses if address.version == 4), None
         )
         peer_ipv6 = next(
-            (str(address.host) for address in connected.addresses if address.version == 6), None
+            (
+                str(address.host)
+                for address in connected.addresses
+                if address.version == 6 and not address.host.is_link_local
+            ),
+            None,
         )
         return ConnectedInterface(
             name=connected.name,

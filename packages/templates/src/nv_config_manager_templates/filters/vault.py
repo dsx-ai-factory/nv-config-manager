@@ -21,7 +21,7 @@ import pathlib
 import hvac
 from passlib.hash import cisco_type7, md5_crypt, sha512_crypt
 
-from nv_config_manager_templates.filters import FilterException
+from nv_config_manager_templates.filters import FilterException, TemplateConfigurationException
 
 
 def _hvac_client():
@@ -32,7 +32,7 @@ def _hvac_client():
     """
     url = os.getenv("VAULT_ADDR", "").strip()
     if not url:
-        raise FilterException(
+        raise TemplateConfigurationException(
             "No Vault address configured. Set VAULT_ADDR (and VAULT_NAMESPACE if your "
             "Vault uses namespaces), set NV_CONFIG_MANAGER_CONFIG_SECRET_PATH to read "
             "secrets from a file, or set NV_CONFIG_MANAGER_SKIP_VAULT=1 to render "
@@ -49,6 +49,13 @@ def _hvac_client():
 
 def load_secret(value: str, region: str = None, site: str = None) -> str:
     """Load a secret value from a given path."""
+    if not isinstance(value, str) or not value.strip():
+        raise FilterException("Secret lookup requires a nonempty secret key.")
+    if any(
+        scope is not None and (not isinstance(scope, str) or not scope.strip())
+        for scope in (site, region)
+    ):
+        raise FilterException("Secret lookup requires a nonempty site or region name.")
     site_slug = site.replace(" ", "-").lower() if site else None
     region_slug = region.replace(" ", "-").lower() if region else None
     if region:
@@ -67,7 +74,8 @@ def load_secret(value: str, region: str = None, site: str = None) -> str:
     # the secrets will be synced to a file by the injector
     if os.getenv("NV_CONFIG_MANAGER_CONFIG_SECRET_PATH"):
         parser = configparser.ConfigParser(interpolation=None)
-        parser.read(os.getenv("NV_CONFIG_MANAGER_CONFIG_SECRET_PATH"))
+        if not parser.read(os.getenv("NV_CONFIG_MANAGER_CONFIG_SECRET_PATH")):
+            raise TemplateConfigurationException("Could not read the configured secrets file.")
         if region:
             section = f"region.{region_slug}"
         elif site:
@@ -81,8 +89,11 @@ def load_secret(value: str, region: str = None, site: str = None) -> str:
 
     client = _hvac_client()
     rsp = client.secrets.kv.read_secret_version(path=path, mount_point="secrets")
+    # Malformed dependency responses are operational failures. Only a missing
+    # key within a valid secret payload is an actionable template input error.
+    secrets = rsp["data"]["data"]
     try:
-        return rsp["data"]["data"][value]
+        return secrets[value]
     except KeyError as exc:
         raise FilterException(
             f"Secret {value} not found for {region if region else site}."
@@ -97,7 +108,13 @@ def encrypt(value: str, algo: str, site: str | None = None) -> str:
         algo: The algorithm to use (sha512, md5, ciscot7)
         site: Optional site name to use for salt lookup
     """
-    # Load salt from Vault if site is provided
+    if algo not in ("sha512", "md5", "ciscot7"):
+        raise FilterException(f"No encryption implementation present for {algo}.")
+    if not isinstance(value, str):
+        raise FilterException("Encryption input must be a string.")
+
+    # Fetch secrets outside the validation block so dependency failures retain
+    # their original types, including ValueError/TypeError from a broken client.
     salt = None
     if site:
         # If skipping vault, use static salt for testing
@@ -109,19 +126,17 @@ def encrypt(value: str, algo: str, site: str | None = None) -> str:
             else:
                 salt = load_secret("hash_salt", site=site)
 
-    if algo == "sha512":
-        # Including fixed rounds of 5000 so that its excluded from
-        # the final hash string
-        return sha512_crypt.using(rounds=5000, salt=salt).hash(value)
-    if algo == "md5":
-        return md5_crypt.using(salt=salt).hash(value)
-    if algo == "ciscot7":
-        # Drop support for this if Arista ever allows
-        # anything better for tacacs key hashed value
-        try:
-            salt_int = int(salt) if salt else None
-        except ValueError as exc:
-            raise FilterException(f"Invalid ciscot7 salt value: {salt}") from exc
+    if site and (not isinstance(salt, str) or not salt.strip()):
+        raise FilterException(f"Invalid {algo} salt value for site {site}.")
+    try:
+        if algo == "sha512":
+            # Keep fixed rounds so they are excluded from the final hash string.
+            return sha512_crypt.using(rounds=5000, salt=salt).hash(value)
+        if algo == "md5":
+            return md5_crypt.using(salt=salt).hash(value)
+        salt_int = int(salt) if salt else None
         return cisco_type7.using(salt=salt_int).hash(value)
-
-    raise FilterException(f"No encryption implementation present for {algo}.")
+    except (TypeError, ValueError):
+        # Hash-library validation messages may contain secret material. Do not
+        # expose their text or chain them into the public/logged diagnostic.
+        raise FilterException(f"Invalid {algo} salt value or encryption input.") from None

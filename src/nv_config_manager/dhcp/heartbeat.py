@@ -32,6 +32,9 @@ import os
 import stat
 import time
 
+from nv_config_manager.common.config.loader import load_config
+from nv_config_manager.dhcp.settings import sync_setting
+
 # Default location of the heartbeat file. Lives under /tmp because the sidecar
 # runs with a read-only root filesystem in most deployments and /tmp is an
 # emptyDir-backed writable mount.
@@ -49,6 +52,12 @@ DEFAULT_MAX_AGE_SECONDS = 90.0
 # distinguish "loop alive but dependency down" from "config is fresh". Kept
 # intentionally minimal here -- just module-level state.
 _last_successful_reconciliation: float | None = None
+
+
+def heartbeat_path(ip_version: int = 4) -> str:
+    """Resolve the family INI path, deprecated legacy path, or private default."""
+    default = DEFAULT_HEARTBEAT_FILE.replace("-v4.", f"-v{ip_version}.")
+    return sync_setting(load_config(), "heartbeat_file", default, ip_version=ip_version)
 
 
 def _validate_heartbeat_file(fd: int, path: str) -> None:

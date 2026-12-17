@@ -18,16 +18,20 @@ from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request, Response
+from nv_config_manager_templates.filters import FilterException
 from pydantic import BaseModel, Field
 
 from nv_config_manager.common.auth import get_sso_user
 from nv_config_manager.common.client.render import FileCommit
 from nv_config_manager.common.config.environment import is_aggregate_environment
+from nv_config_manager.common.log import LogCategory, get_logger
 from nv_config_manager.dcim import dcim_client_session
 from nv_config_manager.render.events.util import queue_render_batch
 from nv_config_manager.render.exceptions import RenderScopeMismatch
 from nv_config_manager.render.lock import create_lock
 from nv_config_manager.render.render import execute_render
+
+logger = get_logger(__name__, category=LogCategory.RENDER)
 
 responses: dict[int | str, dict[str, Any]] = {
     200: {"description": "Render produced no diff"},
@@ -60,6 +64,12 @@ class RenderResponse(BaseModel):
     updated_files: list[FileCommit] = Field(
         default_factory=list, description="Files that changed during the render"
     )
+
+
+class RenderErrorResponse(BaseModel):
+    """Error detail for template input or FastAPI request-body validation."""
+
+    detail: str | list[dict[str, Any]]
 
 
 class FailedDevice(BaseModel):
@@ -95,7 +105,16 @@ async def get_render_enabled_devices() -> list[str]:
         ) from exc
 
 
-@router.post("/{device_uuid}/render")
+@router.post(
+    "/{device_uuid}/render",
+    responses={
+        422: {
+            "model": RenderErrorResponse,
+            "description": "Invalid template render input or request body",
+        },
+        500: {"description": "Render dependency or unexpected service failure"},
+    },
+)
 async def render(
     device_uuid: str,
     request: Request,
@@ -118,6 +137,11 @@ async def render(
         return RenderResponse(updated_files=updated_files)
     except RenderScopeMismatch as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except FilterException as exc:
+        logger.exception("Invalid render input for device %s", device_uuid)
+        raise HTTPException(
+            status_code=422, detail=f"Failed to render device {device_uuid}: {exc}"
+        ) from exc
     finally:
         await lock.release()
 

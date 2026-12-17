@@ -14,57 +14,115 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import * as React from "react"
-import * as TabsPrimitive from "@radix-ui/react-tabs"
+"use client";
 
-import { cn } from "@/lib/utils"
+import * as React from "react";
+import {
+  TabsRoot as FoundationsTabsRoot,
+  TabsList as FoundationsTabsList,
+  TabsTrigger as FoundationsTabsTrigger,
+  TabsContent as FoundationsTabsContent,
+} from "@nvidia/foundations-react-core/Tabs";
 
-const Tabs = TabsPrimitive.Root
+import { cn } from "@/lib/utils";
+
+// Panels may live inside collection components, as they do on the DHCP page.
+// Register their values so native triggers can link to their mounted content.
+const PanelRegistryContext = React.createContext<(value: string) => () => void>(() => () => {});
+const usePanelRegistrationEffect = typeof window === "undefined" ? React.useEffect : React.useLayoutEffect;
+
+const Tabs = React.forwardRef<
+  React.ElementRef<typeof FoundationsTabsRoot>,
+  React.ComponentPropsWithoutRef<typeof FoundationsTabsRoot>
+>(({ className, children, activationMode = "automatic", value, defaultValue, onValueChange, ...props }, ref) => {
+  const [panelValues, setPanelValues] = React.useState<Set<string>>(() => new Set());
+  const registerPanel = React.useCallback((panelValue: string) => {
+    setPanelValues((current) => new Set(current).add(panelValue));
+    return () => setPanelValues((current) => {
+      const next = new Set(current);
+      next.delete(panelValue);
+      return next;
+    });
+  }, []);
+  const selected = React.useRef(defaultValue ?? "");
+  return <PanelRegistryContext.Provider value={registerPanel}><FoundationsTabsRoot
+    ref={ref}
+    className={cn("block overflow-visible", className)}
+    activationMode={activationMode}
+    value={value}
+    defaultValue={defaultValue}
+    panelValues={panelValues}
+    onValueChange={(next) => {
+      if ((value ?? selected.current) === next) return;
+      if (value === undefined) selected.current = next;
+      onValueChange?.(next);
+    }}
+    {...props}
+  >{children}</FoundationsTabsRoot></PanelRegistryContext.Provider>;
+});
+Tabs.displayName = "Tabs";
 
 const TabsList = React.forwardRef<
-  React.ElementRef<typeof TabsPrimitive.List>,
-  React.ComponentPropsWithoutRef<typeof TabsPrimitive.List>
+  React.ElementRef<typeof FoundationsTabsList>,
+  React.ComponentPropsWithoutRef<typeof FoundationsTabsList>
 >(({ className, ...props }, ref) => (
-  <TabsPrimitive.List
+  <FoundationsTabsList
     ref={ref}
+    kind="secondary"
     className={cn(
-      "inline-flex h-10 items-center justify-center rounded-md bg-muted p-1 text-muted-foreground",
+      "inline-flex min-h-8 w-fit [&>.nv-tabs-scroll-container]:col-span-full [&>.nv-tabs-scroll-container]:w-full [&>.nv-tabs-scroll-container]:justify-between",
       className
     )}
     {...props}
   />
-))
-TabsList.displayName = TabsPrimitive.List.displayName
+));
+TabsList.displayName = "TabsList";
 
 const TabsTrigger = React.forwardRef<
-  React.ElementRef<typeof TabsPrimitive.Trigger>,
-  React.ComponentPropsWithoutRef<typeof TabsPrimitive.Trigger>
+  React.ElementRef<typeof FoundationsTabsTrigger>,
+  React.ComponentPropsWithoutRef<typeof FoundationsTabsTrigger>
 >(({ className, ...props }, ref) => (
-  <TabsPrimitive.Trigger
+  <FoundationsTabsTrigger
     ref={ref}
     className={cn(
-      "inline-flex items-center justify-center whitespace-nowrap rounded-sm px-3 py-1.5 text-sm font-medium ring-offset-background transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm",
+      "h-8 flex-1 whitespace-nowrap",
       className
     )}
     {...props}
   />
-))
-TabsTrigger.displayName = TabsPrimitive.Trigger.displayName
+));
+TabsTrigger.displayName = "TabsTrigger";
 
 const TabsContent = React.forwardRef<
-  React.ElementRef<typeof TabsPrimitive.Content>,
-  React.ComponentPropsWithoutRef<typeof TabsPrimitive.Content>
->(({ className, ...props }, ref) => (
-  <TabsPrimitive.Content
+  React.ElementRef<typeof FoundationsTabsContent>,
+  React.ComponentPropsWithoutRef<typeof FoundationsTabsContent>
+>(({ className, value, ...props }, ref) => {
+  const registerPanel = React.useContext(PanelRegistryContext);
+  usePanelRegistrationEffect(() => registerPanel(value), [registerPanel, value]);
+  return <FoundationsTabsContent
     ref={ref}
+    value={value}
+    unstyled
     className={cn(
-      "mt-2 ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+      "block gap-0 p-0 mt-2 [&[hidden]]:hidden",
       className
     )}
     {...props}
-  />
-))
-TabsContent.displayName = TabsPrimitive.Content.displayName
+  />;
+});
+TabsContent.displayName = "TabsContent";
 
-export { Tabs, TabsList, TabsTrigger, TabsContent }
+const segmentedTabsListClassName =
+  "h-10 items-stretch overflow-hidden rounded-md [&>.nv-tabs-scroll-container]:h-full [&>.nv-tabs-scroll-container]:gap-0";
+const segmentedTabTriggerClassName =
+  "h-full rounded-none px-3 py-1.5 text-sm font-medium transition-all aria-selected:font-bold";
+
+export {
+  Tabs,
+  TabsList,
+  TabsTrigger,
+  TabsContent,
+  segmentedTabsListClassName,
+  segmentedTabTriggerClassName,
+};
 

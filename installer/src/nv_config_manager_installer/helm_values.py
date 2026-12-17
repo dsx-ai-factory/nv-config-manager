@@ -836,6 +836,19 @@ def _build_ztp_storage(config: NVConfigManagerInstallConfig) -> dict[str, Any]:
     return storage
 
 
+def _build_kea_multi_threading(config: NVConfigManagerInstallConfig) -> dict[str, Any]:
+    """Build ``networkDhcp.kea.multiThreading``, omitting chart defaults."""
+    kea = config.dhcp.kea_multi_threading
+    values: dict[str, Any] = {}
+    if kea.size_from_cpu_request:
+        values["sizeFromCpuRequest"] = True
+    if kea.thread_pool_size is not None:
+        values["threadPoolSize"] = kea.thread_pool_size
+    if kea.packet_queue_size is not None:
+        values["packetQueueSize"] = kea.packet_queue_size
+    return values
+
+
 def _build_lb_ingress(
     config: NVConfigManagerInstallConfig,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -847,6 +860,11 @@ def _build_lb_ingress(
     if config.infrastructure.ztp_storage.node_selector:
         ztp["nodeSelector"] = dict(config.infrastructure.ztp_storage.node_selector)
     dhcp: dict[str, Any] = {"enabled": svc.dhcp}
+    multi_threading = _build_kea_multi_threading(config)
+    if multi_threading:
+        dhcp["kea"] = {"multiThreading": multi_threading}
+    if config.dhcp.cpu_request:
+        dhcp["resources"] = {"dhcp": {"requests": {"cpu": config.dhcp.cpu_request}}}
 
     if lb.provider == LBProvider.NLB:
         ztp_nlb = _build_nlb_service_values(lb.nlb_ztp)
@@ -858,18 +876,35 @@ def _build_lb_ingress(
     elif lb.provider != LBProvider.NONE:
         _apply_static_lb(ztp, lb.ztp_lb_ip, lb.ztp_dns_name, lb)
         _apply_static_lb(dhcp, lb.dhcp_lb_ip, lb.dhcp_dns_name, lb)
+    for enabled, section, key, address in (
+        (svc.ztp_ipv6, ztp, "ipv6", lb.ztp_lb_ipv6),
+        (svc.dhcp6, dhcp, "dhcp6", lb.dhcp_lb_ipv6),
+    ):
+        if enabled:
+            family: dict[str, Any] = {"enabled": True}
+            if lb.provider not in (LBProvider.NONE, LBProvider.NLB):
+                _apply_static_lb(family, address, "", lb, allowed_prefixes=lb.allowed_ipv6_prefixes)
+            section[key] = family
     return ztp, dhcp
 
 
-def _apply_static_lb(section: dict[str, Any], ip: str, dns: str, lb: Any) -> None:
+def _apply_static_lb(
+    section: dict[str, Any],
+    ip: str,
+    dns: str,
+    lb: Any,
+    *,
+    allowed_prefixes: list[str] | None = None,
+) -> None:
     """Apply MetalLB/Cilium static IP LB config to a service section."""
     if not ip:
         return
     entry: dict[str, Any] = {"staticIP": ip}
     if dns:
         entry["hostname"] = dns
-    if lb.allowed_prefixes:
-        entry["allowedPrefixes"] = list(lb.allowed_prefixes)
+    sources = lb.allowed_prefixes if allowed_prefixes is None else allowed_prefixes
+    if sources:
+        entry["allowedPrefixes"] = list(sources)
     section["ingress"] = {lb.provider.value: entry}
 
 

@@ -41,7 +41,7 @@ import nv_config_manager_templates.filters.device as device_filters
 import nv_config_manager_templates.filters.ip as ip_filters
 import nv_config_manager_templates.filters.location as location_filters
 import nv_config_manager_templates.filters.vault as vault_filters
-from nv_config_manager_templates.filters import FilterException
+from nv_config_manager_templates.filters import TemplateConfigurationException
 
 # Modify this constant as new filter modules are implemented
 FILTER_MODULES = [
@@ -185,7 +185,9 @@ class Renderer:
                 if name.startswith("_"):
                     continue
                 if name in self.environment.filters:
-                    raise FilterException(f"Conflicting filter names across modules: {name}")
+                    raise TemplateConfigurationException(
+                        f"Conflicting filter names across modules: {name}"
+                    )
                 self.environment.filters[name] = func
 
     def _load_plugin_filters(self):

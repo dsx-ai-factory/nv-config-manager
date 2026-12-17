@@ -18,6 +18,7 @@ from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from nv_config_manager_templates.filters import FilterException
 
 from nv_config_manager.dcim import DCIMChangeEvent, RenderEventRequest
 from nv_config_manager.render.dispatch import (
@@ -164,3 +165,24 @@ async def test_queued_device_outside_aggregate_scope_is_skipped(mock_render):
         await dispatcher.nautobot_change_dispatch(message)
     logger.info.assert_called_once()
     logger.exception.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_queued_filter_exception_is_recorded_without_retrying():
+    """Preserving the input exception type retains queued-render failure metrics."""
+    dispatcher = EventDispatcher(SyntheticRenderEventProvider())
+    message = {"device_id": "device-1", "commit_message": "message", "user": "test"}
+    with (
+        patch(
+            "nv_config_manager.render.dispatch.execute_render",
+            AsyncMock(side_effect=FilterException("missing input")),
+        ),
+        patch("nv_config_manager.render.dispatch.NAUTOBOT_CHANGE_FAILED_COUNTER") as counter,
+        patch.object(dispatcher, "logger") as logger,
+    ):
+        await dispatcher.nautobot_change_dispatch(message)
+    logger.exception.assert_called_once()
+    counter.labels.assert_called_once_with(
+        dispatcher.instance, "FilterException", dispatcher.namespace
+    )
+    counter.labels.return_value.inc.assert_called_once()

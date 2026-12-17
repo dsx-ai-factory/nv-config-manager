@@ -23,12 +23,38 @@ The Config Manager Nautobot image enables the following Nautobot apps in `nautob
 | :----------- | :---------- |
 | `nv_config_manager` | Config Manager-specific models, jobs, and integration points |
 | `nautobot_fsus` | Field-serviceable unit tracking |
+| [`nautobot_firewall_models`](https://github.com/nautobot/nautobot-app-firewall-models) | Firewall and security policy data models |
 | [`nautobot_design_builder`](https://github.com/nautobot/nautobot-app-design-builder) | Design and job framework used by bootstrap and custom data-loading flows |
 | `nautobot_nvdatamodels` | NVIDIA-specific data models |
 | [`nautobot_bgp_models`](https://github.com/nautobot/nautobot-app-bgp-models) | BGP data models |
 | `nautobot_app_overlays` | Overlay network data models |
 
 The image also includes the `nautobot-broker-nats` package for Nautobot event broker integration. That package is not listed in `PLUGINS`; it is registered by the Nautobot configuration when NATS is configured.
+
+### Firewall Models in 1.4.3 and 1.4.4
+
+Config Manager 1.4.3 removed `nautobot_firewall_models` from the bundled
+image and its enabled apps. That removal was an incompatible change for a
+patch release, so Config Manager 1.4.4 restores the app. The 1.4.4 image
+bundles Firewall Models 2.4.0, the same version as 1.4.2, and enables it again.
+
+Removing the app in 1.4.3 did not drop its database tables. Nautobot's
+`post_upgrade` command does not remove content types that belong to apps
+that are no longer installed. Firewall data is still present after a 1.4.3
+upgrade unless an operator deleted it explicitly. Upgrade actions depend on
+the version you are upgrading from:
+
+| Upgrading from | Action |
+| :------------- | :----- |
+| 1.4.2 or earlier | Upgrade directly to 1.4.4. No firewall-app action is required. Do not run the firewall cleanup described in the 1.4.3 release notes. |
+| 1.4.3, without firewall cleanup | Upgrade to 1.4.4. The Nautobot migration job re-enables the app, and existing firewall objects become available again. Verify firewall records and any dependent jobs, templates, or integrations after the upgrade. |
+| 1.4.3, after `nautobot-server migrate nautobot_firewall_models zero` | Upgrade to 1.4.4. The migration job recreates empty firewall tables. To recover the earlier firewall records, restore them from the backup taken before cleanup. |
+
+<Warning>
+Do not run `nautobot-server migrate nautobot_firewall_models zero` as part of
+an upgrade to 1.4.4. Rolling the app's migrations back to zero deletes its
+database schema and data.
+</Warning>
 
 ## NATS Event Streaming
 
@@ -116,6 +142,21 @@ curl -X POST https://nautobot.config-manager.example.com/api/graphql/ \
     -H "Content-Type: application/json" \
     -d '{"query": "{ devices { name } }"}'
 ```
+
+## Cable-Status Persistence
+
+The Nautobot DCIM plugin saves cable-validation changes with at most two
+concurrent updates. One GraphQL query per device loads only the requested
+interfaces and their attached cable IDs before the updates start.
+Valid interface matches are saved even when another record is malformed;
+unresolved targets report an invalid-data error.
+
+The plugin reads each cable's current status before deciding to skip or write
+an update. Status changes include a note identifying the validation workflow.
+Each activity retry loads a fresh interface-to-cable mapping.
+REST GET requests retry transient connection failures, timeouts, and HTTP
+502/503/504 once with jittered backoff. TLS verification failures and REST writes
+are not automatically retried by the HTTP client.
 
 ## NATS-Ready Init Container
 

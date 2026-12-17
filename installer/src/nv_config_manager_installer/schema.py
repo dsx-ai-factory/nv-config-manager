@@ -21,6 +21,7 @@ Helm values and config-secrets.ini.
 
 from __future__ import annotations
 
+import ipaddress
 import os
 import re
 from enum import StrEnum
@@ -38,6 +39,7 @@ from pydantic import (
 )
 
 _KUBERNETES_NAMESPACE_RE = re.compile(r"^[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?$")
+_CPU_QUANTITY_RE = re.compile(r"^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)(([eE][+-]?[0-9]+)|m)?$")
 _KUBERNETES_LABEL_NAME_RE = re.compile(r"^[A-Za-z0-9](?:[-A-Za-z0-9_.]{0,61}[A-Za-z0-9])?$")
 _KUBERNETES_DNS_LABEL_RE = re.compile(r"^[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?$")
 _RESERVED_CUSTOM_LABEL_KEYS = frozenset({"app", "component", "instance", "job"})
@@ -556,11 +558,61 @@ class ServicesConfig(BaseModel):
 
     render: bool = True
     ztp: bool = True
+    ztp_ipv6: bool = False
     dhcp: bool = True
+    dhcp6: bool = False
     temporal: bool = True
     config_store: bool = True
     nautobot: bool = True
     external_nautobot_url: str = ""
+
+
+class KeaMultiThreadingConfig(BaseModel):
+    """Kea DHCPv4 multi-threading settings.
+
+    With everything left at its default Kea auto-detects the worker count
+    (``thread-pool-size`` 0) and keeps a 64-packet queue. ``size_from_cpu_request``
+    sizes the pool from the DHCP container CPU request instead, rounding up to
+    at least one thread. It cannot be combined with an explicit
+    ``thread_pool_size``, which the chart also rejects. The queue defaults to
+    eight packets per worker unless ``packet_queue_size`` is set.
+    """
+
+    size_from_cpu_request: bool = False
+    thread_pool_size: StrictInt | None = Field(default=None, ge=0)
+    packet_queue_size: StrictInt | None = Field(default=None, ge=1)
+
+    @model_validator(mode="after")
+    def _validate_pool_sizing(self) -> KeaMultiThreadingConfig:
+        if self.size_from_cpu_request and self.thread_pool_size is not None:
+            raise ValueError(
+                "size_from_cpu_request and thread_pool_size are mutually exclusive; set only one"
+            )
+        return self
+
+
+class DHCPConfig(BaseModel):
+    """DHCP service tuning.
+
+    ``cpu_request`` overrides ``networkDhcp.resources.dhcp.requests.cpu``. Leave
+    it blank to keep the size profile, which requests 1 CPU, so sizing Kea
+    threads from that request yields one thread and an 8-packet queue.
+    """
+
+    kea_multi_threading: KeaMultiThreadingConfig = Field(default_factory=KeaMultiThreadingConfig)
+    cpu_request: str = ""
+
+    @field_validator("cpu_request")
+    @classmethod
+    def _validate_cpu_request(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            return ""
+        if _CPU_QUANTITY_RE.fullmatch(value) is None:
+            raise ValueError(
+                "cpu_request must be a Kubernetes CPU quantity such as 1, 500m, or 1.5"
+            )
+        return value
 
 
 class TemporalDeploymentConfig(BaseModel):
@@ -679,6 +731,9 @@ class LoadBalancerConfig(BaseModel):
     # MetalLB / Cilium fields
     ztp_lb_ip: str = ""
     dhcp_lb_ip: str = ""
+    ztp_lb_ipv6: str = ""
+    dhcp_lb_ipv6: str = ""
+    allowed_ipv6_prefixes: list[str] = Field(default_factory=list)
     ztp_dns_name: str = ""
     dhcp_dns_name: str = ""
     allowed_prefixes: list[str] = Field(default_factory=list)
@@ -687,6 +742,31 @@ class LoadBalancerConfig(BaseModel):
     nlb_gateway: NLBGatewayConfig = Field(default_factory=NLBGatewayConfig)
     nlb_ztp: NLBServiceConfig = Field(default_factory=NLBServiceConfig)
     nlb_dhcp: NLBServiceConfig = Field(default_factory=NLBServiceConfig)
+
+    @field_validator("ztp_lb_ipv6", "dhcp_lb_ipv6")
+    @classmethod
+    def validate_device_ipv6_address(cls, value: str) -> str:
+        """Require a single native IPv6 address when a VIP is configured."""
+        if value:
+            address = ipaddress.ip_address(value)
+            if address.version != 6 or getattr(address, "scope_id", None):
+                raise ValueError("IPv6 load-balancer fields require unscoped IPv6 addresses")
+        return value
+
+    @field_validator("allowed_ipv6_prefixes")
+    @classmethod
+    def validate_device_ipv6_prefixes(cls, values: list[str]) -> list[str]:
+        """Keep device source ranges in the IPv6 address family."""
+        prefixes = []
+        for value in values:
+            if (
+                "%" in value
+                or "/" not in value
+                or ipaddress.ip_network(value, strict=False).version != 6
+            ):
+                raise ValueError("allowed_ipv6_prefixes requires unscoped IPv6 CIDR prefixes")
+            prefixes.append(str(ipaddress.ip_network(value, strict=False)))
+        return prefixes
 
 
 class ZTPOSImage(BaseModel):
@@ -1118,6 +1198,7 @@ class NVConfigManagerInstallConfig(BaseModel):
     content: ContentConfig = Field(default_factory=ContentConfig)
     dcim: DCIMConfig = Field(default_factory=DCIMConfig)
     services: ServicesConfig = Field(default_factory=ServicesConfig)
+    dhcp: DHCPConfig = Field(default_factory=DHCPConfig)
     temporal: TemporalDeploymentConfig = Field(default_factory=TemporalDeploymentConfig)
     external_services: ExternalServicesConfig = Field(default_factory=ExternalServicesConfig)
     infrastructure: InfrastructureConfig = Field(default_factory=InfrastructureConfig)
@@ -1170,6 +1251,27 @@ class NVConfigManagerInstallConfig(BaseModel):
                 "Temporal sizing requires an enabled, managed Temporal server; "
                 "remove temporal overrides or clear external_services.temporal.address"
             )
+        return self
+
+    @model_validator(mode="after")
+    def validate_ipv6_device_ingress(self) -> NVConfigManagerInstallConfig:
+        """Reject service combinations the installer cannot render into valid ingress."""
+        lb = self.infrastructure.load_balancer
+        for active, enabled, service, address in (
+            (self.services.ztp, self.services.ztp_ipv6, "ztp", lb.ztp_lb_ipv6),
+            (self.services.dhcp, self.services.dhcp6, "dhcp", lb.dhcp_lb_ipv6),
+        ):
+            if not active or not enabled:
+                continue
+            if lb.provider == LBProvider.NLB:
+                raise ValueError(
+                    f"IPv6 {service} NLB ingress must be configured through direct Helm values; "
+                    "the installer does not yet model separate IPv6 NLB settings"
+                )
+            if lb.provider in (LBProvider.METALLB, LBProvider.CILIUM) and not address:
+                raise ValueError(
+                    f"IPv6 {service} requires infrastructure.load_balancer.{service}_lb_ipv6"
+                )
         return self
 
     # -- Serialization helpers -----------------------------------------------
@@ -1341,6 +1443,9 @@ def _prune_load_balancer(load_balancer: dict[str, Any]) -> None:
         "ztp_dns_name",
         "dhcp_dns_name",
         "allowed_prefixes",
+        "ztp_lb_ipv6",
+        "dhcp_lb_ipv6",
+        "allowed_ipv6_prefixes",
     }
     nlb_keys = {"nlb_gateway", "nlb_ztp", "nlb_dhcp"}
 
