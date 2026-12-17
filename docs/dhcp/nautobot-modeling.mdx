@@ -488,9 +488,10 @@ refer to
 
 Render an address as static only when DHCP cannot lease it to another client:
 
-- The address is tagged `dhcp-reserve`.
-- The address is tagged `dhcp-pool` and is the only address in its pool, such
-  as the device side of a front-panel /31.
+- The address is tagged `dhcp-reserve` and not `dhcp-pool`.
+- The address is tagged `dhcp-pool`, is the only address in its pool, and no
+  other client can reach that pool. On a front-panel /31, the relay path
+  selects the pool, so a switch cabled to the wrong link can take the lease.
 
 <Warning>
 Do not make an address from a larger `dhcp-pool` static. Kea can still lease it
