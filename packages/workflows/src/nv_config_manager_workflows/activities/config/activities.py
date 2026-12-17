@@ -16,10 +16,12 @@
 
 from temporalio import activity
 
+from nv_config_manager_workflows.activity_outcomes import ActivityDependency, activity_dependency
 from nv_config_manager_workflows.runtime import get_ui_base_url as configured_ui_base_url
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.NONE)
 def get_ui_base_url() -> str:
     """Return the configured NVCM UI base URL."""
     return configured_ui_base_url()

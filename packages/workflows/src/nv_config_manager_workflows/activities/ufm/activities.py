@@ -18,10 +18,12 @@ from temporalio import activity
 
 from nv_config_manager_workflows.activities.ufm.helpers import _generate_ports_csv
 from nv_config_manager_workflows.activities.ufm.models import GetUFMPortsInput, GetUFMPortsOutput
+from nv_config_manager_workflows.activity_outcomes import ActivityDependency, activity_dependency
 from nv_config_manager_workflows.runtime import get_ufm_client
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.EXTERNAL)
 async def get_ib_ports(input: GetUFMPortsInput) -> GetUFMPortsOutput:
     """Get InfiniBand ports from UFM REST API.
 

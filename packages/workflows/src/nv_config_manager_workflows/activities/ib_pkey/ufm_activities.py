@@ -50,6 +50,7 @@ from nv_config_manager_workflows.activities.ib_pkey.models import (
     VerifyPKeyMembersOutput,
     VerifyPKeyOutput,
 )
+from nv_config_manager_workflows.activity_outcomes import ActivityDependency, activity_dependency
 from nv_config_manager_workflows.clients.ufm import UFMClientError
 from nv_config_manager_workflows.runtime import get_ufm_client
 
@@ -57,6 +58,7 @@ log = logging.getLogger(__name__)
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.EXTERNAL)
 async def validate_pkey_available(input: ValidatePKeyInput) -> ValidatePKeyOutput:
     """Validate that the requested PKey is available, or auto-assign the next free one."""
     async with get_ufm_client(input.host, input.site) as client:
@@ -105,6 +107,7 @@ async def validate_pkey_available(input: ValidatePKeyInput) -> ValidatePKeyOutpu
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.EXTERNAL)
 async def create_pkey_on_ufm(input: CreatePKeyInput) -> CreatePKeyOutput:
     """Create a PKey partition on UFM with zero GUID members."""
     payload: dict[str, Any] = {
@@ -128,6 +131,7 @@ async def create_pkey_on_ufm(input: CreatePKeyInput) -> CreatePKeyOutput:
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.EXTERNAL)
 async def verify_pkey_created(input: VerifyPKeyInput) -> VerifyPKeyOutput:
     """Verify that a PKey exists on UFM after creation."""
     log.info("Verifying PKey %s on UFM at %s", input.pkey, input.host)
@@ -155,6 +159,7 @@ async def verify_pkey_created(input: VerifyPKeyInput) -> VerifyPKeyOutput:
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.EXTERNAL)
 async def add_guids_to_pkey(input: AddGuidsInput) -> AddGuidsOutput:
     """Add port GUIDs to an existing PKey partition on UFM.
 
@@ -210,6 +215,7 @@ async def add_guids_to_pkey(input: AddGuidsInput) -> AddGuidsOutput:
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.EXTERNAL)
 async def fetch_pkey_members(input: FetchPKeyMembersInput) -> FetchPKeyMembersOutput:
     """Read a PKey partition's current members and settings from UFM.
 
@@ -247,6 +253,7 @@ async def fetch_pkey_members(input: FetchPKeyMembersInput) -> FetchPKeyMembersOu
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.EXTERNAL)
 async def remove_guids_from_pkey(input: RemoveGuidsInput) -> RemoveGuidsOutput:
     """Remove specific port GUIDs from an existing PKey partition on UFM.
 
@@ -282,6 +289,7 @@ async def remove_guids_from_pkey(input: RemoveGuidsInput) -> RemoveGuidsOutput:
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.EXTERNAL)
 async def set_pkey_members(input: SetGuidsInput) -> SetGuidsOutput:
     """Atomically replace a PKey's entire GUID membership on UFM."""
     if not input.guids:
@@ -321,6 +329,7 @@ async def set_pkey_members(input: SetGuidsInput) -> SetGuidsOutput:
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.EXTERNAL)
 async def verify_pkey_members(input: VerifyPKeyMembersInput) -> VerifyPKeyMembersOutput:
     """Verify that all expected GUIDs are present as members of a PKey on UFM."""
     log.info(
@@ -387,6 +396,7 @@ async def verify_pkey_members(input: VerifyPKeyMembersInput) -> VerifyPKeyMember
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.EXTERNAL)
 async def verify_pkey_members_absent(
     input: VerifyPKeyMembersAbsentInput,
 ) -> VerifyPKeyMembersAbsentOutput:

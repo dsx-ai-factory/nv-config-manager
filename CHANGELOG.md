@@ -27,6 +27,14 @@ The promotion workflow extracts GitHub release notes from that commit.
   The installation guide includes suggested budgets and links the proxy
   requirements for SPIRE-backed Kata workloads. Runtime installation and
   operator-managed dependencies are configured separately.
+- The Temporal worker exports `nv_config_manager_activity_outcomes_total`, a
+  count of observed activity outcomes labeled with `outcome`, `dependency`
+  (`device`, `external`, `dcim`, `internal`, or `none` for built-in activities),
+  and a bounded `error_class`. Alerts can select on these labels instead of a
+  list of activity names. Activities in third-party workflow packages are
+  reported as `dependency="unclassified"` until they declare one with
+  `@activity_dependency`. See
+  [Activity outcome metric](docs/overview/observability.mdx#activity-outcome-metric).
 - The `health-check` container now uses liveness, readiness, and startup
   probes that send `GET /` requests to port 8080. Kubernetes restarts the
   container after repeated liveness failures and marks the pod's Service

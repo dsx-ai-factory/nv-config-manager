@@ -54,12 +54,14 @@ from nv_config_manager_workflows.activities.ib_pkey.resolution import (
     index_resolved_interfaces,
     normalize_ib_guid,
 )
+from nv_config_manager_workflows.activity_outcomes import ActivityDependency, activity_dependency
 from nv_config_manager_workflows.dcim_session import dcim_client_session
 
 log = logging.getLogger(__name__)
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.DCIM)
 async def create_partition_in_dcim(
     input: CreatePartitionInDCIMInput,
 ) -> CreatePartitionInDCIMOutput:
@@ -90,6 +92,7 @@ CreatePartitionInNautobotOutput = CreatePartitionInDCIMOutput
 
 
 @activity.defn(name="create_partition_in_nautobot")
+@activity_dependency(ActivityDependency.DCIM)
 async def create_partition_in_nautobot(
     input: CreatePartitionInDCIMInput,
 ) -> CreatePartitionInDCIMOutput:
@@ -98,6 +101,7 @@ async def create_partition_in_nautobot(
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.DCIM)
 async def record_ib_pkey_in_dcim(
     input: RecordIBPKeyInDCIMInput,
 ) -> RecordIBPKeyInDCIMOutput:
@@ -118,6 +122,7 @@ RecordIBPKeyInNautobotOutput = RecordIBPKeyInDCIMOutput
 
 
 @activity.defn(name="record_ib_pkey_in_nautobot")
+@activity_dependency(ActivityDependency.DCIM)
 async def record_ib_pkey_in_nautobot(
     input: RecordIBPKeyInDCIMInput,
 ) -> RecordIBPKeyInDCIMOutput:
@@ -126,6 +131,7 @@ async def record_ib_pkey_in_nautobot(
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.DCIM)
 async def resolve_interface_guids(
     input: ResolveInterfaceGuidsInput,
 ) -> ResolveInterfaceGuidsOutput:
@@ -180,6 +186,7 @@ async def resolve_interface_guids(
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.DCIM)
 async def resolve_guids_to_interfaces(
     input: ResolveGuidsToInterfacesInput,
 ) -> ResolveGuidsToInterfacesOutput:
@@ -249,6 +256,7 @@ async def resolve_guids_to_interfaces(
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.DCIM)
 async def record_pkey_assignments(
     input: RecordPKeyAssignmentsInput,
 ) -> RecordPKeyAssignmentsOutput:
@@ -274,6 +282,7 @@ async def record_pkey_assignments(
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.DCIM)
 async def remove_pkey_assignments(
     input: RemovePKeyAssignmentsInput,
 ) -> RemovePKeyAssignmentsOutput:
@@ -295,6 +304,7 @@ async def remove_pkey_assignments(
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.DCIM)
 async def cleanup_empty_pkey_partition(
     input: CleanupEmptyPartitionInput,
 ) -> CleanupEmptyPartitionOutput:
@@ -336,6 +346,7 @@ async def cleanup_empty_pkey_partition(
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.DCIM)
 async def fetch_pkey_assignments(
     input: FetchPKeyAssignmentsInput,
 ) -> FetchPKeyAssignmentsOutput:
@@ -365,6 +376,7 @@ async def fetch_pkey_assignments(
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.DCIM)
 async def sync_pkey_assignments(
     input: SyncPKeyAssignmentsInput,
 ) -> SyncPKeyAssignmentsOutput:
@@ -410,6 +422,7 @@ async def sync_pkey_assignments(
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.DCIM)
 async def resolve_ib_site_for_host(
     input: ResolveIBSiteForHostInput,
 ) -> ResolveIBSiteForHostOutput:
@@ -437,6 +450,7 @@ async def resolve_ib_site_for_host(
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.DCIM)
 async def resolve_ib_context(
     input: ResolveIBContextInput,
 ) -> ResolveIBContextOutput:
@@ -469,6 +483,7 @@ async def resolve_ib_context(
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.DCIM)
 async def resolve_ib_context_for_add(
     input: ResolveIBContextInput,
 ) -> ResolveIBContextOutput:
