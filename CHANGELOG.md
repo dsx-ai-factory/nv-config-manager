@@ -45,7 +45,10 @@ The promotion workflow extracts GitHub release notes from that commit.
 - Scheduled Temporal backups still run every 12 hours, now at a stable offset
   based on the device ID. Set `temporal.scheduler.backupJitterWindowMinutes`
   to configure the window. The default 150-minute window spreads starts over
-  its first 60 minutes. Existing schedules are updated in place.
+  its first 60 minutes. After upgrade, the scheduler replaces random jitter
+  with fixed offsets on existing schedules during reconciliation. A device
+  can miss a backup or run twice in that 12-hour cycle. If a missed backup
+  cannot wait until the next scheduled run, trigger it manually in Temporal.
 
 - A configuration apply whose approved diff no longer matches the device now
   fails the stage on the first attempt instead of retrying twice more.

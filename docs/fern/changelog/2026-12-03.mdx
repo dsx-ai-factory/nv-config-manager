@@ -35,8 +35,14 @@ tags: ["deployment", "dhcp", "provisioning", "networking", "workflows"]
   at a fixed offset from midnight and noon UTC, derived from its device ID.
   Configure `temporal.scheduler.backupJitterWindowMinutes` to spread starts
   across the window while reserving its final 90 minutes. The 150-minute
-  default retains a one-hour spread. Existing schedules are updated in place
-  on reconciliation. See [backup timing](../../temporal/temporal-deployment.mdx#backup-timing).
+  default retains a one-hour spread.
+
+  After upgrade, reconciliation replaces random jitter with a fixed offset
+  on each existing backup schedule without recreating it. A device's backup
+  can be skipped or run twice in the 12-hour cycle when its schedule changes.
+  If a missed backup cannot wait until the next scheduled run, trigger the
+  device's schedule manually in Temporal. See
+  [backup timing](../../temporal/temporal-deployment.mdx#backup-timing).
 
 - Air simulations preserve native DHCP retries without signaling DHCP clients
   or resetting switches/ZTP after deployment. This avoids terminating management
