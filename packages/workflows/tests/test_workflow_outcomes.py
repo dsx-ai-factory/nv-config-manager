@@ -21,6 +21,7 @@ cases through a Temporal test server.
 
 import asyncio
 import errno
+import itertools
 import logging
 import socket
 import ssl
@@ -640,23 +641,36 @@ class _NotAWorkflow:
     """A class a registry could hand over that carries no ``@workflow.defn``."""
 
 
+class _CurrentRun:
+    """The run whose code is executing, which ``workflow.info()`` describes."""
+
+    numbers = itertools.count(1)
+    run_id = "run-0"
+
+
 class _StartedRun:
     """One workflow instance, which the SDK gives one inbound interceptor."""
 
     def __init__(
-        self, inbound: WorkflowInboundInterceptor, run: Callable[[], Awaitable[Any]]
+        self,
+        inbound: WorkflowInboundInterceptor,
+        run: Callable[[], Awaitable[Any]],
+        run_id: str,
     ) -> None:
         self._inbound = inbound
         self._run = run
+        self._run_id = run_id
 
     async def signal(self, raised: BaseException | None = None) -> None:
         """Deliver a signal whose handler raises ``raised``, or returns without it."""
+        _CurrentRun.run_id = self._run_id
         await self._inbound.handle_signal(
             HandleSignalInput(signal="retry", args=[raised] if raised else [], headers={})
         )
 
     async def finish(self) -> Any:
         """Let the run method return or raise."""
+        _CurrentRun.run_id = self._run_id
         return await self._inbound.execute_workflow(
             ExecuteWorkflowInput(type=object, run_fn=self._run, args=(), headers={})
         )
@@ -676,8 +690,12 @@ class _Recorder:
         self.counter.add.side_effect = export
         self.interceptor = WorkflowOutcomeInterceptor(self.meter, REGISTERED_ACTIVITIES, workflows)
 
-    def start(self, outcome: Any = "done") -> _StartedRun:
-        """Start a run that returns ``outcome``, or raises it when it is an exception."""
+    def start(self, outcome: Any = "done", run_id: str | None = None) -> _StartedRun:
+        """Start a run that returns ``outcome``, or raises it when it is an exception.
+
+        Each call is a new workflow instance. Pass the ``run_id`` of an earlier
+        one for the instance the SDK creates to run the same run's code again.
+        """
 
         async def run() -> Any:
             if isinstance(outcome, BaseException):
@@ -687,11 +705,13 @@ class _Recorder:
         inbound_class = self.interceptor.workflow_interceptor_class(
             WorkflowInterceptorClassInput(unsafe_extern_functions={})
         )
-        return _StartedRun(inbound_class(_Run(run)), run)
+        return _StartedRun(
+            inbound_class(_Run(run)), run, run_id or f"run-{next(_CurrentRun.numbers)}"
+        )
 
-    async def close(self, outcome: Any = "done") -> Any:
+    async def close(self, outcome: Any = "done", run_id: str | None = None) -> Any:
         """Run a workflow to the end of its run method."""
-        return await self.start(outcome).finish()
+        return await self.start(outcome, run_id).finish()
 
     @property
     def increments(self) -> list[dict[str, str]]:
@@ -725,7 +745,9 @@ class _WorkflowRuntime:
         # None until the server asks the run to cancel, as the SDK reports it.
         self.cancellation_reason: str | None = None
         monkeypatch.setattr(
-            workflow, "info", lambda: SimpleNamespace(workflow_type=self.workflow_type)
+            workflow,
+            "info",
+            lambda: SimpleNamespace(workflow_type=self.workflow_type, run_id=_CurrentRun.run_id),
         )
         monkeypatch.setattr(workflow.unsafe, "is_replaying", lambda: self.replaying)
         # Read by the workflow logger, which stays quiet during replay.
@@ -912,6 +934,65 @@ class TestWorkflowOutcomeInterceptor:
         with pytest.raises(KeyError):
             await recorder.close(KeyError("device"))
         assert recorder.increments == []
+
+    async def test_close_run_again_by_the_same_worker_is_counted_once(self) -> None:
+        """The server rejected the first close, so the SDK runs the closing task again."""
+        recorder = _Recorder()
+        await recorder.close("done", run_id="rejected-close")
+        await recorder.close("done", run_id="rejected-close")
+        assert recorder.increments == [_labels("success")]
+
+    async def test_close_run_again_keeps_the_outcome_of_the_first_attempt(self) -> None:
+        """The counter cannot take back a sample, so the second attempt adds nothing."""
+        recorder = _Recorder()
+        await recorder.close("done", run_id="rejected-close")
+        failed = _workflow_failure(_stage_failure(KeyError("device")))
+        with pytest.raises(WorkflowRuntimeFailure):
+            await recorder.close(failed, run_id="rejected-close")
+        assert recorder.increments == [_labels("success")]
+
+    async def test_distinct_runs_of_one_workflow_type_are_each_counted(self) -> None:
+        recorder = _Recorder()
+        for _ in range(3):
+            await recorder.close("done")
+        with pytest.raises(WorkflowRuntimeFailure):
+            await recorder.close(_workflow_failure(_stage_failure(KeyError("device"))))
+        assert recorder.increments == [
+            *[_labels("success")] * 3,
+            _labels("failure", "none", "internal"),
+        ]
+
+    async def test_close_run_again_after_a_failed_export_is_counted(self) -> None:
+        """A run is remembered only once its sample is in."""
+        faults = [RuntimeError("exporter is down")]
+
+        def export(value: int, labels: dict[str, str]) -> None:
+            if value == 1 and faults:
+                raise faults.pop()
+
+        recorder = _Recorder(export=export)
+        await recorder.close("done", run_id="rejected-close")
+        assert not faults
+        await recorder.close("done", run_id="rejected-close")
+        await recorder.close("done", run_id="rejected-close")
+        # The first sample was lost with the export, the second went in.
+        assert recorder.increments == [_labels("success")] * 2
+
+    async def test_remembered_runs_stay_bounded(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A long-lived worker forgets the oldest run once it remembers the limit."""
+        monkeypatch.setattr("nv_config_manager_workflows.workflow_outcomes._REMEMBERED_RUNS", 3)
+        recorder = _Recorder()
+        for number in range(5):
+            await recorder.close("done", run_id=f"closed-{number}")
+        assert len(recorder.increments) == 5
+
+        for remembered in ("closed-2", "closed-3", "closed-4"):
+            await recorder.close("done", run_id=remembered)
+        assert len(recorder.increments) == 5
+
+        for forgotten in ("closed-0", "closed-1"):
+            await recorder.close("done", run_id=forgotten)
+        assert len(recorder.increments) == 7
 
     async def test_replay_and_cache_eviction_record_nothing(
         self, runtime: _WorkflowRuntime

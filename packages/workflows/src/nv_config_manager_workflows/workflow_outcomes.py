@@ -32,13 +32,19 @@ here.
 The sample is added before the server accepts the close, because nothing
 tells an interceptor that it did. When the server rejects the closing
 workflow task, as it does when a signal arrives at the same moment, the SDK
-runs that task again outside replay and the run is counted a second time.
+runs that task again outside replay. The interceptor remembers the runs that
+this worker process counted most recently and leaves out a second close of
+one of them, so that run keeps the outcome of its first attempt. A task that
+another worker process runs again, or this one after a restart, is counted a
+second time.
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
+import threading
+from collections import OrderedDict
 from collections.abc import Callable, Iterable
 from enum import StrEnum
 from typing import Any, Final
@@ -77,6 +83,11 @@ logger = logging.getLogger(__name__)
 # A run that did not fail, and a failure that no activity caused.
 _NO_DEPENDENCY: Final = ActivityDependency.NONE.value
 _FAILURE_ERROR_CLASSES: Final = tuple(kind for kind in ErrorClass if kind is not ErrorClass.NONE)
+# How many counted runs a worker remembers, to leave out a close that the SDK
+# runs again. That happens within the retry of one workflow task, long before
+# this many other runs have closed, and the limit keeps the memory of a
+# long-lived worker bounded.
+_REMEMBERED_RUNS: Final = 10_000
 
 
 class WorkflowOutcome(StrEnum):
@@ -155,6 +166,10 @@ class WorkflowOutcomeInterceptor(WorkerInterceptor):
                 declared = declared_dependency(fn)
                 self._dependencies[name] = declared.value if declared else UNCLASSIFIED_DEPENDENCY
         self._initialised: set[str] = set()
+        # Run IDs in the order they were counted, oldest first. Workflow tasks
+        # run on several threads, so every read and write holds the lock.
+        self._counted_runs: OrderedDict[str, None] = OrderedDict()
+        self._counted_runs_lock = threading.Lock()
         for registered in workflows:
             workflow_type = workflow_type_name(registered)
             if workflow_type is None:
@@ -226,7 +241,13 @@ class WorkflowOutcomeInterceptor(WorkerInterceptor):
         # racing here both add zero.
         self._initialised.add(workflow_type)
 
-    def record(self, workflow_type: str, error: BaseException | None, result: Any = None) -> bool:
+    def record(
+        self,
+        workflow_type: str,
+        run_id: str,
+        error: BaseException | None,
+        result: Any = None,
+    ) -> bool:
         """Add the run to the counter if this closes it, and return whether it did.
 
         ``error`` is what the run method or a signal handler raised, or None
@@ -235,22 +256,41 @@ class WorkflowOutcomeInterceptor(WorkerInterceptor):
         Nothing is recorded during replay, which also covers a run evicted
         from the worker's cache: the SDK cancels it under replay and the run
         itself is still open.
+
+        A run this worker process has already counted is not counted again.
+        The SDK runs the closing workflow task a second time, outside replay,
+        when the server rejected the first close.
         """
         if workflow.unsafe.is_replaying():
             return False
+        outcome: WorkflowOutcome | None = WorkflowOutcome.SUCCESS
         if error is None:
             if not _result_closes_the_run(result):
                 return False
-            self._add(1, workflow_type, WorkflowOutcome.SUCCESS, _NO_DEPENDENCY, ErrorClass.NONE)
-            return True
-        outcome = _closing_outcome(error)
+        else:
+            outcome = _closing_outcome(error)
         if outcome is None:
             return False
+        if self._already_counted(run_id):
+            return True
         dependency, error_class = _NO_DEPENDENCY, ErrorClass.NONE
-        if outcome is WorkflowOutcome.FAILURE:
+        if error is not None and outcome is WorkflowOutcome.FAILURE:
             dependency, error_class = self.attribute(error)
         self._add(1, workflow_type, outcome, dependency, error_class)
+        # Remembered only once the sample is in, so a close that is run again
+        # after the export failed is still counted.
+        self._remember(run_id)
         return True
+
+    def _already_counted(self, run_id: str) -> bool:
+        with self._counted_runs_lock:
+            return run_id in self._counted_runs
+
+    def _remember(self, run_id: str) -> None:
+        with self._counted_runs_lock:
+            self._counted_runs[run_id] = None
+            while len(self._counted_runs) > _REMEMBERED_RUNS:
+                self._counted_runs.popitem(last=False)
 
     def _add(
         self,
@@ -305,7 +345,8 @@ class _WorkflowOutcomeInbound(WorkflowInboundInterceptor):
 
     def _count(self, error: BaseException | None, result: Any = None) -> None:
         if not self._counted:
-            self._counted = self.root.record(workflow.info().workflow_type, error, result)
+            info = workflow.info()
+            self._counted = self.root.record(info.workflow_type, info.run_id, error, result)
 
     @staticmethod
     def _safely(step: Callable[..., None], *args: Any) -> None:
