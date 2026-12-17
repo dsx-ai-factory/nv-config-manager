@@ -36,7 +36,13 @@ class FanOutProbe:
     """Fan out one activity per item and report each result or failure."""
 
     @workflow.run
-    async def run(self, count: int, return_exceptions: bool) -> list[str]:
+    async def run(self, count: int, return_exceptions: bool, stages: int) -> list[str]:
+        stage_results = await asyncio.gather(
+            *[self._stage(count, return_exceptions) for _ in range(stages)]
+        )
+        return [result for results in stage_results for result in results]
+
+    async def _stage(self, count: int, return_exceptions: bool) -> list[str]:
         results = await gather_bounded(
             *[
                 workflow.execute_activity(
@@ -78,7 +84,9 @@ class _Tracker:
         return item
 
 
-async def _run_probe(env: Any, tracker: _Tracker, count: int, return_exceptions: bool) -> Any:
+async def _run_probe(
+    env: Any, tracker: _Tracker, count: int, return_exceptions: bool = False, stages: int = 1
+) -> Any:
     task_queue = str(uuid.uuid4())
     async with Worker(
         env.client,
@@ -86,11 +94,11 @@ async def _run_probe(env: Any, tracker: _Tracker, count: int, return_exceptions:
         workflows=[FanOutProbe],
         activities=[tracker.item],
         workflow_runner=UnsandboxedWorkflowRunner(),
-        max_concurrent_activities=count,
+        max_concurrent_activities=count * stages,
     ):
         return await env.client.execute_workflow(
             FanOutProbe.run,
-            args=[count, return_exceptions],
+            args=[count, return_exceptions, stages],
             id=str(uuid.uuid4()),
             task_queue=task_queue,
             run_timeout=timedelta(minutes=2),
@@ -103,7 +111,7 @@ async def test_runs_at_most_the_limit_and_keeps_result_order(env: Any) -> None:
     count = MAX_ACTIVITIES_IN_FLIGHT + 20
     tracker = _Tracker()
 
-    results = await _run_probe(env, tracker, count, return_exceptions=False)
+    results = await _run_probe(env, tracker, count)
 
     assert results == [str(item) for item in range(count)]
     assert tracker.peak == MAX_ACTIVITIES_IN_FLIGHT
@@ -120,3 +128,15 @@ async def test_return_exceptions_keeps_the_other_results(env: Any) -> None:
     expected = [str(item) for item in range(count)]
     expected[FAILING_ITEM] = "error"
     assert results == expected
+
+
+@pytest.mark.asyncio
+async def test_concurrent_fan_outs_in_one_run_share_the_limit(env: Any) -> None:
+    """Two stages fanning out together stay within one MAX_ACTIVITIES_IN_FLIGHT."""
+    count = MAX_ACTIVITIES_IN_FLIGHT // 2 + 10
+    tracker = _Tracker()
+
+    results = await _run_probe(env, tracker, count, stages=2)
+
+    assert results == [str(item) for item in range(count)] * 2
+    assert tracker.peak == MAX_ACTIVITIES_IN_FLIGHT

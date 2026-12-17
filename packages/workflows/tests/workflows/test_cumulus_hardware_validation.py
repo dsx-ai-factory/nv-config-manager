@@ -595,6 +595,7 @@ async def _run_led_stage(
     with (
         patch(f"{_WORKFLOW_MODULE}.workflow.execute_activity", new=execute_activity),
         patch(f"{_WORKFLOW_MODULE}.workflow.patched", new=MagicMock(return_value=True)),
+        patch(f"{_WORKFLOW_MODULE}.workflow.instance", new=MagicMock(return_value=MagicMock())),
     ):
         return cast(
             ValidateHardwareWorkflow.GetPlatformInfoStageOutput,
@@ -658,6 +659,7 @@ async def _run_with_one_failing_device(
     with (
         patch(f"{_WORKFLOW_MODULE}.workflow.execute_activity", new=execute_activity),
         patch(f"{_WORKFLOW_MODULE}.workflow.patched", new=patched),
+        patch(f"{_WORKFLOW_MODULE}.workflow.instance", new=MagicMock(return_value=MagicMock())),
     ):
         return cast(
             ValidateHardwareWorkflow.GetPlatformInfoStageOutput,

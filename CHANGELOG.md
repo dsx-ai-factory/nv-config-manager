@@ -184,13 +184,15 @@ The promotion workflow extracts GitHub release notes from that commit.
 ### Fixed
 
 - Workflows that fan out over devices or hosts now run at most 100 of those
-  activities at a time per step: multi-device deploy diffs and applies, BMC,
-  hardware validation, diagnostics and SpectrumX overlay steps. Scheduling
-  hundreds of activities at once made Temporal reject most hand-offs with
-  `BusyWorkflow` and retry them, so every activity waited seconds to start
-  while workers sat idle. Steps that started before the upgrade replay with the
-  previous behavior; a workflow that reaches one of these steps after the
-  upgrade, including one awaiting approval, is limited.
+  activities at a time per workflow run, including stages that run
+  concurrently: multi-device deploy diffs and applies, BMC, hardware
+  validation, diagnostics and SpectrumX overlay steps. Scheduling hundreds of
+  activities at once made Temporal reject most hand-offs with `BusyWorkflow`
+  and retry them, so every activity waited seconds to start while workers sat
+  idle. A run whose first fan-out comes after the upgrade, including a deploy
+  that was awaiting approval before reaching one, is limited. A run that
+  already fanned out before the upgrade keeps the previous behavior until it
+  ends.
 - The bundled Temporal server now sets `history.cacheNonUserContextLockTimeout`
   to 5 seconds (Temporal's default is 500 ms), so hand-offs from a busy
   workflow wait for its lock instead of being rejected and retried. This also
