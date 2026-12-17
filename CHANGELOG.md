@@ -191,7 +191,12 @@ The promotion workflow extracts GitHub release notes from that commit.
   `api` and `config-refresh-v4` containers. The `/livez` and `/healthcheck`
   probes keep a fixed 10-second Kea timeout. The config-sync heartbeat probe
   treats `heartbeat_max_age` as a minimum and raises it to cover the sync
-  interval plus one full sync iteration at the configured timeouts.
+  interval plus one full sync iteration at the configured timeouts. The
+  sidecar records this threshold when it starts, so a changed
+  `heartbeat_max_age`, `kea_timeout`, or `redis_timeout` takes effect when the
+  sidecar restarts. Chart deployments run it with `--watch`, which restarts it
+  automatically within a few minutes of an INI change, so no manual restart is
+  needed.
   See [Kea Control Timeouts](docs/dhcp/index.mdx#kea-control-timeouts).
 - The Config Store, DHCP, MCP, render, and Temporal APIs now keep idle HTTP
   connections open for 75 seconds, as the ZTP API already did, instead of
