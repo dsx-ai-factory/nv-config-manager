@@ -822,6 +822,43 @@ interface {{ intf.name }}
 {% endfor %}
 ```
 
+### Static Management Address
+
+Whether a device keeps a DHCP client on its management interface after ZTP is a
+template decision. To give the device a static management address, render the
+address and gateway from the management interface in Nautobot and leave DHCP
+off for that interface.
+
+The bundled templates already do this:
+
+* `cumulus-linux/role_common/include/interface.j2` renders `eth0` with a static
+  address and gateway in the `mgmt` VRF:
+
+  ```jinja
+  {% set intf = device_data|interface_by_name("eth0") %}
+        eth0:
+          ip:
+            address:
+              {{ intf.primary_ipv4 }}: {}
+            gateway:
+              {{ intf.primary_ipv4|gateway }}: {}
+            vrf: mgmt
+          type: eth
+  ```
+
+* `mlnx-os/role-common/base/full-config.j2` disables DHCP on `mgmt0` with
+  `no interface mgmt0 dhcp` and then configures the address.
+
+A template for another platform or role can follow the same pattern, or override
+the `management` block to keep DHCP instead.
+
+<Warning>
+Only render an address as static when DHCP cannot lease it to another client:
+an address tagged `dhcp-reserve`, or a `dhcp-pool` address in a pool of exactly
+one. For details, refer to
+[Static management addresses after ZTP](../dhcp/nautobot-modeling.mdx#static-management-addresses-after-ztp).
+</Warning>
+
 ### BGP Configuration with Peer Groups
 
 **Template**: `my-platform/my-role/include/bgp.j2`
