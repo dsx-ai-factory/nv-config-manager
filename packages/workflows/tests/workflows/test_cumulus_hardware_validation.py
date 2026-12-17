@@ -592,7 +592,11 @@ async def test_no_supported_device_names_the_supported_platforms() -> None:
 async def _run_led_stage(
     execute_activity: AsyncMock, *devices: NetworkDeviceData
 ) -> ValidateHardwareWorkflow.GetPlatformInfoStageOutput:
-    with patch(f"{_WORKFLOW_MODULE}.workflow.execute_activity", new=execute_activity):
+    with (
+        patch(f"{_WORKFLOW_MODULE}.workflow.execute_activity", new=execute_activity),
+        patch(f"{_WORKFLOW_MODULE}.workflow.patched", new=MagicMock(return_value=True)),
+        patch(f"{_WORKFLOW_MODULE}.workflow.instance", new=MagicMock(return_value=MagicMock())),
+    ):
         return cast(
             ValidateHardwareWorkflow.GetPlatformInfoStageOutput,
             await cast(Any, ValidateHardwareWorkflow.get_environment_led_stage).__wrapped__(
@@ -655,6 +659,7 @@ async def _run_with_one_failing_device(
     with (
         patch(f"{_WORKFLOW_MODULE}.workflow.execute_activity", new=execute_activity),
         patch(f"{_WORKFLOW_MODULE}.workflow.patched", new=patched),
+        patch(f"{_WORKFLOW_MODULE}.workflow.instance", new=MagicMock(return_value=MagicMock())),
     ):
         return cast(
             ValidateHardwareWorkflow.GetPlatformInfoStageOutput,
@@ -675,7 +680,7 @@ async def test_one_failing_device_does_not_fail_the_psu_or_inventory_stage(stage
 
     output = await _run_with_one_failing_device(stage, patched)
 
-    patched.assert_called_once_with(PER_DEVICE_FAILURES_PATCH_ID)
+    patched.assert_any_call(PER_DEVICE_FAILURES_PATCH_ID)
     assert output.devices_info == {"mgmt-leaf-1-id": {"PSU1": {"state": "ok"}}}
     assert output.devices_data_and_results["mgmt-leaf-2-id"]["error"] == "eAPI unreachable"
     assert "1/2 devices validated" in output.display

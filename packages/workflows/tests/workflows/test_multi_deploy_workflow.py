@@ -15,6 +15,7 @@
 """Tests for Multi-Deploy Workflow."""
 
 import asyncio
+import contextlib
 import json
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -42,11 +43,13 @@ from nv_config_manager_workflows.activities.dcim import (
     GetNetworkDevicesOutput,
 )
 from nv_config_manager_workflows.activities.deploy import (
+    DiffActivityInput,
     apply_approved_configuration,
     load_intended_configuration,
     perform_candidate_diff,
 )
 from nv_config_manager_workflows.activities.nats import publish_nats
+from nv_config_manager_workflows.fanout import MAX_ACTIVITIES_IN_FLIGHT
 from nv_config_manager_workflows.workflows.backup import BackupInput, BackupWorkflow
 from nv_config_manager_workflows.workflows.multi_deploy import (
     BatchDeployInput,
@@ -792,3 +795,78 @@ async def test_batch_deploy_workflow_directly(
         assert "[spine-02 backup]" in backup_display
         for backup_result in result["backups"]["results"].values():
             assert backup_result["child_workflow_id"] in backup_display
+
+
+@pytest.mark.asyncio
+@patch("nv_config_manager_workflows.stage.mixin.workflow.time", return_value=float(0))
+async def test_collect_diffs_limits_devices_in_flight(_: Any, env: Any) -> None:
+    """A large role is diffed MAX_ACTIVITIES_IN_FLIGHT devices at a time, not all at once."""
+    device_count = MAX_ACTIVITIES_IN_FLIGHT + 10
+    in_flight = 0
+    peak = 0
+    diffed: list[str] = []
+    # Diffs hold their slot until MAX_ACTIVITIES_IN_FLIGHT are running together, so
+    # the peak does not depend on how quickly activities are delivered.
+    limit_reached = asyncio.Event()
+
+    @activity.defn(name="get_network_devices")
+    async def many_devices(activity_input: GetNetworkDevicesInput) -> GetNetworkDevicesOutput:
+        return GetNetworkDevicesOutput(
+            devices=[
+                NetworkDeviceData(
+                    id=f"device_id_{i}",
+                    name=f"spine-{i:02d}",
+                    role="spine",
+                    platform=Platform.CUMULUS_LINUX,
+                    device_type="sn4000",
+                    site="SITEA",
+                    primary_ip4="192.0.2.1",
+                    primary_ip6=None,
+                )
+                for i in range(device_count)
+            ]
+        )
+
+    @activity.defn(name="perform_candidate_diff")
+    async def tracked_diff(activity_input: DiffActivityInput) -> str:
+        nonlocal in_flight, peak
+        in_flight += 1
+        peak = max(peak, in_flight)
+        if in_flight >= MAX_ACTIVITIES_IN_FLIGHT:
+            limit_reached.set()
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(limit_reached.wait(), timeout=10)
+        await asyncio.sleep(0.05)
+        in_flight -= 1
+        diffed.append(activity_input.device_data.name)
+        return ""
+
+    task_queue_name = str(uuid.uuid4())
+    async with Worker(
+        env.client,
+        task_queue=task_queue_name,
+        workflows=[MultiDeployWorkflow, BatchDeployWorkflow, BackupWorkflow],
+        activities=[many_devices, mock_load_intended_configuration, tracked_diff, get_ui_base_url],
+        activity_executor=ThreadPoolExecutor(10),
+        max_concurrent_activities=device_count * 2,
+    ):
+        handle: WorkflowHandle = await env.client.start_workflow(
+            MultiDeployWorkflow.run,
+            MultiDeployInput(role="spine", max_batch_size=10),
+            id=str(uuid.uuid4()),
+            task_queue=task_queue_name,
+            run_timeout=timedelta(minutes=5),
+        )
+
+        collect_stage = None
+        for _attempt in range(60):
+            stages = await handle.query("stages")
+            collect_stage = next((s for s in stages if s["name"] == "collect_diffs"), None)
+            if collect_stage and collect_stage["state"] == "COMPLETE":
+                break
+            await asyncio.sleep(0.5)
+        await handle.cancel()
+
+    assert collect_stage and collect_stage["state"] == "COMPLETE"
+    assert len(diffed) == device_count
+    assert peak == MAX_ACTIVITIES_IN_FLIGHT
