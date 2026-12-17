@@ -16,7 +16,9 @@
 
 import asyncio
 import contextlib
+import gc
 import uuid
+import weakref
 from datetime import timedelta
 from typing import Any
 
@@ -30,6 +32,8 @@ from nv_config_manager_workflows.fanout import MAX_ACTIVITIES_IN_FLIGHT, gather_
 
 FAILING_ITEM = 3
 
+_probe_runs: list[weakref.ref["FanOutProbe"]] = []
+
 
 @workflow.defn(sandboxed=False)
 class FanOutProbe:
@@ -37,6 +41,7 @@ class FanOutProbe:
 
     @workflow.run
     async def run(self, count: int, return_exceptions: bool, stages: int) -> list[str]:
+        _probe_runs.append(weakref.ref(self))
         stage_results = await asyncio.gather(
             *[self._stage(count, return_exceptions) for _ in range(stages)]
         )
@@ -140,3 +145,15 @@ async def test_concurrent_fan_outs_in_one_run_share_the_limit(env: Any) -> None:
 
     assert results == [str(item) for item in range(count)] * 2
     assert tracker.peak == MAX_ACTIVITIES_IN_FLIGHT
+
+
+@pytest.mark.asyncio
+async def test_finished_runs_are_not_kept_alive_by_the_limiter(env: Any) -> None:
+    """A run whose items waited for a slot can be freed once the worker drops it."""
+    _probe_runs.clear()
+
+    await _run_probe(env, _Tracker(), MAX_ACTIVITIES_IN_FLIGHT + 20)
+    gc.collect()
+
+    assert _probe_runs
+    assert all(run() is None for run in _probe_runs)

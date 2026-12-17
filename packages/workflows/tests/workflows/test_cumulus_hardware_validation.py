@@ -19,6 +19,7 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from io import BytesIO
+from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -595,7 +596,9 @@ async def _run_led_stage(
     with (
         patch(f"{_WORKFLOW_MODULE}.workflow.execute_activity", new=execute_activity),
         patch(f"{_WORKFLOW_MODULE}.workflow.patched", new=MagicMock(return_value=True)),
-        patch(f"{_WORKFLOW_MODULE}.workflow.instance", new=MagicMock(return_value=MagicMock())),
+        patch(
+            f"{_WORKFLOW_MODULE}.workflow.instance", new=MagicMock(return_value=SimpleNamespace())
+        ),
     ):
         return cast(
             ValidateHardwareWorkflow.GetPlatformInfoStageOutput,
@@ -659,7 +662,9 @@ async def _run_with_one_failing_device(
     with (
         patch(f"{_WORKFLOW_MODULE}.workflow.execute_activity", new=execute_activity),
         patch(f"{_WORKFLOW_MODULE}.workflow.patched", new=patched),
-        patch(f"{_WORKFLOW_MODULE}.workflow.instance", new=MagicMock(return_value=MagicMock())),
+        patch(
+            f"{_WORKFLOW_MODULE}.workflow.instance", new=MagicMock(return_value=SimpleNamespace())
+        ),
     ):
         return cast(
             ValidateHardwareWorkflow.GetPlatformInfoStageOutput,

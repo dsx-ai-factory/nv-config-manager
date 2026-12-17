@@ -15,7 +15,6 @@
 """Bound how many activities one workflow schedules at once."""
 
 import asyncio
-import weakref
 from collections.abc import Coroutine
 from typing import Any, Literal, overload
 
@@ -31,8 +30,11 @@ ACTIVITY_FANOUT_LIMIT_PATCH = "activity-fanout-limit-v1"
 # slower overall, and 200 or more brought the throttling back.
 MAX_ACTIVITIES_IN_FLIGHT = 100
 
-# One limiter per workflow run, so concurrent stages share the limit.
-_run_limiters: weakref.WeakKeyDictionary[object, asyncio.Semaphore] = weakref.WeakKeyDictionary()
+# Kept on the workflow instance so concurrent stages share one limiter and it
+# goes away with the run. A module-level map would keep finished runs alive:
+# a semaphore that has made a caller wait holds the workflow's event loop,
+# which holds the instance.
+_LIMITER_ATTR = "_activity_fanout_limiter"
 
 __all__ = ["ACTIVITY_FANOUT_LIMIT_PATCH", "MAX_ACTIVITIES_IN_FLIGHT", "gather_bounded"]
 
@@ -73,10 +75,11 @@ async def gather_bounded[T](
     if not workflow.patched(ACTIVITY_FANOUT_LIMIT_PATCH):
         return await asyncio.gather(*work, return_exceptions=return_exceptions)
     run = workflow.instance()
-    limiter = _run_limiters.get(run)
+    limiter: asyncio.Semaphore | None = getattr(run, _LIMITER_ATTR, None)
     if limiter is None:
         # FIFO, so the scheduling order stays deterministic.
-        limiter = _run_limiters[run] = asyncio.Semaphore(MAX_ACTIVITIES_IN_FLIGHT)
+        limiter = asyncio.Semaphore(MAX_ACTIVITIES_IN_FLIGHT)
+        setattr(run, _LIMITER_ATTR, limiter)
 
     async def bounded(item: Coroutine[Any, Any, T]) -> T:
         async with limiter:
