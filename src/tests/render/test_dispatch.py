@@ -20,7 +20,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from nv_config_manager_templates.filters import FilterException
 
-from nv_config_manager.dcim import DCIMChangeEvent, RenderEventRequest
+from nv_config_manager.dcim import DCIMChangeEvent, RenderDeviceStatus, RenderEventRequest
 from nv_config_manager.render.dispatch import (
     END_TO_END_HISTOGRAM_BUCKETS,
     HISTOGRAM_BUCKETS,
@@ -28,7 +28,7 @@ from nv_config_manager.render.dispatch import (
     QUEUED_RENDER_OUTCOMES,
     EventDispatcher,
 )
-from nv_config_manager.render.exceptions import RenderScopeMismatch
+from nv_config_manager.render.exceptions import RenderNotEnabled, RenderScopeMismatch
 
 
 class SyntheticRenderEventProvider:
@@ -49,6 +49,9 @@ async def test_dispatch_uses_provider_registered_handler():
     """A selected provider defines event types and affected devices."""
     dispatcher = EventDispatcher(SyntheticRenderEventProvider())
     dcim_client = AsyncMock()
+    dcim_client.get_render_device_status.return_value = RenderDeviceStatus(
+        render_enabled=True, is_aggregate_managed=False
+    )
 
     @asynccontextmanager
     async def session():
@@ -80,6 +83,7 @@ async def test_dispatch_uses_provider_registered_handler():
         "user",
         "2026-07-20T00:00:00Z",
         dcim_client=dcim_client,
+        eligible_device_ids=frozenset({"device-1"}),
         source="dcim",
     )
 
@@ -142,7 +146,9 @@ async def test_nautobot_change_dispatch(mock_render):
 
     await dispatcher.nautobot_change_dispatch(message)
 
-    mock_render.assert_called_once_with("device-1", "test commit message", "test")
+    mock_render.assert_called_once_with(
+        "device-1", "test commit message", "test", require_enabled=True
+    )
 
 
 def test_end_to_end_buckets_extend_past_processing_buckets():
@@ -199,6 +205,7 @@ async def test_queued_filter_exception_is_recorded_without_retrying():
         ("dcim", "dcim", [object()], "updated"),
         ("dcim", "dcim", None, "no_match"),
         ("arbitrary-id", "unknown", RenderScopeMismatch("skip"), "out_of_scope"),
+        ("dcim", "dcim", RenderNotEnabled("disabled"), "not_enabled"),
         (None, "unknown", FilterException("input"), "failed"),
     ],
 )
@@ -247,5 +254,5 @@ async def test_unexpected_failure_still_reaches_consumer() -> None:
             {"device_id": "device", "commit_message": "commit", "user": "test"}
         )
     failures.labels.assert_called_once_with(
-        dispatcher.instance, "UnexpectedError", dispatcher.namespace
+        dispatcher.instance, "RuntimeError", dispatcher.namespace
     )

@@ -80,7 +80,8 @@ can trigger many devices, so queue time can dominate processing time.
 
 Use `nv_config_manager_queued_render_attempts_total` to check the outcome
 alongside latency. The histogram includes `updated` and `no_change` attempts.
-It excludes `no_match` (no matching template), `out_of_scope` and `failed`.
+It excludes `no_match` (no matching template), `out_of_scope`, `not_enabled`
+(the device is no longer enabled for renders) and `failed`.
 A redelivery counts as another attempt. If no work completes, look at
 failures and pending messages before interpreting an empty histogram.
 

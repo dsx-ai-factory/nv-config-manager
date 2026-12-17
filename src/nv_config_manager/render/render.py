@@ -38,7 +38,12 @@ from nv_config_manager.dcim import (
     RenderDataRequest,
     dcim_client_session,
 )
-from nv_config_manager.render.exceptions import RenderException, RenderScopeMismatch
+from nv_config_manager.render.exceptions import (
+    RenderException,
+    RenderNotEnabled,
+    RenderScopeMismatch,
+    is_transient_dependency_error,
+)
 
 logger = get_logger(__name__, category=LogCategory.RENDER)
 
@@ -150,13 +155,18 @@ async def _persist_rendered_files(
         return []
 
 
-async def execute_render(device_uuid: str, commit_message: str, user: str) -> list[FileCommit]:
+async def execute_render(
+    device_uuid: str, commit_message: str, user: str, *, require_enabled: bool = False
+) -> list[FileCommit]:
     """Preserve the API's empty commit list when no template matches."""
-    return await render_device(device_uuid, commit_message, user) or []
+    return (
+        await render_device(device_uuid, commit_message, user, require_enabled=require_enabled)
+        or []
+    )
 
 
 async def render_device(
-    device_uuid: str, commit_message: str, user: str
+    device_uuid: str, commit_message: str, user: str, *, require_enabled: bool = False
 ) -> list[FileCommit] | None:
     """Return None for no matching templates and an empty list for no new commits."""
     logger.info(
@@ -175,14 +185,16 @@ async def render_device(
                 f"Device {device_uuid} is outside this deployment's render scope; "
                 f"only {scope} devices can render here."
             )
-        try:
-            renderer = Renderer()
-            render_data = await dcim_client.get_render_data(
-                RenderDataRequest(
-                    device_id=device_uuid,
-                    plugin_data_requirements=renderer.plugin_data_requirements,
-                )
+        if require_enabled and not status.render_enabled:
+            raise RenderNotEnabled(f"Device {device_uuid} is not enabled for configuration renders")
+        renderer = Renderer()
+        render_data = await dcim_client.get_render_data(
+            RenderDataRequest(
+                device_id=device_uuid,
+                plugin_data_requirements=renderer.plugin_data_requirements,
             )
+        )
+        try:
             files = await asyncio.to_thread(
                 renderer.render_entrypoints,
                 render_data=render_data,
@@ -205,6 +217,7 @@ async def render_device(
                 user,
                 user_domain,
             )
-        except Exception:
-            logger.exception("Failed to persist or synchronize render for %s", device_uuid)
+        except Exception as exc:
+            if not is_transient_dependency_error(exc):
+                logger.exception("Failed to persist or synchronize render for %s", device_uuid)
             raise
