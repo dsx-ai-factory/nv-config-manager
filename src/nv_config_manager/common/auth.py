@@ -209,6 +209,11 @@ class AuthConfig:
                 "read_only_groups cannot contain the universal role 'all'; "
                 "use a dedicated reporting group to preserve service and device writes"
             )
+        # Group lists are comma-separated in the INI file and in request headers,
+        # so a name containing a comma can never match an identity's group.
+        for group in self.read_only_groups:
+            if "," in group:
+                raise ValueError(f"read_only_groups entry {group!r} cannot contain a comma")
 
 
 # ── Identity container ────────────────────────────────────────────────────

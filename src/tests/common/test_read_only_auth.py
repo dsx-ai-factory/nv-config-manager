@@ -136,6 +136,13 @@ def test_universal_all_role_cannot_be_configured_as_read_only(
         auth.load_auth_config(config)
 
 
+def test_read_only_group_name_cannot_contain_a_comma() -> None:
+    """A comma would split the name in the INI list, so it could never match."""
+    with pytest.raises(ValueError, match="cannot contain a comma"):
+        auth.AuthConfig(read_only_groups=("ops,read",))
+    assert auth.AuthConfig(read_only_groups=("api-reader",)).read_only_groups == ("api-reader",)
+
+
 @pytest.mark.parametrize("source", ["spiffe", "mtls"])
 def test_universal_role_on_service_and_device_preserves_writes(
     reader_api: tuple[TestClient, list[bool]], monkeypatch: pytest.MonkeyPatch, source: str
