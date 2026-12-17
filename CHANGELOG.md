@@ -183,12 +183,19 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ### Fixed
 
-- Multi-device deploys now diff and apply at most 25 devices at a time per
-  workflow. Scheduling activities for hundreds of devices at once made Temporal
-  reject most of them with `BusyWorkflow` and retry, so every activity waited
-  seconds to start while workers sat idle. Diff and apply steps that started
-  before the upgrade replay with the previous behavior; a deploy that reaches
-  either step after the upgrade, including one awaiting approval, is limited.
+- Workflows that fan out over devices or hosts now run at most 100 of those
+  activities at a time per step: multi-device deploy diffs and applies, BMC,
+  hardware validation, diagnostics and SpectrumX overlay steps. Scheduling
+  hundreds of activities at once made Temporal reject most hand-offs with
+  `BusyWorkflow` and retry them, so every activity waited seconds to start
+  while workers sat idle. Steps that started before the upgrade replay with the
+  previous behavior; a workflow that reaches one of these steps after the
+  upgrade, including one awaiting approval, is limited.
+- The bundled Temporal server now sets `history.cacheNonUserContextLockTimeout`
+  to 5 seconds (Temporal's default is 500 ms), so hand-offs from a busy
+  workflow wait for its lock instead of being rejected and retried. This also
+  covers fan-outs the limit above does not, such as child workflows started per
+  device. The upgrade rolls the Temporal server pods once.
 - The Config Store, DHCP, MCP, render, and Temporal APIs now keep idle HTTP
   connections open for 75 seconds, as the ZTP API already did, instead of
   Uvicorn's 5-second default. Envoy Gateway reuses idle upstream connections

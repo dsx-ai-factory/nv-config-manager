@@ -2254,6 +2254,15 @@ temporal:
     # Per Temporal namespace, per frontend pod.
     frontend.namespaceRPS.visibility:
       - value: 50
+    # How long history's task processing waits for a workflow's lock before
+    # failing the task with BusyWorkflow and retrying it with backoff (Temporal
+    # default 500ms). A workflow that schedules hundreds of activities or child
+    # workflows at once queues that many hand-offs on its one lock; in load
+    # tests, 5s cut BusyWorkflow retries by about three quarters and finished
+    # an unbounded 900-activity fan-out 40% sooner. Read only at startup; the
+    # chart rolls the Temporal server pods when dynamicConfig changes.
+    history.cacheNonUserContextLockTimeout:
+      - value: 5s
   # Redfish / BMC workflows
   # Enable only if Redfish provisioning workflows are in use.
   # When disabled, redfish-creds secret is not required.

@@ -59,6 +59,7 @@ with workflow.unsafe.imports_passed_through():
     from nv_config_manager_workflows.activities.device import get_device_arp_table
     from nv_config_manager_workflows.clients.redfish.models import RedfishHost, RedfishVendor
     from nv_config_manager_workflows.decorators import run_nv_config_manager_workflow
+    from nv_config_manager_workflows.fanout import gather_bounded
     from nv_config_manager_workflows.log import get_workflow_logger
     from nv_config_manager_workflows.metadata import WorkflowMetadataMixin
     from nv_config_manager_workflows.mixins import ArchiveMixin
@@ -303,7 +304,7 @@ class RedfishProvisioningWorkflow(WorkflowMetadataMixin, StageMixin, ArchiveMixi
             start_to_close_timeout=timedelta(minutes=10),
             retry_policy=DEFAULT_ACTIVITY_RETRY_POLICY,
         )
-        arp_tables = await asyncio.gather(
+        arp_tables = await gather_bounded(
             *[
                 workflow.execute_activity(
                     get_device_arp_table,
@@ -351,7 +352,7 @@ class RedfishProvisioningWorkflow(WorkflowMetadataMixin, StageMixin, ArchiveMixi
                         retry_policy=DEFAULT_ACTIVITY_RETRY_POLICY,
                     )
                 )
-        results = [result.host for result in await asyncio.gather(*activities) if result.host]
+        results = [result.host for result in await gather_bounded(*activities) if result.host]
         return self.RedfishStageOutput(
             hosts=results,
             display="Redfish password set for the following devices:\n"
@@ -380,7 +381,7 @@ class RedfishProvisioningWorkflow(WorkflowMetadataMixin, StageMixin, ArchiveMixi
                     retry_policy=DEFAULT_ACTIVITY_RETRY_POLICY,
                 )
             )
-        results = [result.host for result in await asyncio.gather(*activities) if result.host]
+        results = [result.host for result in await gather_bounded(*activities) if result.host]
         return self.RedfishStageOutput(
             hosts=results,
             display="Powered on the following devices:\n" + self.markdown_table(results),
@@ -433,7 +434,7 @@ class RedfishProvisioningWorkflow(WorkflowMetadataMixin, StageMixin, ArchiveMixi
         self, stage_input: DiscoverServerDetailsStageInput
     ) -> DiscoverServerDetailsStageOutput:
         """Discover server details stage."""
-        server_results = await asyncio.gather(
+        server_results = await gather_bounded(
             *[
                 workflow.execute_activity(
                     get_server_details,
@@ -448,7 +449,7 @@ class RedfishProvisioningWorkflow(WorkflowMetadataMixin, StageMixin, ArchiveMixi
                 if host.vendor != RedfishVendor.BLUEFIELD
             ]
         )
-        dpu_results = await asyncio.gather(
+        dpu_results = await gather_bounded(
             *[
                 workflow.execute_activity(
                     get_dpu_details,
@@ -513,7 +514,7 @@ class RedfishProvisioningWorkflow(WorkflowMetadataMixin, StageMixin, ArchiveMixi
         stage_input: WriteToDCIMStageInput,
     ) -> WriteToDCIMStageOutput:
         """Write updated mappings to the DCIM."""
-        results = await asyncio.gather(
+        results = await gather_bounded(
             *[
                 workflow.execute_activity(
                     update_dpu_data,
@@ -573,7 +574,7 @@ class RedfishProvisioningWorkflow(WorkflowMetadataMixin, StageMixin, ArchiveMixi
                         retry_policy=DEFAULT_ACTIVITY_RETRY_POLICY,
                     )
                 )
-        results = [result.host for result in await asyncio.gather(*activities) if result.host]
+        results = [result.host for result in await gather_bounded(*activities) if result.host]
         return self.RedfishStageOutput(
             hosts=results,
             display="Factory reset complete for hosts:\n" + self.markdown_table(results),

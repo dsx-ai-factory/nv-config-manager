@@ -16,7 +16,7 @@
 
 import asyncio
 import hashlib
-from collections.abc import Coroutine, Mapping
+from collections.abc import Mapping
 from datetime import timedelta
 from typing import Annotated, Any, ClassVar
 
@@ -49,6 +49,7 @@ with workflow.unsafe.imports_passed_through():
     )
     from nv_config_manager_workflows.activities.device import NetworkDeviceData
     from nv_config_manager_workflows.decorators import run_nv_config_manager_workflow
+    from nv_config_manager_workflows.fanout import gather_bounded
     from nv_config_manager_workflows.metadata import WorkflowMetadataMixin
     from nv_config_manager_workflows.mixins.archive import ArchiveMixin
     from nv_config_manager_workflows.mixins.device import DeviceMixin
@@ -92,34 +93,10 @@ DEFAULT_ACTIVITY_RETRY_POLICY = RetryPolicy(
     maximum_attempts=3,
     non_retryable_error_types=["ConfigSyntaxException", "DiffChangedException"],
 )
-DEVICE_FANOUT_LIMIT_PATCH = "deploy-device-fanout-limit-v1"
-# Devices a single workflow works on at once. Temporal hands each scheduled
-# activity to matching under the scheduling workflow's lock, so hundreds
-# scheduled together by one workflow fail with BusyWorkflow and are retried,
-# delaying every activity by seconds while workers sit idle.
-MAX_DEVICES_IN_FLIGHT = 25
-
-
-def _device_limiter() -> asyncio.Semaphore | None:
-    """Return the per-workflow device limiter, or None for histories that predate it."""
-    if workflow.patched(DEVICE_FANOUT_LIMIT_PATCH):
-        return asyncio.Semaphore(MAX_DEVICES_IN_FLIGHT)
-    return None
-
-
-async def _limited[T](limiter: asyncio.Semaphore | None, work: Coroutine[Any, Any, T]) -> T:
-    """Await ``work``, holding a limiter slot when one is given."""
-    if limiter is None:
-        return await work
-    async with limiter:
-        return await work
-
 
 __all__ = [
     "CLONE_SEARCH_ATTRS",
     "DEFAULT_ACTIVITY_RETRY_POLICY",
-    "DEVICE_FANOUT_LIMIT_PATCH",
-    "MAX_DEVICES_IN_FLIGHT",
     "BatchBackupResultData",
     "BatchDeployInput",
     "BatchDeployWorkflow",
@@ -428,9 +405,8 @@ class BatchDeployWorkflow(WorkflowMetadataMixin, StageMixin, DeviceMixin, Archiv
             except Exception as e:
                 return device_data.device.name, str(e)
 
-        limiter = _device_limiter()
-        results = await asyncio.gather(
-            *[_limited(limiter, apply_to_device(device)) for device in stage_input.batch_devices],
+        results = await gather_bounded(
+            *[apply_to_device(device) for device in stage_input.batch_devices],
             return_exceptions=True,
         )
 
@@ -786,9 +762,8 @@ class MultiDeployWorkflow(WorkflowMetadataMixin, StageMixin, DeviceMixin, Archiv
                     error=str(e),
                 )
 
-        limiter = _device_limiter()
-        device_diffs = await asyncio.gather(
-            *[_limited(limiter, get_device_diff(device)) for device in stage_input.devices],
+        device_diffs = await gather_bounded(
+            *[get_device_diff(device) for device in stage_input.devices],
             return_exceptions=True,
         )
 

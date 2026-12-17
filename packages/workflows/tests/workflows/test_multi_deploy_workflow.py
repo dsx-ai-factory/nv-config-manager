@@ -49,9 +49,9 @@ from nv_config_manager_workflows.activities.deploy import (
     perform_candidate_diff,
 )
 from nv_config_manager_workflows.activities.nats import publish_nats
+from nv_config_manager_workflows.fanout import MAX_ACTIVITIES_IN_FLIGHT
 from nv_config_manager_workflows.workflows.backup import BackupInput, BackupWorkflow
 from nv_config_manager_workflows.workflows.multi_deploy import (
-    MAX_DEVICES_IN_FLIGHT,
     BatchDeployInput,
     BatchDeployWorkflow,
     DeviceDiffData,
@@ -800,12 +800,12 @@ async def test_batch_deploy_workflow_directly(
 @pytest.mark.asyncio
 @patch("nv_config_manager_workflows.stage.mixin.workflow.time", return_value=float(0))
 async def test_collect_diffs_limits_devices_in_flight(_: Any, env: Any) -> None:
-    """A large role is diffed MAX_DEVICES_IN_FLIGHT devices at a time, not all at once."""
-    device_count = MAX_DEVICES_IN_FLIGHT + 10
+    """A large role is diffed MAX_ACTIVITIES_IN_FLIGHT devices at a time, not all at once."""
+    device_count = MAX_ACTIVITIES_IN_FLIGHT + 10
     in_flight = 0
     peak = 0
     diffed: list[str] = []
-    # Diffs hold their slot until MAX_DEVICES_IN_FLIGHT are running together, so
+    # Diffs hold their slot until MAX_ACTIVITIES_IN_FLIGHT are running together, so
     # the peak does not depend on how quickly activities are delivered.
     limit_reached = asyncio.Event()
 
@@ -832,7 +832,7 @@ async def test_collect_diffs_limits_devices_in_flight(_: Any, env: Any) -> None:
         nonlocal in_flight, peak
         in_flight += 1
         peak = max(peak, in_flight)
-        if in_flight >= MAX_DEVICES_IN_FLIGHT:
+        if in_flight >= MAX_ACTIVITIES_IN_FLIGHT:
             limit_reached.set()
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(limit_reached.wait(), timeout=10)
@@ -869,4 +869,4 @@ async def test_collect_diffs_limits_devices_in_flight(_: Any, env: Any) -> None:
 
     assert collect_stage and collect_stage["state"] == "COMPLETE"
     assert len(diffed) == device_count
-    assert peak == MAX_DEVICES_IN_FLIGHT
+    assert peak == MAX_ACTIVITIES_IN_FLIGHT
