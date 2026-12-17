@@ -54,6 +54,9 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ### Changed
 
+- A configuration apply whose approved diff no longer matches the device now
+  fails the stage on the first attempt instead of retrying twice more.
+
 - Migrated shared UI components to NVIDIA Foundations (Kaizen), including
   navigation, form controls, tables, and dialogs. The UI uses a green-tinted
   palette in both light and dark modes.
