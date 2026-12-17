@@ -11,6 +11,23 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ### Added
 
+- Added opt-in KEDA autoscaling for the Temporal worker through
+  `temporal.configManagerWorker.autoscaling`. The worker scales on the backlog
+  of its task queue using KEDA's native `temporal` scaler, which needs KEDA
+  2.18 or later and no Prometheus. Client mTLS settings are reused, the bundled
+  frontend is opened only to the KEDA operator pods, and `minReplicas` must be
+  at least 1. Scale-down waits for 10 minutes without a backlog, then removes
+  one worker every two minutes.
+- Added `temporal.configManagerWorker.gracefulShutdownSeconds` (INI
+  `[temporal.worker] graceful_shutdown_seconds`), how long a stopping worker
+  lets running activities finish. The chart default is 750 seconds, up from the
+  previous fixed 25, and the worker pod's `terminationGracePeriodSeconds` is
+  set 15 seconds above it, so rollouts and scale-downs no longer cancel
+  long-running device activities after 25 seconds. A restart for a changed
+  configuration file still stops the worker after about 30 seconds, because
+  every worker restarts for the same change. With SPIFFE enabled, the
+  worker's `spiffe-helper` now runs as a native sidecar (Kubernetes 1.29 or
+  later), so it keeps the JWT fresh until the worker has finished draining.
 - Opt-in DHCPv6 serving, configuration synchronization, and dual-stack DHCP/ZTP
   load balancers. Configure IPv6 networking, addresses, allowed prefixes, and
   firewall rules before enabling `networkDhcp.dhcp6.enabled`. Cumulus ZTP over

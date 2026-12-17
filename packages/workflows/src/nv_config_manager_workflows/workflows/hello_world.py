@@ -26,6 +26,7 @@ with workflow.unsafe.imports_passed_through():
         hello_world_activity,
         hello_world_prompt_activity,
         hello_world_reject_activity,
+        hello_world_slow_activity,
     )
     from nv_config_manager_workflows.activities.slack import (
         SlackMessageInput,
@@ -120,6 +121,28 @@ class HelloWorldRunning(StageMixin):
         await workflow.sleep(timedelta(days=3650))
         self.set_stage_state("running", StateEnum.COMPLETE)
         return workflow_input.name
+
+
+class HelloWorldSlowActivityInput(BaseModel):
+    """Input for the slow-activity load fixture."""
+
+    seconds: float = Field(gt=0, le=3600, description="How long the activity runs.")
+
+
+@workflow.defn
+class HelloWorldSlowActivity:
+    """Run one slow, heartbeating activity for worker load and drain testing."""
+
+    @workflow.run
+    async def run(self, workflow_input: HelloWorldSlowActivityInput) -> int:
+        """Return the activity attempt that finished; above 1 means a retry."""
+        return await workflow.execute_activity(
+            hello_world_slow_activity,
+            workflow_input.seconds,
+            start_to_close_timeout=timedelta(seconds=workflow_input.seconds + 60),
+            heartbeat_timeout=timedelta(seconds=30),
+            retry_policy=RetryPolicy(maximum_attempts=3),
+        )
 
 
 class PromptStageOutput(StageOutput):
@@ -256,7 +279,7 @@ class HelloWorldApproval(WorkflowMetadataMixin, StageMixin):
         return goodbye_output.display
 
 
-LOCAL_TEST_WORKFLOWS = (HelloWorldRunning,)
+LOCAL_TEST_WORKFLOWS = (HelloWorldRunning, HelloWorldSlowActivity)
 
 __all__ = [
     "DEFAULT_ACTIVITY_RETRY_POLICY",
@@ -264,5 +287,7 @@ __all__ = [
     "HelloWorldApproval",
     "HelloWorldInput",
     "HelloWorldRunning",
+    "HelloWorldSlowActivity",
+    "HelloWorldSlowActivityInput",
     "LOCAL_TEST_WORKFLOWS",
 ]

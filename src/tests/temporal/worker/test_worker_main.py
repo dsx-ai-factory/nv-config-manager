@@ -19,6 +19,7 @@ import json
 import os
 import signal
 from collections.abc import Callable
+from datetime import timedelta
 from pathlib import Path
 from typing import Any, cast
 from unittest.mock import AsyncMock, Mock
@@ -31,6 +32,10 @@ from temporalio.worker.workflow_sandbox import SandboxedWorkflowRunner
 
 from nv_config_manager.temporal.worker import main as worker_main
 from nv_config_manager_workflows.activities.builtin import BUILTIN_ACTIVITIES
+from nv_config_manager_workflows.activities.hello_world import (
+    LOCAL_TEST_ACTIVITIES,
+    hello_world_slow_activity,
+)
 from nv_config_manager_workflows.metadata import WorkflowMetadataMixin
 from nv_config_manager_workflows.registration import registry as registry_module
 from nv_config_manager_workflows.registration.builtin import builtin_plugin
@@ -43,7 +48,11 @@ from nv_config_manager_workflows.registration.errors import (
 from nv_config_manager_workflows.registration.registry import WorkflowRegistry
 from nv_config_manager_workflows.stage import StageMixin
 from nv_config_manager_workflows.workflows.builtin import BUILTIN_WORKFLOWS
-from nv_config_manager_workflows.workflows.hello_world import HelloWorldRunning
+from nv_config_manager_workflows.workflows.hello_world import (
+    LOCAL_TEST_WORKFLOWS,
+    HelloWorldRunning,
+    HelloWorldSlowActivity,
+)
 
 _REGISTERED_TYPE_NAMES = Path(__file__).parents[1] / "fixtures" / "registered_type_names.json"
 
@@ -84,14 +93,14 @@ def test_local_workflow_is_excluded_unless_explicitly_enabled(
     else:
         monkeypatch.setenv("NVCM_ENABLE_LOCAL_TEST_WORKFLOWS", value)
 
-    workflows = worker_main._registered_workflows(
-        WorkflowRegistry(
-            all_workflows=list(BUILTIN_WORKFLOWS),
-            all_activities=list(BUILTIN_ACTIVITIES),
-        )
+    registry = WorkflowRegistry(
+        all_workflows=list(BUILTIN_WORKFLOWS),
+        all_activities=list(BUILTIN_ACTIVITIES),
     )
+    workflows = worker_main._registered_workflows(registry)
 
     assert workflows == list(BUILTIN_WORKFLOWS)
+    assert worker_main._registered_activities(registry) == list(BUILTIN_ACTIVITIES)
     assert HelloWorldRunning not in workflows
     assert len({workflow_type_name(item) for item in workflows}) == 33
 
@@ -109,10 +118,13 @@ def test_local_workflow_is_appended_only_when_explicitly_enabled(
     )
 
     workflows = worker_main._registered_workflows(registry)
+    activities = worker_main._registered_activities(registry)
 
-    assert workflows == [*BUILTIN_WORKFLOWS, HelloWorldRunning]
+    assert workflows == [*BUILTIN_WORKFLOWS, HelloWorldRunning, HelloWorldSlowActivity]
+    assert activities == [*BUILTIN_ACTIVITIES, hello_world_slow_activity]
     assert registry.all_workflows == list(BUILTIN_WORKFLOWS)
-    assert len({workflow_type_name(item) for item in workflows}) == 34
+    assert registry.all_activities == list(BUILTIN_ACTIVITIES)
+    assert len({workflow_type_name(item) for item in workflows}) == 35
 
 
 async def test_runtime_is_configured_before_worker_construction(mocker: MockerFixture) -> None:
@@ -222,8 +234,15 @@ async def test_worker_registers_the_frozen_temporal_type_names(
     worker_constructor = _mock_worker_startup(mocker)
     log_registry = mocker.patch.object(worker_main, "log_workflow_registry")
     frozen: dict[str, list[str]] = json.loads(_REGISTERED_TYPE_NAMES.read_text())
+    local_workflows = {workflow_type_name(item) for item in LOCAL_TEST_WORKFLOWS}
+    local_activities = {activity_name(item) for item in LOCAL_TEST_ACTIVITIES}
     expected_workflows = [
-        name for name in frozen["workflows"] if local_test_workflows or name != "HelloWorldRunning"
+        name for name in frozen["workflows"] if local_test_workflows or name not in local_workflows
+    ]
+    expected_activities = [
+        name
+        for name in frozen["activities"]
+        if local_test_workflows or name not in local_activities
     ]
 
     await worker_main.main()
@@ -232,9 +251,10 @@ async def test_worker_registers_the_frozen_temporal_type_names(
     options = worker_constructor.call_args.kwargs
     assert options["task_queue"] == "default-task-queue"
     assert sorted(workflow_type_name(item) for item in options["workflows"]) == expected_workflows
-    assert sorted(activity_name(item) for item in options["activities"]) == frozen["activities"]
+    assert sorted(activity_name(item) for item in options["activities"]) == expected_activities
     (logged_registry,) = log_registry.call_args.args
     assert HelloWorldRunning not in logged_registry.all_workflows
+    assert hello_world_slow_activity not in logged_registry.all_activities
 
 
 async def test_a_shutdown_request_drains_the_worker() -> None:
@@ -340,12 +360,39 @@ async def test_sigterm_drains_the_worker(mocker: MockerFixture) -> None:
 
     worker.shutdown.assert_awaited_once()
     options = worker_constructor.call_args.kwargs
-    assert options["graceful_shutdown_timeout"] == worker_main.GRACEFUL_SHUTDOWN_TIMEOUT
+    assert options["graceful_shutdown_timeout"] == timedelta(
+        seconds=worker_main.DEFAULT_GRACEFUL_SHUTDOWN_SECONDS
+    )
 
 
 def _worker_ini(**options: str) -> str:
     """Return an INI with only a [temporal.worker] section holding the given options."""
     return "[temporal.worker]\n" + "".join(f"{key} = {value}\n" for key, value in options.items())
+
+
+async def test_drain_window_comes_from_ini_but_not_the_config_restart(
+    mocker: MockerFixture, custom_ini: Callable[[str], None]
+) -> None:
+    """A longer drain applies to SIGTERM; config restarts keep the watcher's default grace."""
+    custom_ini(_worker_ini(graceful_shutdown_seconds="600"))
+    worker_constructor = _mock_worker_startup(mocker)
+    watch = mocker.patch.object(worker_main, "restart_on_config_change")
+
+    await worker_main.main()
+
+    assert worker_constructor.call_args.kwargs["graceful_shutdown_timeout"] == timedelta(
+        seconds=600
+    )
+    watch.assert_called_once_with()
+
+
+@pytest.mark.parametrize("value", ["0", "-5", "soon"])
+def test_invalid_drain_window_is_rejected(custom_ini: Callable[[str], None], value: str) -> None:
+    """A malformed drain fails worker startup instead of silently using the default."""
+    custom_ini(_worker_ini(graceful_shutdown_seconds=value))
+
+    with pytest.raises(ValueError):
+        worker_main.graceful_shutdown_timeout()
 
 
 async def test_worker_records_configured_failed_stage_retry_window(

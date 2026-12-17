@@ -168,6 +168,34 @@ process reads the values at startup. Helm rolls the worker pods when these
 settings change; existing workflow histories stay in Temporal. For deployments
 outside Helm, restart workers after changing their configuration.
 
+A worker stopped by Kubernetes, whether for a rollout or a KEDA scale-down,
+stops taking new tasks and lets running activities finish for
+`temporal.configManagerWorker.gracefulShutdownSeconds` (default 750) before
+cancelling them. Temporal retries a cancelled activity on another worker only
+while its retry policy and timeouts allow; otherwise the workflow receives the
+failure. The default covers the longest configuration apply; a worker exits as
+soon as its running activities finish, so the drain only lasts that long when
+such an activity is in flight. Firmware installs, OS reloads and BMC factory
+resets can outlast any practical drain, so avoid rollouts and scale-downs while
+they run. The chart sets the worker pod's `terminationGracePeriodSeconds` 15
+seconds above it. Node drains can cap that grace period: cluster-autoscaler
+waits at most `--max-graceful-termination-sec` (600 seconds by default), and a
+Karpenter NodePool waits at most its `terminationGracePeriod`. After that, a
+running apply is killed without being cancelled. An upgrade with
+`--reuse-values` from a release that predates `gracefulShutdownSeconds` writes
+25 seconds, the previous drain; set the value explicitly to get 750. Outside
+Helm, set `graceful_shutdown_seconds` in `[temporal.worker]` (default 25) and
+give the process at least that long to exit.
+
+A worker that restarts itself because its mounted configuration file changed
+does not use this drain. Every worker restarts for the same change within about
+two minutes, and a draining worker takes no new tasks of any kind, so a long
+drain on all of them would stall every workflow. The worker exits about 30
+seconds after the restart begins, as it did before this setting existed.
+Temporal retries activities interrupted this way after their timeouts, within
+their retry policy. To protect long applies, change configuration when none
+are running, or roll the worker pods instead.
+
 For deployments outside Helm, set `max_cached_workflows` and
 `max_concurrent_workflow_tasks` in the `[temporal.worker]` INI section.
 The cache must be a nonnegative integer; `0` disables it. Task concurrency
