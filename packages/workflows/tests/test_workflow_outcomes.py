@@ -60,6 +60,7 @@ from temporalio.worker import (
     WorkflowInterceptorClassInput,
 )
 
+from nv_config_manager_workflows.activities.ufm import get_ib_ports
 from nv_config_manager_workflows.activity_outcomes import (
     ActivityDependency,
     ErrorClass,
@@ -71,6 +72,7 @@ from nv_config_manager_workflows.clients.device.exceptions import (
     DeviceAuthenticationException,
     NetworkDeviceException,
 )
+from nv_config_manager_workflows.clients.ufm import UFMAuthError, UFMCredentialsRejectedError
 from nv_config_manager_workflows.decorators.workflow import WorkflowRuntimeFailure
 from nv_config_manager_workflows.stage.exceptions import StageRuntimeFailure
 from nv_config_manager_workflows.workflow_outcomes import (
@@ -443,6 +445,30 @@ def test_refused_device_credentials_are_a_connection_error_for_the_run() -> None
     interceptor = WorkflowOutcomeInterceptor(Mock(spec=MetricMeter), REGISTERED_ACTIVITIES, [])
     failed = _activity_error("validate_hostname", delivered)
     assert interceptor.attribute(failed) == ("device", ErrorClass.CONNECTION)
+
+
+def test_rejected_ufm_credentials_are_a_connection_error_for_the_run() -> None:
+    """The class name is all that marks the rejection, and it reaches a workflow."""
+    raised = _chained(
+        UFMCredentialsRejectedError("All 2 password attempts failed for UFM at ufm-1"),
+        UFMCredentialsRejectedError("UFM rejected the credentials: HTTP 401"),
+    )
+    assert classify_error(raised) is ErrorClass.CONNECTION
+    delivered = _through_temporal(raised)
+    assert classify_error(delivered, converted=True) is ErrorClass.CONNECTION
+    interceptor = WorkflowOutcomeInterceptor(Mock(spec=MetricMeter), [get_ib_ports], [])
+    failed = _activity_error("get_ib_ports", delivered)
+    assert interceptor.attribute(failed) == ("external", ErrorClass.CONNECTION)
+
+
+def test_missing_ufm_passwords_are_internal_for_the_run() -> None:
+    raised = UFMAuthError("No UFM passwords configured")
+    assert classify_error(raised) is ErrorClass.INTERNAL
+    delivered = _through_temporal(raised)
+    assert classify_error(delivered, converted=True) is ErrorClass.INTERNAL
+    interceptor = WorkflowOutcomeInterceptor(Mock(spec=MetricMeter), [get_ib_ports], [])
+    failed = _activity_error("get_ib_ports", delivered)
+    assert interceptor.attribute(failed) == ("external", ErrorClass.INTERNAL)
 
 
 def _raised_while_handling(handled: BaseException, *, suppress: bool) -> BaseException:
