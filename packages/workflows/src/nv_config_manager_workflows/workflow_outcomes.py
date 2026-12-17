@@ -28,6 +28,11 @@ signal handlers raises what closes it, not when a stage fails: a stage that is
 retried and then completes belongs to a successful run. Runs the server closes
 without the worker, by a workflow timeout or a termination, are not counted
 here.
+
+The sample is added before the server accepts the close, because nothing
+tells an interceptor that it did. When the server rejects the closing
+workflow task, as it does when a signal arrives at the same moment, the SDK
+runs that task again outside replay and the run is counted a second time.
 """
 
 from __future__ import annotations

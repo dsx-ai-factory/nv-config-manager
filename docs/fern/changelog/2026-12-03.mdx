@@ -52,10 +52,12 @@ tags: ["deployment", "dhcp", "provisioning", "networking", "telemetry", "workflo
   ```
 
   A run is counted when it closes, so a stage that fails and is retried to
-  completion counts once, as a success. Runs that the Temporal server closes
-  by a workflow timeout or a termination are not counted. The worker exports
-  every series of each registered workflow type at zero when it starts, 33 for
-  each type, so that `increase()` measures the first run of a type. See
+  completion counts once, as a success. A run counts twice when the Temporal
+  server rejects the workflow task that closes it and the worker runs that
+  task again. Runs that the Temporal server closes by a workflow timeout or a
+  termination are not counted. The worker exports every series of each
+  registered workflow type at zero when it starts, 33 for each type, so that
+  `increase()` measures the first run of a type. See
   [Workflow outcome metric](../../overview/observability.mdx#workflow-outcome-metric)
   for the labels, limits, and example queries.
 
