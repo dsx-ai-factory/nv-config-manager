@@ -419,9 +419,37 @@ helm upgrade <release> <chart> --reuse-values \
   --set 'temporal.scheduler.schedulers.builtin\.backup.enabled=false'
 ```
 
-Selection rules:
+### Backup timing
 
-- `builtin.backup` keeps a Temporal schedule `backup-<device-id>` for every backup-enabled device, runs each backup every 12 hours with up to one hour of jitter, and reconciles the device set every 10 minutes. Its default entry declares `requiresDcimProvider: nautobot-2x`, so by default Helm deploys it only on Nautobot. The scheduler host does not check the DCIM provider. If you set `requiresDcimProvider: null` on this entry, Helm deploys the backup scheduler and it runs against the configured DCIM provider, which must list backup-enabled devices. Listing backup-enabled devices is part of the required DCIM client interface.
+The built-in scheduler keeps one `backup-<device-id>` schedule per backup-enabled
+device and reconciles schedules every 10 minutes. Each backup runs every 12 hours
+at a fixed offset from midnight and noon UTC. The scheduler hashes the device ID
+to select an offset, in seconds, from zero through the configured window minus
+90 minutes, leaving 90 minutes before the end of the window after the last
+possible start.
+
+Set `temporal.scheduler.backupJitterWindowMinutes` in Helm, or set
+`backup_jitter_window_minutes` in `[temporal.scheduler]` when managing the INI
+directly. The window accepts whole minutes from 90 through 720 and defaults to
+150, giving devices offsets from zero through 60 minutes. At 90 minutes every
+device starts on the 12-hour boundary.
+
+After the scheduler loads the INI, it reconciles existing backup schedules in
+place, including paused schedules, without changing their actions or pause
+state. It replaces any additional calendar or cron start times with the fixed
+interval. Changing a device's offset mid-cycle can skip that cycle's backup or
+start a second one in the same cycle. If a device misses a backup and cannot wait
+for the next one, trigger its schedule manually in Temporal.
+
+With a mounted Secret, the scheduler restarts when it sees the new INI. With
+External Secrets Operator, allow time for the `ExternalSecret` to refresh and
+for Kubernetes to project the updated Secret. With `secrets.method=kubernetes`,
+restore a previous window using `helm upgrade` with that value: `helm rollback`
+alone does not rerun the INI assembly hook.
+
+### Selection rules
+
+- The `builtin.backup` entry declares `requiresDcimProvider: nautobot-2x` by default, so Helm deploys it only on Nautobot. The scheduler host does not check the DCIM provider. If you set `requiresDcimProvider: null` on this entry, Helm deploys the backup scheduler and it runs against the configured DCIM provider, which must list backup-enabled devices. Listing backup-enabled devices is part of the required DCIM client interface.
 - Each entry must be a map with a boolean `enabled` flag. The optional `requiresDcimProvider` must be a non-empty string; otherwise rendering fails. Set `requiresDcimProvider: null` to remove a requirement inherited from the chart defaults, which makes the entry run on any provider; it does not turn the scheduler off. Use `enabled: false` for that.
 - Helm selects an entry when `enabled` is `true` and its `requiresDcimProvider`, if set, matches `dcim.provider`.
 - The Deployment is rendered only when at least one scheduler is selected. Installs on a DCIM provider other than `nautobot-2x` that enable no plugin schedulers have no scheduler pod.

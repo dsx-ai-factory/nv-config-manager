@@ -2193,6 +2193,9 @@ temporal:
   # The Deployment renders only when at least one scheduler is selected.
   scheduler:
     enabled: true
+    # Built-in backup window in minutes (90–720). The last 90 minutes are
+    # reserved, leaving one hour of possible start offsets by default.
+    backupJitterWindowMinutes: 150
     # Scheduler identity -> settings (see docs/temporal/temporal-deployment.mdx).
     #   enabled: true or false (required)
     #   requiresDcimProvider: deploy only when dcim.provider matches; null means

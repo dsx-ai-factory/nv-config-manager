@@ -42,6 +42,11 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ### Changed
 
+- Scheduled Temporal backups still run every 12 hours, now at a stable offset
+  based on the device ID. Set `temporal.scheduler.backupJitterWindowMinutes`
+  to configure the window. The default 150-minute window spreads starts over
+  its first 60 minutes. Existing schedules are updated in place.
+
 - A configuration apply whose approved diff no longer matches the device now
   fails the stage on the first attempt instead of retrying twice more.
 
