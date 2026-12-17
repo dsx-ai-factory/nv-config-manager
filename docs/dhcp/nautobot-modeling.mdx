@@ -478,6 +478,44 @@ The `ztp_enabled` flag is separate from the `dhcp-reserve` tag:
 | No | `true` / omitted | No reservation (could get dynamic IP from pool) |
 | No | `false` | No reservation (could get dynamic IP from pool) |
 
+## Static Management Addresses After ZTP
+
+Whether a switch keeps using DHCP on its management interface after ZTP is
+decided by its configuration template. To use a static address, render it in
+the template. For an example, refer to
+[Static management address](../render/index.mdx#static-management-address).
+
+Render an address as static only when DHCP cannot lease it to another client:
+
+- The address is tagged `dhcp-reserve` and not `dhcp-pool`.
+- The address is tagged `dhcp-pool`, is the only address in its pool, and no
+  other client can reach that pool. On a front-panel /31, the relay path
+  selects the pool, so a switch cabled to the wrong link can take the lease.
+
+<Warning>
+Do not make an address from a larger `dhcp-pool` static. Kea can still lease it
+to another client, which causes a duplicate IP address.
+</Warning>
+
+### Convert a Pool Lease to a Reservation
+
+To keep an address that an interface received from a larger pool, reserve it
+for that interface first. The interface can be a management, front-panel, or
+in-band port on any device.
+
+1. In the DHCP dashboard, select **Active leases** and note the MAC address of
+   the lease. Refer to [Manage Leases](index.mdx#manage-leases).
+1. Identify the interface that should hold the address long term and confirm it
+   is modeled in Nautobot.
+1. In Nautobot, set that MAC address on the interface and assign the IP address
+   to it.
+1. On the IP address, replace the `dhcp-pool` tag with `dhcp-reserve`.
+1. After the next DHCP configuration refresh, confirm the address appears under
+   **Reservations** in the dashboard. A reservation is skipped when the
+   device's [`ztp_enabled`](#ztp_enabled) flag is `false`.
+1. Before making the address static, confirm under **Active leases** that no
+   other client holds it. If one does, wait for that lease to end.
+
 ## Troubleshooting
 
 ### Reserved IP X has no interfaces assigned
