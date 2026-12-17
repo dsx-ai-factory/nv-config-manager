@@ -1,6 +1,6 @@
 .PHONY: help install dev test test-root test-ci test-workflow-package test-workflow-wheels lint format sort-check sort-fix clean docker-build docker-push ui-install ui-dev ui-build \
         local-up local-down local-destroy local-status local-logs deploy kind-up kind-up-sec kind-up-sec-kgateway kind-up-secure kind-down topology install-cert workflow-perf-seed \
-        openapi openapi-check go-bindings python-bindings api-generate docs-assets docs-assets-check docs-format docs-lint docs-lint-fern docs-live docs-preview docs-publish docs-publish-in-ci docs-screenshots docs-air-sim-screenshots docs-ui-screenshots \
+        openapi openapi-check breaking-check go-bindings python-bindings api-generate docs-assets docs-assets-check docs-format docs-lint docs-lint-fern docs-live docs-preview docs-publish docs-publish-in-ci docs-screenshots docs-air-sim-screenshots docs-ui-screenshots \
         obs-grafana obs-prometheus obs-loki obs-alloy obs-port-forward obs-port-forward-stop
 
 # Configuration
@@ -131,6 +131,7 @@ help:
 	@echo "Documentation:"
 	@echo "  make openapi          - Generate OpenAPI specs for all FastAPI services"
 	@echo "  make openapi-check    - Check if OpenAPI specs are up-to-date"
+	@echo "  make breaking-check   - Report breaking API and deployment changes vs BREAKING_BASE"
 	@echo "  make go-bindings      - Generate Go clients from the committed OpenAPI specs"
 	@echo "  make python-bindings  - Generate Python clients from the committed OpenAPI specs"
 	@echo "  make api-generate     - Regenerate OpenAPI specs, Go and Python clients"
@@ -308,6 +309,11 @@ openapi:
 
 openapi-check:
 	uv run python scripts/generate_openapi.py --check
+
+# Report breaking API and deployment changes against a base revision (warn-only).
+BREAKING_BASE ?= origin/main
+breaking-check:
+	uv run python .github/scripts/check-breaking-changes.py --base $(BREAKING_BASE) --merge-base
 
 go-bindings:
 	./scripts/generate_go_bindings.sh

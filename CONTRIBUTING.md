@@ -282,9 +282,22 @@ entry-point, Pydantic model, event, render-data, and test contract.
 
 3. **Follow the PR template** and provide a clear description of changes
 
-4. **Address review feedback** promptly and constructively
+4. **Review breaking-change warnings.** The Breaking Change Warnings CI job
+   compares the pull request with its base branch and comments when it finds
+   breaking OpenAPI changes, removed Nautobot apps, or removed Helm values keys
+   (possibly breaking), or when the comparison could not complete. It does not
+   block the pull request. When a change is intended, describe the
+   migration in `CHANGELOG.md`; otherwise keep the old behavior available. Run
+   `make breaking-check` to see the same report locally. It compares with your
+   local `origin/main` by default, so fetch the base branch first, and set
+   `BREAKING_BASE` when the pull request targets another branch, for example
+   `make breaking-check BREAKING_BASE=origin/release/1.4.4`. Comparing OpenAPI
+   specifications needs `oasdiff` or Go on your `PATH`; without either, the
+   report skips them and prints a note.
 
-5. **Ensure your PR**:
+5. **Address review feedback** promptly and constructively
+
+6. **Ensure your PR**:
    - Has a clear title and description
    - References any related issues
    - Has all commits signed off
