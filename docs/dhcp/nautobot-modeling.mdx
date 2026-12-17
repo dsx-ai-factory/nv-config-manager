@@ -509,6 +509,8 @@ switch first:
 1. On the IP address, replace the `dhcp-pool` tag with `dhcp-reserve`.
 1. After the next DHCP configuration refresh, confirm the address appears under
    **Reservations** in the dashboard.
+1. Before making the address static, confirm under **Active leases** that no
+   other client holds it. If one does, wait for that lease to end.
 
 ## Troubleshooting
 
