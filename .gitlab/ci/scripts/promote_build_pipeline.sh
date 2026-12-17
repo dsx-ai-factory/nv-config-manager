@@ -4,15 +4,15 @@
 #
 # Resolves the snapshot's HEAD SHA, confirms the PR is still open upstream and
 # warns if the snapshot lags the PR's live HEAD, then verifies and consumes the
-# identified automatic build pipeline for that exact snapshot. It runs on
-# an UNPROTECTED ref, so it executes the untrusted PR code without any protected
-# variables. Provenance is asserted from GitLab's own pipeline metadata.
+# identified automatic build pipeline for that exact snapshot. This consumer
+# runs on protected main and reads build metadata without executing PR code.
+# Provenance is asserted from GitLab's own pipeline metadata.
 #
 # Inputs (pipeline variables): NVCM_PROMOTE_PR, NVCM_PROMOTE_PR_SHA,
 #                             NVCM_PROMOTE_BUILD_PIPELINE_ID, NVCM_PROMOTE_ENV
 #   Optional: NVCM_PROMOTE_REQUIRE_PR_HEAD (default false),
 #             NVCM_PROMOTE_ALLOW_UNVERIFIED_PR_STATE (default false),
-#             NVCM_GITHUB_API_TOKEN (read-only GitHub token for the PR check)
+#             NVCM_GITHUB_APP_{ID,INSTALLATION_ID,PRIVATE_KEY} (PR API auth)
 # Requires: NVCM_MIRROR_API_TOKEN (read_api; polling/job-listing endpoints are
 #           not in the CI_JOB_TOKEN allowlist), CI_JOB_TOKEN (repo clone)
 # Output:   promote.env (dotenv + file artifact) - PR_NUM, PR_REF, PR_SHA,
