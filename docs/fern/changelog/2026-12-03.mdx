@@ -56,8 +56,9 @@ tags: ["deployment", "dhcp", "provisioning", "networking", "telemetry", "workflo
   server rejects the workflow task that closes it and the worker runs that
   task again. Runs that the Temporal server closes by a workflow timeout or a
   termination are not counted. The worker exports every series of each
-  registered workflow type at zero when it starts, 33 for each type, so that
-  `increase()` measures the first run of a type. See
+  registered workflow type at zero when it starts, 33 for each type.
+  `increase()` then measures the first run of a type, provided that Prometheus
+  scraped the zero before that run closed. See
   [Workflow outcome metric](../../overview/observability.mdx#workflow-outcome-metric)
   for the labels, limits, and example queries.
 
