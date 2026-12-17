@@ -30,7 +30,6 @@ from temporalio.worker.workflow_sandbox import SandboxedWorkflowRunner, SandboxR
 
 from nv_config_manager.common.config.loader import load_config
 from nv_config_manager.common.config_watch import (
-    DEFAULT_SHUTDOWN_GRACE_SECONDS,
     SERVICE_DRAIN_SECONDS,
     restart_on_config_change,
 )
@@ -72,10 +71,6 @@ SANDBOX_PASSTHROUGH_MODULES = ("annotated_types",)
 # the default Kubernetes grace period; a longer drain needs the pod's
 # terminationGracePeriodSeconds raised to match.
 DEFAULT_GRACEFUL_SHUTDOWN_SECONDS = SERVICE_DRAIN_SECONDS
-
-# Margin past the drain before the configuration watcher stops the process
-# outright, matching the kubelet's margin over the default drain.
-SHUTDOWN_GRACE_MARGIN_SECONDS = DEFAULT_SHUTDOWN_GRACE_SECONDS - SERVICE_DRAIN_SECONDS
 
 logger = logging.getLogger(__name__)
 
@@ -158,7 +153,11 @@ async def main() -> None:
     for process_signal in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(process_signal, shutdown.set)
     drain = graceful_shutdown_timeout()
-    restart_on_config_change(shutdown_grace=drain.total_seconds() + SHUTDOWN_GRACE_MARGIN_SECONDS)
+    # Every worker restarts for the same file change within the watcher's
+    # jitter, and a draining worker polls no tasks of any kind. The watcher's
+    # default grace keeps that pause short instead of extending it to the drain;
+    # only a SIGTERM from outside, which replaces one pod at a time, gets it.
+    restart_on_config_change()
     max_cached_workflows, max_concurrent_workflow_tasks = _workflow_cache_and_task_limits()
     retry_timeout_seconds = failed_stage_retry_timeout_seconds()
     configure_workflow_runtime()

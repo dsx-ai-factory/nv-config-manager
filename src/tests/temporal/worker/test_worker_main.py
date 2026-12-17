@@ -370,10 +370,10 @@ def _worker_ini(**options: str) -> str:
     return "[temporal.worker]\n" + "".join(f"{key} = {value}\n" for key, value in options.items())
 
 
-async def test_drain_window_comes_from_ini_and_bounds_the_config_restart(
+async def test_drain_window_comes_from_ini_but_not_the_config_restart(
     mocker: MockerFixture, custom_ini: Callable[[str], None]
 ) -> None:
-    """A longer drain also delays the config watcher's forced exit past it."""
+    """A longer drain applies to SIGTERM; config restarts keep the watcher's default grace."""
     custom_ini(_worker_ini(graceful_shutdown_seconds="600"))
     worker_constructor = _mock_worker_startup(mocker)
     watch = mocker.patch.object(worker_main, "restart_on_config_change")
@@ -383,7 +383,7 @@ async def test_drain_window_comes_from_ini_and_bounds_the_config_restart(
     assert worker_constructor.call_args.kwargs["graceful_shutdown_timeout"] == timedelta(
         seconds=600
     )
-    watch.assert_called_once_with(shutdown_grace=600 + worker_main.SHUTDOWN_GRACE_MARGIN_SECONDS)
+    watch.assert_called_once_with()
 
 
 @pytest.mark.parametrize("value", ["0", "-5", "soon"])

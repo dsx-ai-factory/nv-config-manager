@@ -23,7 +23,9 @@ The promotion workflow extracts GitHub release notes from that commit.
   lets running activities finish. The chart default is 750 seconds, up from the
   previous fixed 25, and the worker pod's `terminationGracePeriodSeconds` is
   set 15 seconds above it, so rollouts and scale-downs no longer cancel
-  long-running device activities after 25 seconds. With SPIFFE enabled, the
+  long-running device activities after 25 seconds. A restart for a changed
+  configuration file still stops the worker after about 30 seconds, because
+  every worker restarts for the same change. With SPIFFE enabled, the
   worker's `spiffe-helper` now runs as a native sidecar (Kubernetes 1.29 or
   later), so it keeps the JWT fresh until the worker has finished draining.
 - Opt-in DHCPv6 serving, configuration synchronization, and dual-stack DHCP/ZTP

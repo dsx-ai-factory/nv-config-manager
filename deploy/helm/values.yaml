@@ -2188,8 +2188,10 @@ temporal:
             percent: 50
             pods: 1
             periodSeconds: 120
-    # Seconds a stopping worker (scale-down, rollout, config change) lets
-    # running activities finish before cancelling them. The default covers the
+    # Seconds a worker stopped by Kubernetes (scale-down, rollout) lets
+    # running activities finish before cancelling them. A worker restarting
+    # for a changed configuration file exits after about 30s instead, because
+    # every worker restarts for the same change. The default covers the
     # longest configuration apply (12 minutes on IOS XR, 5 minutes elsewhere)
     # plus connection time; a worker with no running activities exits at once,
     # so a long drain only costs time while long activities are in flight.
