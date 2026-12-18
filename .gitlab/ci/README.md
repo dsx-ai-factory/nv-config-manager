@@ -220,6 +220,32 @@ manifests from the exact audited digests, without resolving the tags again.
 | `NVCM_ARGOCD_PROJECT` | Required ArgoCD project containing the allowlisted Applications |
 | `NVCM_ARGOCD_SYNC_TIMEOUT` / `NVCM_ARGOCD_POLL_INTERVAL` | Optional health-gate tuning in seconds; defaults to 1800 / 10. The sync timeout may be lowered but must not exceed 1800, preserving headroom under the job's 35-minute timeout; the poll interval must be greater than zero |
 | `NVCM_UPSTREAM_GITHUB_REPO` | Optional override for the upstream GitHub repo checked by the stale-HEAD guard (default `dsx-ai-factory/nv-config-manager`) |
+| `NVCM_GITHUB_APP_ID` | Numeric ID of the GitHub App used for the PR-open check. Protected, environment scope `*` |
+| `NVCM_GITHUB_APP_INSTALLATION_ID` | Numeric ID of the App installation on the upstream organization. Protected, environment scope `*` |
+| `NVCM_GITHUB_APP_PRIVATE_KEY` | GitLab **File** variable containing the App's PEM private key; its environment value is the temporary file path. Protected, environment scope `*`; disable variable expansion |
+
+Create an organization-owned GitHub App and install it on the upstream repo with
+**Pull requests: Read-only** and **Metadata: Read-only**. It needs no webhooks or
+organization permissions. An App Manager generates its private key. In the
+GitLab mirror project's **Settings > CI/CD > Variables**, configure the three
+variables above; paste the entire PEM into the **File** variable. Multiline PEM
+values generally cannot be masked, so keep the variable protected, restrict
+settings access and never print it. Rotate the key by adding a new App key,
+updating the File variable and validating a promotion before deleting the old key.
+
+Each PR lookup signs a short-lived RS256 JWT and exchanges it for an installation
+token, narrowed to the requested repository and read-only PR metadata. GitHub's
+installation tokens expire after one hour; jobs mint a fresh token each time.
+JWTs and tokens are sent to curl on stdin and never exported in dotenv artifacts.
+The private key and installation token belong only in protected promotion jobs,
+never the PR's untrusted build. The mirror's existing SSH deploy key continues
+to fetch Git data; it cannot authenticate GitHub API calls.
+
+With all three App variables absent, the check remains anonymous and shares
+GitHub's 60-requests-per-hour budget with other jobs on the runner's IP. Once any
+App variable is set, missing/invalid configuration or a failed token exchange
+fails the lookup without falling back to anonymous access. The existing explicit
+outage override below still applies.
 
 For an environment with a shared overlay, Helm renders shared values first,
 then the cell baseline, then human overrides and image digest parameters.
@@ -275,8 +301,11 @@ Runbooks:
     `NVCM_PROMOTE_REQUIRE_PR_HEAD=true` to hard-fail instead when the snapshot
     lags PR HEAD.
   - The run refuses a closed PR, and **fails closed if GitHub can't be reached**
-    to confirm the PR is open. Set `NVCM_PROMOTE_ALLOW_UNVERIFIED_PR_STATE=true`
-    to override during a GitHub outage.
+    to confirm the PR is open. The job log shows GitHub's status, error message
+    and rate-limit headers, including errors exchanging an App token. Configure
+    the GitHub App variables above to avoid the shared unauthenticated rate limit. Set
+    `NVCM_PROMOTE_ALLOW_UNVERIFIED_PR_STATE=true` to override during a GitHub
+    outage.
 - **Rollback** (run a pipeline on the default branch, as a role allowed to set
   pipeline variables): set only
   `NVCM_PROMOTE_ENV`, start `test-rollback-env`. Without
