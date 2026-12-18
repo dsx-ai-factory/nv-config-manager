@@ -77,6 +77,9 @@ def _matches_backup_timing(current: ScheduleSpec, desired: ScheduleSpec) -> bool
         current.jitter
         or current.calendars
         or current.cron_expressions
+        or current.skip
+        or current.start_at is not None
+        or current.end_at is not None
         or len(current.intervals) != 1
     ):
         return False
@@ -200,6 +203,10 @@ class BackupScheduler:
             spec.ClearField("cron_string")
             spec.ClearField("calendar")
             spec.ClearField("structured_calendar")
+            spec.ClearField("exclude_calendar")
+            spec.ClearField("exclude_structured_calendar")
+            spec.ClearField("start_time")
+            spec.ClearField("end_time")
             spec.ClearField("interval")
             spec.interval.extend(desired._to_proto().interval)
             await service.update_schedule(

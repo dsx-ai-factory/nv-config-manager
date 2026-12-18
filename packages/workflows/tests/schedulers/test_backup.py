@@ -18,7 +18,7 @@ import gzip
 import json
 import logging
 from dataclasses import dataclass, replace
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import cast
 from unittest.mock import AsyncMock, Mock
@@ -534,9 +534,47 @@ def existing_backup_action() -> ScheduleActionStartWorkflow:
             150,
             3094,
         ),
+        (
+            ScheduleSpec(
+                intervals=[
+                    ScheduleIntervalSpec(every=timedelta(hours=12), offset=timedelta(seconds=3094))
+                ],
+                skip=[ScheduleCalendarSpec(hour=[ScheduleRange(0, 23)])],
+            ),
+            150,
+            3094,
+        ),
+        (
+            ScheduleSpec(
+                intervals=[
+                    ScheduleIntervalSpec(every=timedelta(hours=12), offset=timedelta(seconds=3094))
+                ],
+                start_at=datetime(2099, 1, 1, tzinfo=UTC),
+            ),
+            150,
+            3094,
+        ),
+        (
+            ScheduleSpec(
+                intervals=[
+                    ScheduleIntervalSpec(every=timedelta(hours=12), offset=timedelta(seconds=3094))
+                ],
+                end_at=datetime(2020, 1, 1, tzinfo=UTC),
+            ),
+            150,
+            3094,
+        ),
         (None, 150, 3094),
     ],
-    ids=["legacy-random-jitter", "changed-window", "extra-calendar-start", "missing-list-details"],
+    ids=[
+        "legacy-random-jitter",
+        "changed-window",
+        "extra-calendar-start",
+        "calendar-exclusion",
+        "start-bound",
+        "end-bound",
+        "missing-list-details",
+    ],
 )
 @pytest.mark.asyncio
 async def test_reconciliation_updates_existing_schedule_in_place(
@@ -597,6 +635,47 @@ async def test_reconciliation_updates_existing_schedule_in_place(
         ),
     )
     assert latest.schedule == await expected._to_proto(client)
+
+
+@pytest.mark.asyncio
+async def test_temporal_reconciliation_removes_exclusions_and_bounds(
+    builtin_runtime: BackupMocks,
+    existing_backup_action: ScheduleActionStartWorkflow,
+) -> None:
+    async with await WorkflowEnvironment.start_local() as env:
+        configure_scheduler_runtime(
+            SchedulerRuntime(
+                temporal_client=AsyncMock(return_value=env.client),
+                workflow_roles=Mock(),
+                sleep=AsyncMock(),
+            )
+        )
+        builtin_runtime.desired_backup_devices.return_value = {"device-1"}
+        intervals = [
+            ScheduleIntervalSpec(every=timedelta(hours=12), offset=timedelta(seconds=3094))
+        ]
+        handle = await env.client.create_schedule(
+            "backup-device-1",
+            Schedule(
+                action=existing_backup_action,
+                spec=ScheduleSpec(
+                    intervals=intervals,
+                    skip=[ScheduleCalendarSpec(hour=[ScheduleRange(0, 23)])],
+                    start_at=datetime(2020, 1, 1, tzinfo=UTC),
+                    end_at=datetime(2020, 1, 2, tzinfo=UTC),
+                ),
+                state=ScheduleState(paused=True, note="maintenance"),
+            ),
+        )
+        await BackupScheduler().reconcile_schedules()
+
+        updated = (await handle.describe()).schedule
+        assert updated.spec.intervals == intervals
+        assert not updated.spec.skip
+        assert updated.spec.start_at is None
+        assert updated.spec.end_at is None
+        assert updated.state.paused
+        assert updated.state.note == "maintenance"
 
 
 @pytest.mark.parametrize(
