@@ -319,6 +319,16 @@ The default PVC names are `nautobot-custom-jobs`,
 with `--pvc-name`. The updater calculates a content checksum, so unchanged
 sources leave the PVC and workloads untouched.
 
+Before replacing files under its Lease, the updater clears the previous
+`nv-config-manager.nvidia.com/content-sha256` value. It records the new
+checksum after the update and any required workload rollouts succeed. If
+the update stops partway through, rerun the same command with the desired
+source, including when reverting to the previous version. The retry may
+repeat an upload even if the files did not change.
+
+If an older updater was interrupted, verify the affected PVC first. Remove
+its checksum annotation before retrying if it no longer matches the files.
+
 ---
 
 ## TUI Wizard

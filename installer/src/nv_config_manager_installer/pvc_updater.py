@@ -586,6 +586,12 @@ class PVCUpdater:
                             if publish_manifest_last
                             else _replace_pvc_content_command(mount_path, post_extract)
                         )
+                        # A lost exec response or failed rollout can leave new files live.
+                        # Clear even on an empty read, which can mask an older checksum.
+                        self._k8s.annotate_pvc(
+                            pvc_name, self.namespace, CONTENT_HASH_ANNOTATION, ""
+                        )
+                        lease_renewer.ensure_healthy()
                         self._k8s.exec_command(pod_name, self.namespace, ["sh", "-c", command])
                         lease_renewer.ensure_healthy()
                     finally:
