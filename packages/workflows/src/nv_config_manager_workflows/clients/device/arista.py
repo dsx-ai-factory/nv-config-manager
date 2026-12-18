@@ -378,9 +378,6 @@ class AristaConnection(NetworkConnection):
     def _diff_eq(self, diff_a: str, diff_b: str) -> bool:
         # Arista session diffs include the session ID in the output
         # strip those lines when comparing
-        if diff_b == "":
-            # Previous run succeeded to apply but failed on copy run start
-            return True
         pattern = re.compile(r"session:/.*?-session-config")
         return pattern.sub("", diff_a) == pattern.sub("", diff_b)
 
@@ -414,6 +411,10 @@ class AristaConnection(NetworkConnection):
         try:
             self._load_candidate_config(new_configuration, partial=partial)
             diff = self._diff()
+            # An empty diff on a retry must fail here, not be saved: an earlier attempt
+            # may have stopped after `commit timer` but before confirming, and saving
+            # that running-config would keep it in startup-config after the timer
+            # rolls it back.
             if not self._diff_eq(diff, approved_diff):
                 raise DiffChangedException("Diff has changed since approval, aborting.")
             if commit_confirm:
