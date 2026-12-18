@@ -61,6 +61,7 @@ print(status, end='')
 
 @pytest.fixture
 def harness(tmp_path: Path) -> Harness:
+    """Create a fake HTTP transport and an ephemeral RSA signing key."""
     curl = tmp_path / "curl"
     curl.write_text(f"#!{sys.executable}\n{MOCK_CURL}")
     curl.chmod(0o755)
@@ -82,6 +83,16 @@ def harness(tmp_path: Path) -> Harness:
 def run_lookup(
     harness: Harness, *, app: bool = False, **overrides: str
 ) -> tuple[subprocess.CompletedProcess[str], list[dict[str, Any]]]:
+    """Run the lookup and assert credentials stay out of output and argv.
+
+    Args:
+        harness: Isolated environment and generated private-key path.
+        app: Whether to supply a complete App configuration.
+        **overrides: Environment values controlling the fake GitHub responses.
+
+    Returns:
+        The completed lookup process and the captured HTTP requests.
+    """
     env, key = harness
     env = env.copy()
     if app:
@@ -101,10 +112,13 @@ def run_lookup(
     )
     log = Path(env["MOCK_LOG"])
     requests = [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
-    assert TOKEN not in result.stdout + result.stderr
+    token = env.get("MOCK_TOKEN", TOKEN)
+    if token:
+        assert token not in result.stdout + result.stderr
     assert "PRIVATE KEY" not in result.stdout + result.stderr
     for request in requests:
-        assert TOKEN not in " ".join(request["args"])
+        if token:
+            assert token not in " ".join(request["args"])
         bearer = request["config"].split("Authorization: Bearer ")[-1].split('"')[0]
         if bearer.startswith("eyJ"):
             assert bearer not in result.stdout + result.stderr
@@ -115,12 +129,19 @@ def run_lookup(
 
 
 def decode_url64(value: str) -> bytes:
+    """Decode an unpadded base64url JWT segment."""
     return base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
 
 
-def test_app_signs_jwt_and_uses_scoped_installation_token(harness: Harness, tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "token", [TOKEN, "ghs_123_eyJhbGciOiJSUzI1NiJ9.eyJpc3MiOiIxMjMifQ.sig-nature_123"]
+)
+def test_app_signs_jwt_and_uses_scoped_installation_token(
+    harness: Harness, tmp_path: Path, token: str
+) -> None:
+    """Verify JWT signatures, narrow grants and both installation-token formats."""
     start = int(time.time())
-    result, requests = run_lookup(harness, app=True)
+    result, requests = run_lookup(harness, app=True, MOCK_TOKEN=token)
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout)["state"] == "open"
     assert len(requests) == 2
@@ -160,11 +181,12 @@ def test_app_signs_jwt_and_uses_scoped_installation_token(harness: Harness, tmp_
         check=True,
         capture_output=True,
     )
-    assert f'Authorization: Bearer {TOKEN}"' in lookup["config"]
+    assert f'Authorization: Bearer {token}"' in lookup["config"]
     assert "https://api.github.com/repos/example/repo/pulls/7" in lookup["args"]
 
 
 def test_unconfigured_app_preserves_anonymous_lookup(harness: Harness) -> None:
+    """Preserve anonymous reads when no App variables are configured."""
     result, requests = run_lookup(harness)
     assert result.returncode == 0
     assert json.loads(result.stdout)["state"] == "open"
@@ -177,6 +199,7 @@ def test_unconfigured_app_preserves_anonymous_lookup(harness: Harness) -> None:
 def test_lookup_failures_explain_status_without_credentials(
     harness: Harness, status: str, app: bool
 ) -> None:
+    """Explain HTTP and network failures without exposing credentials."""
     result, requests = run_lookup(harness, app=app, MOCK_STATUS=status)
     assert result.returncode != 0
     assert not result.stdout
@@ -190,6 +213,7 @@ def test_lookup_failures_explain_status_without_credentials(
 
 @pytest.mark.parametrize("status", ["401", "403", "404", "down"])
 def test_exchange_failure_never_falls_back_to_anonymous(harness: Harness, status: str) -> None:
+    """Stop before the PR lookup when installation-token creation fails."""
     result, requests = run_lookup(harness, app=True, MOCK_EXCHANGE_STATUS=status)
     assert result.returncode != 0
     assert not result.stdout
@@ -197,8 +221,11 @@ def test_exchange_failure_never_falls_back_to_anonymous(harness: Harness, status
     assert len(requests) == 1
 
 
-@pytest.mark.parametrize("token", ["", "bad\nheader", 'bad"header', "bad\\header"])
+@pytest.mark.parametrize(
+    "token", ["", "bad\nheader", "bad\n", "bad\r", "bad token", 'bad"header', "bad\\header"]
+)
 def test_malformed_token_is_rejected(harness: Harness, token: str) -> None:
+    """Reject token characters that could corrupt curl's header configuration."""
     result, requests = run_lookup(harness, app=True, MOCK_TOKEN=token)
     assert result.returncode != 0
     assert not result.stdout
@@ -218,6 +245,7 @@ def test_malformed_token_is_rejected(harness: Harness, token: str) -> None:
 def test_incomplete_configuration_fails_before_http(
     harness: Harness, overrides: dict[str, str]
 ) -> None:
+    """Reject incomplete or invalid App configuration before any HTTP request."""
     result, requests = run_lookup(harness, **overrides)
     assert result.returncode != 0
     assert not result.stdout
@@ -226,6 +254,7 @@ def test_incomplete_configuration_fails_before_http(
 
 
 def test_invalid_private_key_fails_before_http(harness: Harness) -> None:
+    """Fail locally when the provided File variable cannot sign a JWT."""
     harness[1].write_text("invalid private key")
     result, requests = run_lookup(harness, app=True)
     assert result.returncode != 0

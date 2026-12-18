@@ -116,7 +116,7 @@ if [[ -n "${NVCM_GITHUB_APP_ID:-}${NVCM_GITHUB_APP_INSTALLATION_ID:-}${NVCM_GITH
         exit 1
     fi
     # Validate before putting server-provided data into curl's config syntax.
-    if ! auth_token="$(jq -er '.token | select(type == "string" and test("^[A-Za-z0-9_]+$"))' "$work/body" 2>/dev/null)"; then
+    if ! auth_token="$(jq -er '.token | select(type == "string" and test("\\A[A-Za-z0-9_.-]+\\z"))' "$work/body" 2>/dev/null)"; then
         echo "GitHub App token exchange returned no valid installation token." >&2
         exit 1
     fi
