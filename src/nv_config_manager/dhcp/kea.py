@@ -19,6 +19,7 @@ from __future__ import annotations
 import os
 from configparser import ConfigParser
 from enum import IntEnum
+from math import isfinite
 from typing import Any, Literal
 
 import aiohttp
@@ -29,6 +30,29 @@ from nv_config_manager.common.config.loader import load_config
 # New deployments configure the role-specific endpoints in [dhcp.kea].
 KEA_SERVER_ENV = "NV_CONFIG_MANAGER_KEA_SERVER"
 KEA_PORT_ENV = "NV_CONFIG_MANAGER_KEA_PORT"
+
+# [dhcp.kea] option for the total HTTP timeout (seconds) of each Kea control
+# request, used when the caller does not pass ``timeout_seconds`` explicitly.
+CLIENT_TIMEOUT_OPTION = "client_timeout_seconds"
+
+# Default total HTTP timeout for a single Kea control request. Callers that wrap
+# Kea calls in their own deadline (e.g. config-sync) should pass a value at or
+# above it so this inner timeout never fires first.
+DEFAULT_TIMEOUT_SECONDS = 10.0
+
+
+def timeout_option(config: ConfigParser, option: str, default: float) -> float:
+    """Return a positive, finite ``[dhcp.kea]`` timeout in seconds, or ``default`` if unset."""
+    raw = config.get("dhcp.kea", option, fallback="").strip()
+    if not raw:
+        return default
+    try:
+        value = float(raw)
+    except ValueError as exc:
+        raise ValueError(f"[dhcp.kea] {option} must be a number of seconds, got {raw!r}") from exc
+    if not isfinite(value) or value <= 0:
+        raise ValueError(f"[dhcp.kea] {option} must be a positive number of seconds, got {raw!r}")
+    return value
 
 
 class IpVersion(IntEnum):
@@ -54,7 +78,11 @@ class KeaClient:
 
     @staticmethod
     def from_config(
-        config: ConfigParser | None = None, attached: bool = False, *, bootstrap: bool = False
+        config: ConfigParser | None = None,
+        attached: bool = False,
+        timeout_seconds: float | None = None,
+        *,
+        bootstrap: bool = False,
     ) -> KeaClient:
         """Create a KEA client from the configured server and port.
 
@@ -67,9 +95,15 @@ class KeaClient:
         per-container environment value before falling back to the ordinary INI
         endpoint. This keeps old charts' bootstrap overrides working. Attached
         callers always use the local Kea process and ordinary INI port.
+
+        ``timeout_seconds`` is the total HTTP timeout applied to each request.
+        An explicit value wins; otherwise ``[dhcp.kea] client_timeout_seconds``
+        is used when set, falling back to ``DEFAULT_TIMEOUT_SECONDS``.
         """
         if config is None:
             config = load_config()
+        if timeout_seconds is None:
+            timeout_seconds = timeout_option(config, CLIENT_TIMEOUT_OPTION, DEFAULT_TIMEOUT_SECONDS)
         if attached:
             host = "localhost"
             port = int(config["dhcp.kea"]["port"])
@@ -83,7 +117,7 @@ class KeaClient:
 
             host = endpoint_value("server", KEA_SERVER_ENV)
             port = int(endpoint_value("port", KEA_PORT_ENV))
-        client = KeaClient(host=host, port=port)
+        client = KeaClient(host=host, port=port, timeout_seconds=timeout_seconds)
         if not attached:
             prefix = "bootstrap_" if bootstrap else ""
             # Older INIs retain a single control agent for both families.
@@ -92,11 +126,25 @@ class KeaClient:
             client.family_urls[6] = KeaClient(host6, port6).url
         return client
 
-    def __init__(self, host: str | None = None, port: int = 8000) -> None:
-        """Initialize a KEA REST Client."""
+    def __init__(
+        self,
+        host: str | None = None,
+        port: int = 8000,
+        timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
+    ) -> None:
+        """Initialize a KEA REST Client.
+
+        ``timeout_seconds`` bounds the total time of each HTTP request. Large
+        ``config-set`` payloads can take longer than the default under load.
+        """
+        if not isfinite(timeout_seconds):
+            raise ValueError(f"timeout_seconds must be a finite number, got {timeout_seconds}")
+        if timeout_seconds <= 0:
+            raise ValueError(f"timeout_seconds must be positive, got {timeout_seconds}")
         authority = f"[{host}]" if host and ":" in host and not host.startswith("[") else host
         self.url = f"http://{authority}:{port}/"
         self.family_urls: dict[int, str] = {}
+        self.timeout_seconds = timeout_seconds
         self._session: aiohttp.ClientSession | None = None
 
     def _url_for(self, version: int | None) -> str:
@@ -106,7 +154,7 @@ class KeaClient:
     async def _get_session(self) -> aiohttp.ClientSession:
         """Get or create the aiohttp session."""
         if self._session is None or self._session.closed:
-            timeout = aiohttp.ClientTimeout(total=10)
+            timeout = aiohttp.ClientTimeout(total=self.timeout_seconds)
             connector = aiohttp.TCPConnector()
             self._session = aiohttp.ClientSession(
                 timeout=timeout,

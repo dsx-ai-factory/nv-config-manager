@@ -515,6 +515,73 @@ def test_null_cpu_requests_are_ignored_when_cpu_sizing_is_off(tmp_path: Path) ->
     }
 
 
+def _kea_client_timeout(
+    *set_args: str, template: str = _INI_TEMPLATE, extra_values: tuple[Path, ...] = ()
+) -> str:
+    """Return client_timeout_seconds from the rendered [dhcp.kea] INI."""
+    rendered = _render(*set_args, template=template, extra_values=extra_values)
+    match = re.search(r"^\s*client_timeout_seconds = (\S+)\s*$", rendered, re.MULTILINE)
+    if match is None:
+        pytest.fail("client_timeout_seconds missing from rendered [dhcp.kea] INI")
+    return match.group(1)
+
+
+@pytest.mark.parametrize(
+    ("secret_method", "template"),
+    [
+        ("eso", "templates/vault-secrets.yaml"),
+        ("kubernetes", "templates/kubernetes-secrets.yaml"),
+        ("vault-agent", "templates/vault-agent-configmap.yaml"),
+    ],
+)
+def test_kea_client_timeout_is_written_to_the_shared_ini(secret_method: str, template: str) -> None:
+    """Every secrets method renders the client timeout, with its default and an override."""
+    method = f"secrets.method={secret_method}"
+
+    assert _kea_client_timeout(method, template=template) == "10"
+    assert (
+        _kea_client_timeout(method, "networkDhcp.kea.clientTimeoutSeconds=25", template=template)
+        == "25"
+    )
+
+
+@pytest.mark.parametrize(("value", "rendered"), [("2.5", "2.5"), ("1000000", "1000000")])
+def test_kea_client_timeout_from_a_values_file_keeps_its_value(
+    tmp_path: Path, value: str, rendered: str
+) -> None:
+    """Decimal and large whole-number values render as written, not in exponent form."""
+    values = tmp_path / "timeouts.yaml"
+    values.write_text(f"networkDhcp:\n  kea:\n    clientTimeoutSeconds: {value}\n")
+
+    assert _kea_client_timeout(extra_values=(values,)) == rendered
+
+
+def test_unset_kea_client_timeout_renders_the_default() -> None:
+    """A null value, as after --reuse-values from an older release, keeps the default."""
+    assert _kea_client_timeout("networkDhcp.kea.clientTimeoutSeconds=null") == "10"
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "soon"])
+def test_invalid_kea_client_timeout_fails_rendering(value: str) -> None:
+    """A zero, negative, or non-numeric client timeout fails the Helm render."""
+    result = _render_result(f"networkDhcp.kea.clientTimeoutSeconds={value}", template=_INI_TEMPLATE)
+
+    assert result.returncode != 0
+    assert "must be a positive number of seconds" in result.stderr
+
+
+def test_kea_timeouts_are_not_rendered_as_container_env() -> None:
+    """The timeouts live in the shared INI, not in per-container env vars."""
+    docs = _load_docs(_render())
+    containers = {
+        **_containers(docs, _DHCP_NAME),
+        **_containers(docs, f"{_DHCP_NAME}-refresh"),
+    }
+    for name, container in containers.items():
+        env = {item["name"] for item in container.get("env", [])}
+        assert not env & {"NV_CONFIG_MANAGER_KEA_TIMEOUT", "CONFIG_SYNC_KEA_TIMEOUT"}, name
+
+
 def test_liveness_uses_livez_and_readiness_uses_healthcheck() -> None:
     """Liveness probes gate on Kea process (/livez); readiness stays strict."""
     docs = _load_docs(_render())
