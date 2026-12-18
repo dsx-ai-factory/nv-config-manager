@@ -1570,6 +1570,147 @@ class TestConditionalRestart:
         assert statuses.get("restart-render") == StepStatus.SKIPPED
 
 
+class TestContentRolloutRetry:
+    """Keep the PVC annotations across independent installer invocations."""
+
+    @pytest.fixture(autouse=True)
+    def _setup(self, monkeypatch, tmp_path):
+        self.source = tmp_path / "plugins"
+        self.source.mkdir()
+        (self.source / "plugin.py").write_text("VERSION = 1")
+        self.config = _make_config()
+        self.k8s = _mock_k8s()
+        self.k8s.ensure_pvc.return_value = False
+        self.k8s.list_deployment_names.return_value = ["nv-config-manager-render-api"]
+        self.hashes = {}
+        self.k8s.get_pvc_annotation.side_effect = lambda pvc, ns, key: self.hashes.get(pvc, "")
+        self.k8s.annotate_pvc.side_effect = self._annotate
+        self.helm_status = SimpleNamespace(returncode=0)
+        self.helm = MagicMock()
+        self.post_deploy = MagicMock()
+        monkeypatch.setattr(
+            "nv_config_manager_installer.deployer._run",
+            MagicMock(return_value=self.helm_status),
+        )
+        for method in (
+            "_check_prerequisites",
+            "_build_images",
+            "_load_kind",
+            "_install_crds",
+            "_create_namespace",
+            "_create_secrets",
+            "_populate_vault",
+            "_setup_ztp_pvc",
+            "_generate_values",
+            "_patch_gateway",
+            "_refresh_caches",
+            "_run_integration_tests",
+            "_collect_endpoints",
+        ):
+            monkeypatch.setattr(Deployer, method, MagicMock())
+        monkeypatch.setattr(Deployer, "_helm_install", self.helm)
+        monkeypatch.setattr(Deployer, "_run_post_deploy_jobs", self.post_deploy)
+
+    def _annotate(self, pvc, namespace, key, value):
+        self.hashes[pvc] = value
+
+    def _deploy(self, kind):
+        self.config.content = ContentConfig(
+            jobs=[JobPath(path=str(self.source))] if kind in ("jobs", "both") else [],
+            template_plugins=[TemplatePath(path=str(self.source))]
+            if kind in ("templates", "both")
+            else [],
+        )
+        deployer = Deployer(self.config, DeployOptions(), RecordingCallback())
+        deployer._k8s = self.k8s
+        return deployer.run()
+
+    @pytest.mark.parametrize("kind", ["jobs", "templates"])
+    @pytest.mark.parametrize("failure", ["helm", "restart", "timeout"])
+    def test_failed_update_retries_the_same_source(self, kind, failure):
+        if failure == "helm":
+            self.helm.side_effect = RuntimeError("upgrade failed")
+        elif failure == "restart":
+            self.k8s.restart_deployment.side_effect = RuntimeError("restart failed")
+        else:
+            self.k8s.wait_for_rollout.side_effect = TimeoutError("rollout timed out")
+
+        assert not self._deploy(kind)
+        self.post_deploy.assert_not_called()
+        assert not any(self.hashes.values())
+
+        self.helm.side_effect = None
+        self.k8s.restart_deployment.side_effect = None
+        self.k8s.wait_for_rollout.side_effect = None
+        self.k8s.reset_mock()
+        assert self._deploy(kind)
+        assert self.k8s.wait_for_rollout.called
+        assert len(next(iter(self.hashes.values()))) == 64
+        self.k8s.reset_mock()
+        assert self._deploy(kind)
+        self.k8s.copy_to_pod.assert_not_called()
+        self.k8s.restart_deployment.assert_not_called()
+
+    @pytest.mark.parametrize("kind", ["jobs", "templates"])
+    def test_rollback_after_interrupted_extraction_cannot_skip_old_source(self, kind):
+        assert self._deploy(kind)
+        previous = self.hashes.copy()
+        (self.source / "plugin.py").write_text("VERSION = 2")
+        self.k8s.exec_command.side_effect = RuntimeError("interrupted extraction")
+        assert not self._deploy(kind)
+
+        (self.source / "plugin.py").write_text("VERSION = 1")
+        self.k8s.exec_command.side_effect = None
+        self.k8s.reset_mock()
+        assert self._deploy(kind)
+        self.k8s.copy_to_pod.assert_called_once()
+        assert self.k8s.wait_for_rollout.called
+        assert self.hashes == previous
+
+    def test_jobs_are_committed_independently_of_render_rollout(self):
+        self.k8s.wait_for_rollout.side_effect = [None, None, None, TimeoutError("render")]
+        assert not self._deploy("both")
+        assert len(self.hashes["nautobot-custom-jobs"]) == 64
+        assert not self.hashes.get("render-service-template-plugins")
+
+    def test_disabled_render_does_not_restart_leftover_consumers(self):
+        self.config.services.render = False
+        assert self._deploy("templates")
+        self.k8s.list_deployment_names.assert_not_called()
+        self.k8s.restart_deployment.assert_not_called()
+
+    def test_enabled_render_with_no_consumers_is_not_marked_applied(self):
+        self.k8s.list_deployment_names.return_value = []
+        assert not self._deploy("templates")
+        assert not any(self.hashes.values())
+
+    def test_fresh_install_commits_both_hashes_only_after_helm(self):
+        self.helm_status.returncode = 1
+
+        def check_before_helm():
+            assert not any(self.hashes.values())
+
+        self.helm.side_effect = check_before_helm
+        assert self._deploy("both")
+        self.k8s.restart_deployment.assert_not_called()
+        assert len(self.hashes) == 2
+        assert all(len(digest) == 64 for digest in self.hashes.values())
+
+    def test_recreated_claim_restarts_render_even_if_files_are_unchanged(self):
+        assert self._deploy("templates")
+        self.k8s.reset_mock()
+        self.k8s.ensure_pvc.return_value = True
+        assert self._deploy("templates")
+        self.k8s.copy_to_pod.assert_called_once()
+        self.k8s.wait_for_rollout.assert_called_once()
+
+    def test_failed_invalidation_preserves_the_old_content(self):
+        self.k8s.annotate_pvc.side_effect = RuntimeError("PVC patch failed")
+        assert not self._deploy("jobs")
+        self.k8s.exec_command.assert_not_called()
+        self.k8s.restart_deployment.assert_not_called()
+
+
 class TestPvcContentUpload:
     """Verify PVC content uploads replace prior extracted content."""
 
