@@ -20,6 +20,7 @@
 #           PROMOTE_VERSION, BUILD_PIPELINE_ID, BUILD_JOB_ID_<IMAGE> x10,
 #           CHART_BUILD_JOB_ID
 set -euo pipefail
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 : "${NVCM_PROMOTE_PR:?Set NVCM_PROMOTE_PR to the GitHub PR number}"
 : "${NVCM_PROMOTE_PR_SHA:?NVCM_PROMOTE_PR_SHA is required}"
@@ -87,7 +88,7 @@ echo "Promote version: ${PROMOTE_VERSION}"
 # authoritative for PR *state* and the PR's *true* HEAD - unlike the copy-pr-bot
 # pull-request/<n> branch (PR_SHA above), which is a VETTED SNAPSHOT that may
 # lag the PR (untrusted authors only re-copy on /ok to test).
-pr_json="$(bash "$(dirname "$0")/github_pr_json.sh" "$github_repo" "$PR_NUM" || true)"
+pr_json="$(bash "$script_dir/github_pr_json.sh" "$github_repo" "$PR_NUM" || true)"
 if [[ -n "$pr_json" ]]; then
     pr_state="$(printf '%s' "$pr_json" | jq -r '.state // empty')"
     if [[ "$pr_state" != "open" ]]; then
@@ -117,7 +118,7 @@ else
     echo "Re-run when GitHub is reachable, or set NVCM_PROMOTE_ALLOW_UNVERIFIED_PR_STATE=true to override."
     exit 1
 fi
-bash "$(dirname "$0")/pr_ref_guard.sh" "$PR_REF" "$PR_SHA"
+bash "$script_dir/pr_ref_guard.sh" "$PR_REF" "$PR_SHA"
 
 BUILD_PIPELINE_ID="$NVCM_PROMOTE_BUILD_PIPELINE_ID"
 [[ "$BUILD_PIPELINE_ID" =~ ^[0-9]+$ ]] || {

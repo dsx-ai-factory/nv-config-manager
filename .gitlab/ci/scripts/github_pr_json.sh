@@ -69,6 +69,9 @@ report_failure() {
     else
         message="$(jq -r '.message // empty' "$work/body" 2>/dev/null | head -c 300 || true)"
         echo "GitHub ${1} returned HTTP ${status} for ${repo}#${pr} (${auth}): ${message:-no message}"
+        if [[ "$status" == 401 && "$auth" != unauthenticated ]]; then
+            echo "  GitHub rejected the credential; verify the App ID, installation ID and private key, then retry."
+        fi
         remaining="$(header x-ratelimit-remaining)"
         if [[ -n "$remaining" ]]; then
             reset="$(header x-ratelimit-reset)"

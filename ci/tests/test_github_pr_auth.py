@@ -17,6 +17,7 @@
 import base64
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -194,7 +195,7 @@ def test_unconfigured_app_preserves_anonymous_lookup(harness: Harness) -> None:
     assert "Authorization" not in requests[0]["config"]
 
 
-@pytest.mark.parametrize("status", ["403", "429", "404", "down"])
+@pytest.mark.parametrize("status", ["401", "403", "429", "404", "down"])
 @pytest.mark.parametrize("app", [False, True])
 def test_lookup_failures_explain_status_without_credentials(
     harness: Harness, status: str, app: bool
@@ -205,6 +206,8 @@ def test_lookup_failures_explain_status_without_credentials(
     assert not result.stdout
     assert len(requests) == (2 if app else 1)
     assert ("Could not resolve host" if status == "down" else f"HTTP {status}") in result.stderr
+    if status == "401":
+        assert ("GitHub rejected the credential" in result.stderr) is app
     if status in ("403", "429"):
         assert "60/60 used, 0 remaining" in result.stderr
         assert "retry-after: 5s" in result.stderr
@@ -219,6 +222,8 @@ def test_exchange_failure_never_falls_back_to_anonymous(harness: Harness, status
     assert not result.stdout
     assert "installation-token exchange" in result.stderr
     assert len(requests) == 1
+    if status == "401":
+        assert "GitHub rejected the credential" in result.stderr
 
 
 @pytest.mark.parametrize(
@@ -261,3 +266,38 @@ def test_invalid_private_key_fails_before_http(harness: Harness) -> None:
     assert "Could not sign" in result.stderr
     assert not result.stdout
     assert not requests
+
+
+def test_sourced_promote_script_finds_its_helper(tmp_path: Path) -> None:
+    """Find sibling helpers when sourced with a different working directory."""
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    consumer = scripts / "promote_build_pipeline.sh"
+    shutil.copyfile(SCRIPT.with_name("promote_build_pipeline.sh"), consumer)
+    (scripts / "github_pr_json.sh").write_text('echo \'{"state":"closed"}\'\n')
+    sha = "a" * 40
+    git = tmp_path / "git"
+    git.write_text(f"#!/bin/sh\nprintf '%s\\n' '{sha}'\n")
+    git.chmod(0o755)
+    env = os.environ | {
+        "PATH": f"{tmp_path}:{os.environ['PATH']}",
+        "NVCM_PROMOTE_PR": "7",
+        "NVCM_PROMOTE_PR_SHA": sha,
+        "NVCM_PROMOTE_BUILD_PIPELINE_ID": "123",
+        "NVCM_PROMOTE_ENV": "test",
+        "NVCM_MIRROR_API_TOKEN": "synthetic-gitlab-token",
+        "CI_API_V4_URL": "https://gitlab.example/api/v4",
+        "CI_PROJECT_ID": "123",
+        "CI_REPOSITORY_URL": "https://gitlab.example/repo.git",
+    }
+    result = subprocess.run(
+        ["bash", "-c", 'source "$1"', "--", str(consumer)],
+        cwd=tmp_path,
+        env=env,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert result.returncode != 0
+    assert "is 'closed', not open" in result.stderr
+    assert "No such file" not in result.stderr
