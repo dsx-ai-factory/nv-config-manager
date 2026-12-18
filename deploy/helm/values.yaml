@@ -152,6 +152,7 @@ global:
   # is merged onto PodMonitor and Probe metadata.labels. Every scraped workload
   # must include customPodLabels on its pod spec (see monitoring.yaml).
   # Use for deployment-level metadata such as production status, region, etc.
+  # app.kubernetes.io/component is reserved for identifying chart workloads.
   # Example:
   #   customLabels:
   #     production: "true"
@@ -2145,6 +2146,9 @@ temporal:
     # renders as <temporal component>-nv-config-manager-worker.
     nameSuffix: nv-config-manager-worker
     nameOverride: ""
+    # Enable for new Deployments or when deliberately recreating this Deployment.
+    # Kubernetes cannot change the selector of an existing Deployment in place.
+    isolatedSelector: false
     replicas: 3
     # Written to the [temporal.worker] INI section. Each cached workflow keeps
     # its sandbox in memory, so size the cache to the memory limit below. While

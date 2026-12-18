@@ -1,3 +1,6 @@
+{{- if hasKey (.Values.global.customLabels | default dict) "app.kubernetes.io/component" -}}
+  {{- fail "app.kubernetes.io/component is a chart-owned workload label; remove it from global.customLabels" -}}
+{{- end -}}
 {{- $cnpgBackupClusters := include "nv-config-manager.cnpg.backupClusters" . -}}
 {{- if $cnpgBackupClusters -}}
   {{- $cnpgBackup := .Values.cnpg.backup | default dict -}}

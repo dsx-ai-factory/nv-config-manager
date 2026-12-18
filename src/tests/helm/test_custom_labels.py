@@ -28,14 +28,14 @@ from ruamel.yaml import YAML
 _CHART_DIR = Path(__file__).resolve().parents[3] / "deploy" / "helm"
 
 
-def _render_monitoring(custom_values: Path) -> list[dict[str, Any]]:
-    """Render monitoring resources with custom values."""
+def _helm_template(custom_values: Path) -> subprocess.CompletedProcess[str]:
+    """Run Helm with the CI settings and the custom values."""
     if shutil.which("helm") is None:
         pytest.skip("helm binary not available")
     if not (_CHART_DIR / "charts").is_dir():
         pytest.skip("helm chart dependencies not vendored (run `helm dependency build`)")
 
-    result = subprocess.run(
+    return subprocess.run(
         [
             "helm",
             "template",
@@ -52,6 +52,11 @@ def _render_monitoring(custom_values: Path) -> list[dict[str, Any]]:
         text=True,
         check=False,
     )
+
+
+def _render_monitoring(custom_values: Path) -> list[dict[str, Any]]:
+    """Render monitoring resources with custom values."""
+    result = _helm_template(custom_values)
     if result.returncode != 0:
         pytest.fail(f"helm template failed:\n{result.stderr.strip()}")
     yaml = YAML(typ="safe", pure=True)
@@ -73,3 +78,14 @@ def test_ambiguous_custom_label_keys_remain_strings(tmp_path: Path) -> None:
         for endpoint in pod_monitor["spec"]["podMetricsEndpoints"]:
             relabelings = endpoint.get("metricRelabelings", [])
             assert any(rule.get("targetLabel") == "true" for rule in relabelings)
+
+
+def test_component_label_cannot_be_overridden(tmp_path: Path) -> None:
+    """Keep the component label authoritative for workload selectors."""
+    values = tmp_path / "custom-values.yaml"
+    values.write_text("global:\n  customLabels:\n    app.kubernetes.io/component: override\n")
+
+    result = _helm_template(values)
+
+    assert result.returncode != 0
+    assert "app.kubernetes.io/component is a chart-owned workload label" in result.stderr
