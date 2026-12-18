@@ -40,6 +40,17 @@ The promotion workflow extracts GitHub release notes from that commit.
   defaults. Configure all three probes through
   [`temporal.api.probes`](docs/temporal/temporal-deployment.mdx#api-container-probes).
 
+### Security
+
+- Add opt-in `readOnlyGroups` for the Config Store, Render, DHCP, and ZTP APIs,
+  beside each service's `allowedGroups`. Members may call that API with GET,
+  HEAD, or OPTIONS only, for example a reporting client that reads stored
+  configurations. Members of `allowedGroups` keep full access. The setting
+  requires `allowedGroups` for the same service and applies to user and JWT
+  identities, as `allowedGroups` does. The workflow API is not included
+  because per-workflow `read_roles` already grant read access there. Existing
+  behavior is unchanged when the list is empty.
+
 ### Changed
 
 - Queued-render failed-attempt metrics now label transient dependency failures by

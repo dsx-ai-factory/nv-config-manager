@@ -74,3 +74,22 @@
     {{- fail "gateway.nodePort supports at most one HTTPS listener for kgateway" -}}
   {{- end -}}
 {{- end -}}
+{{- /* readOnlyGroups adds GET-only access beside allowedGroups. Without allowedGroups every
+identity already has full access, and the INI list is comma-separated. */}}
+{{- $readOnlyServices := dict
+  "configStore.gateway.api" .Values.configStore.gateway.api
+  "renderService.gateway" .Values.renderService.gateway
+  "networkDhcp.gateway" .Values.networkDhcp.gateway
+  "networkZtp.gateway" .Values.networkZtp.gateway
+}}
+{{- range $path, $gateway := $readOnlyServices }}
+{{- $readOnlyGroups := $gateway.readOnlyGroups | default list }}
+{{- if and $readOnlyGroups (not $gateway.allowedGroups) }}
+{{- fail (printf "%s.readOnlyGroups requires %s.allowedGroups" $path $path) }}
+{{- end }}
+{{- range $readOnlyGroups }}
+{{- if contains "," (toString .) }}
+{{- fail (printf "%s.readOnlyGroups entry %q cannot contain a comma" $path (toString .)) }}
+{{- end }}
+{{- end }}
+{{- end }}

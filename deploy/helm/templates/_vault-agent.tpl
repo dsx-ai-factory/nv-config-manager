@@ -399,6 +399,9 @@ nv-config-manager.ini body (consul-template): must stay in sync with vault-secre
           {{- if $root.Values.configStore.gateway.api.allowedGroups }}
           allowed_groups = {{ $root.Values.configStore.gateway.api.allowedGroups | join "," }}
           {{- end }}
+          {{- if $root.Values.configStore.gateway.api.readOnlyGroups }}
+          read_only_groups = {{ $root.Values.configStore.gateway.api.readOnlyGroups | join "," }}
+          {{- end }}
 
           # -----------------------------------------------------------------
           # Config Store Client Configuration (for all services to fetch configs)
@@ -508,6 +511,9 @@ nv-config-manager.ini body (consul-template): must stay in sync with vault-secre
           {{- if $root.Values.renderService.gateway.allowedGroups }}
           allowed_groups = {{ $root.Values.renderService.gateway.allowedGroups | join "," }}
           {{- end }}
+          {{- if $root.Values.renderService.gateway.readOnlyGroups }}
+          read_only_groups = {{ $root.Values.renderService.gateway.readOnlyGroups | join "," }}
+          {{- end }}
           {{- end }}
 
           # -----------------------------------------------------------------
@@ -542,6 +548,9 @@ nv-config-manager.ini body (consul-template): must stay in sync with vault-secre
           cors_origins = https://{{ $root.Values.gateway.baseHostname }}
           {{- if $root.Values.networkDhcp.gateway.allowedGroups }}
           allowed_groups = {{ $root.Values.networkDhcp.gateway.allowedGroups | join "," }}
+          {{- end }}
+          {{- if $root.Values.networkDhcp.gateway.readOnlyGroups }}
+          read_only_groups = {{ $root.Values.networkDhcp.gateway.readOnlyGroups | join "," }}
           {{- end }}
 
           [dhcp.kea]
@@ -599,6 +608,9 @@ nv-config-manager.ini body (consul-template): must stay in sync with vault-secre
           use_internal_endpoint = {{ $root.Values.networkZtp.client.useInternalEndpoint | default true }}
           {{- if $root.Values.networkZtp.gateway.allowedGroups }}
           allowed_groups = {{ $root.Values.networkZtp.gateway.allowedGroups | join "," }}
+          {{- end }}
+          {{- if $root.Values.networkZtp.gateway.readOnlyGroups }}
+          read_only_groups = {{ $root.Values.networkZtp.gateway.readOnlyGroups | join "," }}
           {{- end }}
 {{ include "nv-config-manager.networkZtpIniStorageConfig" $root | indent 10 }}
 {{ include "nv-config-manager.networkZtpIniDownloadConfig" $root | indent 10 }}

@@ -1255,6 +1255,10 @@ renderService:
     svcHostname: "svc-render.{{ .Values.gateway.baseHostname }}"
     # Optional: restrict access to specific groups (Azure AD group UUIDs)
     allowedGroups: []
+    # Optional: groups that may call this API with GET, HEAD, or OPTIONS
+    # only, such as reporting service clients. Requires allowedGroups.
+    # Group names cannot contain commas.
+    readOnlyGroups: []
     # Auth bypass - healthcheck must be accessible without OIDC/JWT
     authBypass:
       enabled: true
@@ -1487,6 +1491,10 @@ networkZtp:
     svcHostname: "svc-ztp.{{ .Values.gateway.baseHostname }}"
     # Optional: restrict access to specific groups (Azure AD group UUIDs)
     allowedGroups: []
+    # Optional: groups that may call this API with GET, HEAD, or OPTIONS
+    # only, such as reporting service clients. Requires allowedGroups.
+    # Group names cannot contain commas.
+    readOnlyGroups: []
     # Auth bypass - healthcheck must be accessible without OIDC/JWT
     authBypass:
       enabled: true
@@ -1735,6 +1743,10 @@ networkDhcp:
     svcHostname: "svc-dhcp.{{ .Values.gateway.baseHostname }}"
     # Optional: restrict access to specific groups (Azure AD group UUIDs)
     allowedGroups: []
+    # Optional: groups that may call this API with GET, HEAD, or OPTIONS
+    # only, such as reporting service clients. Requires allowedGroups.
+    # Group names cannot contain commas.
+    readOnlyGroups: []
     # Auth bypass - healthcheck must be accessible without OIDC/JWT
     authBypass:
       enabled: true
@@ -2302,6 +2314,10 @@ configStore:
       svcHostname: "svc-config-store.{{ .Values.gateway.baseHostname }}"
       # Optional: restrict access to specific groups (Azure AD group UUIDs)
       allowedGroups: []
+      # Optional: groups that may call this API with GET, HEAD, or OPTIONS
+      # only, such as reporting service clients. Requires allowedGroups.
+      # Group names cannot contain commas.
+      readOnlyGroups: []
       # Auth bypass - healthcheck must be accessible without OIDC/JWT
       authBypass:
         enabled: true

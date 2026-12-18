@@ -53,6 +53,9 @@ INI sections::
     ; Per-service section (e.g. [render], [dhcp], [temporal.api]):
     [render]
     allowed_groups = group-uuid-1, group-uuid-2
+    ; Optional: these groups may also call the service with GET, HEAD, or
+    ; OPTIONS only. Requires allowed_groups.
+    read_only_groups = group-uuid-3
 
 Authentication methods (checked in order):
 
@@ -201,6 +204,13 @@ class AuthConfig:
     jwt_providers: tuple[JwtProviderConfig, ...] = ()
     spiffe: SpiffeConfig | None = None
     allowed_groups: tuple[str, ...] = ()
+    read_only_groups: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        # With no allowed_groups every identity already has full access, so a
+        # read-only grant would silently do nothing.
+        if self.read_only_groups and not self.allowed_groups:
+            raise ValueError("read_only_groups requires allowed_groups for the same service")
 
 
 # ── Identity container ────────────────────────────────────────────────────
@@ -358,9 +368,12 @@ def load_auth_config(config: ConfigParser | None = None) -> AuthConfig:
         # "dhcp", "temporal.api").
         service_section = os.getenv("NV_CONFIG_MANAGER_SERVICE", "")
         raw_groups = ""
+        raw_read_only_groups = ""
         if service_section:
             raw_groups = config.get(service_section, "allowed_groups", fallback="")
+            raw_read_only_groups = config.get(service_section, "read_only_groups", fallback="")
         allowed_groups = tuple(g.strip() for g in raw_groups.split(",") if g.strip())
+        read_only_groups = tuple(g.strip() for g in raw_read_only_groups.split(",") if g.strip())
         rejects_identity_headers = _rejects_identity_headers()
 
         _auth_config = AuthConfig(
@@ -375,6 +388,7 @@ def load_auth_config(config: ConfigParser | None = None) -> AuthConfig:
             jwt_providers=tuple(_load_jwt_providers_from_ini(config)),
             spiffe=_load_spiffe_from_ini(config),
             allowed_groups=allowed_groups,
+            read_only_groups=read_only_groups,
         )
         _auth_config_source = config
         _auth_config_tracks_file = tracks_file
@@ -890,20 +904,35 @@ def _install_openapi_auth_schema(
 # ── FastAPI dependencies ──────────────────────────────────────────────────
 
 
-def _enforce_allowed_groups(identity: SSOIdentity) -> SSOIdentity:
-    """Apply per-service allowed_groups to user/JWT identities."""
+_READ_ONLY_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+
+
+def _enforce_allowed_groups(identity: SSOIdentity, method: str) -> SSOIdentity:
+    """Apply per-service allowed_groups and read_only_groups to user/JWT identities.
+
+    Members of ``allowed_groups`` have full access. Members of
+    ``read_only_groups`` only may use GET, HEAD, and OPTIONS.
+    """
     cfg = load_auth_config()
     if (
-        cfg.allowed_groups
-        and identity.source in ("jwt", "sso")
-        and not identity.groups.intersection(cfg.allowed_groups)
+        not cfg.allowed_groups
+        or identity.source not in ("jwt", "sso")
+        or identity.groups.intersection(cfg.allowed_groups)
     ):
-        logger.warning("User %s denied: not in any allowed group", identity.user)
+        return identity
+    if identity.groups.intersection(cfg.read_only_groups):
+        if method.upper() in _READ_ONLY_METHODS:
+            return identity
+        logger.warning("User %s denied: read-only group cannot use %s", identity.user, method)
         raise HTTPException(
             status_code=403,
-            detail="Access denied: user is not a member of any authorized group.",
+            detail="Access denied: read-only access permits only GET, HEAD, and OPTIONS.",
         )
-    return identity
+    logger.warning("User %s denied: not in any allowed group", identity.user)
+    raise HTTPException(
+        status_code=403,
+        detail="Access denied: user is not a member of any authorized group.",
+    )
 
 
 async def require_authenticated_identity(request: Request) -> SSOIdentity:
@@ -921,7 +950,7 @@ async def require_authenticated_identity(request: Request) -> SSOIdentity:
     """
     identity = extract_identity(request, include_request_headers=accept_request_headers())
     if identity is not None:
-        return _enforce_allowed_groups(identity)
+        return _enforce_allowed_groups(identity, request.method)
 
     if not auth_required():
         return ANONYMOUS_IDENTITY
@@ -994,7 +1023,7 @@ async def require_sso_or_device(request: Request) -> SSOIdentity | None:
 
     identity = extract_identity(request, include_request_headers=accept_request_headers())
     if identity is not None:
-        return _enforce_allowed_groups(identity)
+        return _enforce_allowed_groups(identity, request.method)
     return None
 
 
