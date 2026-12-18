@@ -88,6 +88,7 @@ from nv_config_manager_workflows.runtime import (
     configure_ui_base_url,
 )
 from nv_config_manager_workflows.schedulers.runtime import (
+    DEFAULT_BACKUP_JITTER_WINDOW_MINUTES,
     BuiltinSchedulerRuntime,
     SchedulerRuntime,
     SchedulerWorkflowRoles,
@@ -282,8 +283,19 @@ def build_scheduler_runtime() -> SchedulerRuntime:
 
 
 def build_builtin_scheduler_runtime() -> BuiltinSchedulerRuntime:
-    """Build inert built-in scheduler adapters without opening service connections."""
-    return BuiltinSchedulerRuntime(desired_backup_devices=_desired_backup_devices)
+    """Load built-in scheduler settings without opening service connections."""
+    config = load_config()
+    option = "backup_jitter_window_minutes"
+    try:
+        window = config.getint(
+            "temporal.scheduler", option, fallback=DEFAULT_BACKUP_JITTER_WINDOW_MINUTES
+        )
+    except ValueError as error:
+        raise ValueError(f"[temporal.scheduler] {option} must be an integer") from error
+    return BuiltinSchedulerRuntime(
+        desired_backup_devices=_desired_backup_devices,
+        backup_jitter_window_minutes=window,
+    )
 
 
 def configure_workflow_runtime() -> None:

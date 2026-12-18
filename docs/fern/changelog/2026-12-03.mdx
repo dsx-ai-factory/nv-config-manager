@@ -31,6 +31,22 @@ tags: ["deployment", "dcim", "rendering", "dhcp", "provisioning", "networking", 
 
 ### Changed
 
+- Scheduled Temporal backups still run every 12 hours. Each device now starts
+  at a fixed offset from midnight and noon UTC, derived from its device ID.
+  Configure `temporal.scheduler.backupJitterWindowMinutes` to spread starts
+  across the window while reserving its final 90 minutes. The 150-minute
+  default retains a one-hour spread.
+
+  After upgrade, reconciliation replaces random jitter with a fixed offset
+  on each existing backup schedule without recreating it. A device's backup
+  can be skipped or run twice in the 12-hour cycle when its schedule changes.
+  If a missed backup cannot wait until the next scheduled run, trigger the
+  device's schedule manually in Temporal. Reconciliation also replaces custom
+  calendar, cron, or interval timing and removes calendar exclusions and date
+  bounds set in Temporal. Record any custom timing you need to keep before
+  upgrading. See
+  [backup timing](../../temporal/temporal-deployment.mdx#backup-timing).
+
 - DCIM event processing resolves the render-enabled, in-scope subset of affected
   devices before publishing any render requests. Events affecting up to two
   distinct devices use individual status checks, avoiding full-inventory queries

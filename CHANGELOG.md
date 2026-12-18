@@ -42,6 +42,17 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ### Changed
 
+- Scheduled Temporal backups still run every 12 hours, now at a stable offset
+  based on the device ID. Set `temporal.scheduler.backupJitterWindowMinutes`
+  to configure the window. The default 150-minute window spreads starts over
+  its first 60 minutes. After upgrade, the scheduler replaces random jitter
+  with fixed offsets on existing schedules during reconciliation. A device
+  can miss a backup or run twice in that 12-hour cycle. If a missed backup
+  cannot wait until the next scheduled run, trigger it manually in Temporal.
+  Reconciliation also replaces custom start times and removes calendar
+  exclusions and date bounds set in Temporal. Record any custom timing you need
+  to keep before upgrading.
+
 - Queued-render failed-attempt metrics now label transient dependency failures by
   their underlying exception class rather than the client wrapper, and count
   unknown failures on every delivery. Update exception-class dashboard filters.

@@ -69,6 +69,18 @@ The value is decimal digits here; more than eight digits always exceeds the limi
 {{- $seconds -}}
 {{- end -}}
 
+{{- define "nv-config-manager.backupScheduleIni" -}}
+{{- $window := .Values.temporal.scheduler.backupJitterWindowMinutes -}}
+{{- if kindIs "invalid" $window -}}
+{{- $window = 150 -}}
+{{- end -}}
+{{- if or (not (regexMatch "^[0-9]{2,3}$" (toString $window))) (lt (int $window) 90) (gt (int $window) 720) -}}
+{{- fail "temporal.scheduler.backupJitterWindowMinutes must be an integer from 90 to 720" -}}
+{{- end -}}
+[temporal.scheduler]
+backup_jitter_window_minutes = {{ $window }}
+{{- end -}}
+
 {{/*
 Expand the name of the chart.
 */}}
