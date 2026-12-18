@@ -544,8 +544,9 @@ class PVCUpdater:
                 PVC_UPDATE_LEASE_DURATION_SECONDS,
             ) as lease_renewer:
                 content_hash = _hash_staged_content(staging)
+                # A claim that disappeared after preflight cannot be updated.
                 current_hash = self._k8s.get_pvc_annotation(
-                    pvc_name, self.namespace, CONTENT_HASH_ANNOTATION
+                    pvc_name, self.namespace, CONTENT_HASH_ANNOTATION, missing_ok=False
                 )
                 if current_hash == content_hash:
                     self._on_log(f"{kind}: content unchanged; PVC and workloads left untouched")

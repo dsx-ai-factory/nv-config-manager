@@ -116,6 +116,10 @@ The promotion workflow extracts GitHub release notes from that commit.
   chart values; manually managed DNS remains supported. Backend security-group
   rule management remains an explicit per-ingress choice.
 
+- The installer and `pvc-updater` now stop when the Kubernetes API cannot
+  read a PVC content hash. The updater also stops if the claim disappears
+  after preflight. A missing claim is still allowed for a fresh deployment.
+
 - The built-in Air trial and SuperPOD demos now include IPv6 management IPAM
   data, primary IPv6 assignments, and DUID templates through their normal topology
   job. Both presets enable IPv6 services by default, including management gateways,

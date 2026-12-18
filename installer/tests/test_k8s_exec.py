@@ -21,6 +21,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
+from kubernetes.client.rest import ApiException
 
 from nv_config_manager_installer.k8s import K8sClient, PodExecError, ServiceProxy
 
@@ -196,6 +197,32 @@ def test_exec_command_raises_for_remote_nonzero_exit() -> None:
         k8s.exec_command("loader", "nv-config-manager", ["false"])
 
     websocket.close.assert_called_once()
+
+
+@pytest.mark.parametrize("status", [403, 429, 503])
+def test_pvc_annotation_propagates_read_errors(status: int) -> None:
+    k8s = _client()
+    failure = ApiException(status=status)
+    k8s.v1.read_namespaced_persistent_volume_claim.side_effect = failure
+
+    with pytest.raises(ApiException) as exc:
+        k8s.get_pvc_annotation("jobs", "ns", "digest")
+
+    assert exc.value is failure
+
+
+def test_pvc_annotation_allows_missing_or_unannotated_claims_for_deploy() -> None:
+    k8s = _client()
+    read = k8s.v1.read_namespaced_persistent_volume_claim
+    read.side_effect = [
+        ApiException(status=404),
+        SimpleNamespace(metadata=SimpleNamespace(annotations=None)),
+        SimpleNamespace(metadata=SimpleNamespace(annotations={"digest": "abc"})),
+    ]
+
+    assert k8s.get_pvc_annotation("jobs", "ns", "digest") == ""
+    assert k8s.get_pvc_annotation("jobs", "ns", "digest") == ""
+    assert k8s.get_pvc_annotation("jobs", "ns", "digest") == "abc"
 
 
 def test_create_loader_pod_stays_alive_and_targets_node() -> None:

@@ -105,6 +105,12 @@ tags: ["deployment", "dcim", "rendering", "dhcp", "provisioning", "networking", 
   chart values; manually managed DNS remains supported. Backend security-group
   rule management remains an explicit per-ingress choice.
 
+- If a PVC lookup fails, deployment and `pvc-updater` now report the
+  Kubernetes error before replacing content. The updater releases its
+  Lease if the claim disappears after preflight. Check API availability,
+  permissions and the expected claim before retrying. A new deployment
+  can still create a missing PVC or populate one without a content hash.
+
 - The built-in Air trial and SuperPOD demos now include IPv6 management IPAM
   data, primary IPv6 assignments, and DUID templates through their normal topology
   job. Both presets enable IPv6 services by default, including management gateways,
