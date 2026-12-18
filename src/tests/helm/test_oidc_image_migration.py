@@ -83,20 +83,6 @@ def test_cookie_refresh_default_preserves_one_hour() -> None:
     assert all(tomllib.loads(text)["cookie_refresh"] == "1h" for text in configuration.values())
 
 
-def test_read_only_groups_reject_universal_role() -> None:
-    """Reject a reader setting that would disable every service and device write."""
-    with pytest.raises(subprocess.CalledProcessError) as error:
-        render("auth.readOnlyGroups[0]=all")
-    assert "cannot contain the universal role 'all'" in error.value.stderr
-
-
-def test_read_only_groups_reject_commas() -> None:
-    """Reject a group name the comma-separated INI list would split."""
-    with pytest.raises(subprocess.CalledProcessError) as error:
-        render("auth.readOnlyGroups[0]=ops\\,read")
-    assert "cannot contain a comma" in error.value.stderr
-
-
 @pytest.mark.parametrize("interval", ["2m", "30s", "0"])
 def test_cookie_refresh_override_reaches_every_proxy(interval: str) -> None:
     """Pass duration strings, including an explicit zero, to every proxy config."""
@@ -385,3 +371,78 @@ def test_managed_server_authorization_is_separate_from_workflow_rbac() -> None:
         document.get("kind") == "ConfigMap" and "rbac.yaml" in document.get("data", {})
         for document in documents
     )
+
+
+READ_ONLY_SERVICES = [
+    ("configStore.gateway.api", "config_store.api"),
+    ("renderService.gateway", "render"),
+    ("networkDhcp.gateway", "dhcp"),
+    ("networkZtp.gateway", "ztp"),
+]
+
+
+def ini_texts(value: object) -> list[str]:
+    """Return every rendered string that holds the service INI, at any nesting depth."""
+    if isinstance(value, str):
+        return [value] if "[auth]" in value else []
+    if isinstance(value, dict):
+        return [text for item in value.values() for text in ini_texts(item)]
+    if isinstance(value, list):
+        return [text for item in value for text in ini_texts(item)]
+    return []
+
+
+def rendered_ini_sections(documents: list[dict]) -> dict[str, dict[str, str]]:
+    """Parse the rendered nv-config-manager.ini into section key/value pairs."""
+    sections: dict[str, dict[str, str]] = {}
+    for text in ini_texts(documents):
+        section = ""
+        for raw_line in text.splitlines():
+            line = raw_line.strip()
+            if line.startswith("[") and line.endswith("]"):
+                section = line[1:-1]
+            elif "=" in line and not line.startswith(("#", ";")):
+                key, value = line.split("=", 1)
+                sections.setdefault(section, {})[key.strip()] = value.strip()
+    return sections
+
+
+@pytest.mark.parametrize(("values_path", "section"), READ_ONLY_SERVICES)
+def test_read_only_groups_reach_the_service_section(values_path: str, section: str) -> None:
+    """Render read-only groups beside allowed groups in the service's own section."""
+    sections = rendered_ini_sections(
+        render(
+            f"{values_path}.allowedGroups[0]=writers",
+            f"{values_path}.readOnlyGroups[0]=readers",
+            f"{values_path}.readOnlyGroups[1]=auditors",
+        )
+    )
+    assert sections[section]["allowed_groups"] == "writers"
+    assert sections[section]["read_only_groups"] == "readers,auditors"
+
+
+def test_read_only_groups_are_not_offered_for_workflows() -> None:
+    """Per-workflow read_roles already grant workflow read access."""
+    sections = rendered_ini_sections(render())
+    assert "temporal.api" in sections
+    assert all("read_only_groups" not in values for values in sections.values())
+
+
+@pytest.mark.parametrize(("values_path", "section"), READ_ONLY_SERVICES)
+def test_read_only_groups_require_allowed_groups(values_path: str, section: str) -> None:
+    """Without allowedGroups every identity has full access, so readers would gain nothing."""
+    with pytest.raises(subprocess.CalledProcessError) as error:
+        render(f"{values_path}.readOnlyGroups[0]=readers")
+    assert f"{values_path}.readOnlyGroups requires {values_path}.allowedGroups" in (
+        error.value.stderr
+    )
+
+
+def test_read_only_groups_reject_commas() -> None:
+    """Reject a group name the comma-separated INI list would split."""
+    with pytest.raises(subprocess.CalledProcessError) as error:
+        render(
+            "configStore.gateway.api.allowedGroups[0]=writers",
+            "configStore.gateway.api.readOnlyGroups[0]=ops\\,read",
+        )
+    assert "cannot contain a comma" in error.value.stderr

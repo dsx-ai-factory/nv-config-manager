@@ -42,15 +42,14 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ### Security
 
-- Add opt-in `auth.readOnlyGroups` to reject mutating API requests and workflow
-  execution for dedicated reporting groups, including identities with other
-  administrator or execute roles. Existing behavior is unchanged when the list
-  is empty. The universal `all` role is rejected because services and ZTP devices
-  also carry it. Workflow reads require the workflow type's current `read_roles`,
-  including historical executions. Reader denials remain in the workflow audit log;
-  public codec operations remain available with reader credentials.
-  Temporal Web and direct Temporal interfaces retain their existing behavior;
-  restrict reporting clients to GET-only service-proxy access separately.
+- Add opt-in `readOnlyGroups` for the Config Store, Render, DHCP, and ZTP APIs,
+  beside each service's `allowedGroups`. Members may call that API with GET,
+  HEAD, or OPTIONS only, for example a reporting client that reads stored
+  configurations. Members of `allowedGroups` keep full access. The setting
+  requires `allowedGroups` for the same service and applies to user and JWT
+  identities, as `allowedGroups` does. The workflow API is not included
+  because per-workflow `read_roles` already grant read access there. Existing
+  behavior is unchanged when the list is empty.
 
 ### Changed
 

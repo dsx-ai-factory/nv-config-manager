@@ -762,7 +762,6 @@ Usage: {{ include "nv-config-manager.authIniSections" . }}
 [auth]
 required = {{ include "nv-config-manager.authRequired" . }}
 accept_request_headers = {{ include "nv-config-manager.acceptRequestHeaders" . }}
-read_only_groups = {{ .Values.auth.readOnlyGroups | default list | join "," }}
 {{- if .Values.oidc.enabled }}
 cookie_name = {{ .Values.oidc.cookieName | default "NVConfigManagerAccessToken" }}
 {{- end }}
@@ -2511,6 +2510,35 @@ auto-detected, and otherwise defaults to eight packets per worker.
 {{- else -}}
 {{- mul $threads 8 -}}
 {{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+A positive networkDhcp.kea timeout in seconds, or the default when unset.
+
+A missing key (such as after helm upgrade --reuse-values from a release that
+predates it), null, or a blank string renders the default.
+Context: (dict "root" . "name" "clientTimeoutSeconds" "default" 10)
+*/}}
+{{- define "nv-config-manager.dhcp.keaTimeoutSeconds" -}}
+{{- $kea := .root.Values.networkDhcp.kea | default dict -}}
+{{- $raw := "" -}}
+{{- if hasKey $kea .name -}}
+{{- $value := index $kea .name -}}
+{{- /* Values files decode numbers as float64, which toString prints as 1e+06 from a million up. */ -}}
+{{- if or (kindIs "float64" $value) (kindIs "int" $value) (kindIs "int64" $value) -}}
+{{- $number := $value | float64 -}}
+{{- $raw = ternary (printf "%.0f" $number) (toString $number) (eq $number (floor $number)) -}}
+{{- else -}}
+{{- $raw = $value | toString | trim -}}
+{{- end -}}
+{{- end -}}
+{{- if or (eq $raw "") (eq $raw "<no value>") (eq $raw "<nil>") -}}
+{{- .default -}}
+{{- else if or (not (regexMatch `^[0-9]+(\.[0-9]+)?$` $raw)) (le ($raw | float64) 0.0) -}}
+{{- fail (printf "networkDhcp.kea.%s must be a positive number of seconds, got %q" .name $raw) -}}
+{{- else -}}
+{{- $raw -}}
 {{- end -}}
 {{- end -}}
 

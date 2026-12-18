@@ -74,12 +74,22 @@
     {{- fail "gateway.nodePort supports at most one HTTPS listener for kgateway" -}}
   {{- end -}}
 {{- end -}}
-{{- if has "all" (.Values.auth.readOnlyGroups | default list) }}
-{{- fail "auth.readOnlyGroups cannot contain the universal role 'all'; use a dedicated reporting group to preserve service and device writes" }}
+{{- /* readOnlyGroups adds GET-only access beside allowedGroups. Without allowedGroups every
+identity already has full access, and the INI list is comma-separated. */}}
+{{- $readOnlyServices := dict
+  "configStore.gateway.api" .Values.configStore.gateway.api
+  "renderService.gateway" .Values.renderService.gateway
+  "networkDhcp.gateway" .Values.networkDhcp.gateway
+  "networkZtp.gateway" .Values.networkZtp.gateway
+}}
+{{- range $path, $gateway := $readOnlyServices }}
+{{- $readOnlyGroups := $gateway.readOnlyGroups | default list }}
+{{- if and $readOnlyGroups (not $gateway.allowedGroups) }}
+{{- fail (printf "%s.readOnlyGroups requires %s.allowedGroups" $path $path) }}
 {{- end }}
-{{- /* The INI list is comma-separated, so a comma would split one group into two. */}}
-{{- range (.Values.auth.readOnlyGroups | default list) }}
+{{- range $readOnlyGroups }}
 {{- if contains "," (toString .) }}
-{{- fail (printf "auth.readOnlyGroups entry %q cannot contain a comma" (toString .)) }}
+{{- fail (printf "%s.readOnlyGroups entry %q cannot contain a comma" $path (toString .)) }}
+{{- end }}
 {{- end }}
 {{- end }}
