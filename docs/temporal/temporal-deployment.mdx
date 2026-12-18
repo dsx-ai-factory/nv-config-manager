@@ -436,16 +436,24 @@ device starts on the 12-hour boundary.
 
 After the scheduler loads the INI, it reconciles existing backup schedules in
 place, including paused schedules, without changing their actions or pause
-state. It replaces any additional calendar or cron start times with the fixed
-interval. Changing a device's offset mid-cycle can skip that cycle's backup or
-start a second one in the same cycle. If a device misses a backup and cannot wait
-for the next one, trigger its schedule manually in Temporal.
+state. It replaces custom calendar, cron, or interval timing with the fixed
+interval, so record any custom timing you need to keep before upgrading.
+Changing a device's offset mid-cycle can skip that cycle's backup or start a
+second one in the same cycle. If a device misses a backup and cannot wait for
+the next one, trigger its schedule manually in Temporal.
 
-With a mounted Secret, the scheduler restarts when it sees the new INI. With
-External Secrets Operator, allow time for the `ExternalSecret` to refresh and
-for Kubernetes to project the updated Secret. With `secrets.method=kubernetes`,
-restore a previous window using `helm upgrade` with that value: `helm rollback`
-alone does not rerun the INI assembly hook.
+With a mounted Secret, the scheduler restarts when it sees the new INI. Other
+services that watch the entire shared INI, such as the Temporal API and worker,
+render, Config Store, ZTP, and periodic DHCP refresh and sync processes,
+also restart. With External Secrets Operator, allow time for the
+`ExternalSecret` to refresh and for Kubernetes to project the updated Secret.
+With `secrets.method=kubernetes`, restore a previous window using `helm upgrade`
+with that value: `helm rollback` alone does not rerun the INI assembly hook.
+
+Rolling back to a scheduler version that does not reconcile timing leaves the
+fixed offsets in Temporal. To restore the old timing after that rollback, edit
+the affected schedules in Temporal: set the interval to 12 hours, remove the
+fixed offset, and set jitter to one hour (or restore your recorded custom timing).
 
 ### Selection rules
 

@@ -41,7 +41,9 @@ tags: ["deployment", "dcim", "rendering", "dhcp", "provisioning", "networking", 
   on each existing backup schedule without recreating it. A device's backup
   can be skipped or run twice in the 12-hour cycle when its schedule changes.
   If a missed backup cannot wait until the next scheduled run, trigger the
-  device's schedule manually in Temporal. See
+  device's schedule manually in Temporal. Reconciliation also replaces custom
+  calendar, cron, or interval timing set in Temporal. Record any custom timing
+  you need to keep before upgrading. See
   [backup timing](../../temporal/temporal-deployment.mdx#backup-timing).
 
 - DCIM event processing resolves the render-enabled, in-scope subset of affected

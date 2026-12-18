@@ -222,7 +222,13 @@ class BackupScheduler:
                     "Deferring timing update for %s: %s", schedule_id, error.status.name
                 )
                 return
-            raise
+            # An error on one schedule should not block the rest of the fleet.
+            self.logger.error(
+                "Failed to update backup timing for %s (%s): %s; will retry on reconciliation",
+                schedule_id,
+                error.status.name,
+                error,
+            )
         # Workflow-backed Temporal may acknowledge the update before rejecting a
         # stale token; the next reconciliation checks the resulting spec again.
 

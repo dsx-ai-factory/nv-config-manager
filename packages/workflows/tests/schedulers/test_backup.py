@@ -599,13 +599,22 @@ async def test_reconciliation_updates_existing_schedule_in_place(
     assert latest.schedule == await expected._to_proto(client)
 
 
-@pytest.mark.parametrize("status", [RPCStatusCode.NOT_FOUND, RPCStatusCode.FAILED_PRECONDITION])
+@pytest.mark.parametrize(
+    "status",
+    [
+        RPCStatusCode.NOT_FOUND,
+        RPCStatusCode.FAILED_PRECONDITION,
+        RPCStatusCode.INVALID_ARGUMENT,
+        RPCStatusCode.PERMISSION_DENIED,
+    ],
+)
 @pytest.mark.asyncio
-async def test_timing_update_race_does_not_interrupt_other_devices(
+async def test_timing_update_error_does_not_interrupt_other_devices(
     scheduler_runtime: SchedulerMocks,
     builtin_runtime: BackupMocks,
     client: Mock,
     existing_backup_action: ScheduleActionStartWorkflow,
+    caplog: pytest.LogCaptureFixture,
     status: RPCStatusCode,
 ) -> None:
     ids = ("backup-device-1", "backup-device-2")
@@ -621,14 +630,21 @@ async def test_timing_update_race_does_not_interrupt_other_devices(
         )
     )
     client.workflow_service.update_schedule = AsyncMock(
-        side_effect=[RPCError("schedule changed", status, b""), UpdateScheduleResponse()]
+        side_effect=[RPCError("update rejected", status, b""), UpdateScheduleResponse()]
     )
 
     await BackupScheduler().reconcile_schedules()
 
-    assert {
-        call.args[0].schedule_id for call in client.workflow_service.update_schedule.await_args_list
-    } == set(ids)
+    first, second = client.workflow_service.update_schedule.await_args_list
+    assert {first.args[0].schedule_id, second.args[0].schedule_id} == set(ids)
+    if status in {RPCStatusCode.INVALID_ARGUMENT, RPCStatusCode.PERMISSION_DENIED}:
+        assert any(
+            first.args[0].schedule_id in record.getMessage()
+            and status.name in record.getMessage()
+            and "update rejected" in record.getMessage()
+            for record in caplog.records
+            if record.levelno == logging.ERROR
+        )
 
 
 @pytest.mark.asyncio
