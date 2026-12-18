@@ -162,6 +162,9 @@ tags: ["deployment", "dcim", "rendering", "dhcp", "provisioning", "networking", 
 
 ### Fixed
 
+- InfiniBand PKey workflows reject a UFM summary that omits the requested
+  `guids` list. This prevents Member Add from overwriting existing members
+  and Member Delete from reporting a populated partition as empty.
 - Retrying a failed workflow stage clears its previous output and traceback.
   The next successful attempt publishes its result normally.
 - Config Store API pods now apply schema migrations in a `migrate` init
