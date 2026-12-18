@@ -192,6 +192,9 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ### Fixed
 
+- InfiniBand PKey Member Add stops when UFM reports that the partition
+  does not exist. Create the partition before adding members. Member Update
+  can still reconcile a missing partition from a full set of desired members.
 - The DHCP config-sync sidecar no longer gives up on a Kea apply after 10
   seconds when its `[dhcp.sync] kea_timeout` (Helm `networkDhcp.sync.keaTimeout`)
   is longer: its Kea HTTP client now uses the same deadline. New Helm
