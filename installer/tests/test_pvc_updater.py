@@ -25,8 +25,9 @@ from pathlib import Path
 from unittest.mock import ANY, MagicMock, call, patch
 
 import pytest
+from kubernetes.client.rest import ApiException
 
-from nv_config_manager_installer.k8s import RolloutTarget
+from nv_config_manager_installer.k8s import K8sClient, RolloutTarget
 from nv_config_manager_installer.pvc_updater import (
     CONTENT_HASH_ANNOTATION,
     JOBS_PVC_NAME,
@@ -151,6 +152,35 @@ def test_jobs_updates_existing_pvc_and_restarts_consumers(tmp_path: Path) -> Non
     )
     assert cleanup_wait_index < first_restart_index
     k8s.release_lease.assert_called_once()
+
+
+@pytest.mark.parametrize("status", [404, 503])
+def test_pvc_read_failure_after_lease_stops_before_mutation(tmp_path: Path, status: int) -> None:
+    source = tmp_path / "templates"
+    source.mkdir()
+    (source / "plugin.py").write_text("PLUGIN = True\n")
+    k8s = object.__new__(K8sClient)
+    k8s.v1 = MagicMock()
+    k8s.v1.read_namespaced_persistent_volume_claim.side_effect = [
+        MagicMock(),  # Existing claim during preflight.
+        ApiException(status=status),
+    ]
+    updater = PVCUpdater(k8s, "ns", "site")
+
+    with (
+        patch.object(k8s, "acquire_lease") as acquire,
+        patch.object(k8s, "release_lease") as release,
+        patch.object(k8s, "list_deployment_names") as consumers,
+        pytest.raises(ApiException) as exc,
+    ):
+        updater.update_templates([source])
+
+    assert exc.value.status == status
+    acquire.assert_called_once()
+    release.assert_called_once()
+    consumers.assert_not_called()
+    k8s.v1.delete_namespaced_pod.assert_not_called()
+    k8s.v1.patch_namespaced_persistent_volume_claim.assert_not_called()
 
 
 def test_unchanged_templates_do_not_create_loader_or_restart(tmp_path: Path) -> None:

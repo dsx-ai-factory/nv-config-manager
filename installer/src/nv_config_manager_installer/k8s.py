@@ -475,22 +475,22 @@ class K8sClient:
             for n in sorted(nodes, key=lambda n: n.metadata.name)
         ]
 
-    def get_pvc_annotation(self, name: str, namespace: str, annotation: str) -> str:
+    def get_pvc_annotation(
+        self, name: str, namespace: str, annotation: str, *, missing_ok: bool = True
+    ) -> str:
+        """Return an annotation or an empty string for an unset value or optional claim."""
         try:
             pvc = self.v1.read_namespaced_persistent_volume_claim(name, namespace)
-            if pvc.metadata and pvc.metadata.annotations:
-                return pvc.metadata.annotations.get(annotation, "")
-            return ""
-        except ApiException:
-            return ""
+        except ApiException as exc:
+            if missing_ok and exc.status == 404:
+                return ""
+            raise
+        if pvc.metadata and pvc.metadata.annotations:
+            return pvc.metadata.annotations.get(annotation, "")
+        return ""
 
     def pvc_exists(self, name: str, namespace: str) -> bool:
-        """Return whether a PersistentVolumeClaim exists.
-
-        Unlike :meth:`get_pvc_annotation`, this deliberately preserves API
-        errors other than ``404`` so callers do not mistake an authorization or
-        connectivity issue for an absent PVC.
-        """
+        """Return whether a claim exists, propagating API errors other than 404."""
         try:
             self.v1.read_namespaced_persistent_volume_claim(name, namespace)
             return True
