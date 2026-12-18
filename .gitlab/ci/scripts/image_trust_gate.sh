@@ -13,7 +13,8 @@ images=(nv-config-manager nv-config-manager-kea nv-config-manager-kea-admin
 
 audit_image() {
     local ref="$1" image="$2"
-    local options=()
+    shift 2
+    local options=("$@")
     [[ "$image" != nv-config-manager-ui ]] || options+=(--node)
     mkdir -p "$workdir/home"
     # Protected GitLab variables are available to trusted orchestration, but
@@ -45,7 +46,11 @@ case "${1:-}" in
             docker pull --platform "linux/$arch" "$ref"
             actual_platform="$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$ref")"
             [[ "$actual_platform" == "linux/$arch" ]] || { echo "Unexpected platform: $actual_platform" >&2; exit 1; }
-            audit_image "$ref" "$image"
+            if [[ "$image" == nv-config-manager ]]; then
+                audit_image "$ref" "$image" --check-config-store-tls
+            else
+                audit_image "$ref" "$image"
+            fi
             printf '%s\n' "$ref" >> "audited-images/$arch.txt"
             docker image rm "$ref"
         done
@@ -84,6 +89,7 @@ case "${1:-}" in
             docker load --input "$archive"
             ref="$(docker image inspect --format '{{.Id}}' "pr-local/$image:$short_sha")"
             [[ "$ref" =~ ^sha256:[0-9a-f]{64}$ ]] || exit 1
+            # Only the isolated PR build may execute the SDK from a PR artifact.
             audit_image "$ref" "$image"
             hash="$(sha256sum "$archive" | cut -d' ' -f1)"
             printf '%s  %s.tar.gz\n' "$hash" "$image" >> audited-pr-images.sha256
