@@ -178,6 +178,9 @@ tags: ["deployment", "dcim", "rendering", "dhcp", "provisioning", "networking", 
 - DHCPv6 item lookups accept Kea's flat single-lease response as well as the
   wrapped `leases` response, avoiding false 404s for active IPv6 leases.
 
+- InfiniBand PKey workflows reject a UFM summary that omits the requested
+  `guids` list. This prevents Member Add from overwriting existing members
+  and Member Delete from reporting a populated partition as empty.
 - Retrying a failed workflow stage clears its previous output and traceback.
   The next successful attempt publishes its result normally.
 - Config Store API pods now apply schema migrations in a `migrate` init

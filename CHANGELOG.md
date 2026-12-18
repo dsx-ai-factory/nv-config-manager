@@ -208,6 +208,9 @@ The promotion workflow extracts GitHub release notes from that commit.
 - DHCPv6 item lookups accept Kea's flat single-lease response as well as the
   wrapped `leases` response, avoiding false 404s for active IPv6 leases.
 
+- InfiniBand PKey workflows reject a UFM summary that omits the requested
+  `guids` list. This prevents Member Add from overwriting existing members
+  and Member Delete from reporting a populated partition as empty.
 - The DHCP config-sync sidecar no longer gives up on a Kea apply after 10
   seconds when its `[dhcp.sync] kea_timeout` (Helm `networkDhcp.sync.keaTimeout`)
   is longer: its Kea HTTP client now uses the same deadline. New Helm

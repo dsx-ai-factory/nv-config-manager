@@ -26,7 +26,9 @@ from nv_config_manager_workflows.activities.ib_pkey.helpers import (
     extract_pkey_strings,
     find_next_available_pkey,
     get_pkey_state,
+    member_guid,
     parse_pkey_int,
+    pkey_guid_entries,
     validate_memberships_aligned,
     verify_memberships,
 )
@@ -345,10 +347,8 @@ async def verify_pkey_members(input: VerifyPKeyMembersInput) -> VerifyPKeyMember
             non_retryable=True,
         )
 
-    raw_guids = pkey_data.get("guids", [])
-    present_set = {
-        (entry["guid"] if isinstance(entry, dict) else str(entry)).lower() for entry in raw_guids
-    }
+    raw_guids = pkey_guid_entries(input.pkey, pkey_data)
+    present_set = {member_guid(input.pkey, entry) for entry in raw_guids}
     expected_set = {g.lower() for g in input.expected_guids}
     missing = sorted(expected_set - present_set)
 
@@ -426,10 +426,8 @@ async def verify_pkey_members_absent(
             non_retryable=True,
         )
 
-    raw_guids = pkey_data.get("guids", [])
-    present_set = {
-        (entry["guid"] if isinstance(entry, dict) else str(entry)).lower() for entry in raw_guids
-    }
+    raw_guids = pkey_guid_entries(input.pkey, pkey_data)
+    present_set = {member_guid(input.pkey, entry) for entry in raw_guids}
     forbidden_set = {g.lower() for g in input.forbidden_guids}
     still_present = sorted(forbidden_set & present_set)
 
