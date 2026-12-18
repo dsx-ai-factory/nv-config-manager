@@ -162,6 +162,9 @@ tags: ["deployment", "dcim", "rendering", "dhcp", "provisioning", "networking", 
 
 ### Fixed
 
+- `pvc-updater` reapplies the previous source on rollback after an interrupted
+  update to jobs, templates or ZTP images. An outdated checksum could make
+  the updater skip the upload and leave the new files in place.
 - Retrying a failed workflow stage clears its previous output and traceback.
   The next successful attempt publishes its result normally.
 - Config Store API pods now apply schema migrations in a `migrate` init
