@@ -20,7 +20,7 @@ import logging
 import os
 import secrets
 import signal
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from configparser import ConfigParser
 from pathlib import Path
 from typing import Any
@@ -607,6 +607,116 @@ async def test_startup_survives_a_redis_outage(mocker: Any) -> None:
         == before + 1
     )
     kea_client.set_config.assert_awaited_once()
+
+
+async def test_sync_client_timeout_follows_kea_op_timeout(mocker: Any) -> None:
+    """The Kea client's HTTP timeout must track the sync kea_timeout.
+
+    Otherwise a shorter inner client timeout fires before the asyncio.wait_for
+    deadline and raising kea_timeout has no effect.
+    """
+    config = {"Dhcp4": {"subnet4": []}}
+    kea_client, redis_client = _make_clients(load_side_effect=[config, config])
+    mocker.patch.object(cli, "KEA_OP_TIMEOUT_SECONDS", 37.0)
+    _patch_sleep_after_one_retry(mocker)
+
+    with (
+        patch.object(cli.KeaClient, "from_config", return_value=kea_client) as from_config,
+        patch.object(cli.RedisClient, "from_config", return_value=redis_client),
+        pytest.raises(_StopLoop),
+    ):
+        await cli._sync_kea_configuration_async(4, 1, False)
+
+    assert from_config.call_args.kwargs["timeout_seconds"] == 37.0
+    assert from_config.call_args.kwargs["attached"] is True
+
+
+async def test_ini_sync_timeout_sets_client_and_apply_deadlines(
+    mocker: Any, sync_ini: Callable[..., None]
+) -> None:
+    """[dhcp.sync] kea_timeout overrides the default for every Kea deadline."""
+    sync_ini(kea_timeout="40")
+    config = {"Dhcp4": {"subnet4": []}}
+    kea_client, redis_client = _make_clients(load_side_effect=[config, config])
+    mocker.patch.object(cli, "KEA_OP_TIMEOUT_SECONDS", 37.0)
+    apply = mocker.patch.object(
+        cli, "_apply_and_verify_kea_config", wraps=cli._apply_and_verify_kea_config
+    )
+    _patch_sleep_after_one_retry(mocker)
+
+    with (
+        patch.object(cli.KeaClient, "from_config", return_value=kea_client) as from_config,
+        patch.object(cli.RedisClient, "from_config", return_value=redis_client),
+        pytest.raises(_StopLoop),
+    ):
+        await cli._sync_kea_configuration_async(4, 1, False)
+
+    assert from_config.call_args.kwargs["timeout_seconds"] == 40.0
+    assert apply.await_args.args[3] == 40.0
+
+
+async def test_sync_redis_reads_keep_the_startup_redis_timeout(
+    mocker: Any, sync_ini: Callable[..., None]
+) -> None:
+    """Every Redis read uses the redis_timeout the recorded heartbeat threshold was built from."""
+    sync_ini(redis_timeout="7")
+    config = {"Dhcp4": {"subnet4": []}}
+    kea_client, redis_client = _make_clients(load_side_effect=[config, config])
+    original_load = cli._load_kea_config_with_timeout
+
+    async def load_then_change_ini(*args: Any) -> dict[str, Any] | None:
+        result = await original_load(*args)
+        sync_ini(redis_timeout="120")
+        return result
+
+    load = mocker.patch.object(
+        cli, "_load_kea_config_with_timeout", side_effect=load_then_change_ini
+    )
+    _patch_sleep_after_one_retry(mocker)
+
+    with (
+        patch.object(cli.KeaClient, "from_config", return_value=kea_client),
+        patch.object(cli.RedisClient, "from_config", return_value=redis_client),
+        pytest.raises(_StopLoop),
+    ):
+        await cli._sync_kea_configuration_async(4, 1, False)
+
+    assert load.await_count >= 2
+    assert {call.args[2] for call in load.await_args_list} == {7.0}
+
+
+@pytest.mark.parametrize(
+    ("options", "refresh_interval", "expected"),
+    [
+        ({}, 10, 90.0),
+        ({"kea_timeout": "60"}, 10, 220.0),
+        ({"kea_timeout": "60"}, 60, 270.0),
+        ({}, 300, 375.0),
+        ({"redis_timeout": "40"}, 10, 115.0),
+        ({"heartbeat_max_age": "300"}, 10, 300.0),
+        ({"heartbeat_max_age": "30"}, 10, 85.0),
+    ],
+)
+def test_sync_heartbeat_max_age_covers_one_sync_iteration(
+    sync_ini: Callable[..., None],
+    options: dict[str, str],
+    refresh_interval: int,
+    expected: float,
+) -> None:
+    """heartbeat_max_age is a floor, raised to cover the sleep plus a long sync iteration."""
+    sync_ini(**options)
+
+    assert cli._sync_heartbeat_max_age(cli.load_config(), refresh_interval) == expected
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "inf", "nan", "soon"])
+def test_invalid_kea_timeout_is_rejected_before_sync(
+    sync_ini: Callable[..., None], value: str
+) -> None:
+    sync_ini(kea_timeout=value)
+
+    with pytest.raises(click.ClickException, match="kea_timeout"):
+        cli._validate_sync_settings()
 
 
 async def test_startup_survives_a_kea_outage(mocker: Any) -> None:

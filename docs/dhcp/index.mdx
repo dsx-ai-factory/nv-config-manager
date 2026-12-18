@@ -288,6 +288,7 @@ bootstrap_server = dhcp-kea-bootstrap
 bootstrap_server_v6 = dhcp-v6-kea-bootstrap
 bootstrap_port = 8000
 interface = eth0
+client_timeout_seconds = 10
 
 [dhcp.sync]
 refresh_interval = 300
@@ -440,6 +441,31 @@ resolved sizes are written to the shared `[dhcp.kea]` section as
 `thread_pool_size` and `packet_queue_size`. See the
 [ISC multi-threading guidance](https://kea.readthedocs.io/en/kea-3.2.0/arm/dhcp4-srv.html#multi-threading-settings)
 for sizing recommendations.
+
+## Kea Control Timeouts
+
+Applying a large configuration can take longer than the default timeouts when
+Kea is under load. When the config-sync sidecar times out, it records a failure
+and re-sends the full configuration on its next pass, even though Kea usually
+applies the configuration anyway. Raise these Helm values if that happens:
+
+| Helm value | INI option | Default | Description |
+| :--------- | :--------- | :------ | :---------- |
+| `networkDhcp.sync.keaTimeout` | `[dhcp.sync] kea_timeout` | `15` | Deadline for each config-sync Kea operation. One deadline covers `config-set` and the `config-write` that follows it. `config-hash-get` has its own deadline with the same value, and the sidecar's Kea HTTP client uses it too. |
+| `networkDhcp.kea.clientTimeoutSeconds` | `[dhcp.kea] client_timeout_seconds` | `10` | Total timeout for each Kea request from the `api` and `config-refresh-v4` containers, such as `config-test`. |
+
+Both values must be positive numbers of seconds. An invalid
+`clientTimeoutSeconds` fails the Helm render, and sync refuses to start with an
+invalid `kea_timeout`. The `/livez` and `/healthcheck` probes always use a
+10-second Kea timeout.
+
+The config-sync heartbeat probe treats `heartbeat_max_age` as a minimum. When
+the sync interval plus one sync iteration at the configured Redis and Kea
+timeouts could take longer, the sidecar raises its threshold to cover that gap.
+The sidecar records the threshold in its heartbeat file when it starts, so the
+probe judges the running process by the settings it loaded. The sidecar
+restarts itself when the INI changes, so it records a new threshold then. An
+explicit `--max-age` overrides the recorded threshold.
 
 ## CLI Usage
 

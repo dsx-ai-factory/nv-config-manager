@@ -192,6 +192,21 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ### Fixed
 
+- The DHCP config-sync sidecar no longer gives up on a Kea apply after 10
+  seconds when its `[dhcp.sync] kea_timeout` (Helm `networkDhcp.sync.keaTimeout`)
+  is longer: its Kea HTTP client now uses the same deadline. New Helm
+  `networkDhcp.kea.clientTimeoutSeconds` (default 10), written to
+  `[dhcp.kea] client_timeout_seconds`, sets the Kea request timeout for the
+  `api` and `config-refresh-v4` containers. The `/livez` and `/healthcheck`
+  probes keep a fixed 10-second Kea timeout. The config-sync heartbeat probe
+  treats `heartbeat_max_age` as a minimum and raises it to cover the sync
+  interval plus one full sync iteration at the configured timeouts. The
+  sidecar records this threshold when it starts, so a changed
+  `heartbeat_max_age`, `kea_timeout`, or `redis_timeout` takes effect when the
+  sidecar restarts. Chart deployments run it with `--watch`, which restarts it
+  automatically within a few minutes of an INI change, so no manual restart is
+  needed.
+  See [Kea Control Timeouts](docs/dhcp/index.mdx#kea-control-timeouts).
 - Render publication now tracks pending and confirmed ownership in a companion
   Redis key while retaining the legacy boolean queued flag and 60-second TTL.
   Failed publication followed by failed flag cleanup remains retryable instead
