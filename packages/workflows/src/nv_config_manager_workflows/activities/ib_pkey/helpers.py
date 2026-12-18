@@ -32,6 +32,37 @@ def validate_memberships_aligned(pkey: str, guids: list[str], memberships: list[
         )
 
 
+def pkey_guid_entries(
+    pkey: str, pkey_data: dict[str, Any], *, allow_null: bool = False
+) -> list[Any]:
+    """Require the detail response requested with guids_data=true.
+
+    A partition summary omits guids even when the partition has members.
+    Treating that summary as empty would let a merge-and-PUT discard them.
+    """
+    if "guids" in pkey_data:
+        entries = pkey_data["guids"]
+        if isinstance(entries, list):
+            return entries
+        if allow_null and entries is None:
+            return []
+    raise ApplicationError(
+        f"PKey {pkey}: UFM did not return a valid guids list for guids_data=true",
+        non_retryable=True,
+    )
+
+
+def member_guid(pkey: str, entry: Any) -> str:
+    """Normalize a member's GUID, also accepting bare GUIDs during verification."""
+    guid = entry.get("guid") if isinstance(entry, dict) else entry
+    if not isinstance(guid, str) or not guid.strip():
+        raise ApplicationError(
+            f"PKey {pkey}: UFM returned a member with no guid",
+            non_retryable=True,
+        )
+    return guid.lower()
+
+
 async def get_pkey_state(client: UFMClient, pkey: str) -> tuple[bool, dict[str, str], bool | None]:
     """Read a PKey's current members from UFM."""
     try:
@@ -52,15 +83,15 @@ async def get_pkey_state(client: UFMClient, pkey: str) -> tuple[bool, dict[str, 
         )
 
     members: dict[str, str] = {}
-    for entry in pkey_data.get("guids") or []:
-        guid = str(entry.get("guid", "")).lower() if isinstance(entry, dict) else ""
-        membership = str(entry.get("membership", "")).lower() if isinstance(entry, dict) else ""
-        if not guid or not membership:
+    # State reads historically accept an explicit null for an empty partition.
+    for entry in pkey_guid_entries(pkey, pkey_data, allow_null=True):
+        membership = entry.get("membership") if isinstance(entry, dict) else None
+        if not isinstance(membership, str) or not membership.strip():
             raise ApplicationError(
                 f"PKey {pkey}: UFM returned a member with no guid or membership: {entry!r}",
                 non_retryable=True,
             )
-        members[guid] = membership
+        members[member_guid(pkey, entry)] = membership.lower()
 
     ip_over_ib = pkey_data.get("ip_over_ib")
     return True, members, ip_over_ib if isinstance(ip_over_ib, bool) else None
