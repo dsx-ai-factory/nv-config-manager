@@ -27,6 +27,7 @@ import signal
 import sys
 import time
 from collections.abc import Awaitable, Coroutine
+from configparser import ConfigParser
 from pathlib import Path
 from traceback import format_tb
 from types import TracebackType
@@ -57,7 +58,9 @@ from nv_config_manager.dhcp.heartbeat import (
     age_is_fresh,
     heartbeat_age_seconds,
     heartbeat_path,
+    record_heartbeat_max_age,
     record_successful_reconciliation,
+    recorded_heartbeat_max_age,
     touch_heartbeat,
 )
 from nv_config_manager.dhcp.kea import KeaClient, KeaException
@@ -102,6 +105,13 @@ CONFGEN_METRICS_PORT_V6 = 9092
 # Prefer INI settings; deprecated 1.x environment fallbacks are resolved at use.
 REDIS_OP_TIMEOUT_SECONDS = 10.0
 KEA_OP_TIMEOUT_SECONDS = 15.0
+
+# One monitoring iteration runs a Redis read and up to three Kea calls (drift
+# hash check, apply, verify), each under its own deadline. Between two touches
+# the loop also sleeps for the refresh interval. The slack covers scheduling
+# jitter only.
+_KEA_CALLS_PER_SYNC_ITERATION = 3
+_HEARTBEAT_SLACK_SECONDS = 20.0
 
 # The client already retries each cancelled request. A cycle-level attempt
 # re-reads the whole inventory, so one extra is the useful maximum: it usually
@@ -616,14 +626,45 @@ def refresh_kea_configuration(
     )
 
 
-async def _load_kea_config_with_timeout(
-    redis_client: RedisClient, ip_version: int
-) -> dict[str, Any] | None:
-    """Load the cached Kea config from Redis, bounded so a hung call cannot wedge the loop."""
-    return await asyncio.wait_for(
-        redis_client.load_kea_config(ip_version),
-        timeout=float(sync_setting(load_config(), "redis_timeout", str(REDIS_OP_TIMEOUT_SECONDS))),
+def _kea_op_timeout(config: ConfigParser) -> float:
+    """Return the config-sync deadline for each bounded Kea operation."""
+    return _positive_seconds(sync_setting(config, "kea_timeout", str(KEA_OP_TIMEOUT_SECONDS)))
+
+
+def _redis_op_timeout(config: ConfigParser) -> float:
+    """Return the config-sync deadline for each bounded Redis read."""
+    return float(sync_setting(config, "redis_timeout", str(REDIS_OP_TIMEOUT_SECONDS)))
+
+
+def _sync_heartbeat_max_age(config: ConfigParser, refresh_interval: int) -> float:
+    """Return a staleness threshold longer than the longest gap between two touches.
+
+    That gap is one refresh-interval sleep followed by one legitimate sync
+    iteration. Never below the configured ``heartbeat_max_age``, so the chart's
+    defaults keep the historical threshold.
+    """
+    gap = (
+        refresh_interval
+        + _redis_op_timeout(config)
+        + _KEA_CALLS_PER_SYNC_ITERATION * _kea_op_timeout(config)
+        + _HEARTBEAT_SLACK_SECONDS
     )
+    configured = _heartbeat_max_age(
+        sync_setting(config, "heartbeat_max_age", str(DEFAULT_MAX_AGE_SECONDS))
+    )
+    return max(configured, gap)
+
+
+async def _load_kea_config_with_timeout(
+    redis_client: RedisClient, ip_version: int, timeout: float | None = None
+) -> dict[str, Any] | None:
+    """Load the cached Kea config from Redis, bounded so a hung call cannot wedge the loop.
+
+    ``timeout`` defaults to the INI ``redis_timeout``.
+    """
+    if timeout is None:
+        timeout = _redis_op_timeout(load_config())
+    return await asyncio.wait_for(redis_client.load_kea_config(ip_version), timeout=timeout)
 
 
 def _with_pod_unicast_listener(config: dict[str, Any], ip_version: int) -> dict[str, Any]:
@@ -666,6 +707,7 @@ async def _apply_and_verify_kea_config(
     kea_client: KeaClient,
     config: dict[str, Any],
     ip_version: int,
+    timeout: float | None = None,
 ) -> tuple[str | None, bool]:
     """Apply the desired configuration to KEA and return its hash and verification.
 
@@ -680,22 +722,21 @@ async def _apply_and_verify_kea_config(
     KEA versions without ``config-hash-get`` support report no digest at all, so
     they verify trivially and drift detection degrades to a no-op for them.
 
-    Both Kea calls are bounded so a hung control channel cannot freeze the
-    heartbeat (and therefore the exec livenessProbe).
+    Both Kea calls are bounded by ``timeout`` (default: the INI ``kea_timeout``)
+    so a hung control channel cannot freeze the heartbeat (and therefore the
+    exec livenessProbe).
     """
+    if timeout is None:
+        timeout = _kea_op_timeout(load_config())
     config = _with_pod_unicast_listener(config, ip_version)
     applied_hash = await _track_sync_operation(
         SyncOperation.CONFIG_SET,
         ip_version,
-        asyncio.wait_for(
-            kea_client.set_config(config, version=ip_version),
-            timeout=float(sync_setting(load_config(), "kea_timeout", str(KEA_OP_TIMEOUT_SECONDS))),
-        ),
+        asyncio.wait_for(kea_client.set_config(config, version=ip_version), timeout=timeout),
     )
     try:
         effective_hash = await asyncio.wait_for(
-            kea_client.get_config_hash(version=ip_version),
-            timeout=float(sync_setting(load_config(), "kea_timeout", str(KEA_OP_TIMEOUT_SECONDS))),
+            kea_client.get_config_hash(version=ip_version), timeout=timeout
         )
     except (KeaException, TimeoutError, ClientError) as exc:
         # config-set already succeeded, so the desired config is applied and
@@ -737,7 +778,7 @@ def _validate_sync_settings() -> None:
     config = load_config()
     for option, convert, default in (
         ("redis_timeout", float, REDIS_OP_TIMEOUT_SECONDS),
-        ("kea_timeout", float, KEA_OP_TIMEOUT_SECONDS),
+        ("kea_timeout", _positive_seconds, KEA_OP_TIMEOUT_SECONDS),
         ("startup_apply_attempts", int, STARTUP_APPLY_ATTEMPTS),
         ("heartbeat_max_age", _heartbeat_max_age, DEFAULT_MAX_AGE_SECONDS),
     ):
@@ -755,6 +796,14 @@ def _heartbeat_max_age(value: str | float) -> float:
     if not math.isfinite(age) or age <= 0:
         raise ValueError("heartbeat_max_age must be a positive finite number")
     return age
+
+
+def _positive_seconds(value: str | float) -> float:
+    """Reject deadlines that would time out every call or never time out at all."""
+    seconds = float(value)
+    if not math.isfinite(seconds) or seconds <= 0:
+        raise ValueError("expected a positive finite number of seconds")
+    return seconds
 
 
 def _watch_interval(interval: int, option: str, default: int) -> int:
@@ -784,7 +833,11 @@ async def _sync_kea_configuration_async(
     _validate_sync_settings()
     # Connect to the KEA server running in the same pod
     ini_config = load_config()
-    kea_client = KeaClient.from_config(ini_config, attached=True)
+    kea_timeout = _kea_op_timeout(ini_config)
+    # The client's own HTTP timeout must not undercut the asyncio.wait_for
+    # deadlines below, or kea_timeout would have no effect.
+    kea_client = KeaClient.from_config(ini_config, attached=True, timeout_seconds=kea_timeout)
+    redis_timeout = _redis_op_timeout(ini_config)
     redis_client = RedisClient.from_config(ini_config)
 
     try:
@@ -793,6 +846,9 @@ async def _sync_kea_configuration_async(
         # progress, not a wedged loop, so the probe must not fail during it --
         # otherwise a cold start with no published config restart-loops the
         # sidecar once the probe's grace period expires.
+        record_heartbeat_max_age(
+            _sync_heartbeat_max_age(ini_config, refresh_interval), heartbeat_file
+        )
         touch_heartbeat(heartbeat_file)
         config = None
         while config is None:
@@ -800,7 +856,7 @@ async def _sync_kea_configuration_async(
                 config = await _track_sync_operation(
                     SyncOperation.REDIS_READ,
                     ip_version,
-                    _load_kea_config_with_timeout(redis_client, ip_version),
+                    _load_kea_config_with_timeout(redis_client, ip_version, redis_timeout),
                 )
             except Exception as exc:
                 # Startup follows the same contract as the monitoring loop: an
@@ -845,7 +901,7 @@ async def _sync_kea_configuration_async(
         for attempt in range(1, startup_apply_attempts + 1):
             try:
                 expected_hash, verified = await _apply_and_verify_kea_config(
-                    kea_client, config, ip_version
+                    kea_client, config, ip_version, kea_timeout
                 )
                 applied_config = config
                 break
@@ -923,7 +979,7 @@ async def _sync_kea_configuration_async(
                     new_config = await _track_sync_operation(
                         SyncOperation.REDIS_READ,
                         ip_version,
-                        _load_kea_config_with_timeout(redis_client, ip_version),
+                        _load_kea_config_with_timeout(redis_client, ip_version, redis_timeout),
                     )
                     if new_config is None:
                         _log_sync_state(
@@ -967,7 +1023,7 @@ async def _sync_kea_configuration_async(
                             desired_hash=desired_hash,
                         )
                         expected_hash, verified = await _apply_and_verify_kea_config(
-                            kea_client, published_config, ip_version
+                            kea_client, published_config, ip_version, kea_timeout
                         )
                         previous_config = published_config
                         if verified and expected_hash is not None:
@@ -995,11 +1051,7 @@ async def _sync_kea_configuration_async(
                             ip_version,
                             asyncio.wait_for(
                                 kea_client.get_config_hash(version=ip_version),
-                                timeout=float(
-                                    sync_setting(
-                                        load_config(), "kea_timeout", str(KEA_OP_TIMEOUT_SECONDS)
-                                    )
-                                ),
+                                timeout=kea_timeout,
                             ),
                         )
                         if kea_running_hash != expected_hash:
@@ -1039,7 +1091,7 @@ async def _sync_kea_configuration_async(
                                     desired_hash=expected_hash,
                                 )
                             expected_hash, verified = await _apply_and_verify_kea_config(
-                                kea_client, previous_config, ip_version
+                                kea_client, previous_config, ip_version, kea_timeout
                             )
                             if verified and expected_hash is not None:
                                 _mark_verified_sync(ip_version, expected_hash, recovered=True)
@@ -1157,7 +1209,12 @@ def sync_kea_configuration(
     type=float,
     default=None,
     show_default=True,
-    help="Override the INI heartbeat_max_age in seconds. CONFIG_SYNC_HEARTBEAT_MAX_AGE is a fallback only when the INI setting is absent.",
+    help=(
+        "Override the threshold recorded by the running sync loop, which is the INI "
+        "heartbeat_max_age raised to cover its sync interval plus one sync iteration. "
+        "Without a recorded value, heartbeat_max_age applies directly; "
+        "CONFIG_SYNC_HEARTBEAT_MAX_AGE is a fallback only when the INI setting is absent."
+    ),
 )
 def check_sync_heartbeat(
     heartbeat_file: str | None, max_age_seconds: float | None, ip_version: str
@@ -1171,11 +1228,13 @@ def check_sync_heartbeat(
     """
     heartbeat_file = heartbeat_file or heartbeat_path(int(ip_version))
     try:
-        max_age_seconds = _heartbeat_max_age(
-            max_age_seconds
-            if max_age_seconds is not None
-            else sync_setting(load_config(), "heartbeat_max_age", str(DEFAULT_MAX_AGE_SECONDS))
-        )
+        if max_age_seconds is not None:
+            max_age_seconds = _heartbeat_max_age(max_age_seconds)
+        else:
+            configured = _heartbeat_max_age(
+                sync_setting(load_config(), "heartbeat_max_age", str(DEFAULT_MAX_AGE_SECONDS))
+            )
+            max_age_seconds = recorded_heartbeat_max_age(heartbeat_file) or configured
     except ValueError as exc:
         raise click.ClickException("heartbeat_max_age must be a positive finite number") from exc
     age = heartbeat_age_seconds(heartbeat_file)

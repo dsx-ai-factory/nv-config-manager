@@ -1708,8 +1708,17 @@ networkDhcp:
   # apply only when the corresponding INI option is absent.
   sync:
     redisTimeout: 10
+    # Deadline (seconds) for each config-sync Kea operation. One deadline covers
+    # config-set and the config-write that follows it; config-hash-get has its
+    # own deadline with the same value, and the sidecar's Kea HTTP client also
+    # receives it. Raise it if applying a large config under load takes longer,
+    # otherwise the sidecar records a failure and re-sends the full payload on
+    # the next pass.
     keaTimeout: 15
     startupApplyAttempts: 30
+    # Minimum heartbeat staleness threshold (seconds). The sidecar raises it to
+    # cover its sync interval plus one full sync iteration when keaTimeout or
+    # redisTimeout is large.
     heartbeatMaxAge: 90
   dhcp6:
     enabled: false
@@ -1915,6 +1924,12 @@ networkDhcp:
     # Pod interface receiving DHCP traffic; rendered into [dhcp.kea] interface.
     interface: eth0
     storkAgentPort: 9457
+    # Total HTTP timeout (seconds) for Kea control requests made by the api and
+    # config-refresh containers (e.g. config-test of a large config), rendered
+    # into [dhcp.kea] as client_timeout_seconds. config-sync uses
+    # networkDhcp.sync.keaTimeout instead, and the /livez and /healthcheck
+    # probes keep a fixed 10-second timeout.
+    clientTimeoutSeconds: 10
     # Empty values keep Kea's current settings: thread-pool-size 0 and
     # packet-queue-size 64. Set sizeFromCpuRequest to size the pool from
     # networkDhcp.resources.dhcp.requests.cpu, rounding fractional requests up
