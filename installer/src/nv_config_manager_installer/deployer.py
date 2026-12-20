@@ -3178,7 +3178,10 @@ class Deployer:
         ns = self.config.cluster.namespace
 
         release = self.config.cluster.release_name
-        render_deploys = self._k8s.list_deployment_names(ns, label_selector=f"app={release}-render")
+        selector = (
+            f"app.kubernetes.io/instance={release},app.kubernetes.io/component=render-service"
+        )
+        render_deploys = self._k8s.list_deployment_names(ns, label_selector=selector)
         if not render_deploys:
             raise RuntimeError(
                 f"No render-service deployments found for release {release!r} in {ns}"

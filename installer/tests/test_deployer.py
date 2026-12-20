@@ -1574,7 +1574,7 @@ class TestContentRolloutRetry:
     """Keep the PVC annotations across independent installer invocations."""
 
     @pytest.fixture(autouse=True)
-    def _setup(self, monkeypatch, tmp_path):
+    def _setup(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         self.source = tmp_path / "plugins"
         self.source.mkdir()
         (self.source / "plugin.py").write_text("VERSION = 1")
@@ -1582,7 +1582,7 @@ class TestContentRolloutRetry:
         self.k8s = _mock_k8s()
         self.k8s.ensure_pvc.return_value = False
         self.k8s.list_deployment_names.return_value = ["nv-config-manager-render-api"]
-        self.hashes = {}
+        self.hashes: dict[str, str] = {}
         self.k8s.get_pvc_annotation.side_effect = lambda pvc, ns, key: self.hashes.get(pvc, "")
         self.k8s.annotate_pvc.side_effect = self._annotate
         self.helm_status = SimpleNamespace(returncode=0)
@@ -1611,10 +1611,10 @@ class TestContentRolloutRetry:
         monkeypatch.setattr(Deployer, "_helm_install", self.helm)
         monkeypatch.setattr(Deployer, "_run_post_deploy_jobs", self.post_deploy)
 
-    def _annotate(self, pvc, namespace, key, value):
+    def _annotate(self, pvc: str, namespace: str, key: str, value: str) -> None:
         self.hashes[pvc] = value
 
-    def _deploy(self, kind):
+    def _deploy(self, kind: str) -> bool:
         self.config.content = ContentConfig(
             jobs=[JobPath(path=str(self.source))] if kind in ("jobs", "both") else [],
             template_plugins=[TemplatePath(path=str(self.source))]
@@ -1627,7 +1627,7 @@ class TestContentRolloutRetry:
 
     @pytest.mark.parametrize("kind", ["jobs", "templates"])
     @pytest.mark.parametrize("failure", ["helm", "restart", "timeout"])
-    def test_failed_update_retries_the_same_source(self, kind, failure):
+    def test_failed_update_retries_the_same_source(self, kind: str, failure: str) -> None:
         if failure == "helm":
             self.helm.side_effect = RuntimeError("upgrade failed")
         elif failure == "restart":
@@ -1652,7 +1652,7 @@ class TestContentRolloutRetry:
         self.k8s.restart_deployment.assert_not_called()
 
     @pytest.mark.parametrize("kind", ["jobs", "templates"])
-    def test_rollback_after_interrupted_extraction_cannot_skip_old_source(self, kind):
+    def test_rollback_after_interrupted_extraction_cannot_skip_old_source(self, kind: str) -> None:
         assert self._deploy(kind)
         previous = self.hashes.copy()
         (self.source / "plugin.py").write_text("VERSION = 2")
@@ -1667,27 +1667,50 @@ class TestContentRolloutRetry:
         assert self.k8s.wait_for_rollout.called
         assert self.hashes == previous
 
-    def test_jobs_are_committed_independently_of_render_rollout(self):
+    def test_jobs_are_committed_independently_of_render_rollout(self) -> None:
         self.k8s.wait_for_rollout.side_effect = [None, None, None, TimeoutError("render")]
         assert not self._deploy("both")
         assert len(self.hashes["nautobot-custom-jobs"]) == 64
         assert not self.hashes.get("render-service-template-plugins")
 
-    def test_disabled_render_does_not_restart_leftover_consumers(self):
+    def test_disabled_render_does_not_restart_leftover_consumers(self) -> None:
         self.config.services.render = False
         assert self._deploy("templates")
         self.k8s.list_deployment_names.assert_not_called()
         self.k8s.restart_deployment.assert_not_called()
 
-    def test_enabled_render_with_no_consumers_is_not_marked_applied(self):
+    def test_custom_release_restarts_render_and_publishes_hash(self) -> None:
+        self.config.cluster.release_name = "lab"
+        deployments = [
+            "lab-nv-config-manager-render-api",
+            "lab-nv-config-manager-render-consumer-nautobot",
+        ]
+
+        def list_deployments(namespace: str, label_selector: str) -> list[str]:
+            assert namespace == self.config.cluster.namespace
+            if (
+                label_selector
+                == "app.kubernetes.io/instance=lab,app.kubernetes.io/component=render-service"
+            ):
+                return deployments
+            return []
+
+        self.k8s.list_deployment_names.side_effect = list_deployments
+
+        assert self._deploy("templates")
+        assert [call.args[0] for call in self.k8s.restart_deployment.call_args_list] == deployments
+        assert [call.args[0] for call in self.k8s.wait_for_rollout.call_args_list] == deployments
+        assert len(self.hashes["render-service-template-plugins"]) == 64
+
+    def test_enabled_render_with_no_consumers_is_not_marked_applied(self) -> None:
         self.k8s.list_deployment_names.return_value = []
         assert not self._deploy("templates")
         assert not any(self.hashes.values())
 
-    def test_fresh_install_commits_both_hashes_only_after_helm(self):
+    def test_fresh_install_commits_both_hashes_only_after_helm(self) -> None:
         self.helm_status.returncode = 1
 
-        def check_before_helm():
+        def check_before_helm() -> None:
             assert not any(self.hashes.values())
 
         self.helm.side_effect = check_before_helm
@@ -1696,7 +1719,7 @@ class TestContentRolloutRetry:
         assert len(self.hashes) == 2
         assert all(len(digest) == 64 for digest in self.hashes.values())
 
-    def test_recreated_claim_restarts_render_even_if_files_are_unchanged(self):
+    def test_recreated_claim_restarts_render_even_if_files_are_unchanged(self) -> None:
         assert self._deploy("templates")
         self.k8s.reset_mock()
         self.k8s.ensure_pvc.return_value = True
@@ -1704,7 +1727,7 @@ class TestContentRolloutRetry:
         self.k8s.copy_to_pod.assert_called_once()
         self.k8s.wait_for_rollout.assert_called_once()
 
-    def test_failed_invalidation_preserves_the_old_content(self):
+    def test_failed_invalidation_preserves_the_old_content(self) -> None:
         self.k8s.annotate_pvc.side_effect = RuntimeError("PVC patch failed")
         assert not self._deploy("jobs")
         self.k8s.exec_command.assert_not_called()
