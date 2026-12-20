@@ -194,7 +194,11 @@ drain on all of them would stall every workflow. The worker exits about 30
 seconds after the restart begins, as it did before this setting existed.
 Temporal retries activities interrupted this way after their timeouts, within
 their retry policy. To protect long applies, change configuration when none
-are running, or roll the worker pods instead.
+are running. Rolling the worker pods, for example with
+`kubectl rollout restart`, gives old workers the full drain only when the
+mounted configuration stays the same. If the same rollout changes it, old
+workers still restart within about two minutes and exit about 30 seconds
+later.
 
 For deployments outside Helm, set `max_cached_workflows` and
 `max_concurrent_workflow_tasks` in the `[temporal.worker]` INI section.
