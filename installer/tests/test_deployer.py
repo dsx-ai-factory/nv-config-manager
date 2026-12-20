@@ -1719,7 +1719,8 @@ class TestContentRolloutRetry:
 
     def test_custom_nautobot_names_with_celery_beat_disabled(self) -> None:
         self.config.cluster.release_name = "lab"
-        rollout_targets = ["custom-nvcm-nautobot", "custom-nvcm-nautobot-celery"]
+        generations = {"custom-nvcm-nautobot": 3, "custom-nvcm-nautobot-celery": 5}
+        rollout_targets = list(generations)
 
         def list_deployments(namespace: str, label_selector: str) -> list[str]:
             assert namespace == self.config.cluster.namespace
@@ -1741,13 +1742,17 @@ class TestContentRolloutRetry:
             assert namespace == self.config.cluster.namespace
             if name not in rollout_targets:
                 raise RuntimeError(f"Deployment {name} was not rendered")
-            return 3
+            return generations[name]
 
         self.k8s.restart_deployment.side_effect = restart
         assert self._deploy("jobs")
         assert [
-            call.args[0] for call in self.k8s.wait_for_rollout.call_args_list
-        ] == rollout_targets
+            (call.args[0], call.args[1], call.kwargs.get("min_generation"))
+            for call in self.k8s.wait_for_rollout.call_args_list
+        ] == [
+            (name, self.config.cluster.namespace, generation)
+            for name, generation in generations.items()
+        ]
         assert len(self.hashes["nautobot-custom-jobs"]) == 64
 
     def test_enabled_nautobot_with_no_server_is_not_marked_applied(self) -> None:
