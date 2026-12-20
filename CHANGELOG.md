@@ -192,21 +192,13 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ### Fixed
 
-- Workflows that fan out over devices or hosts now run at most 100 of those
-  activities at a time per workflow run, including stages that run
-  concurrently: multi-device deploy diffs and applies, BMC, hardware
-  validation, diagnostics and SpectrumX overlay steps. Scheduling hundreds of
-  activities at once made Temporal reject most hand-offs with `BusyWorkflow`
-  and retry them, so every activity waited seconds to start while workers sat
-  idle. A run whose first fan-out comes after the upgrade, including a deploy
-  that was awaiting approval before reaching one, is limited. A run that
-  already fanned out before the upgrade keeps the previous behavior until it
-  ends.
 - The bundled Temporal server now sets `history.cacheNonUserContextLockTimeout`
-  to 5 seconds (Temporal's default is 500 ms), so hand-offs from a busy
-  workflow wait for its lock instead of being rejected and retried. This also
-  covers fan-outs the limit above does not, such as child workflows started per
-  device. The upgrade rolls the Temporal server pods once.
+  to 5 seconds (Temporal's default is 500 ms). Workflows that schedule an
+  activity or child workflow per device, such as multi-device deploys, hand
+  hundreds of tasks to Temporal at once under the workflow's lock; with the
+  short timeout most were rejected with `BusyWorkflow` and retried, so
+  activities waited seconds to start while workers sat idle. They now wait for
+  the lock instead. The upgrade rolls the Temporal server pods once.
 - The DHCP config-sync sidecar no longer gives up on a Kea apply after 10
   seconds when its `[dhcp.sync] kea_timeout` (Helm `networkDhcp.sync.keaTimeout`)
   is longer: its Kea HTTP client now uses the same deadline. New Helm

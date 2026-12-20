@@ -14,6 +14,7 @@
 # limitations under the License.
 """Diagnostics Workflow Definition."""
 
+import asyncio
 from collections.abc import Mapping
 from datetime import timedelta
 from typing import Annotated, ClassVar
@@ -50,7 +51,6 @@ with workflow.unsafe.imports_passed_through():
         validate_ticket,
     )
     from nv_config_manager_workflows.decorators import run_nv_config_manager_workflow
-    from nv_config_manager_workflows.fanout import gather_bounded
     from nv_config_manager_workflows.metadata import WorkflowMetadataMixin
     from nv_config_manager_workflows.mixins import ArchiveMixin, DeviceMixin
     from nv_config_manager_workflows.search_attributes import ISSUE_KEY_SEARCH_ATTRIBUTE
@@ -516,7 +516,7 @@ class DiagnosticsWorkflow(WorkflowMetadataMixin, StageMixin, DeviceMixin, Archiv
             )
             for device_id in stage_input.device_ids
         ]
-        outputs = await gather_bounded(*tasks)
+        outputs = await asyncio.gather(*tasks)
         devices = [out.device for out in outputs]
         lines = [f"Resolved {len(devices)} device(s):"]
         for d in devices:
@@ -539,7 +539,7 @@ class DiagnosticsWorkflow(WorkflowMetadataMixin, StageMixin, DeviceMixin, Archiv
             )
             for device in stage_input.devices
         ]
-        results = await gather_bounded(*tasks)
+        results = await asyncio.gather(*tasks)
         successful = sum(
             1
             for r in results
@@ -576,7 +576,7 @@ class DiagnosticsWorkflow(WorkflowMetadataMixin, StageMixin, DeviceMixin, Archiv
             )
             for device in stage_input.devices
         ]
-        bundles = await gather_bounded(*tasks)
+        bundles = await asyncio.gather(*tasks)
         for bundle in bundles:
             if not bundle.download_url:
                 raise ApplicationError(

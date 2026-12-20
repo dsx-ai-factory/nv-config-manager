@@ -53,7 +53,6 @@ with workflow.unsafe.imports_passed_through():
         get_platform_inventory,
     )
     from nv_config_manager_workflows.decorators import run_nv_config_manager_workflow
-    from nv_config_manager_workflows.fanout import gather_bounded
     from nv_config_manager_workflows.metadata import WorkflowMetadataMixin
     from nv_config_manager_workflows.mixins import ArchiveMixin, DeviceMixin
     from nv_config_manager_workflows.search_attributes import (
@@ -578,7 +577,7 @@ class ValidateHardwareWorkflow(WorkflowMetadataMixin, StageMixin, DeviceMixin, A
             for device_id, device_data in stage_input.devices_data.items()
         ]
 
-        results = await gather_bounded(*device_tasks, return_exceptions=True)
+        results = await asyncio.gather(*device_tasks, return_exceptions=True)
 
         devices_info = {}
         devices_data_and_results = {}
@@ -633,7 +632,7 @@ class ValidateHardwareWorkflow(WorkflowMetadataMixin, StageMixin, DeviceMixin, A
             for device_id, device_data in stage_input.devices_data.items()
         ]
 
-        results = await gather_bounded(*device_tasks, return_exceptions=True)
+        results = await asyncio.gather(*device_tasks, return_exceptions=True)
 
         devices_info = {}
         devices_data_and_results = {}
@@ -709,7 +708,7 @@ class ValidateHardwareWorkflow(WorkflowMetadataMixin, StageMixin, DeviceMixin, A
             for device_id, device_data in led_devices.items()
         ]
 
-        results = await gather_bounded(*device_tasks, return_exceptions=True)
+        results = await asyncio.gather(*device_tasks, return_exceptions=True)
 
         devices_info = {}
         devices_data_and_results: dict[str, dict[str, Any]] = {
@@ -785,7 +784,7 @@ class ValidateHardwareWorkflow(WorkflowMetadataMixin, StageMixin, DeviceMixin, A
             for device_id, device_data in stage_input.devices_data.items()
         ]
 
-        results = await gather_bounded(
+        results = await asyncio.gather(
             *device_tasks, return_exceptions=workflow.patched(PER_DEVICE_FAILURES_PATCH_ID)
         )
 
@@ -856,7 +855,7 @@ class ValidateHardwareWorkflow(WorkflowMetadataMixin, StageMixin, DeviceMixin, A
             for device_id, device_data in stage_input.devices_data.items()
         ]
 
-        results = await gather_bounded(*device_tasks, return_exceptions=True)
+        results = await asyncio.gather(*device_tasks, return_exceptions=True)
 
         devices_info = {}
         devices_data_and_results = {}
@@ -925,7 +924,7 @@ class ValidateHardwareWorkflow(WorkflowMetadataMixin, StageMixin, DeviceMixin, A
             for device_id, device_data in stage_input.devices_data.items()
         ]
 
-        results = await gather_bounded(
+        results = await asyncio.gather(
             *device_tasks, return_exceptions=workflow.patched(PER_DEVICE_FAILURES_PATCH_ID)
         )
 

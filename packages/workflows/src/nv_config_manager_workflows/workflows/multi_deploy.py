@@ -49,7 +49,6 @@ with workflow.unsafe.imports_passed_through():
     )
     from nv_config_manager_workflows.activities.device import NetworkDeviceData
     from nv_config_manager_workflows.decorators import run_nv_config_manager_workflow
-    from nv_config_manager_workflows.fanout import gather_bounded
     from nv_config_manager_workflows.metadata import WorkflowMetadataMixin
     from nv_config_manager_workflows.mixins.archive import ArchiveMixin
     from nv_config_manager_workflows.mixins.device import DeviceMixin
@@ -405,7 +404,8 @@ class BatchDeployWorkflow(WorkflowMetadataMixin, StageMixin, DeviceMixin, Archiv
             except Exception as e:
                 return device_data.device.name, str(e)
 
-        results = await gather_bounded(
+        # Execute all applications in parallel
+        results = await asyncio.gather(
             *[apply_to_device(device) for device in stage_input.batch_devices],
             return_exceptions=True,
         )
@@ -762,7 +762,8 @@ class MultiDeployWorkflow(WorkflowMetadataMixin, StageMixin, DeviceMixin, Archiv
                     error=str(e),
                 )
 
-        device_diffs = await gather_bounded(
+        # Collect diffs in parallel
+        device_diffs = await asyncio.gather(
             *[get_device_diff(device) for device in stage_input.devices],
             return_exceptions=True,
         )

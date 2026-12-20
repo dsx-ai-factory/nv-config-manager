@@ -2274,7 +2274,7 @@ temporal:
     # default 500ms). A workflow that schedules hundreds of activities or child
     # workflows at once queues that many hand-offs on its one lock; in load
     # tests, 5s cut BusyWorkflow retries by about three quarters and finished
-    # an unbounded 900-activity fan-out 40% sooner. Read only at startup; the
+    # a 900-activity fan-out 40% sooner. Read only at startup; the
     # chart rolls the Temporal server pods when dynamicConfig changes.
     history.cacheNonUserContextLockTimeout:
       - value: 5s

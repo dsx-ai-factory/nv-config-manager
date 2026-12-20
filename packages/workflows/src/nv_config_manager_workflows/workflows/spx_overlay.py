@@ -14,6 +14,7 @@
 # limitations under the License.
 """SpX Overlay Workflows."""
 
+import asyncio
 from collections.abc import Mapping
 from datetime import timedelta
 from typing import Annotated, ClassVar
@@ -74,7 +75,6 @@ with workflow.unsafe.imports_passed_through():
         execute_render,
     )
     from nv_config_manager_workflows.decorators import run_nv_config_manager_workflow
-    from nv_config_manager_workflows.fanout import gather_bounded
     from nv_config_manager_workflows.metadata import WorkflowMetadataMixin
     from nv_config_manager_workflows.mixins import ArchiveMixin, DeviceMixin
     from nv_config_manager_workflows.stage import (
@@ -480,7 +480,7 @@ class SpXOverlayDeletionWorkflow(WorkflowMetadataMixin, StageMixin, ArchiveMixin
                 retry_policy=DEFAULT_ACTIVITY_RETRY_POLICY,
             )
             tasks.append(task)
-        await gather_bounded(*tasks)
+        await asyncio.gather(*tasks)
 
         # Clean up the SpectrumX overlay if no VXLANs/assignments remain
         overlay_result = await workflow.execute_activity(
@@ -795,7 +795,7 @@ class SpXOverlayAssignmentWorkflow(WorkflowMetadataMixin, StageMixin, DeviceMixi
             else:
                 assigned_ports.append(interface.name)
 
-        await gather_bounded(*tasks)
+        await asyncio.gather(*tasks)
 
         overlay_assignments = await workflow.execute_activity(
             reconcile_spx_overlay_assignments,
