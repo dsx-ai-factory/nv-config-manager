@@ -1529,6 +1529,10 @@ class TestConditionalRestart:
         mock_run_logged.return_value = MagicMock(returncode=0, stdout="", stderr="")
         deployer, cb = self._make_deployer(jobs=True)
         deployer._rerun = _RerunState(is_rerun=True, jobs_changed=True)
+        deployer._k8s.list_deployment_names.side_effect = [
+            ["nv-config-manager-nautobot"],
+            ["nv-config-manager-nautobot-celery", "nv-config-manager-nautobot-celery-beat"],
+        ]
         deployer._restart_nautobot()
         statuses = dict(cb.step_updates)
         assert statuses.get("restart-nautobot") == StepStatus.SUCCESS
@@ -1581,7 +1585,7 @@ class TestContentRolloutRetry:
         self.config = _make_config()
         self.k8s = _mock_k8s()
         self.k8s.ensure_pvc.return_value = False
-        self.k8s.list_deployment_names.return_value = ["nv-config-manager-render-api"]
+        self.k8s.list_deployment_names.side_effect = self._list_default_deployments
         self.hashes: dict[str, str] = {}
         self.k8s.get_pvc_annotation.side_effect = lambda pvc, ns, key: self.hashes.get(pvc, "")
         self.k8s.annotate_pvc.side_effect = self._annotate
@@ -1610,6 +1614,17 @@ class TestContentRolloutRetry:
             monkeypatch.setattr(Deployer, method, MagicMock())
         monkeypatch.setattr(Deployer, "_helm_install", self.helm)
         monkeypatch.setattr(Deployer, "_run_post_deploy_jobs", self.post_deploy)
+
+    def _list_default_deployments(self, namespace: str, label_selector: str) -> list[str]:
+        prefix = "app.kubernetes.io/instance=nv-config-manager,app.kubernetes.io/component"
+        return {
+            f"{prefix}=nautobot": ["nv-config-manager-nautobot"],
+            f"{prefix} in (celery,celery-beat)": [
+                "nv-config-manager-nautobot-celery",
+                "nv-config-manager-nautobot-celery-beat",
+            ],
+            f"{prefix}=render-service": ["nv-config-manager-render-api"],
+        }.get(label_selector, [])
 
     def _annotate(self, pvc: str, namespace: str, key: str, value: str) -> None:
         self.hashes[pvc] = value
@@ -1702,7 +1717,48 @@ class TestContentRolloutRetry:
         assert [call.args[0] for call in self.k8s.wait_for_rollout.call_args_list] == deployments
         assert len(self.hashes["render-service-template-plugins"]) == 64
 
+    def test_custom_nautobot_names_with_celery_beat_disabled(self) -> None:
+        self.config.cluster.release_name = "lab"
+        rollout_targets = ["custom-nvcm-nautobot", "custom-nvcm-nautobot-celery"]
+
+        def list_deployments(namespace: str, label_selector: str) -> list[str]:
+            assert namespace == self.config.cluster.namespace
+            if (
+                label_selector
+                == "app.kubernetes.io/instance=lab,app.kubernetes.io/component=nautobot"
+            ):
+                return rollout_targets[:1]
+            if (
+                label_selector
+                == "app.kubernetes.io/instance=lab,app.kubernetes.io/component in (celery,celery-beat)"
+            ):
+                return rollout_targets[1:]
+            return []
+
+        self.k8s.list_deployment_names.side_effect = list_deployments
+
+        def restart(name: str, namespace: str) -> int:
+            assert namespace == self.config.cluster.namespace
+            if name not in rollout_targets:
+                raise RuntimeError(f"Deployment {name} was not rendered")
+            return 3
+
+        self.k8s.restart_deployment.side_effect = restart
+        assert self._deploy("jobs")
+        assert [
+            call.args[0] for call in self.k8s.wait_for_rollout.call_args_list
+        ] == rollout_targets
+        assert len(self.hashes["nautobot-custom-jobs"]) == 64
+
+    def test_enabled_nautobot_with_no_server_is_not_marked_applied(self) -> None:
+        self.k8s.list_deployment_names.side_effect = None
+        self.k8s.list_deployment_names.return_value = []
+        assert not self._deploy("jobs")
+        self.k8s.restart_deployment.assert_not_called()
+        assert not self.hashes.get("nautobot-custom-jobs")
+
     def test_enabled_render_with_no_consumers_is_not_marked_applied(self) -> None:
+        self.k8s.list_deployment_names.side_effect = None
         self.k8s.list_deployment_names.return_value = []
         assert not self._deploy("templates")
         assert not any(self.hashes.values())

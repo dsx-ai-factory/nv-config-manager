@@ -3133,11 +3133,19 @@ class Deployer:
         ns = self.config.cluster.namespace
         release = self.config.cluster.release_name
 
-        nautobot_deploys = [
-            f"{release}-nautobot",
-            f"{release}-nautobot-celery",
-            f"{release}-nautobot-celery-beat",
-        ]
+        release_selector = f"app.kubernetes.io/instance={release}"
+        nautobot_deploys = self._k8s.list_deployment_names(
+            ns, label_selector=f"{release_selector},app.kubernetes.io/component=nautobot"
+        )
+        if not nautobot_deploys:
+            raise RuntimeError(
+                f"No Nautobot server deployments found for release {release!r} in {ns}"
+            )
+        # Helm can omit either worker Deployment. Restart the consumers it rendered.
+        nautobot_deploys += self._k8s.list_deployment_names(
+            ns,
+            label_selector=f"{release_selector},app.kubernetes.io/component in (celery,celery-beat)",
+        )
         generations = {}
         for deploy in nautobot_deploys:
             generations[deploy] = self._k8s.restart_deployment(deploy, ns)
