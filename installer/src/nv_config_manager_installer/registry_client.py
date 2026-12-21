@@ -123,7 +123,7 @@ def list_tags(
     seen = {url}
     tags: set[str] = set()
     while True:
-        if resp.status_code != 200:
+        if not resp.ok:
             return _http_error(resp.status_code, resp.reason, full_repo, host)
         try:
             data = resp.json()

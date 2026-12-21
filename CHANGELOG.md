@@ -208,7 +208,6 @@ The promotion workflow extracts GitHub release notes from that commit.
 - DHCPv6 item lookups accept Kea's flat single-lease response as well as the
   wrapped `leases` response, avoiding false 404s for active IPv6 leases.
 
-
 - The installer follows registry tag pagination across replies for the same
   repository. If a page is invalid or returns an error, it reports the error
   instead of offering a partial tag list.
