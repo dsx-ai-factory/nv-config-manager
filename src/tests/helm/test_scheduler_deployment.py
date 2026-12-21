@@ -246,6 +246,7 @@ def test_worker_limits_are_written_to_unified_ini(secret_method: str, template: 
         "temporal.configManagerWorker.maxCachedWorkflows=400",
         "temporal.configManagerWorker.maxConcurrentWorkflowTasks=20",
         "temporal.configManagerWorker.failedStageRetryTimeoutSeconds=7200",
+        "temporal.configManagerWorker.gracefulShutdownSeconds=900",
         templates=(template,),
     )
 
@@ -253,9 +254,11 @@ def test_worker_limits_are_written_to_unified_ini(secret_method: str, template: 
     assert "max_cached_workflows = 200" in default
     assert "max_concurrent_workflow_tasks = 10" in default
     assert "failed_stage_retry_timeout_seconds = 10800" in default
+    assert "graceful_shutdown_seconds = 750" in default
     assert "max_cached_workflows = 400" in overridden
     assert "max_concurrent_workflow_tasks = 20" in overridden
     assert "failed_stage_retry_timeout_seconds = 7200" in overridden
+    assert "graceful_shutdown_seconds = 900" in overridden
 
 
 @pytest.mark.parametrize("secret_method", ["eso", "kubernetes", "vault-agent"])
@@ -265,6 +268,7 @@ def test_worker_limits_are_written_to_unified_ini(secret_method: str, template: 
         "temporal.configManagerWorker.maxCachedWorkflows=400",
         "temporal.configManagerWorker.maxConcurrentWorkflowTasks=20",
         "temporal.configManagerWorker.failedStageRetryTimeoutSeconds=7200",
+        "temporal.configManagerWorker.gracefulShutdownSeconds=900",
     ],
 )
 def test_worker_limit_change_rolls_the_worker_pods(secret_method: str, override: str) -> None:

@@ -18,10 +18,15 @@ from datetime import timedelta
 from typing import cast
 from unittest.mock import AsyncMock, call, patch
 
+import pytest
+from pydantic import ValidationError
+from temporalio.common import RetryPolicy
+
 from nv_config_manager_workflows.activities.hello_world import (
     hello_world_activity,
     hello_world_prompt_activity,
     hello_world_reject_activity,
+    hello_world_slow_activity,
 )
 from nv_config_manager_workflows.activities.slack import send_slack_message
 from nv_config_manager_workflows.metadata import WorkflowMetadataMixin
@@ -33,6 +38,8 @@ from nv_config_manager_workflows.workflows.hello_world import (
     HelloWorldApproval,
     HelloWorldInput,
     HelloWorldRunning,
+    HelloWorldSlowActivity,
+    HelloWorldSlowActivityInput,
 )
 
 
@@ -63,8 +70,20 @@ def test_hello_world_contracts_are_frozen() -> None:
         hello_world_activity,
         hello_world_reject_activity,
     )
-    assert LOCAL_TEST_WORKFLOWS == (HelloWorldRunning,)
+    assert LOCAL_TEST_WORKFLOWS == (HelloWorldRunning, HelloWorldSlowActivity)
     assert not issubclass(HelloWorldRunning, WorkflowMetadataMixin)
+
+
+def test_slow_activity_fixture_stays_out_of_the_api_and_bounds_its_input() -> None:
+    """The load fixture has no API metadata and rejects missing or unbounded durations."""
+    assert workflow_type_name(cast(type[WorkflowMetadataMixin], HelloWorldSlowActivity)) == (
+        "HelloWorldSlowActivity"
+    )
+    assert not issubclass(HelloWorldSlowActivity, WorkflowMetadataMixin)
+    assert HelloWorldSlowActivityInput(seconds=90).seconds == 90
+    for seconds in (0, -1, 3601):
+        with pytest.raises(ValidationError):
+            HelloWorldSlowActivityInput(seconds=seconds)
 
 
 async def test_local_workflow_preserves_stage_transitions_and_ten_year_timer() -> None:
@@ -89,3 +108,20 @@ async def test_local_workflow_preserves_stage_transitions_and_ten_year_timer() -
         call("running", StateEnum.COMPLETE),
     ]
     sleep.assert_awaited_once_with(timedelta(days=3650))
+
+
+async def test_slow_activity_fixture_heartbeats_and_retries_like_a_device_call() -> None:
+    """The activity gets its duration plus a minute, a 30s heartbeat and three attempts."""
+    execute = AsyncMock(return_value=2)
+    with patch(
+        "nv_config_manager_workflows.workflows.hello_world.workflow.execute_activity", execute
+    ):
+        assert await HelloWorldSlowActivity().run(HelloWorldSlowActivityInput(seconds=90)) == 2
+
+    execute.assert_awaited_once_with(
+        hello_world_slow_activity,
+        90.0,
+        start_to_close_timeout=timedelta(seconds=150),
+        heartbeat_timeout=timedelta(seconds=30),
+        retry_policy=RetryPolicy(maximum_attempts=3),
+    )
