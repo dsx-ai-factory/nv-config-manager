@@ -251,6 +251,34 @@ def test_restart_deployment_returns_new_generation() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    ("total", "updated", "ready", "available", "complete"),
+    [
+        pytest.param(2, 1, 1, 1, False, id="old-replica-still-serving"),
+        pytest.param(2, 1, 2, 2, False, id="old-and-new-replicas-available"),
+        pytest.param(1, 0, 1, 1, False, id="only-old-replica"),
+        pytest.param(1, 1, 1, 0, False, id="replacement-not-yet-available"),
+        pytest.param(1, 1, 1, 1, True, id="replacement-available"),
+    ],
+)
+def test_rollout_completion_during_rolling_update(
+    total: int, updated: int, ready: int, available: int, complete: bool
+) -> None:
+    deployment = SimpleNamespace(
+        metadata=SimpleNamespace(generation=4),
+        spec=SimpleNamespace(replicas=1),
+        status=SimpleNamespace(
+            observed_generation=4,
+            replicas=total,
+            updated_replicas=updated,
+            ready_replicas=ready,
+            available_replicas=available,
+        ),
+    )
+
+    assert K8sClient._rollout_complete(deployment) is complete
+
+
 def test_rollout_completion_waits_for_scaled_down_pods_to_exit() -> None:
     deployment = SimpleNamespace(
         metadata=SimpleNamespace(generation=4),

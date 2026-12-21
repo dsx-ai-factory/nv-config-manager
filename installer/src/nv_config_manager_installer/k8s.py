@@ -1088,11 +1088,13 @@ class K8sClient:
             return (status.observed_generation or 0) >= (dep.metadata.generation or 0) and (
                 status.replicas or 0
             ) == 0
+        # Ready and available counts can include old replicas during a rolling update.
         return (
             (status.observed_generation or 0) >= (dep.metadata.generation or 0)
-            and (status.updated_replicas or 0) >= spec_replicas
-            and (status.ready_replicas or 0) >= spec_replicas
-            and (status.available_replicas or 0) >= spec_replicas
+            and status.replicas == spec_replicas
+            and status.updated_replicas == spec_replicas
+            and status.ready_replicas == spec_replicas
+            and status.available_replicas == spec_replicas
         )
 
     def _handle_rollout_event(
