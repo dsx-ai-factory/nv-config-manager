@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import re
 from typing import Any
+from urllib.parse import urljoin, urlsplit
 
 import requests
 
@@ -96,33 +97,71 @@ def list_tags(
     except requests.RequestException as exc:
         return [], f"Registry query failed: {exc}"
 
-    if resp.ok:
-        return _extract_tags(resp.json())
+    headers: dict[str, str] = {}
+    if resp.status_code == 401:
+        www_auth_header = resp.headers.get("Www-Authenticate", "")
+        if "bearer" not in www_auth_header.lower():
+            return [], "Authentication failed — registry requires credentials."
 
-    if resp.status_code != 401:
-        return _http_error(resp.status_code, resp.reason, full_repo, host)
-
-    # 401 — try bearer-token flow
-    www_auth_header = resp.headers.get("Www-Authenticate", "")
-    if "bearer" not in www_auth_header.lower():
-        return [], "Authentication failed — registry requires credentials."
-
-    www_auth = _parse_www_authenticate(www_auth_header)
-    bearer = _fetch_bearer_token(www_auth, username, password, timeout)
-    if not bearer:
-        return (
-            [],
-            "Authentication failed — could not obtain bearer token. Check your registry key.",
+        bearer = _fetch_bearer_token(
+            _parse_www_authenticate(www_auth_header), username, password, timeout
         )
+        if not bearer:
+            return (
+                [],
+                "Authentication failed — could not obtain bearer token. Check your registry key.",
+            )
 
-    try:
-        resp2 = requests.get(url, headers={"Authorization": f"Bearer {bearer}"}, timeout=timeout)
-    except requests.RequestException as exc:
-        return [], f"Registry query failed: {exc}"
+        auth = None
+        headers = {"Authorization": f"Bearer {bearer}"}
+        try:
+            resp = requests.get(url, headers=headers, timeout=timeout)
+        except requests.RequestException as exc:
+            return [], f"Registry query failed: {exc}"
 
-    if resp2.ok:
-        return _extract_tags(resp2.json())
-    return _http_error(resp2.status_code, resp2.reason, full_repo, host)
+    registry_url = urlsplit(url)
+    seen = {url}
+    tags: set[str] = set()
+    while True:
+        if resp.status_code != 200:
+            return _http_error(resp.status_code, resp.reason, full_repo, host)
+        try:
+            data = resp.json()
+            if not isinstance(data, dict) or "tags" not in data or data.get("errors"):
+                return [], "Unexpected response format from registry."
+            if "name" in data and data["name"] != full_repo:
+                return [], "Registry returned tags for a different repository."
+            page = data["tags"]
+            if page is not None:
+                if not isinstance(page, list) or not all(isinstance(t, str) for t in page):
+                    return [], "Unexpected response format from registry."
+                tags.update(page)
+            link = resp.links.get("next")
+            if link is None:
+                break
+            target = urlsplit(urljoin(resp.url, link["url"]))
+            next_url = target._replace(fragment="").geturl()
+            if (
+                target.scheme != "https"
+                or target.hostname != registry_url.hostname
+                or (target.port if target.port is not None else 443)
+                != (registry_url.port if registry_url.port is not None else 443)
+                or target.username is not None
+                or target.password is not None
+            ):
+                return [], "Registry pagination link must use the same HTTPS origin."
+            if next_url in seen:
+                return [], "Registry pagination repeated a page."
+            seen.add(next_url)
+            resp = requests.get(
+                next_url, auth=auth, headers=headers, timeout=timeout, allow_redirects=False
+            )
+        except (KeyError, ValueError):
+            return [], "Unexpected response format from registry."
+        except requests.RequestException as exc:
+            return [], f"Registry query failed: {exc}"
+
+    return sorted((t for t in tags if not _ARCH_SUFFIX_RE.search(t)), key=_tag_sort_key), ""
 
 
 _SEMVER_RE = re.compile(
@@ -166,15 +205,6 @@ def _tag_sort_key(tag: str) -> tuple[int, tuple[int, ...], tuple[int, ...], str]
     if tag == "latest":
         return (2, (0, 0, 0), (0, 0), tag)
     return (3, (0, 0, 0), (0, 0), tag)
-
-
-def _extract_tags(data: dict[str, Any]) -> tuple[list[str], str]:
-    raw_tags = data.get("tags") or []
-    if not isinstance(raw_tags, list):
-        return [], "Unexpected response format from registry."
-    tags = [t for t in raw_tags if not _ARCH_SUFFIX_RE.search(t)]
-    tags.sort(key=_tag_sort_key)
-    return tags, ""
 
 
 def _http_error(code: int, reason: str, full_repo: str, host: str) -> tuple[list[str], str]:

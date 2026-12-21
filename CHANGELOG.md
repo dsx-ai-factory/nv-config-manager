@@ -208,6 +208,11 @@ The promotion workflow extracts GitHub release notes from that commit.
 - DHCPv6 item lookups accept Kea's flat single-lease response as well as the
   wrapped `leases` response, avoiding false 404s for active IPv6 leases.
 
+
+- The installer follows registry tag pagination across replies for the same
+  repository. If a page is invalid or returns an error, it reports the error
+  instead of offering a partial tag list.
+
 - The DHCP config-sync sidecar no longer gives up on a Kea apply after 10
   seconds when its `[dhcp.sync] kea_timeout` (Helm `networkDhcp.sync.keaTimeout`)
   is longer: its Kea HTTP client now uses the same deadline. New Helm

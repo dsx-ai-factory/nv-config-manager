@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import pytest
 import requests as _requests
 import responses
 
@@ -248,3 +249,87 @@ class TestListTags:
         responses.get("https://registry.io/v2/nv-config-manager/tags/list", json={"tags": ["v1"]})
         list_tags("registry.io", "nv-config-manager")
         assert "Authorization" not in responses.calls[0].request.headers
+
+
+@pytest.mark.parametrize("bearer", [False, True])
+@responses.activate
+def test_all_selectable_tags_across_registry_pages(bearer):
+    first = "https://registry.example.test/v2/nv-config-manager/tags/list"
+    next_path = "/v2/nv-config-manager/tags/list?last=v1.0.0&n=1"
+    if bearer:
+        responses.get(
+            first,
+            status=401,
+            headers={
+                "WWW-Authenticate": 'Bearer realm="https://registry.example.test/token",service="registry"'
+            },
+        )
+        responses.get("https://registry.example.test/token", json={"token": "fixture"})
+    responses.get(first, json={"tags": ["v1.0.0"]}, headers={"Link": f'<{next_path}>; rel="next"'})
+    responses.get(
+        "https://registry.example.test" + next_path,
+        json={"tags": ["v2.0.0", "v1.0.0", "v3.0.0-arm64"]},
+    )
+    tags, error = list_tags("registry.example.test", "nv-config-manager", "user", "fixture")
+    assert not error
+    assert tags == ["v2.0.0", "v1.0.0"]
+    assert (
+        responses.calls[-1].request.headers["Authorization"]
+        == responses.calls[-2].request.headers["Authorization"]
+    )
+
+
+@pytest.mark.parametrize(
+    "next_link", ["?page=1", "https://elsewhere.test/page", "http://registry.test/page"]
+)
+@responses.activate
+def test_invalid_or_repeating_pagination_discards_partial_tags(next_link):
+    url = "https://registry.test/v2/repo/tags/list"
+    page = {"json": {"tags": ["v1"]}, "headers": {"Link": f'<{next_link}>; rel="next"'}}
+    responses.get(url, **page)
+    if next_link.startswith("?"):
+        responses.get(url + next_link, **page)
+    tags, error = list_tags("registry.test", "repo", "user", "fixture")
+    assert tags == []
+    assert "pagination" in error
+    assert len(responses.calls) == (2 if next_link.startswith("?") else 1)
+
+
+@responses.activate
+def test_later_page_failure_discards_partial_tags():
+    url = "https://registry.test/v2/repo/tags/list"
+    responses.get(url, json={"tags": ["v1"]}, headers={"Link": '<?last=v1>; rel="next"'})
+    responses.get(url + "?last=v1", status=503)
+    tags, error = list_tags("registry.test", "repo")
+    assert tags == []
+    assert "503" in error
+
+
+@pytest.mark.parametrize(
+    "second_page,expected",
+    [
+        ({"name": "org/nv-config-manager", "tags": ["v2.0.0"]}, ["v2.0.0", "v1.0.0"]),
+        ({"name": "org/nv-config-manager", "tags": []}, ["v1.0.0"]),
+        ({"name": "org/nv-config-manager", "tags": None}, ["v1.0.0"]),
+        ({"name": "org/nv-config-manager"}, None),
+        ({"errors": [{"code": "UNKNOWN"}]}, None),
+        ({"name": "org/other", "tags": ["v2.0.0"]}, None),
+    ],
+)
+@responses.activate
+def test_pagination_requires_complete_pages_from_the_requested_repository(second_page, expected):
+    first = "https://registry.test/v2/org/nv-config-manager/tags/list"
+    responses.get(
+        first,
+        json={"name": "org/nv-config-manager", "tags": ["v1.0.0"]},
+        headers={"Link": '<?last=v1.0.0>; rel="next"'},
+    )
+    responses.get(first + "?last=v1.0.0", json=second_page)
+
+    tags, error = list_tags("registry.test/org", "nv-config-manager")
+
+    if expected is None:
+        assert tags == []
+        assert error
+    else:
+        assert (tags, error) == (expected, "")
