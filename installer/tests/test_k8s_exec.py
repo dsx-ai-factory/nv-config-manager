@@ -290,3 +290,85 @@ def test_rollout_completion_waits_for_scaled_down_pods_to_exit() -> None:
 
     deployment.status.replicas = 0
     assert K8sClient._rollout_complete(deployment) is True
+
+
+def _deployment_event(
+    event_type: str = "ADDED", *, uid: str = "original", generation: int = 4, deleting: bool = False
+) -> dict:
+    deployment = SimpleNamespace(
+        metadata=SimpleNamespace(
+            uid=uid,
+            generation=generation,
+            deletion_timestamp="2026-01-01T00:00:00Z" if deleting else None,
+        ),
+        spec=SimpleNamespace(replicas=1),
+        status=SimpleNamespace(
+            observed_generation=generation,
+            replicas=1,
+            updated_replicas=1,
+            ready_replicas=1,
+            available_replicas=1,
+            conditions=[SimpleNamespace(type="Available", status="True")],
+        ),
+    )
+    return {"type": event_type, "object": deployment}
+
+
+@pytest.mark.parametrize(
+    "event",
+    [_deployment_event("DELETED"), _deployment_event(deleting=True)],
+    ids=["deleted", "terminating"],
+)
+@pytest.mark.parametrize("method", ["wait_for_rollout", "wait_for_deployment_available"])
+def test_deployment_waits_ignore_deleted_and_terminating_objects(method: str, event: dict) -> None:
+    k8s = _client()
+    with patch("nv_config_manager_installer.k8s.watch.Watch") as watcher:
+        watcher.return_value.stream.return_value = [event]
+        with pytest.raises(TimeoutError):
+            getattr(k8s, method)("render", "nv-config-manager")
+        watcher.return_value.stop.assert_called_once()
+
+
+@pytest.mark.parametrize("missing", ["uid", "generation"])
+def test_tracked_restart_requires_the_patch_identity(missing: str) -> None:
+    k8s = _client()
+    deployment = _deployment_event()["object"]
+    setattr(deployment.metadata, missing, None)
+    k8s.apps_v1.patch_namespaced_deployment.return_value = deployment
+
+    with pytest.raises(RuntimeError, match="UID and generation"):
+        k8s.restart_deployment_for_rollout("render", "nv-config-manager")
+
+
+@pytest.mark.parametrize(
+    ("event", "reason"),
+    [
+        (_deployment_event("DELETED"), "deleted"),
+        (_deployment_event(deleting=True), "deleted"),
+        (_deployment_event(uid="replacement"), "replaced"),
+    ],
+)
+def test_tracked_restart_rejects_a_lost_deployment(event: dict, reason: str) -> None:
+    k8s = _client()
+    k8s.apps_v1.patch_namespaced_deployment.return_value = _deployment_event()["object"]
+    target = k8s.restart_deployment_for_rollout("render", "nv-config-manager")
+
+    with patch("nv_config_manager_installer.k8s.watch.Watch") as watcher:
+        watcher.return_value.stream.return_value = [event]
+        with pytest.raises(RuntimeError, match=reason):
+            k8s.wait_for_rollout("render", "nv-config-manager", target=target)
+        watcher.return_value.stop.assert_called_once()
+
+
+def test_tracked_restart_ignores_stale_generation_and_accepts_current_deployment() -> None:
+    k8s = _client()
+    k8s.apps_v1.patch_namespaced_deployment.return_value = _deployment_event()["object"]
+    target = k8s.restart_deployment_for_rollout("render", "nv-config-manager")
+    events = iter(
+        [{"type": "BOOKMARK"}, _deployment_event(generation=3), _deployment_event("MODIFIED")]
+    )
+
+    with patch("nv_config_manager_installer.k8s.watch.Watch") as watcher:
+        watcher.return_value.stream.return_value = events
+        k8s.wait_for_rollout("render", "nv-config-manager", target=target)
+        assert list(events) == []

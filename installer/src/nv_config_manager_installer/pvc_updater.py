@@ -35,7 +35,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from nv_config_manager_installer.k8s import K8sClient
+from nv_config_manager_installer.k8s import K8sClient, RolloutTarget
 from nv_config_manager_installer.nautobot_jobs import NautobotJobRunner
 
 CONTENT_HASH_ANNOTATION = "nv-config-manager.nvidia.com/content-sha256"
@@ -637,18 +637,18 @@ class PVCUpdater:
         deployment_names: list[str],
         lease_renewer: _LeaseRenewer,
     ) -> None:
-        generations: dict[str, int] = {}
+        targets: dict[str, RolloutTarget] = {}
         for name in deployment_names:
             lease_renewer.ensure_healthy()
             self._on_log(f"{kind}: restarting deployment {name}")
-            generations[name] = self._k8s.restart_deployment(name, self.namespace)
-        for name, generation in generations.items():
+            targets[name] = self._k8s.restart_deployment_for_rollout(name, self.namespace)
+        for name, target in targets.items():
             self._k8s.wait_for_rollout(
                 name,
                 self.namespace,
                 timeout=self.rollout_timeout,
                 on_message=self._on_log,
-                min_generation=generation,
+                target=target,
             )
             lease_renewer.ensure_healthy()
 
