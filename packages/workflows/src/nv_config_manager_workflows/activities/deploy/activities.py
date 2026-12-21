@@ -32,6 +32,7 @@ from nv_config_manager_workflows.activities.deploy.models import (
     WaitForTenantRenderInput,
     WaitForTenantRenderOutput,
 )
+from nv_config_manager_workflows.activity_outcomes import ActivityDependency, activity_dependency
 from nv_config_manager_workflows.runtime import (
     get_config_store_runtime,
     get_device_connection,
@@ -39,6 +40,7 @@ from nv_config_manager_workflows.runtime import (
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.INTERNAL)
 async def load_intended_configuration(
     device_data: NetworkDeviceData,
 ) -> tuple[str, str, str]:
@@ -58,6 +60,7 @@ async def load_intended_configuration(
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.INTERNAL)
 async def load_partial_configuration(
     activity_input: LoadPartialConfigurationActivityInput,
 ) -> tuple[str, str, str]:
@@ -88,6 +91,7 @@ async def load_partial_configuration(
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.DEVICE)
 def perform_candidate_diff(activity_input: DiffActivityInput) -> str:
     """Load the candidate configuration and return the diff."""
     with closing(get_device_connection(activity_input.device_data)) as connection:
@@ -97,6 +101,7 @@ def perform_candidate_diff(activity_input: DiffActivityInput) -> str:
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.DEVICE)
 def apply_approved_configuration(
     activity_input: ConfigApplyActivityInput,
 ) -> None:
@@ -111,6 +116,7 @@ def apply_approved_configuration(
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.NONE)
 def validate_config_diff(
     activity_input: ValidateConfigDiffActivityInput,
 ) -> ValidateConfigDiffActivityOutput:
@@ -149,6 +155,7 @@ def validate_config_diff(
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.INTERNAL)
 async def wait_for_tenant_render(
     activity_input: WaitForTenantRenderInput,
 ) -> WaitForTenantRenderOutput:

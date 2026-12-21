@@ -28,10 +28,12 @@ from nv_config_manager_workflows.activities.hardware_validation.models import (
     HardwareValidationInput,
     HardwareValidationOutput,
 )
+from nv_config_manager_workflows.activity_outcomes import ActivityDependency, activity_dependency
 from nv_config_manager_workflows.runtime import get_device_connection
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.DEVICE)
 def get_platform(
     activity_input: HardwareValidationInput,
 ) -> HardwareValidationOutput:
@@ -41,6 +43,7 @@ def get_platform(
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.DEVICE)
 def get_platform_environment_fan(
     activity_input: HardwareValidationInput,
 ) -> HardwareValidationOutput:
@@ -50,6 +53,7 @@ def get_platform_environment_fan(
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.DEVICE)
 def get_platform_environment_led(
     activity_input: HardwareValidationInput,
 ) -> HardwareValidationOutput:
@@ -59,6 +63,7 @@ def get_platform_environment_led(
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.DEVICE)
 def get_platform_environment_psu(
     activity_input: HardwareValidationInput,
 ) -> HardwareValidationOutput:
@@ -68,6 +73,7 @@ def get_platform_environment_psu(
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.DEVICE)
 def get_platform_environment_voltage(
     activity_input: HardwareValidationInput,
 ) -> HardwareValidationOutput:
@@ -77,6 +83,7 @@ def get_platform_environment_voltage(
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.DEVICE)
 def get_platform_inventory(
     activity_input: HardwareValidationInput,
 ) -> HardwareValidationOutput:
@@ -86,12 +93,14 @@ def get_platform_inventory(
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.NONE)
 def create_excel_export(activity_input: CreateExcelInput) -> CreateExcelOutput:
     """Create Excel export for stage data."""
     return create_excel(activity_input)
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.NONE)
 def create_consolidated_excel_export(
     activity_input: CreateConsolidatedExcelInput,
 ) -> CreateConsolidatedExcelOutput:

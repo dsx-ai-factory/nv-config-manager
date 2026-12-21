@@ -33,6 +33,7 @@ from nv_config_manager_workflows.activities.diagnostics.models import (
 )
 from nv_config_manager_workflows.activities.ticketing.helpers import validate_attachment_size
 from nv_config_manager_workflows.activities.ticketing.models import UploadAttachmentOutput
+from nv_config_manager_workflows.activity_outcomes import ActivityDependency, activity_dependency
 from nv_config_manager_workflows.runtime import (
     get_api_base_url,
     get_device_connection,
@@ -46,6 +47,7 @@ from nv_config_manager_workflows.tech_support import (
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.DEVICE)
 def run_diagnostic_commands(activity_input: RunDiagnosticsInput) -> RunDiagnosticsOutput:
     valid_commands = validate_commands(
         activity_input.device_data.platform,
@@ -63,6 +65,7 @@ def run_diagnostic_commands(activity_input: RunDiagnosticsInput) -> RunDiagnosti
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.DEVICE)
 def collect_tech_support_bundle(activity_input: TechSupportInput) -> TechSupportOutput:
     """Collect a tech-support bundle from a device and store its bytes in Redis.
 
@@ -119,6 +122,7 @@ def collect_tech_support_bundle(activity_input: TechSupportInput) -> TechSupport
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.EXTERNAL)
 async def upload_tech_support_from_redis(
     activity_input: UploadTechSupportFromRedisInput,
 ) -> UploadAttachmentOutput:

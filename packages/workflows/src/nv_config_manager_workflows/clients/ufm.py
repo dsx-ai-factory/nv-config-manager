@@ -34,6 +34,10 @@ class UFMAuthError(Exception):
     """Raised when all UFM authentication attempts fail."""
 
 
+class UFMCredentialsRejectedError(UFMAuthError):
+    """Raised when UFM answers a configured password with HTTP 401 or 403."""
+
+
 class UFMClientError(Exception):
     """Raised for UFM client errors."""
 
@@ -131,7 +135,9 @@ class UFMClient:
                             len(passwords),
                             response.status,
                         )
-                        last_error = UFMAuthError(f"Authentication failed: HTTP {response.status}")
+                        last_error = UFMCredentialsRejectedError(
+                            f"Authentication failed: HTTP {response.status}"
+                        )
                         if self._working_password == password:
                             self._working_password = None
                         continue
@@ -151,7 +157,7 @@ class UFMClient:
             finally:
                 await session.close()
 
-        raise UFMAuthError(
+        raise UFMCredentialsRejectedError(
             f"All {len(passwords)} password attempts failed for UFM at {self._host}"
         ) from last_error
 

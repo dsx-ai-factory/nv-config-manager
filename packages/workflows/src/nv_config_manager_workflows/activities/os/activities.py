@@ -55,12 +55,14 @@ from nv_config_manager_workflows.activities.os.models import (
     WaitRebootInput,
     WaitRebootOutput,
 )
+from nv_config_manager_workflows.activity_outcomes import ActivityDependency, activity_dependency
 from nv_config_manager_workflows.runtime import get_dcim_client, get_device_connection
 
 logger = get_logger(__name__, category=LogCategory.TEMPORAL_ACTIVITY)
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.DEVICE)
 def get_current_os(activity_input: GetCurrentOSInput) -> GetCurrentOSOutput:
     """Get the current OS version from the device without polling."""
     device = get_device_connection(activity_input.device_data)
@@ -73,6 +75,7 @@ def get_current_os(activity_input: GetCurrentOSInput) -> GetCurrentOSOutput:
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.DCIM)
 async def get_os_image_versions(
     activity_input: GetOSImageVersionsInput,
 ) -> GetOSImageVersionsOutput:
@@ -89,6 +92,7 @@ async def get_os_image_versions(
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.DCIM)
 async def update_intended_os_image(
     activity_input: UpdateIntendedOSImageInput,
 ) -> None:
@@ -102,6 +106,7 @@ async def update_intended_os_image(
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.DEVICE)
 def execute_ztp(
     activity_input: ExecuteZTPInput,
 ) -> ExecuteZTPOutput:
@@ -112,6 +117,7 @@ def execute_ztp(
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.DEVICE)
 def poll_image(
     activity_input: PollImageInput,
 ) -> PollImageOutput:
@@ -145,6 +151,7 @@ def poll_image(
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.DEVICE)
 def poll_ztp_status(
     activity_input: PollZTPStatusInput,
 ) -> PollZTPStatusOutput:
@@ -178,6 +185,7 @@ def poll_ztp_status(
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.DEVICE)
 def wait_reboot(
     activity_input: WaitRebootInput,
 ) -> WaitRebootOutput:
@@ -209,6 +217,7 @@ def wait_reboot(
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.DEVICE)
 def get_mlnx_os_version(
     activity_input: GetMlnxOSVersionInput,
 ) -> GetMlnxOSVersionOutput:
@@ -234,6 +243,7 @@ def get_mlnx_os_version(
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.DEVICE)
 def download_mlnx_os(
     activity_input: DownloadMlnxOSInput,
 ) -> DownloadMlnxOSOutput:
@@ -256,6 +266,7 @@ def download_mlnx_os(
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.DEVICE)
 def install_mlnx_os(
     activity_input: InstallMlnxOSInput,
 ) -> InstallMlnxOSOutput:
@@ -284,6 +295,7 @@ def install_mlnx_os(
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.DEVICE)
 def reload_mlnx_os(
     activity_input: ReloadMlnxOSInput,
 ) -> ReloadMlnxOSOutput:
@@ -330,6 +342,7 @@ def reload_mlnx_os(
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.DEVICE)
 def cleanup_mlnx_os(
     activity_input: CleanupMlnxOSInput,
 ) -> CleanupMlnxOSOutput:
@@ -347,6 +360,7 @@ def cleanup_mlnx_os(
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.INTERNAL)
 async def validate_rendered_image_change(
     activity_input: ValidateRenderedImageChangeInput,
 ) -> bool:

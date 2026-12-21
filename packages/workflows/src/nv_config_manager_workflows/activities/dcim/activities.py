@@ -57,6 +57,7 @@ from nv_config_manager_workflows.activities.dcim.models import (
     Vrf,
     VrfDeletionActivityInput,
 )
+from nv_config_manager_workflows.activity_outcomes import ActivityDependency, activity_dependency
 from nv_config_manager_workflows.runtime import get_dcim_client
 
 logger = get_logger(__name__, category=LogCategory.DCIM)
@@ -64,6 +65,7 @@ logger.setLevel(logging.INFO)
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.DCIM)
 async def get_network_device(
     activity_input: GetNetworkDeviceInput,
 ) -> GetNetworkDeviceOutput:
@@ -75,6 +77,7 @@ async def get_network_device(
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.DCIM)
 async def get_host_device(
     activity_input: GetHostDeviceInput,
 ) -> GetHostDeviceOutput:
@@ -86,6 +89,7 @@ async def get_host_device(
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.DCIM)
 async def get_network_devices(
     activity_input: GetNetworkDevicesInput,
 ) -> GetNetworkDevicesOutput:
@@ -113,6 +117,7 @@ async def get_network_devices(
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.DCIM)
 async def get_host_devices(
     activity_input: GetHostDevicesInput,
 ) -> GetHostDevicesOutput:
@@ -133,6 +138,7 @@ async def get_host_devices(
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.DCIM)
 async def get_host_data_by_macs(mac_addresses: list[str]) -> list[HostData]:
     """Load host data from list of mac addresses."""
     client = get_dcim_client()
@@ -155,6 +161,7 @@ async def get_host_data_by_macs(mac_addresses: list[str]) -> list[HostData]:
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.DCIM)
 async def get_host_data_by_names(device_names: list[str]) -> list[HostData]:
     """Load host data from list of device names."""
     client = get_dcim_client()
@@ -174,6 +181,7 @@ async def get_host_data_by_names(device_names: list[str]) -> list[HostData]:
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.DCIM)
 async def get_available_route_distinguishers(
     activity_input: GetAvailableRouteDistinguishersInput,
 ) -> GetAvailableRouteDistinguishersOutput:
@@ -222,6 +230,7 @@ def _vni_from_rd(route_distinguisher: str) -> int:
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.DCIM)
 async def provision_vrf(
     activity_input: ProvisionVrfInput,
 ) -> None:
@@ -252,6 +261,7 @@ async def provision_vrf(
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.DCIM)
 async def get_vrfs_by_overlay_id(activity_input: QueryVRFByVPCInput) -> list[Vrf] | None:
     """Get VRFs for an overlay by looking up overlay → vxlans → VRF IDs → GraphQL."""
     client = get_dcim_client()
@@ -266,6 +276,7 @@ async def get_vrfs_by_overlay_id(activity_input: QueryVRFByVPCInput) -> list[Vrf
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.DCIM)
 async def delete_vrf(activity_input: VrfDeletionActivityInput) -> None:
     """Delete a VRF, its overlay assignments, and the L3 VXLAN bound to it.
 
@@ -279,6 +290,7 @@ async def delete_vrf(activity_input: VrfDeletionActivityInput) -> None:
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.DCIM)
 async def delete_overlay(activity_input: DeleteOverlayInput) -> DeleteOverlayOutput:
     """Delete the SpectrumX overlay and its assignments if no VXLANs remain."""
     overlay_name = activity_input.overlay_id
@@ -293,6 +305,7 @@ async def delete_overlay(activity_input: DeleteOverlayInput) -> DeleteOverlayOut
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.DCIM)
 async def get_switch_port_by_remote_mac_address(
     activity_input: SwitchPortByMacActivityInput,
 ) -> SwitchPortByMacActivityOutput:
@@ -306,6 +319,7 @@ async def get_switch_port_by_remote_mac_address(
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.DCIM)
 async def check_recorded_config_drift(
     activity_input: CheckRecordedConfigDriftInput,
 ) -> bool:
@@ -316,6 +330,7 @@ async def check_recorded_config_drift(
 
 
 @activity.defn(name="get_device_vrfs")
+@activity_dependency(ActivityDependency.DCIM)
 async def get_device_vrfs(
     activity_input: GetDeviceVrfsInput,
 ) -> GetDeviceVrfsOutput:
@@ -333,6 +348,7 @@ async def get_device_vrfs(
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.DCIM)
 async def assign_vrf_to_device(
     activity_input: AssignVrfToDeviceInput,
 ) -> None:
@@ -343,6 +359,7 @@ async def assign_vrf_to_device(
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.DCIM)
 async def get_device_interfaces(
     activity_input: GetDeviceInterfacesInput,
 ) -> GetDeviceInterfacesOutput:
@@ -368,6 +385,7 @@ async def get_device_interfaces(
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.DCIM)
 async def assign_vrf_to_interface(
     activity_input: AssignVrfToInterfaceInput,
 ) -> None:
@@ -387,6 +405,7 @@ def _activity_was_retried() -> bool:
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.DCIM)
 async def reconcile_spx_overlay_assignments(
     activity_input: ReconcileSpXOverlayAssignmentsInput,
 ) -> ReconcileSpXOverlayAssignmentsOutput:
@@ -425,6 +444,7 @@ async def reconcile_spx_overlay_assignments(
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.DCIM)
 async def remove_unmapped_device_vrfs(
     activity_input: RemoveUnmappedDeviceVrfsInput,
 ) -> RemoveUnmappedDeviceVrfsOutput:

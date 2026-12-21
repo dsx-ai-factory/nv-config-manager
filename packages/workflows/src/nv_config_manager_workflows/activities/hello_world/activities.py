@@ -16,20 +16,25 @@
 
 from temporalio import activity
 
+from nv_config_manager_workflows.activity_outcomes import ActivityDependency, activity_dependency
+
 
 @activity.defn
+@activity_dependency(ActivityDependency.NONE)
 async def hello_world_activity(name: str) -> str:
     """Say hello."""
     return f"Hello, {name}!"
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.NONE)
 async def hello_world_prompt_activity() -> str:
     """Ask whether the caller would like to be greeted."""
     return "Would you like to be greeted?"
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.NONE)
 async def hello_world_reject_activity() -> str:
     """Reject the greeting."""
     return "Goodbye!"
