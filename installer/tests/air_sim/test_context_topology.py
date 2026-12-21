@@ -429,3 +429,40 @@ def test_air_topology_builder_omits_inventory_only_devices_in_minimal_mode(
     topology = AirTopologyBuilder(str(topology_path), minimal_mode=True).build_topology()
 
     assert all("Compute-Tray" not in node for node in topology["nodes"])
+
+
+@pytest.mark.parametrize("blueprint", ["air_trial", "air_superpod"])
+def test_demo_native_dhcpv6_uses_inventory_mac_without_client_duid_override(
+    blueprint: str, tmp_path: Path
+) -> None:
+    design = build_site_design_from_mock_context(blueprint, "demo")
+    clients = [d for d in design["devices"] if d.get("_air", {}).get("dhcpv6_client_interface")]
+    assert len(clients) == 1
+    device = clients[0]
+    interface = device["_air"]["dhcpv6_client_interface"]
+    reserved = next(
+        i for i in design["interfaces"] if i["device"] == device["name"] and i["name"] == interface
+    )
+    assert reserved["mac_address"] == (
+        "44:38:39:02:00:02" if blueprint == "air_trial" else "44:38:39:02:00:10"
+    )
+    topology_file = tmp_path / "topology.yaml"
+    _write_yaml(topology_file, design)
+    topology = AirTopologyBuilder(str(topology_file)).build_topology()
+    endpoint = next(
+        endpoint
+        for link in topology["links"]
+        for endpoint in link
+        if isinstance(endpoint, dict)
+        and endpoint.get("node") == device["name"]
+        and endpoint.get("interface") == interface
+    )
+    assert endpoint["mac"] == reserved["mac_address"]
+    for d in design["devices"]:
+        options = (
+            d.get("local_config_context_data", {})
+            .get("dhcp", {})
+            .get("options", {})
+            .get("ipv6", {})
+        )
+        assert "client_id_template" not in options
