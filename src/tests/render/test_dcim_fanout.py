@@ -116,6 +116,7 @@ async def test_intersects_all_enabled_ids_before_any_commit_message_group(
             event.timestamp,
             dcim_client=client,
             eligible_device_ids=eligible,
+            source="dcim",
         ),
         call(
             ["b"],
@@ -124,6 +125,7 @@ async def test_intersects_all_enabled_ids_before_any_commit_message_group(
             event.timestamp,
             dcim_client=client,
             eligible_device_ids=eligible,
+            source="dcim",
         ),
     ]
     client.get_render_device_status.assert_not_awaited()
@@ -197,6 +199,7 @@ async def test_all_commit_message_groups_are_attempted_before_raising(
             event.timestamp,
             dcim_client=client,
             eligible_device_ids=frozenset({"a", "b", "c", "d"}),
+            source="dcim",
         )
         for message, devices in groups.items()
     ]
@@ -552,6 +555,7 @@ async def test_ineligible_peer_does_not_prevent_surviving_device_fanout(
         event.timestamp,
         dcim_client=client,
         eligible_device_ids=frozenset({"a"}),
+        source="dcim",
     )
 
 

@@ -47,12 +47,16 @@ from nv_config_manager.temporal.workflow_registry import (
     log_workflow_registry,
 )
 from nv_config_manager_workflows.activity_outcomes import ActivityOutcomeInterceptor
+from nv_config_manager_workflows.device_outcomes import start_device_outcome_series
+from nv_config_manager_workflows.registration.contract import workflow_type_name
 from nv_config_manager_workflows.registration.registry import WorkflowRegistry
 from nv_config_manager_workflows.retry_timeout import FailedStageRetryTimeoutInterceptor
 from nv_config_manager_workflows.workflow_outcomes import WorkflowOutcomeInterceptor
 from nv_config_manager_workflows.workflows import LOCAL_TEST_WORKFLOWS
 
 configure_logging(service="temporal-worker")
+
+TASK_QUEUE = "default-task-queue"
 
 DEFAULT_MAX_CACHED_WORKFLOWS = 200
 # Workflow tasks are CPU-bound and share one event loop thread, so extra slots
@@ -162,13 +166,20 @@ async def main() -> None:
     registry = build_workflow_registry()
     workflows = _registered_workflows(registry)
     log_workflow_registry(registry)
+    # Exported before the worker polls, as the workflow outcome zeros are below.
+    start_device_outcome_series(
+        runtime.metric_meter,
+        client.namespace,
+        TASK_QUEUE,
+        filter(None, map(workflow_type_name, workflows)),
+    )
 
     # The TracingInterceptor is registered on the client above, which already
     # covers worker activity/workflow calls. Registering it again here would
     # double-instrument and emit duplicate spans.
     worker = Worker(
         client,
-        task_queue="default-task-queue",
+        task_queue=TASK_QUEUE,
         workflows=workflows,
         activities=registry.all_activities,  # type: ignore[arg-type]
         activity_executor=ThreadPoolExecutor(100),

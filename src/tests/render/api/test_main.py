@@ -107,6 +107,7 @@ def test_render_all_success(mock_get_devices, mock_queue_render_batch):
     # Verify queue_render_batch was called once with all devices
     assert mock_queue_render_batch.call_count == 1
     call = mock_queue_render_batch.call_args_list[0]
+    assert call.kwargs["source"] == "bulk"
     assert call[0][0] == device_uuids  # device_uuids list
     assert call[0][1] == "Bulk render initiated by anonymous"  # commit_message
     assert call[0][2] == "anonymous"  # user

@@ -11,6 +11,15 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ### Added
 
+- Queued render metrics now distinguish DCIM, bulk and unknown request sources.
+  The end-to-end histogram excludes requests without a matching template.
+  The new `nv_config_manager_queued_render_attempts_total` counter reports
+  updates, unchanged renders, skips and failures, including redeliveries.
+  Temporal workers report per-device apply, batch backup and site cable
+  validation results through `nv_config_manager_workflow_device_outcomes_total`
+  when SDK metrics are enabled. Each series starts at zero when the worker starts.
+  Workflow close status and approvals are unchanged.
+
 - Opt-in DHCPv6 serving, configuration synchronization, and dual-stack DHCP/ZTP
   load balancers. Configure IPv6 networking, addresses, allowed prefixes, and
   firewall rules before enabling `networkDhcp.dhcp6.enabled`. Cumulus ZTP over

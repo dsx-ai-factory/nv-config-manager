@@ -18,9 +18,10 @@ import os
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+from inspect import unwrap
 from pathlib import Path
 from typing import Any
-from unittest.mock import ANY, patch
+from unittest.mock import ANY, AsyncMock, MagicMock, patch
 
 import pytest
 from nv_config_manager_dcim.workflow_models import NetworkDeviceData, Platform
@@ -1805,3 +1806,35 @@ nv set system hostname disallowed-change
     finally:
         _newer_commit_mock_state["use_newer_commit"] = False
         _newer_commit_mock_state["newer_commit_allowed"] = True
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("expected", ["no_change", "rejected", "applied", "failed"])
+async def test_device_apply_outcomes(expected: str) -> None:
+    """Count an approved apply separately from a rejection or an empty diff."""
+    run = MagicMock(spec=DeployWorkflow)
+    run.load_intended_configuration = AsyncMock(
+        return_value=MagicMock(intended_config="config", commit_id="version")
+    )
+    approved = expected in {"applied", "failed"}
+    run.perform_configuration_diff = AsyncMock(
+        return_value=MagicMock(diff="" if expected == "no_change" else "change", approved=approved)
+    )
+    run.apply_configuration = AsyncMock()
+    run.perform_backup = AsyncMock()
+    run.archive_results = AsyncMock()
+    data = DeployInput(device_id="device")
+    with patch("temporalio.workflow.metric_meter") as meter:
+        if expected == "failed":
+            run.apply_configuration.side_effect = RuntimeError("apply failed")
+            with pytest.raises(RuntimeError, match="apply failed"):
+                await unwrap(DeployWorkflow.run)(run, data)
+        else:
+            assert await unwrap(DeployWorkflow.run)(run, data) is approved
+    # Counters keep the name they are given, so the suffix is part of it.
+    assert meter.return_value.create_counter.call_args.args == (
+        "nv_config_manager_workflow_device_outcomes_total",
+    )
+    meter.return_value.create_counter.return_value.add.assert_called_once_with(
+        1, {"operation": "deploy", "outcome": expected}
+    )

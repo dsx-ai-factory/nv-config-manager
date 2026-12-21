@@ -185,6 +185,8 @@ async def _process_single_device_enqueue(
     queue_client: RedisClient | None,
     dcim_client: DCIMClient,
     eligible_device_ids: frozenset[str] | None = None,
+    *,
+    source: str = "unknown",
 ) -> EnqueueResult | dict[str, str]:
     """
     Process a single device render operation.
@@ -234,6 +236,7 @@ async def _process_single_device_enqueue(
             "user": user,
             "@timestamp": timestamp,
             "queue_claim_token": token,
+            "render_source": source,
         }
 
         stream, subject = nats_render_change_config()
@@ -353,6 +356,7 @@ async def queue_render_batch(
     dcim_client: DCIMClient | None = None,
     *,
     eligible_device_ids: frozenset[str] | None = None,
+    source: str = "unknown",
 ) -> tuple[int, list[dict[str, str]]]:
     """
     Queue renders for multiple devices in parallel with controlled concurrency.
@@ -365,6 +369,7 @@ async def queue_render_batch(
         max_concurrency: Maximum number of concurrent operations
         eligible_device_ids: Precomputed in-scope render-enabled IDs. When supplied,
             use this snapshot instead of performing per-device DCIM status checks.
+        source: Origin of the queued work for render metrics.
 
     Returns:
         Tuple of (queued_count, failed_devices)
@@ -414,6 +419,7 @@ async def queue_render_batch(
                     queue_client,
                     session_client,
                     eligible_device_ids,
+                    source=source,
                 )
 
         try:

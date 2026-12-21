@@ -49,6 +49,7 @@ with workflow.unsafe.imports_passed_through():
     )
     from nv_config_manager_workflows.activities.device import NetworkDeviceData
     from nv_config_manager_workflows.decorators import run_nv_config_manager_workflow
+    from nv_config_manager_workflows.device_outcomes import record_device_outcomes
     from nv_config_manager_workflows.metadata import WorkflowMetadataMixin
     from nv_config_manager_workflows.mixins.archive import ArchiveMixin
     from nv_config_manager_workflows.mixins.device import DeviceMixin
@@ -592,6 +593,12 @@ class BatchDeployWorkflow(WorkflowMetadataMixin, StageMixin, DeviceMixin, Archiv
                 )
             )
 
+            # Neither a successful batch nor its parent implies every device succeeded.
+            record_device_outcomes(
+                "deploy",
+                applied=len(apply_output.successful_devices),
+                failed=len(apply_output.failed_devices),
+            )
             result["successful_devices"] = apply_output.successful_devices
             result["failed_devices"] = apply_output.failed_devices
 
@@ -607,6 +614,11 @@ class BatchDeployWorkflow(WorkflowMetadataMixin, StageMixin, DeviceMixin, Archiv
                     successful_devices=successful_device_data,
                 )
             )
+            record_device_outcomes(
+                "post_deploy_backup",
+                completed=backups_output.successful_backups,
+                failed=backups_output.failed_backups,
+            )
             result["backups"] = {
                 "total": len(backups_output.backup_results),
                 "successful": backups_output.successful_backups,
@@ -617,6 +629,7 @@ class BatchDeployWorkflow(WorkflowMetadataMixin, StageMixin, DeviceMixin, Archiv
                 },
             }
         else:
+            record_device_outcomes("deploy", rejected=len(batch_devices))
             # Mark stages as unreachable
             self.set_stage_state("apply_configurations", StateEnum.UNREACHABLE)
             self.set_stage_state("perform_backups", StateEnum.UNREACHABLE)
