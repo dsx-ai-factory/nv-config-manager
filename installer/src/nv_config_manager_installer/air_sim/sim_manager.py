@@ -1200,9 +1200,16 @@ class AirSimulationManager:
         ssh_base = self._ssh_cmd(host, port)
 
         def run(command: str) -> str:
-            result = subprocess.run(
-                [*ssh_base, command], capture_output=True, text=True, timeout=30, check=True
-            )
+            try:
+                result = subprocess.run(
+                    [*ssh_base, command], capture_output=True, text=True, timeout=30, check=True
+                )
+            except subprocess.TimeoutExpired:
+                raise RuntimeError("DHCPv6 relay SSH command timed out") from None
+            except subprocess.CalledProcessError as exc:
+                raise RuntimeError(
+                    f"DHCPv6 relay SSH command failed (exit status {exc.returncode})"
+                ) from None
             return result.stdout.strip()
 
         vip = run(

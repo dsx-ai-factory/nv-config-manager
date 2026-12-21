@@ -167,6 +167,9 @@ tags: ["deployment", "dcim", "rendering", "dhcp", "provisioning", "networking", 
 
 ### Fixed
 
+- Air DHCPv6 relay setup reports command failures and timeouts without logging
+  SSH credentials from subprocess arguments.
+
 - The installer records a jobs or template PVC checksum after Helm and the
   corresponding consumer rollout succeed. A rollout timeout or an enabled
   Render Service with no matching Deployments now stops the upgrade before

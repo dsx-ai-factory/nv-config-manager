@@ -530,23 +530,21 @@ workflows against this switch until cleanup is complete.
    Merely seeing the address without `dynamic` does not demonstrate DHCPv6
    allocation.
 
-1. In an SSH session on `oob-mgmt-server`, forward the DHCP API and keep the
-   command running:
-
-   ```bash
-   kubectl port-forward -n nv-config-manager deployment/nv-config-manager-dhcp 19006:9000
-   ```
-
-   In a second SSH session on the same server, query the
-   [DHCP API](../../dhcp/index.mdx#manage-leases). The demo disables SSO, so these
+1. In an SSH session on `oob-mgmt-server`, query the
+   [DHCP API](../../dhcp/index.mdx#manage-leases) through the existing gateway at
+   `https://dhcp.nvcm.air`. Save the demo gateway's public certificate so curl
+   can verify its self-signed certificate. The demo disables SSO, so these
    requests do not require a token:
 
    ```bash
-   DHCP_API_URL=http://127.0.0.1:19006
+   kubectl get secret -n nv-config-manager nv-config-manager-gateway-tls \
+     -o jsonpath='{.data.tls\.crt}' | base64 --decode > /tmp/nvcm-air-gateway.crt
+   DHCP_API_URL=https://dhcp.nvcm.air
    ```
 
    ```bash
-   curl --fail-with-body "${DHCP_API_URL}/lease/fd00:6e76:636d:1::1?ip_version=6"
+   curl --cacert /tmp/nvcm-air-gateway.crt --fail-with-body \
+     "${DHCP_API_URL}/lease/fd00:6e76:636d:1::1?ip_version=6"
    ```
 
    Confirm the address and DUID match the switch's lease, with positive
@@ -554,7 +552,8 @@ workflows against this switch until cleanup is complete.
    `identifier_type: "hw-address"`:
 
    ```bash
-   curl --fail-with-body "${DHCP_API_URL}/reservation/fd00:6e76:636d:1::1?ip_version=6"
+   curl --cacert /tmp/nvcm-air-gateway.crt --fail-with-body \
+     "${DHCP_API_URL}/reservation/fd00:6e76:636d:1::1?ip_version=6"
    ```
 
 1. Repeat the disable/enable cycle and confirm acquisition still succeeds:
@@ -586,14 +585,13 @@ workflows against this switch until cleanup is complete.
    configuration and confirm both static addresses and routing have recovered. If the test lease remains, clear it through the API:
 
    ```bash
-   curl --fail-with-body --request DELETE \
+   curl --cacert /tmp/nvcm-air-gateway.crt --fail-with-body --request DELETE \
      "${DHCP_API_URL}/lease/fd00:6e76:636d:1::1?ip_version=6"
    ```
 
    A successful delete returns `204`; `404` means the lease is already absent.
    Do not delete the reservation. The relay remains enabled for future tests.
-   Stop the API port-forward with **Ctrl+C** when finished. Deleting the
-   simulation removes all test state.
+   Deleting the simulation removes all test state.
 
 For troubleshooting, inspect `sudo journalctl -u nvcm-dhcp6-relay.service` on
 `oob-mgmt-server` and the DHCPv6 client state on the switch. Client commands are

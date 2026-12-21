@@ -799,7 +799,9 @@ def test_get_lease():
     "state,valid_lft,age,expected_status",
     [(0, 3600, 60, 200), (2, 0, 60, 404), (0, 10, 60, 404)],
 )
-def test_get_lease_infers_ipv6_from_path_address(envelope, state, valid_lft, age, expected_status):
+def test_get_lease_infers_ipv6_from_path_address(
+    envelope: str, state: int, valid_lft: int, age: int, expected_status: int
+) -> None:
     """Select DHCPv6 when the item route contains an IPv6 address."""
     client = TestClient(app)
     config = [

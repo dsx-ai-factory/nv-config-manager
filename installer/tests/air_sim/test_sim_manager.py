@@ -726,7 +726,7 @@ def test_native_dhcpv6_relay_setup_checks_failures_and_escapes_systemd(
 
     monkeypatch.setattr(sim_manager_module.subprocess, "run", run)
     if failure:
-        with pytest.raises((ValueError, RuntimeError, subprocess.CalledProcessError)):
+        with pytest.raises((ValueError, RuntimeError)):
             manager.configure_dhcpv6_relay("worker.example", 22, "ens4")
         assert not any("is-active" in cmd for cmd in commands)
         return
@@ -737,3 +737,24 @@ def test_native_dhcpv6_relay_setup_checks_failures_and_escapes_systemd(
     assert "Restart=on-failure" in unit
     assert "is-active --quiet nvcm-dhcp6-relay.service" in commands[-1]
     assert "-p NRestarts --value" in commands[-1]
+
+
+@pytest.mark.parametrize("failure", ["exit", "timeout"])
+def test_native_dhcpv6_relay_errors_do_not_expose_ssh_password(
+    monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    manager = AirSimulationManager.__new__(AirSimulationManager)
+    manager.ssh_password = "placeholder-ssh-password"
+
+    def run(cmd: list[str], **kwargs: object) -> None:
+        assert manager.ssh_password in cmd
+        if failure == "timeout":
+            raise subprocess.TimeoutExpired(cmd, kwargs["timeout"])
+        raise subprocess.CalledProcessError(1, cmd)
+
+    monkeypatch.setattr(sim_manager_module.subprocess, "run", run)
+    with pytest.raises(RuntimeError, match="DHCPv6 relay SSH command") as raised:
+        manager.configure_dhcpv6_relay("worker.example", 22, "ens4")
+    assert manager.ssh_password not in str(raised.value)
+    assert "sshpass" not in str(raised.value)
+    assert raised.value.__suppress_context__ is True
