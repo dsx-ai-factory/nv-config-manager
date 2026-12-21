@@ -1619,7 +1619,7 @@ class TestContentRolloutRetry:
         self.hashes: dict[str, str] = {}
         self.k8s.get_pvc_annotation.side_effect = lambda pvc, ns, key: self.hashes.get(pvc, "")
         self.k8s.annotate_pvc.side_effect = self._annotate
-        self.helm_status = SimpleNamespace(returncode=0)
+        self.helm_status = SimpleNamespace(returncode=0, stderr="")
         self.helm = MagicMock()
         self.post_deploy = MagicMock()
         monkeypatch.setattr(
@@ -1800,6 +1800,7 @@ class TestContentRolloutRetry:
 
     def test_fresh_install_commits_both_hashes_only_after_helm(self) -> None:
         self.helm_status.returncode = 1
+        self.helm_status.stderr = "Error: release: not found\n"
 
         def check_before_helm() -> None:
             assert not any(self.hashes.values())
