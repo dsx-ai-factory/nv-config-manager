@@ -106,6 +106,54 @@ class TestValidateCommand:
         assert result.exit_code == 0
         assert "--chart-dir" in result.output
 
+    @pytest.mark.parametrize(
+        "apply_flags", [[], ["--build-images", "--load-kind", "--recreate-secrets"]]
+    )
+    def test_deploy_dry_run_generates_values_without_a_kubernetes_client(
+        self, tmp_path, apply_flags
+    ):
+        config = NVConfigManagerInstallConfig(
+            cluster=ClusterConfig(hostname="test.example.com"),
+            sites=[SiteConfig(name="dc01")],
+        )
+        config_path = tmp_path / "install.yaml"
+        config.to_yaml(config_path)
+        (tmp_path / "chart").mkdir()
+        with (
+            patch("nv_config_manager_installer.deployer.pin_kubeconfig_to_current_context") as pin,
+            patch("nv_config_manager_installer.deployer.K8sClient") as k8s,
+            patch("nv_config_manager_installer.deployer._run_logged") as run_logged,
+            patch("nv_config_manager_installer.deployer._run") as run,
+            patch("nv_config_manager_installer.deployer.generate_helm_values") as values,
+        ):
+            result = CliRunner().invoke(
+                main,
+                [
+                    "deploy",
+                    str(config_path),
+                    "--dry-run",
+                    "--project-root",
+                    str(tmp_path),
+                    "--chart-dir",
+                    "chart",
+                    *apply_flags,
+                ],
+            )
+        assert result.exit_code == 0, result.output
+        assert "Values generation completed successfully" in result.output
+        values.assert_called_once()
+        values_file = values.call_args.args[2]
+        try:
+            assert values_file.is_file()
+            assert values.call_args.kwargs["chart_dir"] == "chart"
+            assert str(values_file) in result.output
+        finally:
+            values_file.unlink(missing_ok=True)
+        pin.assert_not_called()
+        k8s.assert_not_called()
+        run_logged.assert_not_called()
+        run.assert_not_called()
+
     def test_air_sim_help(self):
         runner = CliRunner()
         result = runner.invoke(main, ["air-sim", "--help"])

@@ -428,9 +428,12 @@ class TestStepSequencing:
         mock_run_logged.return_value = mock_result
         config = _make_config()
         callback = RecordingCallback()
-        options = DeployOptions(dry_run=True)
+        options = DeployOptions()
         deployer = Deployer(config, options, callback)
-        deployer.run()
+        with patch.object(
+            deployer, "_helm_install", lambda: deployer._skip_step("helm-install", "test")
+        ):
+            deployer.run()
         statuses = dict(callback.step_updates)
         assert statuses.get("build-images") == StepStatus.SKIPPED
         assert statuses.get("load-kind") == StepStatus.SKIPPED
@@ -2297,8 +2300,9 @@ class TestK8sClientIntegration:
 
         config = _make_config()
         cb = RecordingCallback()
-        deployer = Deployer(config, DeployOptions(dry_run=True), cb)
-        deployer.run()
+        deployer = Deployer(config, DeployOptions(), cb)
+        with patch.object(deployer, "_helm_install"):
+            deployer.run()
 
         mock_k8s.ensure_namespace.assert_called_with("nv-config-manager")
         statuses = dict(cb.step_updates)
@@ -2318,8 +2322,9 @@ class TestK8sClientIntegration:
 
         config = _make_config()
         cb = RecordingCallback()
-        deployer = Deployer(config, DeployOptions(dry_run=True), cb)
-        deployer.run()
+        deployer = Deployer(config, DeployOptions(), cb)
+        with patch.object(deployer, "_helm_install"):
+            deployer.run()
 
         mock_k8s.apply_secret.assert_called()
         secret_names = [call.args[0] for call in mock_k8s.apply_secret.call_args_list]
@@ -2356,7 +2361,8 @@ class TestK8sClientIntegration:
         )
         config.services = ServicesConfig(nautobot=False)
 
-        Deployer(config, DeployOptions(dry_run=True), RecordingCallback()).run()
+        with patch.object(Deployer, "_helm_install"):
+            Deployer(config, DeployOptions(), RecordingCallback()).run()
 
         token_call = next(
             call
@@ -2392,8 +2398,9 @@ class TestK8sClientIntegration:
             ),
         )
         cb = RecordingCallback()
-        deployer = Deployer(config, DeployOptions(dry_run=True), cb)
-        deployer.run()
+        deployer = Deployer(config, DeployOptions(), cb)
+        with patch.object(deployer, "_helm_install"):
+            deployer.run()
 
         nautobot_token_call = next(
             call
@@ -2436,8 +2443,9 @@ class TestK8sClientIntegration:
             ),
         )
         cb = RecordingCallback()
-        deployer = Deployer(config, DeployOptions(dry_run=True), cb)
-        deployer.run()
+        deployer = Deployer(config, DeployOptions(), cb)
+        with patch.object(deployer, "_helm_install"):
+            deployer.run()
 
         ztp_s3_call = next(
             call
@@ -2552,8 +2560,9 @@ class TestK8sClientIntegration:
             ),
         )
         cb = RecordingCallback()
-        deployer = Deployer(config, DeployOptions(dry_run=True), cb)
-        deployer.run()
+        deployer = Deployer(config, DeployOptions(), cb)
+        with patch.object(deployer, "_helm_install"):
+            deployer.run()
 
         mock_k8s.apply_docker_registry_secret.assert_called_once_with(
             "my-reg-cred",
@@ -2581,8 +2590,9 @@ class TestK8sClientIntegration:
             pull_secret=ImagePullSecret(password="my-key"),
         )
         cb = RecordingCallback()
-        deployer = Deployer(config, DeployOptions(dry_run=True), cb)
-        deployer.run()
+        deployer = Deployer(config, DeployOptions(), cb)
+        with patch.object(deployer, "_helm_install"):
+            deployer.run()
 
         mock_k8s.apply_docker_registry_secret.assert_not_called()
 
@@ -2602,8 +2612,9 @@ class TestK8sClientIntegration:
             GitTokenEntry(name="gitlab", token="glpat-xyz"),
         ]
         cb = RecordingCallback()
-        deployer = Deployer(config, DeployOptions(dry_run=True), cb)
-        deployer.run()
+        deployer = Deployer(config, DeployOptions(), cb)
+        with patch.object(deployer, "_helm_install"):
+            deployer.run()
 
         secret_names = [call.args[0] for call in mock_k8s.apply_secret.call_args_list]
         assert "git-token-prismo" in secret_names
@@ -2633,8 +2644,9 @@ class TestK8sClientIntegration:
 
         config = _make_config()
         cb = RecordingCallback()
-        deployer = Deployer(config, DeployOptions(dry_run=True), cb)
-        deployer.run()
+        deployer = Deployer(config, DeployOptions(), cb)
+        with patch.object(deployer, "_helm_install"):
+            deployer.run()
 
         secret_names = [call.args[0] for call in mock_k8s.apply_secret.call_args_list]
         assert not any(n.startswith("git-token-") for n in secret_names)
@@ -2737,8 +2749,9 @@ class TestRedfishSecrets:
             },
         )
         cb = RecordingCallback()
-        deployer = Deployer(config, DeployOptions(dry_run=True), cb)
-        deployer.run()
+        deployer = Deployer(config, DeployOptions(), cb)
+        with patch.object(deployer, "_helm_install"):
+            deployer.run()
 
         secret_names = [call.args[0] for call in mock_k8s.apply_secret.call_args_list]
         assert "redfish-creds" in secret_names
@@ -2763,8 +2776,9 @@ class TestRedfishSecrets:
 
         config = _make_config()
         cb = RecordingCallback()
-        deployer = Deployer(config, DeployOptions(dry_run=True), cb)
-        deployer.run()
+        deployer = Deployer(config, DeployOptions(), cb)
+        with patch.object(deployer, "_helm_install"):
+            deployer.run()
 
         secret_names = [call.args[0] for call in mock_k8s.apply_secret.call_args_list]
         assert "redfish-creds" not in secret_names
@@ -2784,8 +2798,9 @@ class TestRedfishSecrets:
         config = _make_config()
         config.services = ServicesConfig(temporal=False)
         cb = RecordingCallback()
-        deployer = Deployer(config, DeployOptions(dry_run=True), cb)
-        deployer.run()
+        deployer = Deployer(config, DeployOptions(), cb)
+        with patch.object(deployer, "_helm_install"):
+            deployer.run()
 
         secret_names = [call.args[0] for call in mock_k8s.apply_secret.call_args_list]
         assert not any("device-creds" in n for n in secret_names)
