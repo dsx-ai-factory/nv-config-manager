@@ -110,8 +110,10 @@ class TestValidateCommand:
         "apply_flags", [[], ["--build-images", "--load-kind", "--recreate-secrets"]]
     )
     def test_deploy_dry_run_generates_values_without_a_kubernetes_client(
-        self, tmp_path, apply_flags
-    ):
+        self, tmp_path: Path, apply_flags: list[str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Render the values file without entering the deployment pipeline."""
+        monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
         config = NVConfigManagerInstallConfig(
             cluster=ClusterConfig(hostname="test.example.com"),
             sites=[SiteConfig(name="dc01")],
@@ -143,12 +145,10 @@ class TestValidateCommand:
         assert "Values generation completed successfully" in result.output
         values.assert_called_once()
         values_file = values.call_args.args[2]
-        try:
-            assert values_file.is_file()
-            assert values.call_args.kwargs["chart_dir"] == "chart"
-            assert str(values_file) in result.output
-        finally:
-            values_file.unlink(missing_ok=True)
+        assert values_file.parent == tmp_path
+        assert values_file.is_file()
+        assert values.call_args.kwargs["chart_dir"] == "chart"
+        assert str(values_file) in result.output
         pin.assert_not_called()
         k8s.assert_not_called()
         run_logged.assert_not_called()
