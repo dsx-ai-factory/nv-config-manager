@@ -88,8 +88,14 @@ def test_topology_loads_ipv6_ipam_and_primary_addresses(
         assert address["dhcp_reserve"] is True
         assert parsed.ip not in seen_addresses
         seen_addresses.add(parsed.ip)
-        duid = device["config_context"]["dhcp"]["options"]["ipv6"]["client_id_template"]
-        assert bytes.fromhex(duid.replace(":", "")).startswith(bytes.fromhex("00030001"))
+        options = device["config_context"]["dhcp"]["options"]["ipv6"]
+        if blueprint.startswith("air_"):
+            assert "client_id_template" not in options
+            assert len(bytes.fromhex(interface["mac_address"].replace(":", ""))) == 6
+        else:
+            assert bytes.fromhex(options["client_id_template"].replace(":", "")).startswith(
+                bytes.fromhex("00030001")
+            )
     environment = Environment(loader=FileSystemLoader(ROOT / "jobs/designs"))
     addresses = yaml.safe_load(
         environment.get_template("ip_addresses.yaml.j2").render(
@@ -126,3 +132,19 @@ def test_aggregate_lookup_skips_other_address_families(context_module: Any) -> N
     aggregates = [{"prefix": "10.0.0.0/8"}, {"prefix": "fd00::/8"}]
     assert context_module.find_containing_aggregate("fd00:1::/64", aggregates) == aggregates[1]
     assert context_module.find_containing_aggregate("10.1.0.0/16", aggregates) == aggregates[0]
+
+
+@pytest.mark.parametrize("blueprint", ["air_trial", "air_superpod"])
+def test_demo_explicit_interface_macs_are_unique(context_module: Any, blueprint: str) -> None:
+    context = context_module.BaseContext.__new__(context_module.BaseContext)
+    context.context_dir = blueprint
+    context.device_file_glob = "*.json"
+    context.json = {}
+    context._load_devices()
+    macs = [
+        i["mac_address"].lower()
+        for d in context.json["devices"]
+        for i in d["interfaces"]
+        if i.get("mac_address") and i["mac_address"] != "auto"
+    ]
+    assert len(macs) == len(set(macs))

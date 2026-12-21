@@ -61,6 +61,8 @@ from nv_config_manager_installer.openbao import OpenBaoClient, OpenBaoPopulator
 from nv_config_manager_installer.operator_versions import load_operator_versions
 from nv_config_manager_installer.pvc_updater import (
     CUSTOM_JOBS_PACKAGE_MARKER,
+    JOBS_PVC_NAME,
+    TEMPLATES_PVC_NAME,
     normalize_ztp_platform,
     validate_ztp_path_component,
 )
@@ -1287,8 +1289,8 @@ class Deployer:
             self._create_namespace()
             self._create_secrets()
             self._populate_vault()
-            self._setup_jobs_pvc()
-            self._setup_templates_pvc()
+            jobs_hash = self._setup_jobs_pvc()
+            templates_hash = self._setup_templates_pvc()
             self._setup_ztp_pvc()
             self._generate_values()
             self._run_provider_pre_helm_install()
@@ -1296,7 +1298,9 @@ class Deployer:
             self._run_provider_post_helm_install()
             self._patch_gateway()
             self._restart_nautobot()
+            self._publish_content_hash(JOBS_PVC_NAME, jobs_hash)
             self._restart_render_service()
+            self._publish_content_hash(TEMPLATES_PVC_NAME, templates_hash)
             self._run_post_deploy_jobs()
             self._refresh_caches()
             self._run_integration_tests()
@@ -1569,13 +1573,13 @@ class Deployer:
 
         if self.config.content.jobs:
             self._rerun.jobs_changed = self._check_content_diff(
-                _build_job_paths(self.config), "nautobot-custom-jobs", ns, "Jobs content"
+                _build_job_paths(self.config), JOBS_PVC_NAME, ns, "Jobs content"
             )
 
         if self.config.content.template_plugins:
             tpl_paths = [Path(t.path) for t in self.config.content.template_plugins]
             self._rerun.templates_changed = self._check_content_diff(
-                tpl_paths, "render-service-template-plugins", ns, "Template plugins"
+                tpl_paths, TEMPLATES_PVC_NAME, ns, "Template plugins"
             )
 
     def _build_images(self) -> None:
@@ -2565,10 +2569,19 @@ class Deployer:
             step.output.append(msg)
             self.callback.on_log(msg)
 
-    def _setup_jobs_pvc(self) -> None:
+    def _publish_content_hash(self, pvc_name: str, content_hash: str | None) -> None:
+        """Mark an upload applied only after Helm and its consumer rollouts succeed."""
+        if content_hash is None:
+            return
+        assert self._k8s is not None
+        self._k8s.annotate_pvc(
+            pvc_name, self.config.cluster.namespace, _CONTENT_HASH_ANNOTATION, content_hash
+        )
+
+    def _setup_jobs_pvc(self) -> str | None:
         if not self.config.content.jobs:
             self._skip_step("setup-jobs-pvc", "No custom jobs configured")
-            return
+            return None
 
         if not self.config.services.nautobot:
             self._skip_step(
@@ -2578,18 +2591,18 @@ class Deployer:
             self.callback.on_log(
                 "WARNING: Custom jobs cannot be loaded into an external Nautobot instance"
             )
-            return
+            return None
 
         assert self._k8s is not None
         step = self._start_step("setup-jobs-pvc")
         ns = self.config.cluster.namespace
-        pvc_name = "nautobot-custom-jobs"
+        pvc_name = JOBS_PVC_NAME
         jobs_config = self.config.content.jobs_config
 
         if self._rerun.is_rerun and not self._rerun.jobs_changed:
             step.output.append("Content unchanged, skipping upload")
             self._finish_step(step)
-            return
+            return None
 
         # Kill any leftover loader pod before touching the PVC so the
         # pvc-protection finalizer is released and ensure_pvc can proceed.
@@ -2628,6 +2641,8 @@ class Deployer:
                 for item in staging.iterdir():
                     tf.add(item, arcname=item.name)
 
+            # A failed replacement must also allow a rollback to the previous source.
+            self._k8s.annotate_pvc(pvc_name, ns, _CONTENT_HASH_ANNOTATION, "")
             self._k8s.create_loader_pod(
                 pod_name,
                 ns,
@@ -2654,19 +2669,18 @@ class Deployer:
             step.output.append("Jobs uploaded to PVC")
 
         content_hash = _hash_content_dir(_build_job_paths(self.config))
-        self._k8s.annotate_pvc(pvc_name, ns, _CONTENT_HASH_ANNOTATION, content_hash)
-
         self._finish_step(step)
+        return content_hash
 
-    def _setup_templates_pvc(self) -> None:
+    def _setup_templates_pvc(self) -> str | None:
         if not self.config.content.template_plugins:
             self._skip_step("setup-templates-pvc", "No template plugins configured")
-            return
+            return None
 
         assert self._k8s is not None
         step = self._start_step("setup-templates-pvc")
         ns = self.config.cluster.namespace
-        pvc_name = "render-service-template-plugins"
+        pvc_name = TEMPLATES_PVC_NAME
         tpc = self.config.content.template_plugins_config
 
         # Kill any leftover loader pod before touching the PVC.
@@ -2681,14 +2695,15 @@ class Deployer:
             storage_class=tpc.storage_class or None,
         )
         if pvc_recreated and self._rerun.is_rerun:
+            self._rerun.templates_changed = True
             step.output.append(
                 "PVC spec changed (storage class or access mode); re-uploading content"
             )
 
-        if self._rerun.is_rerun and not self._rerun.templates_changed and not pvc_recreated:
+        if self._rerun.is_rerun and not self._rerun.templates_changed:
             step.output.append("Content unchanged, skipping upload")
             self._finish_step(step)
-            return
+            return None
 
         with tempfile.TemporaryDirectory() as tmpdir:
             staging = Path(tmpdir) / "plugins"
@@ -2709,6 +2724,8 @@ class Deployer:
                 for item in staging.iterdir():
                     tf.add(item, arcname=item.name)
 
+            # The previous digest no longer describes the claim once extraction starts.
+            self._k8s.annotate_pvc(pvc_name, ns, _CONTENT_HASH_ANNOTATION, "")
             self._k8s.create_loader_pod(
                 pod_name,
                 ns,
@@ -2736,9 +2753,8 @@ class Deployer:
 
         tpl_paths = [Path(t.path) for t in self.config.content.template_plugins]
         content_hash = _hash_content_dir(tpl_paths, ignore_patterns=_IGNORE_TEMPLATES)
-        self._k8s.annotate_pvc(pvc_name, ns, _CONTENT_HASH_ANNOTATION, content_hash)
-
         self._finish_step(step)
+        return content_hash
 
     def _setup_ztp_pvc(self) -> None:
         zs = self.config.infrastructure.ztp_storage
@@ -3100,7 +3116,7 @@ class Deployer:
         self._finish_step(step)
 
     def _restart_nautobot(self) -> None:
-        if not self.config.content.jobs:
+        if not self.config.content.jobs or not self.config.services.nautobot:
             self._skip_step("restart-nautobot", "No custom jobs to reload")
             return
 
@@ -3117,11 +3133,19 @@ class Deployer:
         ns = self.config.cluster.namespace
         release = self.config.cluster.release_name
 
-        nautobot_deploys = [
-            f"{release}-nautobot",
-            f"{release}-nautobot-celery",
-            f"{release}-nautobot-celery-beat",
-        ]
+        release_selector = f"app.kubernetes.io/instance={release}"
+        nautobot_deploys = self._k8s.list_deployment_names(
+            ns, label_selector=f"{release_selector},app.kubernetes.io/component=nautobot"
+        )
+        if not nautobot_deploys:
+            raise RuntimeError(
+                f"No Nautobot server deployments found for release {release!r} in {ns}"
+            )
+        # Helm can omit either worker Deployment. Restart the consumers it rendered.
+        nautobot_deploys += self._k8s.list_deployment_names(
+            ns,
+            label_selector=f"{release_selector},app.kubernetes.io/component in (celery,celery-beat)",
+        )
         generations = {}
         for deploy in nautobot_deploys:
             generations[deploy] = self._k8s.restart_deployment(deploy, ns)
@@ -3129,21 +3153,22 @@ class Deployer:
 
         for deploy in nautobot_deploys:
             self.callback.on_log(f"Waiting for {deploy} rollout to complete...")
-            try:
-                self._k8s.wait_for_rollout(
-                    deploy,
-                    ns,
-                    timeout=360,
-                    on_message=self.callback.on_log,
-                    min_generation=generations[deploy],
-                )
-            except TimeoutError:
-                self.callback.on_log(f"Rollout wait timed out for {deploy} (non-fatal)")
+            self._k8s.wait_for_rollout(
+                deploy,
+                ns,
+                timeout=360,
+                on_message=self.callback.on_log,
+                min_generation=generations[deploy],
+            )
 
         step.output.append("Nautobot restarted to pick up new jobs")
         self._finish_step(step)
 
     def _restart_render_service(self) -> None:
+        if not self.config.services.render:
+            self._skip_step("restart-render", "Render service disabled")
+            return
+
         if not self.config.content.template_plugins:
             self._skip_step("restart-render", "No template plugins configured")
             return
@@ -3161,11 +3186,14 @@ class Deployer:
         ns = self.config.cluster.namespace
 
         release = self.config.cluster.release_name
-        render_deploys = self._k8s.list_deployment_names(ns, label_selector=f"app={release}-render")
+        selector = (
+            f"app.kubernetes.io/instance={release},app.kubernetes.io/component=render-service"
+        )
+        render_deploys = self._k8s.list_deployment_names(ns, label_selector=selector)
         if not render_deploys:
-            step.output.append("No render-service deployments found, skipping restart")
-            self._finish_step(step)
-            return
+            raise RuntimeError(
+                f"No render-service deployments found for release {release!r} in {ns}"
+            )
 
         generations = {}
         for deploy_name in render_deploys:
@@ -3174,16 +3202,13 @@ class Deployer:
 
         for deploy_name in render_deploys:
             self.callback.on_log(f"Waiting for {deploy_name} rollout to complete...")
-            try:
-                self._k8s.wait_for_rollout(
-                    deploy_name,
-                    ns,
-                    timeout=300,
-                    on_message=self.callback.on_log,
-                    min_generation=generations[deploy_name],
-                )
-            except TimeoutError:
-                self.callback.on_log(f"Rollout wait timed out for {deploy_name} (non-fatal)")
+            self._k8s.wait_for_rollout(
+                deploy_name,
+                ns,
+                timeout=300,
+                on_message=self.callback.on_log,
+                min_generation=generations[deploy_name],
+            )
 
         step.output.append("Render service restarted to pick up new templates")
         self._finish_step(step)

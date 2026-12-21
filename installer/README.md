@@ -199,6 +199,18 @@ configured Vault path; the installer will not invent integration credentials.
 Use `--skip-vault-population` when those paths are managed separately; this also
 avoids requiring a provisioning token for the deployment command.
 
+When replacing custom jobs or template plugins, `deploy` clears the affected
+PVC's `nv-config-manager.nvidia.com/content-sha256` annotation value before
+uploading. It records the new checksum after Helm and the corresponding
+workload rollout succeed. On a fresh installation, Helm starts the workloads.
+An unchanged upload that already completed does not trigger another restart.
+
+If a required rollout times out or no Deployments match an enabled Render
+Service, the installer stops before running post-deploy jobs. Resolve the
+failure and rerun `deploy` with the desired files, including when rolling back.
+If an older installer already recorded a checksum for a failed rollout,
+verify the affected PVC and remove just that checksum annotation before retrying.
+
 ### `nvcm-installer test`
 
 Run integration tests against an existing deployment without redeploying:
