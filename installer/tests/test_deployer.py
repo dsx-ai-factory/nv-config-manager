@@ -1735,12 +1735,24 @@ class TestContentRolloutRetry:
             return []
 
         self.k8s.list_deployment_names.side_effect = list_deployments
+        targets = {
+            name: RolloutTarget(f"uid-{index}", index + 7) for index, name in enumerate(deployments)
+        }
+
+        def restart(name: str, namespace: str) -> RolloutTarget:
+            assert namespace == self.config.cluster.namespace
+            return targets[name]
+
+        self.k8s.restart_deployment_for_rollout.side_effect = restart
 
         assert self._deploy("templates")
         assert [
             call.args[0] for call in self.k8s.restart_deployment_for_rollout.call_args_list
         ] == deployments
-        assert [call.args[0] for call in self.k8s.wait_for_rollout.call_args_list] == deployments
+        assert [
+            (call.args[0], call.args[1], call.kwargs.get("target"))
+            for call in self.k8s.wait_for_rollout.call_args_list
+        ] == [(name, self.config.cluster.namespace, targets[name]) for name in deployments]
         assert len(self.hashes["render-service-template-plugins"]) == 64
 
     def test_custom_nautobot_names_with_celery_beat_disabled(self) -> None:
