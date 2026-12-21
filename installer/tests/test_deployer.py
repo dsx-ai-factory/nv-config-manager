@@ -1489,6 +1489,33 @@ class TestRerunState:
         assert deployer._rerun.jobs_changed is True
 
 
+@pytest.mark.parametrize(
+    "returncode,stderr,expected",
+    [
+        (0, "", True),
+        (1, "Error: release: not found\n", False),
+        (1, "WARNING: kubeconfig is group-readable\nError: release: not found\n", False),
+        (1, "Error: Kubernetes cluster unreachable: context deadline exceeded", None),
+        (1, "Error: secrets is forbidden", None),
+        (1, "Error: namespace not found", None),
+    ],
+)
+def test_detect_existing_state_requires_a_definitive_helm_result(returncode, stderr, expected):
+    config = _make_config()
+    deployer = Deployer(config, DeployOptions(), RecordingCallback())
+    deployer._k8s = _mock_k8s()
+    with patch(
+        "nv_config_manager_installer.deployer._run",
+        return_value=MagicMock(returncode=returncode, stderr=stderr),
+    ):
+        if expected is None:
+            with pytest.raises(RuntimeError, match="Cannot determine whether Helm release"):
+                deployer._detect_existing_state()
+        else:
+            deployer._detect_existing_state()
+            assert deployer._rerun.is_rerun is expected
+
+
 class TestConditionalRestart:
     """Verify _restart_nautobot and _restart_render_service skip logic."""
 
