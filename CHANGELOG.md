@@ -192,6 +192,11 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ### Fixed
 
+- The installer records a jobs or template PVC checksum after Helm and the
+  corresponding consumer rollout succeed. A rollout timeout or an enabled
+  Render Service with no matching Deployments now stops the upgrade before
+  post-deploy jobs. Fix the failure and rerun `deploy` to retry the affected
+  content, even when the local files are unchanged.
 - The DHCP config-sync sidecar no longer gives up on a Kea apply after 10
   seconds when its `[dhcp.sync] kea_timeout` (Helm `networkDhcp.sync.keaTimeout`)
   is longer: its Kea HTTP client now uses the same deadline. New Helm
