@@ -1193,6 +1193,53 @@ class AirSimulationManager:
             LOG.warning("Failed to configure forwarding/routing: %s", exc)
             return False
 
+    def configure_dhcpv6_relay(self, host: str, port: int, internal_iface: str) -> None:
+        """Run the demo server's native relay for its directly attached OOB leaf."""
+        if not re.fullmatch(r"[a-zA-Z0-9_.-]{1,15}", internal_iface):
+            raise ValueError("Invalid DHCPv6 relay interface")
+        ssh_base = self._ssh_cmd(host, port)
+
+        def run(command: str) -> str:
+            result = subprocess.run(
+                [*ssh_base, command], capture_output=True, text=True, timeout=30, check=True
+            )
+            return result.stdout.strip()
+
+        vip = run(
+            "KUBECONFIG=/home/nvcm/.kube/config kubectl get svc"
+            f" -n {CONFIG_MANAGER_NAMESPACE} {CONFIG_MANAGER_DHCP_DEPLOYMENT}-service-v6"
+            " -o jsonpath='{.status.loadBalancer.ingress[0].ip}'"
+        )
+        ipaddress.IPv6Address(vip)
+        route = run(f"ip -6 route get {shlex.quote(vip)}")
+        match = re.search(r"\bdev ([a-zA-Z0-9_.-]{1,15})(?:\s|$)", route)
+        if match is None:
+            raise RuntimeError("No IPv6 route to the DHCPv6 Service")
+        bridge = match.group(1)
+        unit = (
+            "[Unit]\nDescription=NVCM demo DHCPv6 relay\n"
+            "After=network-online.target docker.service\nWants=network-online.target\n"
+            "[Service]\nType=simple\n"
+            "ExecStart=/usr/sbin/dhcrelay -6 -d -pf /run/nvcm-dhcp6-relay.pid"
+            f" -l fd00:6e76:636d:1::2%%{internal_iface} -u {vip}%%{bridge}\n"
+            "Restart=on-failure\nRestartSec=5\n"
+            "[Install]\nWantedBy=multi-user.target\n"
+        )
+        run(
+            f"printf '%s' {shlex.quote(unit)}"
+            " | sudo tee /etc/systemd/system/nvcm-dhcp6-relay.service >/dev/null"
+        )
+        run("sudo systemctl daemon-reload")
+        run("sudo systemctl enable nvcm-dhcp6-relay.service")
+        run("sudo systemctl restart nvcm-dhcp6-relay.service")
+        # Type=simple reports active before dhcrelay has bound its sockets.
+        # Require a stable process, including no automatic restart during startup.
+        run(
+            "sleep 3; sudo systemctl is-active --quiet nvcm-dhcp6-relay.service"
+            ' && test "$(sudo systemctl show nvcm-dhcp6-relay.service'
+            ' -p NRestarts --value)" = 0'
+        )
+
     def queue_render_all(
         self,
         host: str,

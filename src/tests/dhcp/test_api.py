@@ -794,7 +794,12 @@ def test_get_lease():
     mock_get_config.assert_awaited_once_with(4)
 
 
-def test_get_lease_infers_ipv6_from_path_address():
+@pytest.mark.parametrize("envelope", ["flat", "wrapped"])
+@pytest.mark.parametrize(
+    "state,valid_lft,age,expected_status",
+    [(0, 3600, 60, 200), (2, 0, 60, 404), (0, 10, 60, 404)],
+)
+def test_get_lease_infers_ipv6_from_path_address(envelope, state, valid_lft, age, expected_status):
     """Select DHCPv6 when the item route contains an IPv6 address."""
     client = TestClient(app)
     config = [
@@ -807,23 +812,17 @@ def test_get_lease_infers_ipv6_from_path_address():
             },
         }
     ]
-    lease = [
-        {
-            "result": 0,
-            "arguments": {
-                "leases": [
-                    {
-                        "cltt": int(time.time()) - 60,
-                        "duid": "00:01:00:01:11:22:33:44",
-                        "ip-address": "2001:db8::10",
-                        "state": 0,
-                        "subnet-id": 9,
-                        "valid-lft": 3600,
-                    }
-                ]
-            },
-        }
-    ]
+    # The flat shape is the response observed from the Air demo's running Kea.
+    row = {
+        "cltt": int(time.time()) - age,
+        "duid": "00:01:00:01:c7:92:c3:77:44:38:39:02:00:02",
+        "hw-address": "44:38:39:02:00:02",
+        "ip-address": "2001:db8::10",
+        "state": state,
+        "subnet-id": 9,
+        "valid-lft": valid_lft,
+    }
+    lease = [{"result": 0, "arguments": row if envelope == "flat" else {"leases": [row]}}]
 
     with (
         patch(
@@ -843,8 +842,11 @@ def test_get_lease_infers_ipv6_from_path_address():
             headers={"X-Auth-Request-Email": "test@example.com"},
         )
 
-    assert rsp.status_code == 200
-    assert rsp.json()["ip_address"] == "2001:db8::10"
+    assert rsp.status_code == expected_status
+    if expected_status == 200:
+        assert rsp.json()["ip_address"] == "2001:db8::10"
+        assert rsp.json()["duid"] == row["duid"]
+        assert rsp.json()["hw_address"] == row["hw-address"]
     mock_get_lease.assert_awaited_once_with("2001:db8::10", version=6)
     mock_get_config.assert_awaited_once_with(6)
 
