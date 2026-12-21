@@ -78,14 +78,14 @@ The promotion workflow extracts GitHub release notes from that commit.
   JetStream state — streams, consumers, and pending messages that have
   not yet been drained to subscribers are lost. **Before upgrading on a
   single-replica deployment, quiesce producers and let consumers drain
-  pending messages.** Deployments running R≥3 with persistent JetStream
-  storage (via a post-renderer, Kustomize patch, or chart fork) that retain
-  their persistent storage across the pod replace are not affected by this
-  specific upgrade step, since quorum survives a single peer being down.
-  R=2 clusters still lose write availability during each peer's restart
-  window (JetStream needs a majority of 2 of 2 peers, so one down halts
-  writes until the replaced peer re-joins). Chart-native opt-in
-  persistent-storage support is tracked in #676.
+  pending messages.** Persistent JetStream storage that survives the pod
+  replace (via a post-renderer, Kustomize patch, or chart fork) keeps the
+  streams and their pending messages. Additional NATS servers do not avoid
+  the interruption on their own: the chart creates its streams with one
+  replica (`--replicas=1` in the nats-box setup and `num_replicas=1` at
+  runtime), so a stream is unavailable while the server that holds it
+  restarts. Chart-native opt-in persistent-storage support is tracked in
+  #676.
 
 - Queued-render failed-attempt metrics now label transient dependency failures by
   their underlying exception class rather than the client wrapper, and count
