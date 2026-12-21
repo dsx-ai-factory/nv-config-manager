@@ -178,6 +178,11 @@ tags: ["deployment", "dcim", "rendering", "dhcp", "provisioning", "networking", 
 
 ### Fixed
 
+- The installer records a jobs or template PVC checksum after Helm and the
+  corresponding consumer rollout succeed. A rollout timeout or an enabled
+  Render Service with no matching Deployments now stops the upgrade before
+  post-deploy jobs. Fix the failure and rerun `deploy` to retry the affected
+  content, even when the local files are unchanged.
 - Retrying a failed workflow stage clears its previous output and traceback.
   The next successful attempt publishes its result normally.
 - Config Store API pods now apply schema migrations in a `migrate` init
