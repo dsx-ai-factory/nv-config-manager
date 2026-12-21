@@ -49,6 +49,7 @@ from nv_config_manager.temporal.workflow_registry import (
 from nv_config_manager_workflows.activity_outcomes import ActivityOutcomeInterceptor
 from nv_config_manager_workflows.registration.registry import WorkflowRegistry
 from nv_config_manager_workflows.retry_timeout import FailedStageRetryTimeoutInterceptor
+from nv_config_manager_workflows.workflow_outcomes import WorkflowOutcomeInterceptor
 from nv_config_manager_workflows.workflows import LOCAL_TEST_WORKFLOWS
 
 configure_logging(service="temporal-worker")
@@ -175,9 +176,14 @@ async def main() -> None:
         max_cached_workflows=max_cached_workflows,
         max_concurrent_workflow_tasks=max_concurrent_workflow_tasks,
         graceful_shutdown_timeout=GRACEFUL_SHUTDOWN_TIMEOUT,
-        # Worker-only: the counter is recorded where activities run, on the
-        # same exporter as the SDK's own activity metrics.
-        interceptors=[ActivityOutcomeInterceptor(runtime.metric_meter)],
+        # Worker-only: both counters are recorded where activities and
+        # workflows run, on the same exporter as the SDK's own metrics. The
+        # workflow counter exports its zeros for every registered workflow
+        # here, before the worker polls for its first task.
+        interceptors=[
+            ActivityOutcomeInterceptor(runtime.metric_meter),
+            WorkflowOutcomeInterceptor(runtime.metric_meter, registry.all_activities, workflows),
+        ],
     )
 
     await _run_until_shutdown(worker, shutdown)
