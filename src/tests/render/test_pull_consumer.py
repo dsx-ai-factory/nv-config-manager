@@ -19,7 +19,7 @@ import json
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, call, patch
 
 import nats.errors
 import pytest
@@ -33,7 +33,7 @@ from nv_config_manager.common.lock import LOCK_TIMEOUT_SECONDS
 from nv_config_manager.common.nats_admin import CONSUMER_MAX_DELIVER
 from nv_config_manager.render import pull_consumer
 from nv_config_manager.render.events.util import DeviceNotEnabledError
-from nv_config_manager.render.exceptions import RenderException
+from nv_config_manager.render.exceptions import RenderEnqueueError, RenderException
 from nv_config_manager.render.pull_consumer import (
     CONSUMER_ACK_PENDING,
     CONSUMER_ACK_WAIT_SECONDS,
@@ -812,12 +812,21 @@ async def test_pull_consumer_uses_configured_api_prefix(custom_ini):
 
 
 @pytest.mark.asyncio
-async def test_pull_device_change_consumer_success(mock_dispatcher, mock_lock, custom_ini):
+@pytest.mark.parametrize("claim_token", [None, "owner-token"])
+async def test_pull_device_change_consumer_success(
+    mock_dispatcher: MagicMock,
+    mock_lock: MagicMock,
+    custom_ini: Callable[[str], None],
+    claim_token: str | None,
+) -> None:
     """Test PullDeviceChangeConsumer successful message handling."""
     custom_ini(TEST_NATS_CONFIG)
     consumer = PullDeviceChangeConsumer()
     mock_msg = AsyncMock(spec=Msg)
-    mock_msg.data = json.dumps({"device_id": "test-device"}).encode()
+    data = {"device_id": "test-device"}
+    if claim_token is not None:
+        data["queue_claim_token"] = claim_token
+    mock_msg.data = json.dumps(data).encode()
     mock_msg.ack = AsyncMock()
     mock_lock.acquire.return_value = True
 
@@ -828,9 +837,9 @@ async def test_pull_device_change_consumer_success(mock_dispatcher, mock_lock, c
         mock_dispatcher.nautobot_change_dispatch = AsyncMock()
         await consumer.message_handler(mock_msg)
 
-    mock_clear_queued.assert_awaited_once_with("test-device")
+    mock_clear_queued.assert_awaited_once_with("test-device", token=claim_token)
     mock_msg.ack.assert_called_once()
-    mock_dispatcher.nautobot_change_dispatch.assert_called_once_with({"device_id": "test-device"})
+    mock_dispatcher.nautobot_change_dispatch.assert_called_once_with(data)
     mock_lock.release.assert_called_once()
 
 
@@ -1803,3 +1812,96 @@ async def test_simplified_fetch_with_heartbeat_no_timeout(custom_ini):
     assert consumer.heartbeat_interval == 1.0
     # Verify timeout was removed
     assert not hasattr(consumer, "pull_timeout")
+
+
+def _give_up_fields(log_error: MagicMock) -> dict[str, object]:
+    """Return the structured fields of the single give-up log entry."""
+    give_ups = [c for c in log_error.call_args_list if c.args[0].startswith("Giving up on")]
+    assert len(give_ups) == 1
+    return give_ups[0].kwargs["extra"]
+
+
+@pytest.mark.asyncio
+async def test_give_up_logs_the_last_delivery_failure_class(
+    mock_dispatcher: MagicMock, mock_lock: MagicMock, custom_ini: Callable[[str], None]
+) -> None:
+    """A render given up on is logged with the cause behind a client wrapper and its device."""
+    custom_ini(TEST_NATS_CONFIG)
+    consumer = PullDeviceChangeConsumer()
+    consumer.max_deliver = 3
+    mock_lock.acquire.return_value = True
+    wrapped = RuntimeError("client wrapper")
+    wrapped.__cause__ = TimeoutError("DCIM timed out")
+    failed_before = _given_up(consumer, "failed")
+
+    with (
+        patch("nv_config_manager.render.pull_consumer.clear_queued", new_callable=AsyncMock),
+        patch.object(consumer.logger, "error") as log_error,
+    ):
+        mock_dispatcher.nautobot_change_dispatch = AsyncMock(side_effect=wrapped)
+        # Only the final delivery is a give-up.
+        await consumer.message_handler(_delivered_msg("test-device", 2))
+        assert not [c for c in log_error.call_args_list if c.args[0].startswith("Giving up on")]
+        await consumer.message_handler(_delivered_msg("test-device", 3))
+
+    # Both deliveries dispatched the device's own payload.
+    assert (
+        mock_dispatcher.nautobot_change_dispatch.await_args_list
+        == [call({"device_id": "test-device"})] * 2
+    )
+    assert _given_up(consumer, "failed") == failed_before + 1
+    assert _give_up_fields(log_error) == {
+        "event_type": "consumer_message_given_up",
+        "consumer_name": consumer.queue,
+        "reason": "failed",
+        "exception_class": "TimeoutError",
+        "device_id": "test-device",
+    }
+
+
+@pytest.mark.asyncio
+async def test_lock_give_up_logs_no_failure_class(
+    mock_dispatcher: MagicMock, mock_lock: MagicMock, custom_ini: Callable[[str], None]
+) -> None:
+    """A render that never won its device lock failed no delivery, so it names no cause."""
+    custom_ini(TEST_NATS_CONFIG)
+    consumer = PullDeviceChangeConsumer()
+    consumer.max_deliver = 3
+    mock_lock.acquire.return_value = False
+
+    with patch.object(consumer.logger, "error") as log_error:
+        await consumer.message_handler(_delivered_msg("test-device", 3))
+
+    fields = _give_up_fields(log_error)
+    assert (fields["reason"], fields["exception_class"], fields["device_id"]) == (
+        "lock",
+        None,
+        "test-device",
+    )
+
+
+@pytest.mark.asyncio
+async def test_event_give_up_logs_the_enqueue_failure_class(
+    mock_dispatcher: MagicMock, custom_ini: Callable[[str], None]
+) -> None:
+    """A change event lost after its retries is explained on the event consumer."""
+    custom_ini(TEST_NATS_CONFIG)
+    consumer = PullDCIMConsumer()
+    consumer.max_deliver = 2
+    mock_dispatcher.dcim_event_dispatch.side_effect = RenderEnqueueError("1 device not queued")
+    msg = _delivered_msg("unused", 2)
+
+    with (
+        patch("nv_config_manager.render.pull_consumer.normalize_dcim_event") as normalize,
+        patch.object(consumer.logger, "error") as log_error,
+    ):
+        await consumer.message_handler(msg)
+
+    mock_dispatcher.dcim_event_dispatch.assert_awaited_once_with(normalize.return_value)
+    msg.term.assert_awaited_once()
+    fields = _give_up_fields(log_error)
+    assert (fields["reason"], fields["exception_class"], fields["device_id"]) == (
+        "failed",
+        "RenderEnqueueError",
+        None,
+    )
