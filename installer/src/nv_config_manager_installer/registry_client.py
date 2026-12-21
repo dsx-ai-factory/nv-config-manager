@@ -136,10 +136,13 @@ def list_tags(
                 if not isinstance(page, list) or not all(isinstance(t, str) for t in page):
                     return [], "Unexpected response format from registry."
                 tags.update(page)
-            link = resp.links.get("next")
-            if link is None:
+            links = requests.utils.parse_header_links(resp.headers.get("Link", ""))
+            next_links = [link for link in links if "next" in link.get("rel", "").lower().split()]
+            if not next_links:
                 break
-            target = urlsplit(urljoin(resp.url, link["url"]))
+            if len(next_links) > 1:
+                return [], "Registry pagination provided multiple next pages."
+            target = urlsplit(urljoin(resp.url, next_links[0]["url"]))
             next_url = target._replace(fragment="").geturl()
             if (
                 target.scheme != "https"

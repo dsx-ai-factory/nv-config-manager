@@ -252,8 +252,9 @@ class TestListTags:
 
 
 @pytest.mark.parametrize("bearer", [False, True])
+@pytest.mark.parametrize("relation", ["next", "last NEXT"])
 @responses.activate
-def test_all_selectable_tags_across_registry_pages(bearer):
+def test_all_selectable_tags_across_registry_pages(bearer: bool, relation: str) -> None:
     first = "https://registry.example.test/v2/nv-config-manager/tags/list"
     next_path = "/v2/nv-config-manager/tags/list?last=v1.0.0&n=1"
     if bearer:
@@ -265,7 +266,9 @@ def test_all_selectable_tags_across_registry_pages(bearer):
             },
         )
         responses.get("https://registry.example.test/token", json={"token": "fixture"})
-    responses.get(first, json={"tags": ["v1.0.0"]}, headers={"Link": f'<{next_path}>; rel="next"'})
+    responses.get(
+        first, json={"tags": ["v1.0.0"]}, headers={"Link": f'<{next_path}>; rel="{relation}"'}
+    )
     responses.get(
         "https://registry.example.test" + next_path,
         json={"tags": ["v2.0.0", "v1.0.0", "v3.0.0-arm64"]},
@@ -283,7 +286,7 @@ def test_all_selectable_tags_across_registry_pages(bearer):
     "next_link", ["?page=1", "https://elsewhere.test/page", "http://registry.test/page"]
 )
 @responses.activate
-def test_invalid_or_repeating_pagination_discards_partial_tags(next_link):
+def test_invalid_or_repeating_pagination_discards_partial_tags(next_link: str) -> None:
     url = "https://registry.test/v2/repo/tags/list"
     page = {"json": {"tags": ["v1"]}, "headers": {"Link": f'<{next_link}>; rel="next"'}}
     responses.get(url, **page)
@@ -296,7 +299,7 @@ def test_invalid_or_repeating_pagination_discards_partial_tags(next_link):
 
 
 @responses.activate
-def test_later_page_failure_discards_partial_tags():
+def test_later_page_failure_discards_partial_tags() -> None:
     url = "https://registry.test/v2/repo/tags/list"
     responses.get(url, json={"tags": ["v1"]}, headers={"Link": '<?last=v1>; rel="next"'})
     responses.get(url + "?last=v1", status=503)
@@ -317,7 +320,9 @@ def test_later_page_failure_discards_partial_tags():
     ],
 )
 @responses.activate
-def test_pagination_requires_complete_pages_from_the_requested_repository(second_page, expected):
+def test_pagination_requires_complete_pages_from_the_requested_repository(
+    second_page: dict[str, object], expected: list[str] | None
+) -> None:
     first = "https://registry.test/v2/org/nv-config-manager/tags/list"
     responses.get(
         first,
@@ -333,3 +338,17 @@ def test_pagination_requires_complete_pages_from_the_requested_repository(second
         assert error
     else:
         assert (tags, error) == (expected, "")
+
+
+@responses.activate
+def test_multiple_next_links_discard_partial_tags() -> None:
+    url = "https://registry.test/v2/repo/tags/list"
+    responses.get(
+        url,
+        json={"tags": ["v1"]},
+        headers={"Link": '<?page=2>; rel="next", <?page=3>; rel="next"'},
+    )
+    tags, error = list_tags("registry.test", "repo")
+    assert tags == []
+    assert "multiple next pages" in error
+    assert len(responses.calls) == 1
