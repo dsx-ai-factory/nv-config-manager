@@ -54,10 +54,12 @@ The promotion workflow extracts GitHub release notes from that commit.
   selectors to `operator: In, values: [nats-server]`, or to `operator:
   NotIn, values: [<fullname-of-nats-box>]` — where `<fullname-of-nats-box>`
   is the actual `app.kubernetes.io/component` label value on the rendered
-  nats-box pod. Helm's `fullname` template determines this, which under
-  `nameOverride`, `fullnameOverride`, or 63-character truncation can differ
-  from the default `<release>-nv-config-manager-nats-box`. To find your
-  deployment's actual value, run:
+  nats-box pod. Helm's `fullname` template determines this. The default is
+  `<release>-nv-config-manager-nats-box`, or `<release>-nats-box` when the
+  release name already contains `nv-config-manager` (for example, when the
+  release is itself named `nv-config-manager`). `nameOverride`,
+  `fullnameOverride`, and 63-character truncation can produce still other
+  values. To find your deployment's actual value, run:
 
   ```sh
   kubectl -n <namespace> get pod \
