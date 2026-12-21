@@ -1500,7 +1500,10 @@ class TestRerunState:
         (1, "Error: namespace not found", None),
     ],
 )
-def test_detect_existing_state_requires_a_definitive_helm_result(returncode, stderr, expected):
+def test_detect_existing_state_requires_a_definitive_helm_result(
+    returncode: int, stderr: str, expected: bool | None
+) -> None:
+    """Proceed only when Helm determines whether the release exists."""
     config = _make_config()
     deployer = Deployer(config, DeployOptions(), RecordingCallback())
     deployer._k8s = _mock_k8s()
