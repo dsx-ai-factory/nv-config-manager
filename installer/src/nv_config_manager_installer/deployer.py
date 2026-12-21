@@ -2899,16 +2899,16 @@ class Deployer:
         self._finish_step(step)
 
     def _refresh_cert_manager(self) -> None:
-        """Delete stale webhook TLS secrets and restart cert-manager.
+        """Restart cert-manager so it renews its webhook certificates.
 
-        cert-manager's admission webhook uses a self-signed TLS certificate
-        stored in a Secret.  On idle Kind clusters this cert can expire, which
-        causes every ``helm upgrade`` to fail with ``x509: certificate has
-        expired`` when Helm tries to validate Certificate / Issuer resources.
+        cert-manager's admission webhook uses a self-signed CA stored in a
+        Secret.  On idle Kind clusters it can expire, which causes every
+        ``helm upgrade`` to fail with ``x509: certificate has expired`` when
+        Helm tries to validate Certificate / Issuer resources.
 
-        Simply restarting the pods isn't enough — the old secret with the
-        expired cert gets reloaded.  We must delete the webhook TLS secrets
-        first so cert-manager regenerates them on startup.
+        On startup cert-manager replaces a webhook CA that is close to expiry,
+        so no Secret is deleted here: others in the namespace can hold CAs that
+        nothing regenerates, such as a ClusterIssuer's.
         """
         assert self._k8s is not None
         cm_ns = "cert-manager"
@@ -2922,18 +2922,9 @@ class Deployer:
         self.callback.on_log("Refreshing cert-manager webhook certificates...")
 
         try:
-            secrets = self._k8s.v1.list_namespaced_secret(cm_ns)
-            for secret in secrets.items:
-                stype = secret.type or ""
-                name = secret.metadata.name or ""
-                if stype == "kubernetes.io/tls" or "webhook" in name or "ca" in name:
-                    self._k8s.delete_secret(name, cm_ns)
-                    self.callback.on_log(f"Deleted secret {name}")
-        except Exception as exc:
-            self.callback.on_log(f"Could not clean webhook secrets: {exc}")
-
-        try:
-            deploys = self._k8s.list_deployment_names(cm_ns)
+            deploys = self._k8s.list_deployment_names(
+                cm_ns, label_selector="app.kubernetes.io/instance=cert-manager"
+            )
         except Exception:
             return
 

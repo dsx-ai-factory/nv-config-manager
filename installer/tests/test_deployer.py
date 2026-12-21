@@ -1441,6 +1441,25 @@ class TestHelmInstall:
         assert not any(msg.startswith("[pods]") for msg in callback.logs)
 
 
+class TestCertManagerRefresh:
+    def test_restarts_the_release_and_deletes_no_secret(self, monkeypatch):
+        monkeypatch.setattr("nv_config_manager_installer.deployer.time.sleep", lambda _: None)
+        deployer = Deployer(_make_config(), DeployOptions(), RecordingCallback())
+        deployer._k8s = _mock_k8s()
+        deployer._k8s.namespace_exists.return_value = True
+        deployer._k8s.list_deployment_names.return_value = ["cert-manager-webhook"]
+
+        deployer._refresh_cert_manager()
+
+        deployer._k8s.list_deployment_names.assert_called_once_with(
+            "cert-manager", label_selector="app.kubernetes.io/instance=cert-manager"
+        )
+        deployer._k8s.restart_deployment_for_rollout.assert_called_once_with(
+            "cert-manager-webhook", "cert-manager"
+        )
+        deployer._k8s.delete_secret.assert_not_called()
+
+
 class TestContentHashing:
     @pytest.mark.parametrize("hash_directory", [False, True])
     def test_hash_ignores_wall_clock(self, tmp_path: Path, hash_directory: bool):

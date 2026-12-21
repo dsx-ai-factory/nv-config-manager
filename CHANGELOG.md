@@ -219,6 +219,11 @@ The promotion workflow extracts GitHub release notes from that commit.
   rollout restart. A deleted or replaced Deployment can no longer be
   mistaken for a completed rollout under the original name.
 
+- An installer rerun with TLS no longer deletes TLS and CA Secrets in the
+  `cert-manager` namespace, such as a ClusterIssuer's CA, or restarts unrelated
+  Deployments there. It restarts only the Deployments of the `cert-manager`
+  release, which renews a webhook CA that is close to expiry on startup.
+
 - The DHCP config-sync sidecar no longer gives up on a Kea apply after 10
   seconds when its `[dhcp.sync] kea_timeout` (Helm `networkDhcp.sync.keaTimeout`)
   is longer: its Kea HTTP client now uses the same deadline. New Helm
