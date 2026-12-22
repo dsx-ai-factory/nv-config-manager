@@ -49,7 +49,7 @@ test("keeps site navigation full width with responsive gutters", async ({
   await page.setViewportSize({ width: 768, height: 900 });
   await page.goto("/");
   await expect(
-    page.getByRole("heading", { name: "Explore", exact: true })
+    page.getByRole("heading", { name: "Explore Config Manager", exact: true })
   ).toBeVisible();
   const container = page.getByRole("banner").locator(":scope > div");
 
@@ -65,7 +65,7 @@ test("keeps site navigation full width with responsive gutters", async ({
           viewportWidth: document.documentElement.clientWidth,
           paddingLeft: Number.parseFloat(style.paddingLeft),
           paddingRight: Number.parseFloat(style.paddingRight),
-          contentLeft: element.querySelector("a")!.getBoundingClientRect().left,
+          contentLeft: element.querySelector("nav")!.getBoundingClientRect().left,
         };
       });
 
@@ -82,7 +82,7 @@ test("keeps site navigation full width with responsive gutters", async ({
 const frameGutter = (viewportWidth: number) => (viewportWidth < 768 ? 16 : viewportWidth < 992 ? 24 : 32);
 
 for (const [path, name] of [
-  ["/", "Explore"],
+  ["/", "Explore Config Manager"],
   ["/workflows", "Workflows"],
   ["/configs", "Device configurations"],
   ["/dhcp", "DHCP lease activity"],
@@ -90,6 +90,7 @@ for (const [path, name] of [
   test(`${path} uses shared title typography and the shared fluid page frame`, async ({ page }) => {
     await page.goto(path);
     const title = page.getByRole("heading", { name, exact: true });
+    const firstLine = path === "/" ? page.getByText("Network Automation Workspace") : title;
     await expect(title).toBeVisible();
     await page.evaluate(async () => { await document.fonts.ready; });
 
@@ -97,20 +98,19 @@ for (const [path, name] of [
       const style = getComputedStyle(element);
       return { size: style.fontSize, weight: style.fontWeight, lineHeight: style.lineHeight };
     })).toEqual({ size: "36px", weight: "700", lineHeight: "40px" });
-    // The loading header is replaced when runtime configuration arrives.
     await expect.poll(async () => (await title.boundingBox())?.height).toBeCloseTo(40, 1);
 
-    // Header brand, page title and footer share one left gutter at every width, and the
+    // Header navigation, page title and footer share one left gutter at every width, and the
     // page frame spans the whole viewport between the gutters with no maximum width.
     for (const width of [390, 767, 768, 820, 991, 992, 1024, 1400, 1500, 1664, 1920, 2560, 3000, 3840, 4000, 4096, 5120]) {
       await page.setViewportSize({ width, height: 900 });
       const gutter = frameGutter(width);
-      const brand = page.getByRole("banner").getByRole("link", { name: "NVIDIA Config Manager", exact: true });
+      const navigation = page.getByRole("navigation", { name: "Main navigation" });
       const viewportWidth = await page.evaluate(() => document.documentElement.clientWidth);
       await expect.poll(async () => (await title.boundingBox())?.x).toBeCloseTo(gutter, 1);
       const banner = await page.getByRole("banner").boundingBox();
-      expect((await title.boundingBox())?.y).toBeCloseTo(banner!.y + banner!.height + gutter, 1);
-      expect((await brand.boundingBox())?.x).toBeCloseTo(gutter, 1);
+      expect((await firstLine.boundingBox())?.y).toBeCloseTo(banner!.y + banner!.height + gutter, 1);
+      expect((await navigation.boundingBox())?.x).toBeCloseTo(gutter, 1);
       const footerLabel = page.getByRole("contentinfo").getByText("NVIDIA Config Manager", { exact: true });
       expect((await footerLabel.boundingBox())?.x).toBeCloseTo(gutter, 1);
       const main = await page.getByRole("main").boundingBox();
@@ -124,98 +124,105 @@ for (const [path, name] of [
       }
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     }
-
-    if (path === "/") {
-      const services = page.locator("section").filter({
-        has: page.getByRole("heading", { name: "User interfaces", exact: true }),
-      }).locator(":scope > div");
-      const apiServices = page.locator("section").filter({
-        has: page.getByRole("heading", { name: "API documentation", exact: true }),
-      }).locator(":scope > div");
-      for (const viewport of [390, 768, 1024, 1400, 1440, 1920, 2560, 3000, 3840, 4000, 4064, 4096, 5120]) {
-        await page.setViewportSize({ width: viewport, height: 900 });
-        const expectedWidth = viewport - frameGutter(viewport) * 2;
-        const layout = await services.evaluate((element) => {
-          const style = getComputedStyle(element);
-          const firstCard = element.querySelector(".card-link")!;
-          const cardTitle = firstCard.querySelector("h3")!;
-          const description = firstCard.querySelector("p")!;
-          const header = cardTitle.closest(".nv-card-content")!;
-          const content = description.closest(".nv-card-content")!;
-          const icon = header.querySelector("svg")!;
-          return {
-            width: element.getBoundingClientRect().width,
-            gap: Number.parseFloat(style.columnGap),
-            rootFontSize: Number.parseFloat(getComputedStyle(document.documentElement).fontSize),
-            columns: style.gridTemplateColumns.split(" ").map(Number.parseFloat),
-            cards: Array.from(element.querySelectorAll(".card-link"), (card) => card.getBoundingClientRect().width),
-            cardHeights: Array.from(element.querySelectorAll(".nv-card-root"), (card) => card.getBoundingClientRect().height),
-            descriptionHeights: Array.from(element.querySelectorAll(".card-link p"), (text) => text.getBoundingClientRect().height),
-            cardFontFamilies: [cardTitle, description].map((text) => getComputedStyle(text).fontFamily),
-            typography: Array.from(firstCard.querySelectorAll("h3, p"), (text) => {
-              const textStyle = getComputedStyle(text);
-              return { fontSize: textStyle.fontSize, lineHeight: textStyle.lineHeight, fontWeight: textStyle.fontWeight };
-            }),
-            cardSpacing: {
-              headerPadding: getComputedStyle(header).padding,
-              headerGap: getComputedStyle(header).gap,
-              headerHeight: header.getBoundingClientRect().height,
-              contentPadding: getComputedStyle(content).padding,
-              iconWidth: icon.getBoundingClientRect().width,
-              iconHeight: icon.getBoundingClientRect().height,
-              iconWrapperWidth: icon.parentElement!.getBoundingClientRect().width,
-              iconWrapperHeight: icon.parentElement!.getBoundingClientRect().height,
-            },
-          };
-        });
-        expect(layout.typography, `${viewport}px card typography`).toEqual([
-          { fontSize: "18px", lineHeight: "18px", fontWeight: "600" },
-          { fontSize: "14px", lineHeight: "20px", fontWeight: "400" },
-        ]);
-        expect(layout.cardSpacing, `${viewport}px card padding and icons`).toEqual({
-          headerPadding: "24px 24px 12px",
-          headerGap: "6px",
-          headerHeight: 76,
-          contentPadding: "0px 24px 24px",
-          iconWidth: 24,
-          iconHeight: 24,
-          iconWrapperWidth: 40,
-          iconWrapperHeight: 40,
-        });
-        expect(layout.gap).toBe(16);
-        for (const family of layout.cardFontFamilies) {
-          expect(family).toContain("ui-sans-serif");
-          expect(family).toContain("system-ui");
-        }
-        expect(layout.cards).toHaveLength(3);
-        // Descriptions wrap on whole 20px lines and never clip.
-        for (const height of layout.descriptionHeights) expect(height % 20).toBe(0);
-        // Cards flow into auto-fill tracks of at least 300px and share equal widths.
-        const expectedColumns = Math.max(1, Math.floor((layout.width + layout.gap) / (300 + layout.gap)));
-        expect(layout.columns, `${viewport}px auto-fill grid tracks`).toHaveLength(expectedColumns);
-        // The card grid fills the fluid frame at every viewport width.
-        expect(layout.width, `${viewport}px grid fills the frame`).toBeCloseTo(expectedWidth, 1);
-        for (const width of layout.cards) {
-          expect(width).toBeCloseTo((expectedWidth - layout.gap * (expectedColumns - 1)) / expectedColumns, 1);
-          expect(width).toBeCloseTo(layout.columns[0], 1);
-        }
-        if (viewport === 1400 || viewport === 4000) {
-          const apiLayout = await apiServices.evaluate((element) => ({
-            columns: getComputedStyle(element).gridTemplateColumns.split(" ").map(Number.parseFloat),
-            cards: Array.from(element.querySelectorAll(".card-link"), (card) => {
-              const bounds = card.getBoundingClientRect();
-              return { width: bounds.width, top: bounds.top };
-            }),
-          }));
-          // Every section uses the same tracks, so short sections keep the same card width.
-          expect(apiLayout.columns, `${viewport}px API documentation columns`).toHaveLength(expectedColumns);
-          expect(apiLayout.cards).toHaveLength(5);
-          for (const card of apiLayout.cards) expect(card.width).toBeCloseTo(layout.cards[0], 1);
-          for (const card of apiLayout.cards.slice(0, Math.min(5, expectedColumns))) expect(card.top).toBeCloseTo(apiLayout.cards[0].top, 1);
-          if (expectedColumns < 5) expect(apiLayout.cards[expectedColumns].top).toBeGreaterThan(apiLayout.cards[0].top);
-        }
-        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport);
-      }
-    }
   });
 }
+
+test("Explore fills the page frame with responsive cards and resource lists", async ({ page }) => {
+  await page.goto("/");
+  const main = page.getByRole("main");
+  const title = main.getByRole("heading", { level: 1 });
+  const subtitle = main.getByText("Your network operations, connected in one place.");
+  const cards = main.locator(".nv-card-root");
+  const externalServices = main.getByRole("heading", { name: "External Services" });
+  const service = main.getByRole("link", { name: /Nautobot/ });
+  const developer = main.getByRole("heading", { name: "Developer Resources" });
+  const api = main.getByRole("link", { name: "Workflow API", exact: true });
+  await expect(cards).toHaveCount(3);
+  await expect(developer).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+
+  await expect(cards.first().locator("p")).toHaveCSS("font-size", "14px");
+  await expect(cards.first().getByRole("heading")).toHaveCSS("font-size", "20px");
+  const action = main.getByText("View Workflows", { exact: true });
+  await expect(action).toHaveCSS("font-size", "14px");
+  await expect(action).toHaveCSS("font-weight", "700");
+  await expect(externalServices).toHaveCSS("font-size", "20px");
+  await expect(service.getByText("Nautobot")).toHaveCSS("font-size", "14px");
+  await expect(service.getByText("Network source of truth")).toHaveCSS("font-size", "12px");
+
+  const cardGap = 16;
+  for (const width of [320, 360, 390, 620, 621, 700, 701, 768, 850, 851, 992, 1400, 1440, 1920, 4000]) {
+    await page.setViewportSize({ width, height: 900 });
+    const gutter = frameGutter(width);
+    const viewport = await page.evaluate(() => document.documentElement.clientWidth);
+    const columns = width > 850 ? 3 : 1;
+    const cardWidth = (viewport - 2 * gutter - (columns - 1) * cardGap) / columns;
+    await expect(title).toHaveCSS("font-size", "36px");
+    await expect(subtitle).toBeVisible({ visible: width >= 701 });
+    const headerEnd = await (width >= 701 ? subtitle : title).boundingBox();
+    expect((await title.boundingBox())?.x).toBeCloseTo(gutter, 1);
+    const bounds = await cards.evaluateAll((items) => items.map((item) => {
+      const icon = item.querySelector("svg")!.getBoundingClientRect();
+      const headingElement = item.querySelector("h2")!;
+      const heading = headingElement.getBoundingClientRect();
+      const description = item.querySelector("p")!.getBoundingClientRect();
+      return {
+        ...item.getBoundingClientRect().toJSON(),
+        border: parseFloat(getComputedStyle(item).borderLeftWidth),
+        icon: icon.toJSON(),
+        arrow: item.querySelector("span svg")!.getBoundingClientRect().toJSON(),
+        heading: heading.toJSON(),
+        description: description.toJSON(),
+        actionTop: item.querySelector("span")!.getBoundingClientRect().top,
+        titleLines: Math.round(heading.height / parseFloat(getComputedStyle(headingElement).lineHeight)),
+      };
+    }));
+    expect(bounds[0].top - (headerEnd!.y + headerEnd!.height)).toBeCloseTo(32, 1);
+    for (const [index, box] of bounds.entries()) {
+      expect(box.icon.left - box.left - box.border).toBeCloseTo(24, 1);
+      expect(box.icon.top - box.top).toBeCloseTo(box.icon.left - box.left, 1);
+      expect(box.icon.width).toBe(48);
+      expect(box.icon.height).toBe(48);
+      expect(box.arrow).toMatchObject({ width: 14, height: 14 });
+      expect(box.heading.top - box.icon.bottom).toBeCloseTo(16, 1);
+      expect(box.heading.left).toBeCloseTo(box.icon.left, 1);
+      expect(box.description.top - box.heading.bottom).toBeCloseTo(8, 1);
+      expect(box.actionTop - box.description.bottom).toBeGreaterThanOrEqual(16);
+      expect(box.description.left).toBeCloseTo(box.heading.left, 1);
+      expect(box.titleLines).toBe(1);
+      expect(box.width).toBeCloseTo(cardWidth, 1);
+      expect(box.x).toBeCloseTo(gutter + (index % columns) * (cardWidth + cardGap), 1);
+      if (columns === 3) {
+        expect(box.y).toBe(bounds[0].y);
+        expect(box.height).toBe(bounds[0].height);
+        expect(box.actionTop).toBe(bounds[0].actionTop);
+      } else if (index > 0) {
+        expect(box.y).toBeCloseTo(bounds[index - 1].bottom + cardGap, 1);
+      }
+    }
+    for (const link of [service, api]) {
+      const name = await link.locator("span").first().boundingBox();
+      const leading = await link.locator("svg").boundingBox();
+      const trailing = await link.locator(".nv-icon-open-external").boundingBox();
+      expect(name?.height).toBe(20);
+      expect(leading).toMatchObject({ width: 16, height: 16 });
+      expect(trailing).toMatchObject({ width: 14, height: 14 });
+      const labelCenter = name!.y + name!.height / 2;
+      const iconCenter = link === api ? labelCenter - 1 : labelCenter;
+      expect(leading!.y + leading!.height / 2).toBeCloseTo(iconCenter, 0);
+      expect(trailing!.y + trailing!.height / 2).toBeCloseTo(labelCenter, 0);
+    }
+    const left = await externalServices.boundingBox();
+    const right = await developer.boundingBox();
+    expect(left?.x).toBeCloseTo(gutter, 1);
+    if (width > 620) {
+      expect(right?.y).toBe(left?.y);
+      expect((await api.boundingBox())?.y).toBe((await service.boundingBox())?.y);
+      expect(right?.x).toBeCloseTo(viewport / 2 + 12, 1);
+    } else {
+      expect(right?.x).toBeCloseTo(gutter, 1);
+      expect(right!.y).toBeGreaterThan(left!.y);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
+});

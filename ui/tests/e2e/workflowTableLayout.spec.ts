@@ -78,8 +78,8 @@ test("fills the fluid workflow list while growing only descriptive columns", asy
         return Boolean(bounds && Math.abs(bounds.x - contentLeft) <= 1 && Math.abs(bounds.width - contentWidth) <= 1);
       }).toBe(true);
       expect((await page.getByRole("heading", { name: "Workflows", exact: true }).boundingBox())?.x).toBeCloseTo(gutter, 1);
-      const brand = page.getByRole("banner").getByRole("link", { name: "NVIDIA Config Manager", exact: true });
-      expect((await brand.boundingBox())?.x).toBeCloseTo(gutter, 1);
+      const navigation = page.getByRole("navigation", { name: "Main navigation" });
+      expect((await navigation.boundingBox())?.x).toBeCloseTo(gutter, 1);
       const footer = page.getByRole("contentinfo").getByText("NVIDIA Config Manager", { exact: true });
       expect((await footer.boundingBox())?.x).toBeCloseTo(gutter, 1);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
