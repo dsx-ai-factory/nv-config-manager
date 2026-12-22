@@ -31,19 +31,18 @@ result.
 You can start editing the page by modifying `app/page.tsx`. The page
 auto-updates as you edit the file.
 
-This project uses
-[`next/font`](https://nextjs.org/docs/basic-features/font-optimization) to
-automatically optimize and load Inter, a custom Google Font.
+## Components and styling
 
-## Core Components
+Kaizen UI Foundations sets the application’s typography, spacing, and
+interaction patterns. Use the shared components in `src/components/ui` and
+`src/components/layout` and the Foundations Tailwind utilities for typography,
+theme colors, and density-aware spacing.
 
-The core components of this project utilize [shadcn](https://ui.shadcn.com/) for
-building UI elements along with [Radix](https://www.radix-ui.com/).
-
-## Styling
-
-This project uses [TailwindCSS](https://tailwindcss.com/) for styling, providing
-a utility-first approach to design.
+Use the [NVIDIA Web Design System](https://design.nvidia.com/design-system)
+for complementary visual guidance. On Explore, a green chevron marks each
+card’s destination. Keep the whole card as one link. For external resources,
+use the Foundations `Anchor` with `kind="standalone"` and `external` so the
+link includes the new-tab icon and screen reader announcement.
 
 ## Learn More
 
