@@ -48,7 +48,12 @@ spec:
     matchLabels:
       app.kubernetes.io/name: {{ $natsName }}
       app.kubernetes.io/instance: {{ .Release.Name }}
+  {{- if .Values.nautobotNats.persistence.enabled }}
+  strategy:
+    type: Recreate
+  {{- else }}
   {{- include "nv-config-manager.deploymentStrategy" (dict "root" .) | nindent 2 }}
+  {{- end }}
   template:
     metadata:
       labels:
@@ -142,7 +147,12 @@ spec:
           configMap:
             name: {{ $natsName }}-config
         - name: data
+          {{- if .Values.nautobotNats.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ $natsName }}-data
+          {{- else }}
           emptyDir: {}
+          {{- end }}
 
 ---
 apiVersion: v1
@@ -371,6 +381,26 @@ spec:
       - name: contexts
         secret:
           secretName: {{ $natsName }}-box-contexts
+{{- end }}
+
+{{- if .Values.nautobotNats.persistence.enabled }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $natsName }}-data
+  namespace: {{ .Values.global.namespace }}
+  labels:
+    {{- include "nv-config-manager.nautobot-nats.labels" . | nindent 4 }}
+spec:
+  accessModes:
+    - {{ .Values.nautobotNats.persistence.accessMode | default "ReadWriteOnce" }}
+  {{- if .Values.nautobotNats.persistence.storageClass }}
+  storageClassName: {{ .Values.nautobotNats.persistence.storageClass }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.nautobotNats.persistence.size }}
 {{- end }}
 {{- end }}
 

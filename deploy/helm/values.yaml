@@ -3361,6 +3361,20 @@ nautobotNats:
     # JetStream storage limits
     maxMem: 1G # Max memory storage
     maxFile: 10G # Max file storage (increase for production or use nats-ready binary)
+  # Persist the NATS data directory (/data) on a PVC rather than emptyDir.
+  # Off by default so `helm install` works without a StorageClass or PVC
+  # provisioning, matching the chart's lightweight-eval posture. Turn on in
+  # environments where NATS restarts or chart upgrades must preserve
+  # JetStream stream and consumer state. When enabled, the NATS Deployment
+  # switches to `strategy: Recreate` because a single ReadWriteOnce PVC
+  # cannot be attached to two pods during a RollingUpdate; this trades a
+  # brief pod-replace outage for durable stream state across restarts.
+  persistence:
+    enabled: false
+    # Empty string selects the cluster default StorageClass.
+    storageClass: ""
+    accessMode: ReadWriteOnce
+    size: 10Gi
   # Max payload size (8MB)
   maxPayload: 8388608
   # Prometheus metrics exporter (prometheus-nats-exporter sidecar).

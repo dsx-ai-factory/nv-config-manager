@@ -11,6 +11,17 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ### Added
 
+- Opt-in persistent storage for the bundled NATS JetStream data directory
+  through `nautobotNats.persistence` (`enabled`, `storageClass`,
+  `accessMode`, `size`). With `enabled: false` (the default) the NATS
+  pod continues to mount `/data` from an `emptyDir` so a `helm install`
+  works without a StorageClass or PVC provisioning, matching the chart's
+  lightweight-eval posture. With `enabled: true` the chart emits a
+  PersistentVolumeClaim and the NATS Deployment switches to
+  `strategy: Recreate` so a single ReadWriteOnce claim detaches and
+  re-attaches cleanly across pod replaces, keeping streams, consumers,
+  and pending messages across restarts and chart upgrades.
+
 - Air trial and SuperPOD demos use MAC reservations and a persistent server
   relay for the OOB leaf's `swp1`, preserving the client's native DUID. The guide
   covers client enablement, dynamic address and server lease checks, repeat
@@ -83,16 +94,19 @@ The promotion workflow extracts GitHub release notes from that commit.
   JetStream storage configuration (`deploy/helm/templates/nautobot.yaml`:
   `volumes.data: emptyDir: {}`), that pod replace discards any in-flight
   JetStream state — streams, consumers, and pending messages that have
-  not yet been drained to subscribers are lost. **Before upgrading on a
-  single-replica deployment, quiesce producers and let consumers drain
-  pending messages.** Persistent JetStream storage that survives the pod
-  replace (via a post-renderer, Kustomize patch, or chart fork) keeps the
-  streams and their pending messages. Additional NATS servers do not avoid
-  the interruption on their own: the chart creates its streams with one
-  replica (`--replicas=1` in the nats-box setup and `num_replicas=1` at
-  runtime), so a stream is unavailable while the server that holds it
-  restarts. Chart-native opt-in persistent-storage support is tracked in
-  #676.
+  not yet been drained to subscribers are lost. Set
+  `nautobotNats.persistence.enabled=true` to back the NATS data directory
+  with a PersistentVolumeClaim; the Deployment then switches to
+  `strategy: Recreate` so the ReadWriteOnce PVC detaches and re-attaches
+  cleanly across the upgrade, and JetStream streams and consumers survive
+  the pod replace. On a deployment that stays on the default `emptyDir`-
+  backed storage, **quiesce producers and let consumers drain pending
+  messages before upgrading a single-replica deployment** — the pod
+  replace otherwise discards in-flight state. Additional NATS servers do
+  not avoid the interruption on their own: the chart creates its streams
+  with one replica (`--replicas=1` in the nats-box setup and
+  `num_replicas=1` at runtime), so a stream is unavailable while the
+  server that holds it restarts.
 
 - Queued-render failed-attempt metrics now label transient dependency failures by
   their underlying exception class rather than the client wrapper, and count
