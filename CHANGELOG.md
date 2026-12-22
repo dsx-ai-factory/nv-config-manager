@@ -248,6 +248,11 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ### Fixed
 
+- The Nautobot `celery` and `celery-beat` Deployments no longer render a
+  duplicate `app.kubernetes.io/component` label. Strict YAML parsers used
+  in CI, policy checks, or documentation generation now accept the chart
+  output. Live objects are unchanged.
+
 - The worker's `temporal-setup` init container and the scheduler's
   `wait-for-temporal-namespace` init container now have a 256Mi memory limit,
   up from 64Mi. Under the old limit the Temporal CLI could take minutes to
