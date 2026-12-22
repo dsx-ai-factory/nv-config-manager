@@ -253,8 +253,9 @@ The promotion workflow extracts GitHub release notes from that commit.
   up from 64Mi. Under the old limit the Temporal CLI could take minutes to
   start, so namespace and search-attribute calls could hit their 2-minute
   timeout. A fresh install could then wait more than 20 minutes before the
-  worker and scheduler started. Set both containers' resources with the new
-  `temporal.bootstrap.resources` Helm value.
+  worker and scheduler started. Each init container now requests 50m CPU
+  and 256Mi of memory by default. Check namespace quotas before
+  upgrading. Use `temporal.bootstrap.resources` to change these defaults.
 - Air DHCPv6 relay setup reports command failures and timeouts without logging
   SSH credentials from subprocess arguments.
 
@@ -399,6 +400,9 @@ The promotion workflow extracts GitHub release notes from that commit.
   attributes that identify a model. URL custom fields and custom links accept
   only relative URLs and the schemes in `ALLOWED_URL_SCHEMES`. The object
   export and import jobs refuse API tokens.
+- If a Nautobot API client lacks permission to view a connected device, the
+  `connected-device` endpoint now returns only the device's `id`, `object_type`,
+  `url`, and `display` fields. Check integrations that rely on other fields.
 - Updated the Nautobot image's urllib3 to 2.8.1 and netutils to 1.19.3.
 - Updated the Stork agent in the Kea image to 2.6.2, which includes
   `golang.org/x/net` 0.65.0 and `go-jose` 4.1.9.
