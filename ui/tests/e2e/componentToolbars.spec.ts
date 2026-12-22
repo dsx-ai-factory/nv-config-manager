@@ -66,23 +66,32 @@ test("workflow reset stays beside its filters and the pagination label stays cen
   }
 });
 
-test("configuration search stays bounded, with the inactive toggle and Download All at the card edges", async ({ page }) => {
+test("configuration search stays bounded, with status beside search and download at the right edge", async ({ page }) => {
   await page.goto("/configs");
-  const search = page.getByPlaceholder("Start typing to search devices...");
-  const inactive = page.getByLabel("Show inactive devices", { exact: true });
-  const download = page.getByRole("button", { name: "Download All Configs", exact: true });
-  for (const width of [320, 390, 1440, 2560, 4000]) {
+  const search = page.getByPlaceholder("Search devices");
+  const inactive = page.getByRole("combobox", {name:"Device status"});
+  const download = page.getByRole("button", { name: "Download all (3)", exact: true });
+  const downloadSelected = page.getByRole("button", { name: "Download selected (1)", exact: true });
+  const refresh = page.getByRole("button", { name: "Refresh devices" });
+  const device = page.getByLabel("Select spine-001");
+  await expect(download).toHaveCSS("font-size", await search.evaluate((el) => getComputedStyle(el).fontSize));
+  for (const width of [320, 390, 768, 1440, 2560, 4000]) {
     await page.setViewportSize({ width, height: 1200 });
     const inputBounds = await bounds(search);
     const downloadBounds = await bounds(download);
+    const refreshBounds = await bounds(refresh);
+    expect(downloadBounds.height).toBe(refreshBounds.height);
+    await device.check();
+    expect(await bounds(downloadSelected)).toEqual(downloadBounds);
+    expect(await bounds(refresh)).toEqual(refreshBounds);
+    await device.uncheck();
+    expect(await bounds(download)).toEqual(downloadBounds);
+    expect(await bounds(refresh)).toEqual(refreshBounds);
     expect(inputBounds.width).toBeLessThanOrEqual(576);
     if (width >= 1440) {
-      // As before the page migration, both actions sit at the right edge of their card headers.
-      // The switch is followed by its label, so measure the label's right edge.
-      const toggleLabelBounds = await bounds(page.getByText("Show inactive devices", { exact: true }));
-      const toggleCard = await bounds(inactive.locator('xpath=ancestor::*[contains(@class,"nv-card-root")][1]'));
+      const status = await bounds(inactive);
+      expect(status.x - inputBounds.x - inputBounds.width).toBeLessThan(24);
       const downloadCard = await bounds(download.locator('xpath=ancestor::*[contains(@class,"nv-card-root")][1]'));
-      expect(toggleCard.x + toggleCard.width - (toggleLabelBounds.x + toggleLabelBounds.width)).toBeLessThanOrEqual(48);
       expect(downloadCard.x + downloadCard.width - (downloadBounds.x + downloadBounds.width)).toBeLessThanOrEqual(48);
     }
     expect(downloadBounds.x + downloadBounds.width).toBeLessThanOrEqual(width);
@@ -95,7 +104,8 @@ test("configuration search stays bounded, with the inactive toggle and Download 
   await expect(page.getByRole("link", { name: "spine-001", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "leaf-001", exact: true })).toHaveCount(0);
   await inactive.click();
-  await expect(inactive).toBeChecked();
+  await page.getByRole("option", {name:"All devices",exact:true}).click();
+  await expect(inactive).toHaveText("All devices");
 });
 
 test("DHCP actions stay at the metrics right edge and wrap on phones", async ({ page }) => {

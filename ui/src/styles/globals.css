@@ -190,6 +190,18 @@
   padding-block: var(--spacing);
 }
 
+/* Match filter borders while keeping Foundations button focus styles. */
+#style-root .app-toolbar .nv-button--kind-secondary.nv-button--color-neutral {
+  @apply enabled:border-interaction-base enabled:hover:border-interaction-hover;
+}
+
+/* Keep the filter highlighted when focus moves into the open menu. */
+.app-toolbar .nv-input-shell:is(:focus-within, [data-state="open"]) {
+  border-color: var(--app-link);
+  outline: 1px solid var(--app-link);
+  outline-offset: -1px;
+}
+
 #style-root .container {
   width: 100%;
   max-width: 80rem;

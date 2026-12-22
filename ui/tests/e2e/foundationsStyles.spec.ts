@@ -14,11 +14,100 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { expect } from "@playwright/test";
+import { expect, type Locator } from "@playwright/test";
 import { test } from "./shared/utils";
 import { WORKFLOW_FORM_FIXTURES } from "@/mocks/data/workflowForms";
 
 for (const theme of ["light", "dark"] as const) {
+  test(`configuration toolbar uses the active tab green for filters and Kaizen focus rings for buttons in ${theme} mode`, async ({ page }) => {
+    await page.addInitScript((value) => localStorage.setItem("theme", value), theme);
+    await page.goto("/configs");
+    await expect(page.locator("html")).toHaveClass(new RegExp(`nv-${theme}`));
+    const search = page.getByRole("searchbox", { name: "Search devices" });
+    const field = page.locator(".nv-input-shell").filter({ has: search });
+    const status = page.getByRole("combobox", { name: "Device status" });
+    const dropdown = page.locator(".nv-input-shell").filter({ has: status });
+    const refresh = page.getByRole("button", { name: "Refresh devices" });
+    const download = page.getByRole("button", { name: /Download all/ });
+    const idle = theme === "light" ? "rgb(108, 113, 104)" : "rgb(131, 138, 125)";
+    const hover = theme === "light" ? "rgb(82, 82, 82)" : "rgb(168, 175, 162)";
+    await expect(download).toBeEnabled();
+    for (const control of [field, dropdown, refresh, download]) {
+      await expect(control).toHaveCSS("border-top", `1px solid ${idle}`);
+      await control.hover();
+      await expect(control).toHaveCSS("border-top", `1px solid ${hover}`);
+    }
+    const green = theme === "light" ? "rgb(51, 82, 10)" : "rgb(154, 208, 74)";
+    const expectFilterRing = async (control: Locator) => {
+      await expect(control).toHaveCSS("outline-color", green);
+      await expect(control).toHaveCSS("outline-style", "solid");
+      await expect(control).toHaveCSS("outline-width", "1px");
+      await expect(control).toHaveCSS("outline-offset", "-1px");
+      await expect(control).toHaveCSS("border-top-color", green);
+    };
+    await search.click();
+    await expectFilterRing(field);
+    await page.keyboard.press("Tab");
+    await expect(field).toHaveCSS("outline-color", "rgba(0, 0, 0, 0)");
+    await expectFilterRing(dropdown);
+    await page.keyboard.press("Shift+Tab");
+    await expect(search).toBeFocused();
+    await expectFilterRing(field);
+    await page.keyboard.press("Tab");
+    for (const button of [refresh, download]) {
+      await page.keyboard.press("Tab");
+      await expect(button).toHaveCSS("outline-color", "rgb(90, 143, 0)");
+      await expect(button).toHaveCSS("outline-style", "solid");
+      await expect(button).toHaveCSS("outline-width", "2px");
+      await expect(button).toHaveCSS("outline-offset", "-2px");
+    }
+    await page.getByLabel("Select spine-001").check();
+    await refresh.focus();
+    await page.keyboard.press("Tab");
+    const selected = page.getByRole("button", { name: /Download selected/ });
+    await expect(selected).toHaveCSS("outline-color", "rgb(17, 24, 17)");
+    await expect(selected).toHaveCSS("outline-style", "solid");
+    await expect(selected).toHaveCSS("outline-width", "2px");
+    await expect(selected).toHaveCSS("outline-offset", "-4px");
+    await status.click();
+    await expect(status).toHaveAttribute("aria-expanded", "true");
+    await expectFilterRing(dropdown);
+    await page.getByRole("option", { name: "All devices" }).click();
+    await expect(status).toHaveText("All devices");
+    await expect(status).toHaveAttribute("aria-expanded", "false");
+    await expectFilterRing(dropdown);
+    const inactive = page.getByRole("row").filter({ hasText: "decomm-001" });
+    await expect(inactive).toHaveCSS("opacity", "0.6");
+    const activeName = page.getByRole("link", { name: "spine-001" });
+    const nameColor = await activeName.evaluate((el) => getComputedStyle(el).color);
+    await expect(inactive.getByRole("link")).toHaveCSS("color", nameColor);
+    await expect(inactive.locator(".nv-badge")).toHaveText(["Inactive"]);
+    await expect(inactive.locator('td[data-label="Site"]')).toHaveText("PDX01");
+    const updated = inactive.locator("time");
+    await expect(updated).toHaveText(/\d+\/\d+\/\d{4} \d{2}:\d{2} [AP]M/);
+    await expect(updated).toHaveAttribute("title", /\S/);
+    await inactive.getByRole("link").focus();
+    await expect(inactive).toHaveCSS("opacity", "1");
+    await status.click();
+    await page.keyboard.press("Escape");
+    await expect(status).toHaveAttribute("aria-expanded", "false");
+    await search.click();
+    await expect(dropdown).toHaveCSS("outline-color", "rgba(0, 0, 0, 0)");
+    for (const name of ["Intended", "Backup"]) {
+      const tab = page.getByRole("tab", { name });
+      await tab.click();
+      await expect(tab).toHaveAttribute("aria-selected", "true");
+      await expect.poll(() => tab.evaluate((el) => {
+        const line = getComputedStyle(el, "::before");
+        return {
+          color: line.borderBottomColor,
+          width: line.borderBottomWidth,
+          inset: parseFloat(line.bottom) + parseFloat(getComputedStyle(el).borderBottomWidth),
+        };
+      })).toEqual({ color: green, width: "2px", inset: 0 });
+    }
+  });
+
   test(`keeps workflow warnings readable in ${theme} mode`, async ({ page }) => {
     await page.addInitScript((value) => localStorage.setItem("theme", value), theme);
     for (const variant of ["destructive", "warning", "membership"] as const) {
@@ -144,7 +233,7 @@ for (const theme of ["light", "dark"] as const) {
     await page.addInitScript((value) => localStorage.setItem("theme", value), theme);
 
     for (const [path, nextTab] of [
-      ["/configs", "Backup Configs"],
+      ["/configs", "Backup"],
       ["/dhcp", "Reservations"],
       ["/workflows", null],
     ] as const) {
@@ -165,7 +254,12 @@ for (const theme of ["light", "dark"] as const) {
           "background-color", theme === "light" ? "rgb(244, 245, 243)" : "rgb(23, 27, 21)",
         );
 
-        if (nextTab) {
+        if (path === "/configs") {
+          const tab = page.getByRole("tab", { name: "Backup", exact: true });
+          await tab.click();
+          await expect(tab).toHaveAttribute("aria-selected","true");
+          await expect(tab).toHaveCSS("font-weight","700");
+        } else if (nextTab) {
           const tabList = page.getByRole("tablist");
           const selectedTab = page.getByRole("tab", { selected: true });
           await expect(selectedTab).toHaveCSS("background-color", "rgb(141, 198, 63)");
