@@ -166,7 +166,7 @@ for (const theme of ["light", "dark"] as const) {
 
 async function prepareExplorePage(content: Locator): Promise<void> {
   await expect(
-    content.getByRole("heading", { name: "Developer Resources", exact: true }),
+    content.getByRole("heading", { name: "Developer resources", exact: true }),
   ).toBeVisible();
   await expect(
     content.getByRole("link", { name: /Grafana Dashboard/ }),

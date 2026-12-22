@@ -94,12 +94,14 @@ The promotion workflow extracts GitHub release notes from that commit.
   restarts. Chart-native opt-in persistent-storage support is tracked in
   #676.
 
-- Explore now highlights Workflows, Configurations, and DHCP. The new
-  Resources menu links to API documentation and configured services from
-  any page. Opening a resource in a new tab returns keyboard focus to
-  the menu button. If runtime configuration fails to load, Explore and the
-  Resources menu show the same error message. The Configs tab is now
-  called Configurations and keeps the same `/configs` URL.
+- Explore now highlights Workflows, Configurations, and DHCP with a green
+  chevron on each card. Screen readers announce which links open in a new
+  tab. The Resources menu links to API documentation and configured services
+  from any page. Opening a resource in a new tab returns keyboard focus to
+  the menu button. Explore and Resources show an error if the initial
+  configuration request fails and keep the last known links if a refresh
+  fails. The Configs tab is now called Configurations and keeps the same
+  `/configs` URL. On desktop, a green underline marks the active navigation tab.
 - Queued-render failed-attempt metrics now label transient dependency failures by
   their underlying exception class rather than the client wrapper, and count
   unknown failures on every delivery. Update exception-class dashboard filters.

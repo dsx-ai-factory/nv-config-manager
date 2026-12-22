@@ -27,6 +27,7 @@ import { ResourceLink, useResources } from "./resources";
 
 const routeClassName = cn(
   "h-[42px] px-3 hover:bg-surface-sunken",
+  "[--border-color-interaction-selected:var(--color-brand)]",
   "min-[50rem]:h-[55px] min-[50rem]:px-1 lg:px-1.5 xl:px-3 [--nav-padding-x:6px]",
   "max-[50rem]:rounded-[4px] max-[50rem]:data-active:bg-[var(--app-accent-subtle)]",
   "max-[50rem]:before:hidden max-[50rem]:after:hidden",
@@ -49,8 +50,8 @@ function ResourceGroups({
   return groups.map(
     ({ title, links }) =>
       links.length > 0 && (
-        <section key={title} className="border-base py-[7px] not-first:border-t">
-          <h2 className="mx-2.5 my-1 text-label-semibold-sm uppercase tracking-wider text-secondary">
+        <section key={title} className="border-base py-density-md not-first:border-t">
+          <h2 className="mx-density-md my-density-xs text-label-semibold-sm text-secondary">
             {title}
           </h2>
           {links.map((resource) => (

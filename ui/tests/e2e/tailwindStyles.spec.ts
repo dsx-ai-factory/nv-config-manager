@@ -133,10 +133,10 @@ test("Explore fills the page frame with responsive cards and resource lists", as
   const title = main.getByRole("heading", { level: 1 });
   const subtitle = main.getByText("Your network operations, connected in one place.");
   const cards = main.locator(".nv-card-root");
-  const externalServices = main.getByRole("heading", { name: "External Services" });
+  const externalServices = main.getByRole("heading", { name: "External services" });
   const service = main.getByRole("link", { name: /Nautobot/ });
-  const developer = main.getByRole("heading", { name: "Developer Resources" });
-  const api = main.getByRole("link", { name: "Workflow API", exact: true });
+  const developer = main.getByRole("heading", { name: "Developer resources" });
+  const api = main.getByRole("link", { name: "Workflow API (opens in a new tab)", exact: true });
   await expect(cards).toHaveCount(3);
   await expect(developer).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
@@ -146,6 +146,7 @@ test("Explore fills the page frame with responsive cards and resource lists", as
   const action = main.getByText("View Workflows", { exact: true });
   await expect(action).toHaveCSS("font-size", "14px");
   await expect(action).toHaveCSS("font-weight", "700");
+  await expect(action.locator(".nv-icon-chevron-right")).toHaveCSS("color", "rgb(118, 185, 0)");
   await expect(externalServices).toHaveCSS("font-size", "20px");
   await expect(service.getByText("Nautobot")).toHaveCSS("font-size", "14px");
   await expect(service.getByText("Network source of truth")).toHaveCSS("font-size", "12px");
@@ -162,15 +163,16 @@ test("Explore fills the page frame with responsive cards and resource lists", as
     const headerEnd = await (width >= 701 ? subtitle : title).boundingBox();
     expect((await title.boundingBox())?.x).toBeCloseTo(gutter, 1);
     const bounds = await cards.evaluateAll((items) => items.map((item) => {
-      const icon = item.querySelector("svg")!.getBoundingClientRect();
+      const icon = item.querySelector("svg")!;
       const headingElement = item.querySelector("h2")!;
       const heading = headingElement.getBoundingClientRect();
       const description = item.querySelector("p")!.getBoundingClientRect();
       return {
         ...item.getBoundingClientRect().toJSON(),
         border: parseFloat(getComputedStyle(item).borderLeftWidth),
-        icon: icon.toJSON(),
-        arrow: item.querySelector("span svg")!.getBoundingClientRect().toJSON(),
+        icon: icon.getBoundingClientRect().toJSON(),
+        iconRadius: getComputedStyle(icon).borderRadius,
+        chevron: item.querySelector(".nv-icon-chevron-right")!.getBoundingClientRect().toJSON(),
         heading: heading.toJSON(),
         description: description.toJSON(),
         actionTop: item.querySelector("span")!.getBoundingClientRect().top,
@@ -183,7 +185,8 @@ test("Explore fills the page frame with responsive cards and resource lists", as
       expect(box.icon.top - box.top).toBeCloseTo(box.icon.left - box.left, 1);
       expect(box.icon.width).toBe(48);
       expect(box.icon.height).toBe(48);
-      expect(box.arrow).toMatchObject({ width: 14, height: 14 });
+      expect(box.iconRadius).toBe("6px");
+      expect(box.chevron).toMatchObject({ width: 20, height: 20 });
       expect(box.heading.top - box.icon.bottom).toBeCloseTo(16, 1);
       expect(box.heading.left).toBeCloseTo(box.icon.left, 1);
       expect(box.description.top - box.heading.bottom).toBeCloseTo(8, 1);
@@ -204,12 +207,11 @@ test("Explore fills the page frame with responsive cards and resource lists", as
       const name = await link.locator("span").first().boundingBox();
       const leading = await link.locator("svg").boundingBox();
       const trailing = await link.locator(".nv-icon-open-external").boundingBox();
-      expect(name?.height).toBe(20);
-      expect(leading).toMatchObject({ width: 16, height: 16 });
+      expect(name?.height).toBe(21);
+      expect(leading).toMatchObject({ width: 24, height: 24 });
       expect(trailing).toMatchObject({ width: 14, height: 14 });
       const labelCenter = name!.y + name!.height / 2;
-      const iconCenter = link === api ? labelCenter - 1 : labelCenter;
-      expect(leading!.y + leading!.height / 2).toBeCloseTo(iconCenter, 0);
+      expect(leading!.y + leading!.height / 2).toBeCloseTo(labelCenter, 0);
       expect(trailing!.y + trailing!.height / 2).toBeCloseTo(labelCenter, 0);
     }
     const left = await externalServices.boundingBox();

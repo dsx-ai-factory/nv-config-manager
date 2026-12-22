@@ -16,7 +16,7 @@
  * limitations under the License.
  */
 
-import { ArrowRight, FileText, Network, Workflow } from "lucide-react";
+import { FileText, Network, Workflow } from "lucide-react";
 import Link from "next/link";
 
 import { PageContainer } from "@/components/layout/page-container";
@@ -54,7 +54,7 @@ function ResourceSection({ title, links }: { title: string; links: Resource[] })
   if (!links.length) return null;
   return (
     <section>
-      <h2 className="mb-3.5 text-title-sm">{title}</h2>
+      <h2 className="mb-density-lg text-title-sm">{title}</h2>
       {links.map((resource) => (
         <ResourceLink key={resource.name} resource={resource} />
       ))}
@@ -69,9 +69,9 @@ function ExploreResources() {
   }
 
   return (
-    <div className="grid gap-7 min-[621px]:grid-cols-2 min-[621px]:gap-6">
-      <ResourceSection title="External Services" links={resources.externalServices} />
-      <ResourceSection title="Developer Resources" links={resources.documentation} />
+    <div className="grid gap-y-density-3xl gap-x-density-2xl min-[621px]:grid-cols-2">
+      <ResourceSection title="External services" links={resources.externalServices} />
+      <ResourceSection title="Developer resources" links={resources.documentation} />
     </div>
   );
 }
@@ -83,17 +83,17 @@ export default function HomePage() {
         Network Automation Workspace
       </p>
       <PageHeader
-        className="mb-8 max-[701px]:[&_.nv-page-header-description]:hidden"
+        className="mb-density-3xl max-[701px]:[&_.nv-page-header-description]:hidden"
         title="Explore Config Manager"
         description="Your network operations, connected in one place."
       />
-      <div className="mb-6 grid gap-4 min-[701px]:mb-[30px] min-[851px]:grid-cols-3">
+      <div className="mb-density-3xl grid gap-density-xl min-[851px]:grid-cols-3">
         {destinations.map(({ title, href, icon: Icon, description, action }) => (
           <Card key={href} asChild interactive>
             <Link href={href}>
-              <CardHeader className="gap-4 pb-2">
+              <CardHeader className="gap-density-xl pb-density-md">
                 <Icon
-                  className="box-content size-6 bg-[var(--app-accent-subtle)] p-3 text-[color:var(--app-link)]"
+                  className="box-content size-6 rounded-[6px] bg-[var(--app-accent-subtle)] p-density-lg text-[color:var(--app-link)]"
                   aria-hidden="true"
                 />
                 <CardTitle as="h2" className="text-title-sm">{title}</CardTitle>
@@ -102,8 +102,9 @@ export default function HomePage() {
                 <CardDescription>{description}</CardDescription>
               </CardContent>
               <CardFooter>
-                <span className="flex items-center gap-1 text-label-bold-md text-[color:var(--app-link)]">
-                  {action} <ArrowRight className="size-3.5" aria-hidden="true" />
+                <span className="flex items-center gap-density-xs text-label-bold-md text-primary">
+                  {action}
+                  <i className="nv-icon nv-icon-chevron-right nv-icon--fill size-5 shrink-0 text-brand" aria-hidden="true" />
                 </span>
               </CardFooter>
             </Link>

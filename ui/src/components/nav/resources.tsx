@@ -14,6 +14,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { Anchor } from "@nvidia/foundations-react-core/Anchor";
 import { Clock3, CodeXml, Database, LineChart, type LucideIcon } from "lucide-react";
 
 import { useRuntimeConfig, type RuntimeConfig } from "@/config/runtime";
@@ -29,7 +30,7 @@ export interface Resource {
 
 export function useResources() {
   const { config, isError, isLoading } = useRuntimeConfig();
-  if (isError || !config) {
+  if (!config) {
     return {
       resources: null,
       message: isLoading && !isError ? "Loading resources…" : "Could not load resources.",
@@ -98,31 +99,25 @@ export function ResourceLink({
 }) {
   const Icon = resource.icon;
   return (
-    <a
+    <Anchor
       href={resource.href}
-      target="_blank"
-      rel="noopener noreferrer"
+      kind="standalone"
+      external
       onClick={onClick}
       className={cn(
-        "items-center gap-x-2.5 text-body-regular-md text-primary focus-visible:outline-2 focus-visible:outline-[var(--app-focus)]",
+        "w-full items-center gap-x-density-md [--background-color-interaction-hover:var(--app-accent-subtle)]",
         compact
-          ? "flex rounded-[4px] px-2.5 py-2 hover:bg-[var(--app-accent-subtle)]"
-          : "group/resource grid grid-cols-[auto_1fr_auto] border-b border-base py-3 leading-5 hover:text-[color:var(--app-link)]",
+          ? "flex justify-between rounded-sm p-density-md"
+          : "grid grid-cols-[auto_1fr_auto] border-b border-base py-density-lg text-secondary hover:text-primary active:text-primary",
       )}
     >
-      {!compact && (
-        <Icon
-          aria-hidden="true"
-          className={cn("size-4 shrink-0 text-secondary", Icon === CodeXml && "-translate-y-px")}
-        />
-      )}
-      <span className="[overflow-wrap:anywhere] group-hover/resource:underline">
+      {!compact && <Icon aria-hidden="true" className="size-6 text-primary" />}
+      <span className="[overflow-wrap:anywhere]">
         {compact ? (resource.shortName ?? resource.name) : resource.name}
       </span>
-      <i aria-hidden="true" className="nv-icon nv-icon-open-external ml-auto shrink-0 text-secondary" />
       {!compact && resource.description && (
-        <span className="col-start-2 text-body-regular-sm text-secondary">{resource.description}</span>
+        <span className="col-start-2 row-start-2 text-body-regular-sm text-secondary">{resource.description}</span>
       )}
-    </a>
+    </Anchor>
   );
 }

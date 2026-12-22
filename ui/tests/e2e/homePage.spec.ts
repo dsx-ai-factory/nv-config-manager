@@ -25,20 +25,12 @@ test("Explore shows the three destinations and configured services", async ({ pa
     "Workflows",
     "Configurations",
     "DHCP",
-    "External Services",
-    "Developer Resources",
+    "External services",
+    "Developer resources",
   ]);
   const service = main.getByRole("link", { name: /Nautobot/ });
   await expect(service).toHaveAttribute("href", "https://nautobot.example.com");
-  const description = service.getByText("Network source of truth");
-  const canHover = await page.evaluate(() => matchMedia("(hover: hover)").matches);
-  await description.hover();
-  await expect(service.getByText("Nautobot")).toHaveCSS(
-    "text-decoration-line",
-    canHover ? "underline" : "none",
-  );
-  await expect(service).toHaveCSS("text-decoration-line", "none");
-  await expect(description).toHaveCSS("text-decoration-line", "none");
+  await expect(service.getByText("Network source of truth")).toBeVisible();
   await expect(main.getByRole("link", { name: /Grafana|Temporal UI/ })).toHaveCount(0);
   await expect(page.getByTestId("dhcp-dashboard")).toHaveCount(0);
 
@@ -55,7 +47,8 @@ test("Explore shows the three destinations and configured services", async ({ pa
   const apis = ["Workflow API", "Config Store API", "Render Service API", "ZTP API", "DHCP API"];
   for (const [index, name] of apis.entries()) {
     for (const container of [main, nav]) {
-      const link = container.getByRole("link", { name, exact: true });
+      const link = container.getByRole("link", { name: `${name} (opens in a new tab)`, exact: true });
+      await expect(link).toHaveClass(/nv-anchor--kind-standalone/);
       await expect(link).toHaveAttribute("href", `http://localhost:${9000 + index}/docs`);
       await expect(link).toHaveAttribute("target", "_blank");
       await expect(link).toHaveAttribute("rel", "noopener noreferrer");
@@ -64,6 +57,32 @@ test("Explore shows the three destinations and configured services", async ({ pa
     }
   }
 });
+
+for (const [theme, hoverColor] of [
+  ["light", "rgb(233, 245, 210)"],
+  ["dark", "rgba(118, 185, 0, 0.16)"],
+]) {
+  test(`Explore and Resources use a green hover highlight in ${theme} mode`, async ({ page }) => {
+    await page.addInitScript((value) => localStorage.setItem("theme", value), theme);
+    await page.goto("/");
+    const main = page.getByRole("main");
+    const nav = page.getByRole("navigation", { name: "Main navigation" });
+    await main.getByRole("link", { name: /Inspect DHCP/ }).focus();
+    for (const [container, name] of [[main, "Nautobot"], [main, "Workflow API"], [nav, "Workflow API"]] as const) {
+      if (container === nav) await nav.getByRole("button", { name: "Resources" }).press("Enter");
+      const link = container.getByRole("link", { name });
+      await expect(link).toBeVisible();
+      await page.keyboard.press("Tab");
+      await expect(link).toBeFocused();
+      await expect(link).toHaveCSS("outline-style", "solid");
+      await expect(link).not.toHaveCSS("background-color", hoverColor);
+      await link.hover();
+      await expect(link).toHaveCSS("background-color", hoverColor);
+      await expect(link).toHaveCSS("text-decoration-line", "none");
+      await expect(link.getByText(name, { exact: true })).toHaveCSS("text-decoration-line", "none");
+    }
+  });
+}
 
 test("Explore and the Resources menu share loading and configuration error messages", async ({ page }) => {
   let releaseConfig!: () => void;

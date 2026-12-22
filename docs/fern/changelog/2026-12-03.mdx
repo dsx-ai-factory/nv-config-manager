@@ -37,14 +37,18 @@ tags: ["deployment", "dcim", "rendering", "dhcp", "provisioning", "networking", 
 ### Changed
 
 - **Explore** now groups links to Workflows, Configurations, and DHCP above
-  **External Services** and **Developer Resources**. Open **Resources** from any
-  page to reach the API docs, your DCIM provider, and Grafana or Temporal UI
+  **External services** and **Developer resources**. Each card has a green
+  chevron and a single keyboard stop. Screen readers announce which links
+  open in a new tab. Open **Resources** from any page to reach the API
+  docs, your DCIM provider, and Grafana or Temporal UI
   when configured. On smaller screens, open the navigation menu first.
   When you return from a resource opened in a new tab, keyboard focus is
   on **Resources** or, on smaller screens, the navigation menu button.
-  If runtime configuration fails to load, **Resources** stays available and
-  shows the same “Could not load resources.” message as **Explore**.
+  If the initial configuration request fails, **Explore** and **Resources**
+  both show “Could not load resources.” If a later refresh fails, both
+  keep the links from the last successful request.
   The **Configs** tab is now **Configurations**. Existing bookmarks still work.
+  On desktop, a green underline marks the active navigation tab in both themes.
 - DCIM event processing resolves the render-enabled, in-scope subset of affected
   devices before publishing any render requests. Events affecting up to two
   distinct devices use individual status checks, avoiding full-inventory queries
