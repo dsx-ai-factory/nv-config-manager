@@ -35,7 +35,9 @@ _EXTERNAL_TEMPORAL = (
 )
 
 
-def _helm_template(*set_args: str, full: bool = False) -> subprocess.CompletedProcess[str]:
+def _helm_template(
+    *set_args: str, full: bool = False, release: str = "test"
+) -> subprocess.CompletedProcess[str]:
     """Run ``helm template`` with the CI values, the network policy on, and any ``--set`` overrides.
 
     By default only the templates under test are rendered. ``--show-only`` fails on a
@@ -50,7 +52,7 @@ def _helm_template(*set_args: str, full: bool = False) -> subprocess.CompletedPr
     command = [
         "helm",
         "template",
-        "test",
+        release,
         str(_CHART_DIR),
         "--values",
         str(_CHART_DIR / "values-ci.yaml"),
@@ -68,9 +70,9 @@ def _helm_template(*set_args: str, full: bool = False) -> subprocess.CompletedPr
     return subprocess.run(command, capture_output=True, text=True, check=False)
 
 
-def _render(*set_args: str, full: bool = False) -> list[dict[str, Any]]:
+def _render(*set_args: str, full: bool = False, release: str = "test") -> list[dict[str, Any]]:
     """Render the chart and return its resources."""
-    result = _helm_template(*set_args, full=full)
+    result = _helm_template(*set_args, full=full, release=release)
     if result.returncode != 0:
         pytest.fail(f"helm template failed:\n{result.stderr.strip()}")
     yaml = YAML(typ="safe", pure=True)
@@ -153,6 +155,45 @@ def test_scales_worker_on_its_task_queue_backlog() -> None:
     [rule] = _keda_frontend_rules(docs)
     [peer] = rule["from"]
     assert peer["podSelector"] == {"matchLabels": {"app.kubernetes.io/name": "keda-operator"}}
+
+
+def _hpa_name(release: str) -> tuple[str, str]:
+    """Return the worker ScaledObject's name and the HPA name it asks KEDA for."""
+    [scaled_object] = [
+        doc for doc in _render(_ENABLED, release=release) if doc.get("kind") == "ScaledObject"
+    ]
+    return (
+        scaled_object["metadata"]["name"],
+        scaled_object["spec"]["advanced"]["horizontalPodAutoscalerConfig"]["name"],
+    )
+
+
+def test_hpa_keeps_keda_default_name_when_it_fits() -> None:
+    """An existing HPA keeps its name, so enabling this on the default release replaces nothing."""
+    worker, hpa = _hpa_name("nv-config-manager")
+
+    assert hpa == f"keda-hpa-{worker}"
+    assert len(hpa) <= 63
+
+
+@pytest.mark.parametrize(
+    "release", ["test", "kiwi-test", "kiwi-platform-a-much-longer-release-name"]
+)
+def test_hpa_name_fits_kedas_limit_for_long_release_names(release: str) -> None:
+    """KEDA's webhook rejects HPA names over 63 characters, which keda-hpa-<name> exceeds here."""
+    worker, hpa = _hpa_name(release)
+
+    assert len(f"keda-hpa-{worker}") > 63
+    assert len(hpa) <= 63
+    assert hpa.startswith("keda-hpa-")
+
+
+def test_shortened_hpa_names_stay_unique() -> None:
+    """Two releases whose worker names share the kept prefix still get different HPAs."""
+    first = _hpa_name("kiwi-platform-shared-prefix-for-both-releases-a")[1]
+    second = _hpa_name("kiwi-platform-shared-prefix-for-both-releases-b")[1]
+
+    assert first != second
 
 
 @pytest.mark.parametrize("min_replicas", [0, -1])
