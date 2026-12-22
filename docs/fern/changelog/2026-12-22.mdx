@@ -28,8 +28,9 @@ upgrading.
 - Raised the memory limit of the worker's `temporal-setup` and the scheduler's
   `wait-for-temporal-namespace` init containers from 64Mi to 256Mi. Under the
   old limit, a fresh install could wait more than 20 minutes before the worker
-  and scheduler started. The new `temporal.bootstrap.resources` Helm value sets
-  the resources of both containers. See
+  and scheduler started. Each init container now requests 50m CPU and 256Mi
+  of memory by default. Check namespace quotas before upgrading.
+  Use `temporal.bootstrap.resources` to change these defaults. See
   [Bootstrap init container resources](../../temporal/temporal-deployment.mdx#bootstrap-init-container-resources).
 
 ### Security
@@ -49,6 +50,9 @@ upgrading.
   allowed in custom links and URL custom fields, and the export and import of
   API tokens. The [upgrade checks](../../install/index.mdx#preparing-to-upgrade-to-145)
   describe what to review.
+- If a Nautobot API client lacks permission to view a connected device, the
+  `connected-device` endpoint now returns only the device's `id`, `object_type`,
+  `url`, and `display` fields. Check integrations that rely on other fields.
 - Updated urllib3 to 2.8.1 and netutils to 1.19.3 in the Nautobot image.
 - Updated the Stork agent in the Kea image to 2.6.2, which includes
   `golang.org/x/net` 0.65.0 and `go-jose` 4.1.9.
