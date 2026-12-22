@@ -53,6 +53,7 @@ from nv_config_manager_installer.k8s import (
     LOADER_POD_IMAGE,
     K8sClient,
     PodExecError,
+    RolloutTarget,
     kubectl_current_context,
     pin_kubeconfig_to_current_context,
 )
@@ -1238,7 +1239,7 @@ class Deployer:
                 "Pass --project-root when running from a separate installer repository."
             )
 
-        if not self.options.build_images:
+        if self.options.dry_run or not self.options.build_images:
             return
         for name, dockerfile, context, _target in self._local_image_builds():
             missing = [
@@ -1268,19 +1269,24 @@ class Deployer:
         original_kubeconfig = os.environ.get("KUBECONFIG")
         pinned: tuple[Path, str] | None = None
         try:
-            pinned = pin_kubeconfig_to_current_context()
-        except Exception as exc:
-            self.callback.on_log(f"Warning: could not pin kubeconfig context: {exc}")
-        if pinned is not None:
-            pin_path, pin_ctx = pinned
-            self.callback.on_log(f"Pinned kubeconfig context: {pin_ctx} ({pin_path})")
-        else:
-            self.callback.on_log(
-                "Warning: kubectl unavailable or no current-context — "
-                "context may drift between Python client and helm/kubectl"
-            )
+            if self.options.dry_run:
+                self._generate_values()
+                self.callback.on_log(f"Generated Helm values: {self._values_file}")
+                self.callback.on_complete(True, [])
+                return True
 
-        try:
+            try:
+                pinned = pin_kubeconfig_to_current_context()
+            except Exception as exc:
+                self.callback.on_log(f"Warning: could not pin kubeconfig context: {exc}")
+            if pinned is not None:
+                pin_path, pin_ctx = pinned
+                self.callback.on_log(f"Pinned kubeconfig context: {pin_ctx} ({pin_path})")
+            else:
+                self.callback.on_log(
+                    "Warning: kubectl unavailable or no current-context — "
+                    "context may drift between Python client and helm/kubectl"
+                )
             self._check_prerequisites()
             self._detect_existing_state()
             self._build_images()
@@ -2934,9 +2940,9 @@ class Deployer:
         if not deploys:
             return
 
-        generations = {}
+        targets = {}
         for deploy in deploys:
-            generations[deploy] = self._k8s.restart_deployment(deploy, cm_ns)
+            targets[deploy] = self._k8s.restart_deployment_for_rollout(deploy, cm_ns)
             self.callback.on_log(f"Restarted {deploy}")
 
         for deploy in deploys:
@@ -2946,7 +2952,7 @@ class Deployer:
                     cm_ns,
                     timeout=120,
                     on_message=self.callback.on_log,
-                    min_generation=generations[deploy],
+                    target=targets[deploy],
                 )
             except TimeoutError:
                 self.callback.on_log(f"Timeout waiting for {deploy} (continuing anyway)")
@@ -2955,10 +2961,6 @@ class Deployer:
         self.callback.on_log("cert-manager refreshed — webhook certs regenerated")
 
     def _helm_install(self) -> None:
-        if self.options.dry_run:
-            self._skip_step("helm-install", "Dry run mode")
-            return
-
         step = self._start_step("helm-install")
         release = self.config.cluster.release_name
         ns = self.config.cluster.namespace
@@ -3146,9 +3148,9 @@ class Deployer:
             ns,
             label_selector=f"{release_selector},app.kubernetes.io/component in (celery,celery-beat)",
         )
-        generations = {}
+        targets = {}
         for deploy in nautobot_deploys:
-            generations[deploy] = self._k8s.restart_deployment(deploy, ns)
+            targets[deploy] = self._k8s.restart_deployment_for_rollout(deploy, ns)
             self.callback.on_log(f"Triggered rollout restart for {deploy}")
 
         for deploy in nautobot_deploys:
@@ -3158,7 +3160,7 @@ class Deployer:
                 ns,
                 timeout=360,
                 on_message=self.callback.on_log,
-                min_generation=generations[deploy],
+                target=targets[deploy],
             )
 
         step.output.append("Nautobot restarted to pick up new jobs")
@@ -3195,9 +3197,9 @@ class Deployer:
                 f"No render-service deployments found for release {release!r} in {ns}"
             )
 
-        generations = {}
+        targets = {}
         for deploy_name in render_deploys:
-            generations[deploy_name] = self._k8s.restart_deployment(deploy_name, ns)
+            targets[deploy_name] = self._k8s.restart_deployment_for_rollout(deploy_name, ns)
             self.callback.on_log(f"Triggered rollout restart for {deploy_name}")
 
         for deploy_name in render_deploys:
@@ -3207,7 +3209,7 @@ class Deployer:
                 ns,
                 timeout=300,
                 on_message=self.callback.on_log,
-                min_generation=generations[deploy_name],
+                target=targets[deploy_name],
             )
 
         step.output.append("Render service restarted to pick up new templates")
@@ -3282,25 +3284,20 @@ class Deployer:
             self._finish_step(step)
             return
 
-        generations: dict[str, int] = {}
+        targets: dict[str, RolloutTarget] = {}
         for deploy_name in restarts:
             try:
-                generations[deploy_name] = self._k8s.restart_deployment(deploy_name, ns)
+                targets[deploy_name] = self._k8s.restart_deployment_for_rollout(deploy_name, ns)
                 self.callback.on_log(f"Restarted {deploy_name}")
             except Exception as exc:
                 self.callback.on_log(f"Restart failed for {deploy_name} (non-fatal): {exc}")
 
-        for deploy_name in restarts:
+        for deploy_name, target in targets.items():
             try:
-                self._k8s.wait_for_rollout(
-                    deploy_name,
-                    ns,
-                    timeout=120,
-                    min_generation=generations.get(deploy_name, 0),
-                )
+                self._k8s.wait_for_rollout(deploy_name, ns, timeout=120, target=target)
                 step.output.append(f"Refreshed {deploy_name}")
             except Exception as exc:
-                self.callback.on_log(f"Rollout wait timed out for {deploy_name} (non-fatal): {exc}")
+                self.callback.on_log(f"Rollout wait failed for {deploy_name} (non-fatal): {exc}")
 
         self._finish_step(step)
 

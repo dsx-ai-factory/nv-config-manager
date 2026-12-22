@@ -26,6 +26,7 @@ from unittest.mock import ANY, MagicMock, call, patch
 
 import pytest
 
+from nv_config_manager_installer.k8s import RolloutTarget
 from nv_config_manager_installer.pvc_updater import (
     JOBS_PVC_NAME,
     PVCUpdater,
@@ -42,7 +43,7 @@ from nv_config_manager_installer.pvc_updater import (
 
 def _updater(k8s: MagicMock) -> PVCUpdater:
     k8s.get_pvc_mounted_node.return_value = None
-    k8s.restart_deployment.return_value = 1
+    k8s.restart_deployment_for_rollout.return_value = RolloutTarget("test-uid", 1)
     return PVCUpdater(k8s, "nv-config-manager", "nv-config-manager")
 
 
@@ -74,7 +75,8 @@ def test_jobs_updates_existing_pvc_and_restarts_consumers(tmp_path: Path) -> Non
         ["nv-config-manager-nautobot-celery"],
         ["nv-config-manager-nautobot-celery-beat"],
     ]
-    k8s.restart_deployment.side_effect = [3, 4, 5]
+    targets = [RolloutTarget(f"uid-{n}", n) for n in (3, 4, 5)]
+    k8s.restart_deployment_for_rollout.side_effect = targets
     staged_package_marker = ""
 
     def capture_package_marker(staging: Path, _tarball: Path) -> None:
@@ -98,10 +100,10 @@ def test_jobs_updates_existing_pvc_and_restarts_consumers(tmp_path: Path) -> Non
         "nv-config-manager-nautobot-celery",
         "nv-config-manager-nautobot-celery-beat",
     ]
-    assert k8s.restart_deployment.call_args_list == [
+    assert k8s.restart_deployment_for_rollout.call_args_list == [
         call(name, "nv-config-manager") for name in expected_deployments
     ]
-    assert k8s.wait_for_rollout.call_count == 3
+    assert [c.kwargs["target"] for c in k8s.wait_for_rollout.call_args_list] == targets
     command = k8s.exec_command.call_args.args[2][2]
     assert 'tar xzf /tmp/content.tar.gz -C "$staging"' in command
     assert command.index("tar xzf") < command.index("move_old_content")
@@ -136,7 +138,7 @@ def test_jobs_updates_existing_pvc_and_restarts_consumers(tmp_path: Path) -> Non
         index
         for index, recorded_call in enumerate(k8s.mock_calls)
         if recorded_call
-        == call.restart_deployment(
+        == call.restart_deployment_for_rollout(
             "nv-config-manager-nautobot",
             "nv-config-manager",
         )
@@ -161,7 +163,7 @@ def test_unchanged_templates_do_not_create_loader_or_restart(tmp_path: Path) -> 
 
     assert changed is False
     k8s.create_loader_pod.assert_not_called()
-    k8s.restart_deployment.assert_not_called()
+    k8s.restart_deployment_for_rollout.assert_not_called()
 
 
 def test_loader_targets_the_node_currently_mounting_the_pvc(tmp_path: Path) -> None:
@@ -249,7 +251,7 @@ def test_ztp_rebuilds_content_without_restarting_ztp(tmp_path: Path) -> None:
     assert loader_call[0].startswith("nvcm-pvc-updater-ztp-")
     assert loader_call[1:] == ("nv-config-manager", "ztp-os-images", "/mnt/images")
     k8s.list_deployment_names.assert_not_called()
-    k8s.restart_deployment.assert_not_called()
+    k8s.restart_deployment_for_rollout.assert_not_called()
     assert manifest["images"] == [
         {
             "platform": "cumulus-linux",
@@ -284,7 +286,9 @@ def test_restarts_only_requested_release(tmp_path: Path) -> None:
     k8s.list_deployment_names.assert_called_once_with(
         "nv-config-manager", label_selector=expected_selector
     )
-    k8s.restart_deployment.assert_called_once_with("nv-config-manager-render", "nv-config-manager")
+    k8s.restart_deployment_for_rollout.assert_called_once_with(
+        "nv-config-manager-render", "nv-config-manager"
+    )
 
 
 @pytest.mark.parametrize(
@@ -371,7 +375,9 @@ def test_failed_consumer_rollout_does_not_record_content_hash(tmp_path: Path) ->
     with pytest.raises(RuntimeError, match="rollout failed"):
         _updater(k8s).update_templates([source])
 
-    k8s.restart_deployment.assert_called_once_with("nv-config-manager-render", "nv-config-manager")
+    k8s.restart_deployment_for_rollout.assert_called_once_with(
+        "nv-config-manager-render", "nv-config-manager"
+    )
     k8s.annotate_pvc.assert_not_called()
 
 
@@ -389,7 +395,7 @@ def test_failed_content_swap_does_not_restart_consumers(tmp_path: Path) -> None:
     with pytest.raises(RuntimeError, match="swap failed"):
         updater.update_templates([source])
 
-    k8s.restart_deployment.assert_not_called()
+    k8s.restart_deployment_for_rollout.assert_not_called()
     k8s.annotate_pvc.assert_not_called()
 
 
@@ -415,7 +421,7 @@ def test_lease_failure_before_swap_does_not_replace_content_or_restart_consumers
         updater.update_templates([source])
 
     k8s.exec_command.assert_not_called()
-    k8s.restart_deployment.assert_not_called()
+    k8s.restart_deployment_for_rollout.assert_not_called()
     k8s.annotate_pvc.assert_not_called()
 
 
@@ -442,7 +448,7 @@ def test_lease_failure_after_swap_prevents_checksum_commit(tmp_path: Path) -> No
         updater.update_templates([source])
 
     k8s.exec_command.assert_called_once()
-    k8s.restart_deployment.assert_not_called()
+    k8s.restart_deployment_for_rollout.assert_not_called()
     k8s.annotate_pvc.assert_not_called()
 
 

@@ -211,6 +211,16 @@ The promotion workflow extracts GitHub release notes from that commit.
 - The installer follows registry tag pagination across replies for the same
   repository. If a page is invalid or returns an error, it reports the error
   instead of offering a partial tag list.
+- Installer `deploy --dry-run` generates Helm values locally and returns
+  before deployment steps run. It no longer requires an active cluster.
+- The installer and PVC updater now wait until the Deployment's total,
+  updated, ready, and available replica counts match the desired count.
+  Readiness reported for old replicas during surge no longer satisfies the
+  check while a replacement is unready.
+
+- The installer and PVC updater track the Deployment UID returned by each
+  rollout restart. A deleted or replaced Deployment can no longer be
+  mistaken for a completed rollout under the original name.
 
 - The DHCP config-sync sidecar no longer gives up on a Kea apply after 10
   seconds when its `[dhcp.sync] kea_timeout` (Helm `networkDhcp.sync.keaTimeout`)
