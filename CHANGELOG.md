@@ -47,6 +47,53 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ### Changed
 
+- The bundled NATS server pod template now carries
+  `app.kubernetes.io/component: nats-server`, and the chart's NATS
+  `PodMonitor` selects it on the positive `app.kubernetes.io/name` +
+  `app.kubernetes.io/component: nats-server` match. Downstream selectors
+  (`podAntiAffinity`, `topologySpreadConstraints`, custom `PodMonitor`s)
+  that previously distinguished the server from the `nats-box` utility pod
+  by requiring `app.kubernetes.io/component` to be `DoesNotExist` — the
+  pattern the chart's own NATS `PodMonitor` used before this release —
+  will silently stop matching the server after upgrade. Migrate those
+  selectors to `operator: In, values: [nats-server]`, or to `operator:
+  NotIn, values: [<fullname-of-nats-box>]` — where `<fullname-of-nats-box>`
+  is the actual `app.kubernetes.io/component` label value on the rendered
+  nats-box pod. Helm's `fullname` template determines this. The default is
+  `<release>-nv-config-manager-nats-box`, or `<release>-nats-box` when the
+  release name already contains `nv-config-manager` (for example, when the
+  release is itself named `nv-config-manager`). `nameOverride`,
+  `fullnameOverride`, and 63-character truncation can produce still other
+  values. To find your deployment's actual value, run:
+
+  ```sh
+  kubectl -n <namespace> get pod \
+    -l 'app.kubernetes.io/instance=<release>' \
+    -o jsonpath='{range .items[*]}{.metadata.labels.app\.kubernetes\.io/component}{"\n"}{end}' \
+    | grep -E '.-nats-box$' | sort -u
+  ```
+
+  Kubernetes treats a missing label as satisfying `NotIn`, so the `NotIn`
+  form is safe to roll out ahead of the chart upgrade. The server
+  Deployment's `spec.selector.matchLabels` is unchanged, so no Deployment
+  replace is required on upgrade — but note the pod template label change
+  does trigger a `RollingUpdate` of the NATS Deployment (the StatefulSet
+  controller does not apply here; this is a Deployment with `replicas: 1`
+  by default). On the chart's default single-replica + `emptyDir`
+  JetStream storage configuration (`deploy/helm/templates/nautobot.yaml`:
+  `volumes.data: emptyDir: {}`), that pod replace discards any in-flight
+  JetStream state — streams, consumers, and pending messages that have
+  not yet been drained to subscribers are lost. **Before upgrading on a
+  single-replica deployment, quiesce producers and let consumers drain
+  pending messages.** Persistent JetStream storage that survives the pod
+  replace (via a post-renderer, Kustomize patch, or chart fork) keeps the
+  streams and their pending messages. Additional NATS servers do not avoid
+  the interruption on their own: the chart creates its streams with one
+  replica (`--replicas=1` in the nats-box setup and `num_replicas=1` at
+  runtime), so a stream is unavailable while the server that holds it
+  restarts. Chart-native opt-in persistent-storage support is tracked in
+  #676.
+
 - Queued-render failed-attempt metrics now label transient dependency failures by
   their underlying exception class rather than the client wrapper, and count
   unknown failures on every delivery. Update exception-class dashboard filters.

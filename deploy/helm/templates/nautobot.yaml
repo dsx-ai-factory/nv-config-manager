@@ -54,6 +54,7 @@ spec:
       labels:
         app.kubernetes.io/name: {{ $natsName }}
         app.kubernetes.io/instance: {{ .Release.Name }}
+        app.kubernetes.io/component: nats-server
       annotations:
         checksum/nats-config: {{ include "nv-config-manager.configmap.nats-config" . | sha256sum }}
     spec:
