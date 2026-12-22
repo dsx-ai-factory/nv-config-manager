@@ -9,10 +9,10 @@
 
 # Keep this source line aligned with the currently approved production server
 # version.  Changing it requires the Temporal database-upgrade procedure.
-ARG TEMPORAL_SERVER_VERSION=1.31.6@sha256:360a1f7a00089b5fc724bf5d1351f192a258d584723d6afaf84a5f3166aaf4a9
+ARG TEMPORAL_SERVER_VERSION=1.31.7@sha256:ea78970b567ac8afa847e7ae3dc7fac8a3cc12b8b886af78c45131c761304d9b
 # The bootstrap-only admin-tools image supplies Temporal's schema files and
 # command-line tools.
-ARG TEMPORAL_ADMIN_TOOLS_VERSION=1.31.6@sha256:10ccabb5c28048ea4b7c09c1a42e3a74e13d6a13984058fa017eadfe637ef983
+ARG TEMPORAL_ADMIN_TOOLS_VERSION=1.31.7@sha256:83afd6bfb3169aac3ede212906262b4c992ed551aa69f662966b37900853e70e
 # The UI is independently deployable and does not change Temporal persistence.
 ARG TEMPORAL_UI_VERSION=2.58.1@sha256:ac3c13eddb4547d830991bb5eee93a5d97140134522b7297fdb2be1fe25ef925
 
@@ -22,10 +22,10 @@ FROM temporalio/server:${TEMPORAL_SERVER_VERSION} AS server-upstream
 FROM temporalio/admin-tools:${TEMPORAL_ADMIN_TOOLS_VERSION} AS admin-tools-upstream
 FROM temporalio/ui:${TEMPORAL_UI_VERSION} AS ui-upstream
 
-FROM golang:1.27.4-alpine@sha256:0a5f7fe796599ff487605987432e7619ae45beeb2fba4c2ce0b907879932aebf AS dockerize-builder
+FROM golang:1.27.5-alpine@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d91282fa33b3bc8e3b1 AS dockerize-builder
 RUN CGO_ENABLED=0 GOBIN=/out go install github.com/jwilder/dockerize@v0.15.1
 
-FROM golang:1.26.11-alpine@sha256:ae52b5bc6ed045a9ed26ab03dc19327a802a9cc9aa8b27ed57f5c6b60579b0bb AS bootstrap-builder
+FROM golang:1.26.12-alpine@sha256:d8fb4fff81351d1107e8cf6e1e542e556dcb78bb55e70631c65813e4a4e685dd AS bootstrap-builder
 WORKDIR /src
 COPY components/temporal/go.mod ./
 COPY components/temporal/cmd/ ./cmd/
@@ -60,7 +60,7 @@ RUN set -eu; \
 # Rebuild the version-matched UI server until an upstream release includes the
 # patched Go toolchain and dependency versions. The released module contains
 # the same embedded frontend assets as the upstream image.
-FROM golang:1.26.11-alpine@sha256:ae52b5bc6ed045a9ed26ab03dc19327a802a9cc9aa8b27ed57f5c6b60579b0bb AS ui-server-builder
+FROM golang:1.26.12-alpine@sha256:d8fb4fff81351d1107e8cf6e1e542e556dcb78bb55e70631c65813e4a4e685dd AS ui-server-builder
 ARG TEMPORAL_UI_VERSION
 WORKDIR /src
 RUN ui_version="${TEMPORAL_UI_VERSION%%@*}" && \
@@ -68,8 +68,8 @@ RUN ui_version="${TEMPORAL_UI_VERSION%%@*}" && \
     cp -R /go/pkg/mod/github.com/temporalio/ui-server/v2@v${ui_version}/. . && \
     chmod -R u+w . && \
     go get github.com/gomarkdown/markdown@v0.0.0-20260724235538-61af6e1e6971 \
-        golang.org/x/crypto@v0.59.0 \
-        golang.org/x/net@v0.63.0 \
+        golang.org/x/crypto@v0.60.0 \
+        golang.org/x/net@v0.64.0 \
         golang.org/x/text@v0.44.0 \
         google.golang.org/grpc@v1.83.2 && \
     CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o /out/ui-server ./cmd/server/main.go
@@ -77,7 +77,7 @@ RUN ui_version="${TEMPORAL_UI_VERSION%%@*}" && \
 # =============================================================================
 # Temporal Server
 # =============================================================================
-FROM nvcr.io/nvidia/distroless/go:v4.2.1@sha256:f68eec2eff2ecd70354573605ed5ab3bc6c727ae26978260e2486c34cc5adeec AS server
+FROM nvcr.io/nvidia/distroless/go:v4.2.6@sha256:f3b845a60f1ccccffb8e13b05b89e8c9a7dd0d785a6295a7654f56106da0fce8 AS server
 COPY --from=checked-upstream /checked/temporal-server /usr/local/bin/temporal-server
 COPY --from=dockerize-builder /out/dockerize /usr/local/bin/dockerize
 USER nvs
@@ -88,7 +88,7 @@ ENTRYPOINT ["/usr/local/bin/temporal-server"]
 # =============================================================================
 # This image carries Temporal's v1.31 schema files plus NVIDIA Config Manager's
 # bootstrap binary. It runs only as a chart-managed init container.
-FROM nvcr.io/nvidia/distroless/go:v4.2.1@sha256:f68eec2eff2ecd70354573605ed5ab3bc6c727ae26978260e2486c34cc5adeec AS bootstrap
+FROM nvcr.io/nvidia/distroless/go:v4.2.6@sha256:f3b845a60f1ccccffb8e13b05b89e8c9a7dd0d785a6295a7654f56106da0fce8 AS bootstrap
 COPY --from=checked-upstream /checked/temporal /usr/local/bin/temporal
 COPY --from=checked-upstream /checked/temporal-sql-tool /usr/local/bin/temporal-sql-tool
 COPY --from=admin-tools-upstream /etc/temporal/schema /etc/temporal/schema
@@ -99,7 +99,7 @@ ENTRYPOINT ["/usr/local/bin/temporal-bootstrap"]
 # =============================================================================
 # Temporal Web UI
 # =============================================================================
-FROM nvcr.io/nvidia/distroless/go:v4.2.1@sha256:f68eec2eff2ecd70354573605ed5ab3bc6c727ae26978260e2486c34cc5adeec AS ui
+FROM nvcr.io/nvidia/distroless/go:v4.2.6@sha256:f3b845a60f1ccccffb8e13b05b89e8c9a7dd0d785a6295a7654f56106da0fce8 AS ui
 WORKDIR /home/ui-server
 COPY --from=ui-upstream /home/ui-server /home/ui-server
 COPY --from=ui-server-builder /out/ui-server /home/ui-server/ui-server

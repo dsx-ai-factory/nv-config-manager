@@ -88,7 +88,7 @@ RUN mkdir -p /opt/nautobot/static \
 # =============================================================================
 # Runtime stage - NVIDIA distroless Python
 # =============================================================================
-FROM nvcr.io/nvidia/distroless/python:3.11-v4.2.1@sha256:3b342e1e55d104be799172d1d706345f3e28088546d806e64cb7d3a135533c90
+FROM nvcr.io/nvidia/distroless/python:3.11-v4.2.6@sha256:19275a078ecc783a027a7706ade910aab2fc5090bb174ec05db29ccf22f5db53
 
 # Replace the pinned runtime's trust store, including hashed certificate paths.
 # Copying only the bundle would leave distrusted roots reachable through capath.
@@ -155,13 +155,9 @@ COPY --from=builder /lib/*-linux-gnu/libcurl-gnutls.so* /usr/lib/
 COPY --from=builder /lib/*-linux-gnu/libffi.so* /usr/lib/
 COPY --from=builder /lib/*-linux-gnu/libgmp.so* /usr/lib/
 COPY --from=builder /lib/*-linux-gnu/libgnutls.so* /usr/lib/
-COPY --from=builder /lib/*-linux-gnu/libgssapi_krb5.so* /usr/lib/
 COPY --from=builder /lib/*-linux-gnu/libhogweed.so* /usr/lib/
 COPY --from=builder /lib/*-linux-gnu/libidn2.so* /usr/lib/
-COPY --from=builder /lib/*-linux-gnu/libk5crypto.so* /usr/lib/
 COPY --from=builder /lib/*-linux-gnu/libkeyutils.so* /usr/lib/
-COPY --from=builder /lib/*-linux-gnu/libkrb5.so* /usr/lib/
-COPY --from=builder /lib/*-linux-gnu/libkrb5support.so* /usr/lib/
 
 COPY --from=builder /lib/*-linux-gnu/libnettle.so* /usr/lib/
 COPY --from=builder /lib/*-linux-gnu/libnghttp2.so* /usr/lib/
@@ -173,7 +169,8 @@ COPY --from=builder /lib/*-linux-gnu/librtmp.so* /usr/lib/
 COPY --from=builder /lib/*-linux-gnu/libssh2.so* /usr/lib/
 COPY --from=builder /lib/*-linux-gnu/libtasn1.so* /usr/lib/
 COPY --from=builder /lib/*-linux-gnu/libunistring.so* /usr/lib/
-# Use the runtime's security-patched libz.so.1 instead of the builder's copy.
+# Use the runtime's libz.so.1 and krb5 libraries instead of the builder's older
+# copies.
 COPY --from=builder /lib/*-linux-gnu/libzstd.so* /usr/lib/
 
 ## The following dependencies are required by git HTTPS but are already covered by an earlier COPY statement

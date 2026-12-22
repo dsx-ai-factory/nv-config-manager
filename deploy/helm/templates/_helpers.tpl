@@ -1071,6 +1071,18 @@ Usage: {{ include "nv-config-manager.waitForNats" . | nindent 6 }}
 {{- end -}}
 
 {{/*
+Resources for the init containers that run the Temporal CLI.
+The default repeats temporal.bootstrap.resources in values.yaml. It covers
+helm upgrade --reuse-values from an older chart, whose stored values have no
+temporal.bootstrap map; keep both in sync.
+Usage: {{ include "nv-config-manager.temporalBootstrapResources" . | nindent 10 }}
+*/}}
+{{- define "nv-config-manager.temporalBootstrapResources" -}}
+{{- $default := dict "requests" (dict "cpu" "50m" "memory" "256Mi") "limits" (dict "cpu" "50m" "memory" "256Mi") -}}
+{{- toYaml (dig "bootstrap" "resources" $default .Values.temporal) -}}
+{{- end -}}
+
+{{/*
 Wait-for-Temporal-namespace init container
 Polls the Temporal frontend until the configured namespace is registered.
 This must run after the nv-config-manager-worker "temporal-setup" init container has
@@ -1090,12 +1102,7 @@ Usage: {{ include "nv-config-manager.waitForTemporalNamespace" . | nindent 6 }}
   - name: TEMPORAL_NAMESPACE
     value: {{ .Values.temporal.client.namespace | default "default" | quote }}
   resources:
-    requests:
-      cpu: 10m
-      memory: 32Mi
-    limits:
-      cpu: 50m
-      memory: 64Mi
+    {{- include "nv-config-manager.temporalBootstrapResources" . | nindent 4 }}
   {{- include "nv-config-manager.containerSecurityContext" . | nindent 2 }}
 {{- end -}}
 

@@ -9,6 +9,85 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ## Unreleased
 
+## 1.4.5
+
+Changes since 1.4.4. This maintenance release contains the changes below.
+Refer to the [1.4.5 upgrade checks](https://github.com/dsx-ai-factory/nv-config-manager/blob/1.4.5/docs/install/index.mdx#preparing-to-upgrade-to-145)
+before upgrading.
+
+### Configuration restart clarification
+
+- In 1.4.3 and later, a change to a watched setting triggers shutdown
+  about 30 to 150 seconds after the last change to the mounted INI file.
+  If the file cannot be parsed, the watcher skips the restart, but requests
+  and jobs that read the file again can still fail. Most processes have
+  30 seconds to exit after the shutdown signal. ZTP SFTP has 40 seconds,
+  including up to 30 seconds shared by all open sessions.
+
+### Fixed
+
+- The worker's `temporal-setup` init container and the scheduler's
+  `wait-for-temporal-namespace` init container now have a 256Mi memory limit,
+  up from 64Mi. Under the old limit the Temporal CLI could take minutes to
+  start, so namespace and search-attribute calls could hit their 2-minute
+  timeout. A fresh install could then wait more than 20 minutes before the
+  worker and scheduler started. Each init container now requests 50m CPU
+  and 256Mi of memory by default. Check namespace quotas before
+  upgrading. Use `temporal.bootstrap.resources` to change these defaults.
+
+### Security
+
+- Updated bundled Nautobot from 2.4.45 to 2.4.49. The update requires no
+  Nautobot database migration. It fixes these upstream advisories:
+  - API token exposure through the "Export Object List" job:
+    GHSA-h3qx-qrj8-q6wf.
+  - Access to sensitive data from user-authored Jinja2 templates:
+    GHSA-546w-cg72-vf5w, GHSA-w2v9-g37h-x98j, GHSA-cvgw-xvrj-67m9,
+    GHSA-37vj-hj5p-776g and GHSA-3xc2-mjcm-cm8f.
+  - Unsafe URL schemes in custom links and URL custom fields:
+    GHSA-gfqr-fp2c-h495 and GHSA-gm4p-rj53-r7qg.
+  - Symbolic links in Git repository sync: GHSA-v8x2-8vhg-5vc3.
+  - Missing permission checks in the `connected-device` API:
+    GHSA-f79c-pvw4-9rw3.
+- The Nautobot update changes some behavior. User-authored Jinja2 templates can
+  reach only the models of allowlisted apps, and the `meta` filter returns only
+  attributes that identify a model. URL custom fields and custom links accept
+  only relative URLs and the schemes in `ALLOWED_URL_SCHEMES`. The object
+  export and import jobs refuse API tokens.
+- If a Nautobot API client lacks permission to view a connected device, the
+  `connected-device` endpoint now returns only the device's `id`, `object_type`,
+  `url`, and `display` fields. Check integrations that rely on other fields.
+- Updated the Nautobot image's urllib3 to 2.8.1 and netutils to 1.19.3.
+- Updated the Stork agent in the Kea image to 2.6.2, which includes
+  `golang.org/x/net` 0.65.0 and `go-jose` 4.1.9.
+- Updated the bundled Temporal server, bootstrap, and admin tools from 1.31.6
+  to 1.31.7. This patch release is built with Go 1.26.12 and
+  `golang.org/x/net` 0.64.0, which fix GO-2026-7037, GO-2026-7039,
+  GO-2026-7049 and GO-2026-7051. The bootstrap image now includes Temporal CLI
+  1.11.0. The PostgreSQL schema versions stay the same, so no database
+  migration is needed.
+- Updated `golang.org/x/net` to 0.64.0 and `golang.org/x/crypto` to 0.60.0 in
+  the Temporal UI image, which fixes GO-2026-7051.
+- Rebuilt the OIDC proxy image's `oauth2-proxy` 7.15.6 with Go 1.26.12,
+  `golang.org/x/net` 0.64.0 and `golang.org/x/crypto` 0.60.0. This fixes
+  CVE-2026-97048, where a crafted `Content-Type` header could make the proxy
+  use excessive CPU and memory. It also clears scanner reports of
+  CVE-2026-97033 through CVE-2026-97039 and CVE-2026-97043. Those affect Go's
+  build tools, which the image doesn't include, not the running proxy. The
+  proxy version and its options stay the same.
+- Removed older system copies of the Kerberos (krb5) libraries from the
+  `nv-config-manager` and Nautobot images, which now use the runtime base
+  image's krb5 1.21.3. Scanners reported CVE-2024-37370, CVE-2024-37371 and
+  CVE-2025-24528 against the older copies.
+- Updated the distroless Python, Go and Node.js runtime images to v4.2.6,
+  which includes OpenSSL 3.5.10. Updated the Ubuntu base image for the Kea,
+  Kea admin and NATS-ready images to `noble-20261120.1`.
+- Updated the UI build image to Node.js 24.24.0 and the NATS-ready Go
+  toolchain to 1.27.5. Updated the Temporal image's Go builders to 1.26.12
+  and 1.27.5.
+- Updated UI dependencies to incorporate security fixes, including
+  cross-spawn 7.1.2, ws 8.23.4, fast-uri 3.1.9 and 4.2.4, and semver 7.8.6.
+
 ## 1.4.4
 
 Changes since 1.4.3. This maintenance release contains the changes below.
