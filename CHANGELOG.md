@@ -15,6 +15,15 @@ Changes since 1.4.4. This maintenance release contains the changes below.
 Refer to the [1.4.5 upgrade checks](https://github.com/dsx-ai-factory/nv-config-manager/blob/1.4.5/docs/install/index.mdx#preparing-to-upgrade-to-145)
 before upgrading.
 
+### Configuration restart clarification
+
+- In 1.4.3 and later, a change to a watched setting triggers shutdown
+  about 30 to 150 seconds after the last change to the mounted INI file.
+  If the file cannot be parsed, the watcher skips the restart, but requests
+  and jobs that read the file again can still fail. Most processes have
+  30 seconds to exit after the shutdown signal. ZTP SFTP has 40 seconds,
+  including up to 30 seconds shared by all open sessions.
+
 ### Fixed
 
 - The worker's `temporal-setup` init container and the scheduler's

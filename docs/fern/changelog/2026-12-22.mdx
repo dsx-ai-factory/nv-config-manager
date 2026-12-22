@@ -14,6 +14,15 @@ with security fixes. Changes since 1.4.4. Review the
 [upgrade checks](../../install/index.mdx#preparing-to-upgrade-to-145) before
 upgrading.
 
+### Configuration restart clarification
+
+- In 1.4.3 and later, a change to a watched setting triggers shutdown
+  about 30 to 150 seconds after the last change to the mounted INI file.
+  If the file cannot be parsed, the watcher skips the restart, but requests
+  and jobs that read the file again can still fail. Most processes have
+  30 seconds to exit after the shutdown signal. ZTP SFTP has 40 seconds,
+  including up to 30 seconds shared by all open sessions.
+
 ### Fixed
 
 - Raised the memory limit of the worker's `temporal-setup` and the scheduler's
