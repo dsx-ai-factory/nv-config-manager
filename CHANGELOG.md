@@ -17,7 +17,9 @@ The promotion workflow extracts GitHub release notes from that commit.
   2.18 or later and no Prometheus. Client mTLS settings are reused, the bundled
   frontend is opened only to the KEDA operator pods, and `minReplicas` must be
   at least 1. Scale-down waits for 10 minutes without a backlog, then removes
-  one worker every two minutes.
+  one worker every two minutes. When KEDA's default HPA name would exceed its
+  63-character limit, as with longer release names, the chart sets a shortened
+  unique name.
 - Added `temporal.configManagerWorker.gracefulShutdownSeconds` (INI
   `[temporal.worker] graceful_shutdown_seconds`), how long a stopping worker
   lets running activities finish. The chart default is 750 seconds, up from the
@@ -25,7 +27,10 @@ The promotion workflow extracts GitHub release notes from that commit.
   set 15 seconds above it, so rollouts and scale-downs no longer cancel
   long-running device activities after 25 seconds. A restart for a changed
   configuration file still stops the worker after about 30 seconds, because
-  every worker restarts for the same change. With SPIFFE enabled, the
+  every worker restarts for the same change. That restart no longer cancels
+  running activities first: they skip their cleanup and are retried after
+  their start-to-close or heartbeat timeout (5 minutes for most applies)
+  instead of right away. With SPIFFE enabled, the
   worker's `spiffe-helper` now runs as a native sidecar (Kubernetes 1.29 or
   later), so it keeps the JWT fresh until the worker has finished draining.
 - Opt-in DHCPv6 serving, configuration synchronization, and dual-stack DHCP/ZTP

@@ -190,11 +190,16 @@ give the process at least that long to exit.
 A worker that restarts itself because its mounted configuration file changed
 does not use this drain. Every worker restarts for the same change within about
 two minutes, and a draining worker takes no new tasks of any kind, so a long
-drain on all of them would stall every workflow. The worker exits about 30
-seconds after the restart begins, as it did before this setting existed.
-Temporal retries activities interrupted this way after their timeouts, within
-their retry policy. To protect long applies, change configuration when none
-are running. Rolling the worker pods, for example with
+drain on all of them would stall every workflow. The worker is stopped about
+30 seconds after the restart begins, before its drain ends, so its running
+activities are not cancelled first. This is a change from before this setting
+existed: the 25-second drain used to cancel them, so they ran their cleanup and
+were retried right away. Now they skip cleanup, and Temporal retries them only
+after their start-to-close or heartbeat timeout (5 minutes for most applies),
+within their retry policy. The SDK fixes the cancellation deadline when the
+worker starts, and a configuration restart arrives as the same SIGTERM as a
+Kubernetes stop, so the worker cannot cancel early for this case alone. To
+protect long applies, change configuration when none are running. Rolling the worker pods, for example with
 `kubectl rollout restart`, gives old workers the full drain only when the
 mounted configuration stays the same. If the same rollout changes it, old
 workers still restart within about two minutes and exit about 30 seconds
