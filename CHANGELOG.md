@@ -168,6 +168,10 @@ The promotion workflow extracts GitHub release notes from that commit.
   chart values; manually managed DNS remains supported. Backend security-group
   rule management remains an explicit per-ingress choice.
 
+- The installer and `pvc-updater` now stop when the Kubernetes API cannot
+  read a PVC content hash. The updater also stops if the claim disappears
+  after preflight. A missing claim is still allowed for a fresh deployment.
+
 - The built-in Air trial and SuperPOD demos now include IPv6 management IPAM
   data, primary IPv6 assignments, and MAC reservations through their normal topology
   job. Both presets enable IPv6 services by default, including management gateways,
@@ -244,6 +248,13 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ### Fixed
 
+- The worker's `temporal-setup` init container and the scheduler's
+  `wait-for-temporal-namespace` init container now have a 256Mi memory limit,
+  up from 64Mi. Under the old limit the Temporal CLI could take minutes to
+  start, so namespace and search-attribute calls could hit their 2-minute
+  timeout. A fresh install could then wait more than 20 minutes before the
+  worker and scheduler started. Set both containers' resources with the new
+  `temporal.bootstrap.resources` Helm value.
 - Air DHCPv6 relay setup reports command failures and timeouts without logging
   SSH credentials from subprocess arguments.
 
@@ -255,6 +266,9 @@ The promotion workflow extracts GitHub release notes from that commit.
 - DHCPv6 item lookups accept Kea's flat single-lease response as well as the
   wrapped `leases` response, avoiding false 404s for active IPv6 leases.
 
+- Installer aborts a deployment when Helm cannot establish the current release
+  state. A cluster connection or authorization error no longer selects the
+  fresh-install path.
 - The installer follows registry tag pagination across replies for the same
   repository. If a page is invalid or returns an error, it reports the error
   instead of offering a partial tag list.
