@@ -1536,7 +1536,7 @@ def test_detect_existing_state_requires_a_definitive_helm_result(
     deployer._k8s = _mock_k8s()
     with patch(
         "nv_config_manager_installer.deployer._run",
-        return_value=MagicMock(returncode=returncode, stderr=stderr),
+        return_value=SimpleNamespace(returncode=returncode, stdout="", stderr=stderr),
     ):
         if expected is None:
             with pytest.raises(RuntimeError, match="Cannot determine whether Helm release"):
