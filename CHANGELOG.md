@@ -57,6 +57,17 @@ The promotion workflow extracts GitHub release notes from that commit.
   pytest run opts into `ci_only` tests. Render, inventory, ZTP configuration
   GET, and localhost SFTP checks remain enabled before device provisioning.
 
+- The Configurations page keeps matching devices visible while the server
+  responds. The filters, Refresh, and Download all have matching borders.
+  Focused filters use a thin green outline that matches the active tab.
+  The tab underline matches the thickness of the navigation underline.
+  Hover over a shortened device name, author,
+  or change message to read it in full.
+  Switching device status filters keeps the table columns aligned.
+  Download configurations for selected devices as a ZIP. Select All devices
+  to see dimmed rows for inactive devices, with an Inactive badge
+  and a delete action on the right.
+
 - The bundled NATS server pod template now carries
   `app.kubernetes.io/component: nats-server`, and the chart's NATS
   `PodMonitor` selects it on the positive `app.kubernetes.io/name` +

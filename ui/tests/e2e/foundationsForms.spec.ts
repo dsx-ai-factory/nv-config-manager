@@ -80,18 +80,22 @@ test("keeps checkbox Space activation and Enter suppression", async ({ page }) =
   await expect(checkbox).toBeChecked();
 });
 
-test("keeps switch Enter/Space and external-label activation", async ({ page }) => {
+test("device status supports closed typeahead and keyboard activation", async ({ page }) => {
   await page.goto("/configs");
-  const control = page.getByRole("switch", { name: "Show inactive devices", exact: true });
-  await expect(control).not.toBeChecked();
+  const control = page.getByRole("combobox", { name: "Device status" });
   await control.focus();
-  await page.keyboard.press("Enter");
-  await expect(control).toBeChecked();
-  await expect(page.getByRole("row").filter({ hasText: "decomm-001" })).toBeVisible();
+  await page.keyboard.type("all");
+  await expect(control).toHaveText("All devices");
+  const retired = page.getByRole("link", { name: "decomm-001" });
+  await expect(retired).toBeVisible();
   await page.keyboard.press("Space");
-  await expect(control).not.toBeChecked();
-  await page.getByText("Show inactive devices", { exact: true }).click();
-  await expect(control).toBeChecked();
+  await expect(page.getByRole("option", { name: "All devices" })).toBeFocused();
+  await page.keyboard.press("Home");
+  await expect(page.getByRole("option", { name: "Active devices" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(control).toHaveText("Active devices");
+  await expect(page.getByRole("link", { name: "spine-001" })).toBeVisible();
+  await expect(retired).toHaveCount(0);
 });
 
 test("renders a server-described multiline field with native edits, labels and resizing", async ({ page }) => {
