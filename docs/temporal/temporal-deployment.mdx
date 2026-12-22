@@ -165,11 +165,14 @@ deploy` regenerates values without that file and can reset these settings.
 These are the Config Manager defaults, replacing the Temporal SDK defaults
 of 1,000 cached workflows and 100 concurrent workflow tasks. Each worker
 process reads the values at startup. Helm rolls the worker pods when these
-settings change; existing workflow histories stay in Temporal. For deployments
-outside Helm, restart workers after changing their configuration.
+settings change. Existing workflow histories stay in Temporal.
 
 For deployments outside Helm, set `max_cached_workflows` and
 `max_concurrent_workflow_tasks` in the `[temporal.worker]` INI section.
+The worker [exits when the INI settings change](../install/index.mdx#when-a-configuration-change-restarts-a-service).
+If your process supervisor doesn't restart it automatically, start it again
+manually.
+
 The cache must be a nonnegative integer; `0` disables it. Task concurrency
 must be a positive integer and at least `2` while the cache is enabled.
 Invalid values stop worker startup. Size the cache against each worker's

@@ -460,6 +460,34 @@ and deployment.
 
 You do not need to redeploy from scratch when you change data, add images, update templates, or upgrade versions. Treat `nv-config-manager-install.yaml` as the source of truth: re-open it with `nvcm-installer init --config nv-config-manager-install.yaml`, adjust the configuration, and deploy again. The deployer applies updates through Helm and only restarts services when relevant inputs have changed.
 
+### When a Configuration Change Restarts a Service
+
+Most long-running Config Manager services watch the mounted
+`nv-config-manager.ini` file. For example, when a rotated NATS password
+reaches the file, the affected services exit and Kubernetes restarts their
+containers with the new credentials. You don't need a manual rollout.
+
+Expect shutdown to start about 30 to 150 seconds after the last change to
+the **mounted file**. If the contents change again during the delay, the
+watcher recalculates the shutdown time from that latest change.
+
+Allow extra time for the secret provider and Kubernetes to deliver the
+update and for the containers to become ready. The watcher staggers
+restarts across pods, but replicas can restart at the same time. Check
+readiness and confirm that each replica can connect before retiring the old
+credentials.
+
+The watcher compares parsed settings. Changes to comments, formatting, or
+ordering alone don't trigger a restart. Restoring the original settings
+during the delay cancels the restart. The [DHCP API and health check](../dhcp/index.mdx#ini-configuration-and-runtime-metadata)
+watch only a subset of settings.
+
+If the file can't be parsed, the watcher logs an error and skips the restart.
+Requests and background jobs that read the file again can still fail.
+Correct the configuration at its source and verify that the services recover.
+Check the [configuration watcher logs](../overview/log-message-reference.mdx#config)
+for changed settings, canceled restarts, and parsing errors.
+
 ### Preparing to Upgrade to 1.4.5
 
 Config Manager 1.4.5 is 1.4.4 with a Temporal startup fix and security updates.
