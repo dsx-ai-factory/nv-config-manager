@@ -14,13 +14,23 @@ with security fixes. Changes since 1.4.4. Review the
 [upgrade checks](../../install/index.mdx#preparing-to-upgrade-to-145) before
 upgrading.
 
+### Configuration restart clarification
+
+- In 1.4.3 and later, a change to a watched setting triggers shutdown
+  about 30 to 150 seconds after the last change to the mounted INI file.
+  If the file cannot be parsed, the watcher skips the restart, but requests
+  and jobs that read the file again can still fail. Most processes have
+  30 seconds to exit after the shutdown signal. ZTP SFTP has 40 seconds,
+  including up to 30 seconds shared by all open sessions.
+
 ### Fixed
 
 - Raised the memory limit of the worker's `temporal-setup` and the scheduler's
   `wait-for-temporal-namespace` init containers from 64Mi to 256Mi. Under the
   old limit, a fresh install could wait more than 20 minutes before the worker
-  and scheduler started. The new `temporal.bootstrap.resources` Helm value sets
-  the resources of both containers. See
+  and scheduler started. Each init container now requests 50m CPU and 256Mi
+  of memory by default. Check namespace quotas before upgrading.
+  Use `temporal.bootstrap.resources` to change these defaults. See
   [Bootstrap init container resources](../../temporal/temporal-deployment.mdx#bootstrap-init-container-resources).
 
 ### Security
@@ -40,6 +50,9 @@ upgrading.
   allowed in custom links and URL custom fields, and the export and import of
   API tokens. The [upgrade checks](../../install/index.mdx#preparing-to-upgrade-to-145)
   describe what to review.
+- If a Nautobot API client lacks permission to view a connected device, the
+  `connected-device` endpoint now returns only the device's `id`, `object_type`,
+  `url`, and `display` fields. Check integrations that rely on other fields.
 - Updated urllib3 to 2.8.1 and netutils to 1.19.3 in the Nautobot image.
 - Updated the Stork agent in the Kea image to 2.6.2, which includes
   `golang.org/x/net` 0.65.0 and `go-jose` 4.1.9.
@@ -51,6 +64,17 @@ upgrading.
   migration is needed.
 - Updated `golang.org/x/net` to 0.64.0 and `golang.org/x/crypto` to 0.60.0 in
   the Temporal UI image, which fixes GO-2026-7051.
+- Rebuilt the OIDC proxy image's `oauth2-proxy` 7.15.6 with Go 1.26.12,
+  `golang.org/x/net` 0.64.0 and `golang.org/x/crypto` 0.60.0. This fixes
+  CVE-2026-97048, where a crafted `Content-Type` header could make the proxy
+  use excessive CPU and memory. It also clears scanner reports of
+  CVE-2026-97033 through CVE-2026-97039 and CVE-2026-97043. Those affect Go's
+  build tools, which the image doesn't include, not the running proxy. The
+  proxy version and its options stay the same.
+- Removed older system copies of the Kerberos (krb5) libraries from the
+  `nv-config-manager` and Nautobot images, which now use the runtime base
+  image's krb5 1.21.3. Scanners reported CVE-2024-37370, CVE-2024-37371 and
+  CVE-2025-24528 against the older copies.
 - Updated the distroless Python, Go, and Node.js runtime images to v4.2.6, which
   includes OpenSSL 3.5.10. Updated the Ubuntu base image for the Kea, Kea admin,
   and NATS-ready images to `noble-20261120.1`.

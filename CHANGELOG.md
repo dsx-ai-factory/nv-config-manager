@@ -258,8 +258,9 @@ The promotion workflow extracts GitHub release notes from that commit.
   up from 64Mi. Under the old limit the Temporal CLI could take minutes to
   start, so namespace and search-attribute calls could hit their 2-minute
   timeout. A fresh install could then wait more than 20 minutes before the
-  worker and scheduler started. Set both containers' resources with the new
-  `temporal.bootstrap.resources` Helm value.
+  worker and scheduler started. Each init container now requests 50m CPU
+  and 256Mi of memory by default. Check namespace quotas before
+  upgrading. Use `temporal.bootstrap.resources` to change these defaults.
 - Air DHCPv6 relay setup reports command failures and timeouts without logging
   SSH credentials from subprocess arguments.
 
@@ -404,6 +405,9 @@ The promotion workflow extracts GitHub release notes from that commit.
   attributes that identify a model. URL custom fields and custom links accept
   only relative URLs and the schemes in `ALLOWED_URL_SCHEMES`. The object
   export and import jobs refuse API tokens.
+- If a Nautobot API client lacks permission to view a connected device, the
+  `connected-device` endpoint now returns only the device's `id`, `object_type`,
+  `url`, and `display` fields. Check integrations that rely on other fields.
 - Updated the Nautobot image's urllib3 to 2.8.1 and netutils to 1.19.3.
 - Updated the Stork agent in the Kea image to 2.6.2, which includes
   `golang.org/x/net` 0.65.0 and `go-jose` 4.1.9.
@@ -415,6 +419,17 @@ The promotion workflow extracts GitHub release notes from that commit.
   migration is needed.
 - Updated `golang.org/x/net` to 0.64.0 and `golang.org/x/crypto` to 0.60.0 in
   the Temporal UI image, which fixes GO-2026-7051.
+- Rebuilt the OIDC proxy image's `oauth2-proxy` 7.15.6 with Go 1.26.12,
+  `golang.org/x/net` 0.64.0 and `golang.org/x/crypto` 0.60.0. This fixes
+  CVE-2026-97048, where a crafted `Content-Type` header could make the proxy
+  use excessive CPU and memory. It also clears scanner reports of
+  CVE-2026-97033 through CVE-2026-97039 and CVE-2026-97043. Those affect Go's
+  build tools, which the image doesn't include, not the running proxy. The
+  proxy version and its options stay the same.
+- Removed older system copies of the Kerberos (krb5) libraries from the
+  `nv-config-manager` and Nautobot images, which now use the runtime base
+  image's krb5 1.21.3. Scanners reported CVE-2024-37370, CVE-2024-37371 and
+  CVE-2025-24528 against the older copies.
 - Updated the distroless Python, Go and Node.js runtime images to v4.2.6,
   which includes OpenSSL 3.5.10. Updated the Ubuntu base image for the Kea,
   Kea admin and NATS-ready images to `noble-20261120.1`.
