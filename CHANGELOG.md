@@ -269,6 +269,9 @@ The promotion workflow extracts GitHub release notes from that commit.
   rollout restart. A deleted or replaced Deployment can no longer be
   mistaken for a completed rollout under the original name.
 
+- `pvc-updater` reapplies the previous source on rollback after an interrupted
+  update to jobs, templates or ZTP images. An outdated checksum could make
+  the updater skip the upload and leave the new files in place.
 - The DHCP config-sync sidecar no longer gives up on a Kea apply after 10
   seconds when its `[dhcp.sync] kea_timeout` (Helm `networkDhcp.sync.keaTimeout`)
   is longer: its Kea HTTP client now uses the same deadline. New Helm
