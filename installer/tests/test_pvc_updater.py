@@ -31,6 +31,7 @@ from nv_config_manager_installer.pvc_updater import (
     CONTENT_HASH_ANNOTATION,
     JOBS_PVC_NAME,
     TEMPLATES_PVC_NAME,
+    ZTP_PVC_NAME,
     PVCUpdater,
     ZTPImageSource,
     _hash_staged_content,
@@ -381,11 +382,19 @@ def test_rollback_reapplies_previous_content_after_an_interrupted_update(
     k8s = MagicMock()
     k8s.pvc_exists.return_value = True
     k8s.list_deployment_names.return_value = ["consumer"]
-    k8s.get_pvc_annotation.return_value = ""
+    pvc_name = {"jobs": JOBS_PVC_NAME, "templates": TEMPLATES_PVC_NAME, "ztp": ZTP_PVC_NAME}[kind]
+    identity = (pvc_name, "nv-config-manager", CONTENT_HASH_ANNOTATION)
+    annotations: dict[tuple[str, str, str], str] = {}
 
-    def annotate(_pvc: str, _namespace: str, _key: str, value: str) -> None:
-        k8s.get_pvc_annotation.return_value = value
+    def read_annotation(pvc: str, namespace: str, key: str) -> str:
+        assert (pvc, namespace, key) == identity
+        return annotations.get(identity, "")
 
+    def annotate(pvc: str, namespace: str, key: str, value: str) -> None:
+        assert (pvc, namespace, key) == identity
+        annotations[identity] = value
+
+    k8s.get_pvc_annotation.side_effect = read_annotation
     k8s.annotate_pvc.side_effect = annotate
 
     def update(content: bytes) -> bool:
@@ -400,7 +409,7 @@ def test_rollback_reapplies_previous_content_after_an_interrupted_update(
         )
 
     assert update(b"first")
-    original_hash = k8s.get_pvc_annotation.return_value
+    original_hash = annotations[identity]
     assert len(original_hash) == 64
 
     failed_call = k8s.wait_for_rollout if failure == "rollout" else k8s.exec_command
@@ -410,7 +419,7 @@ def test_rollback_reapplies_previous_content_after_an_interrupted_update(
 
     failed_call.side_effect = None
     assert update(b"first")
-    assert k8s.get_pvc_annotation.return_value == original_hash
+    assert annotations == {identity: original_hash}
     assert not update(b"first")
     assert k8s.exec_command.call_count == 3
     assert k8s.release_lease.call_count == 4
