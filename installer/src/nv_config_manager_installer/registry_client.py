@@ -32,6 +32,8 @@ from urllib.parse import urljoin, urlsplit
 import requests
 
 _WWW_AUTH_RE = re.compile(r'(\w+)="([^"]*)"')
+# Stop a registry that keeps returning new cursors from paging forever.
+_MAX_TAG_PAGES = 1000
 
 
 def _parse_www_authenticate(header: str) -> dict[str, str]:
@@ -155,6 +157,8 @@ def list_tags(
                 return [], "Registry pagination link must use the same HTTPS origin."
             if next_url in seen:
                 return [], "Registry pagination repeated a page."
+            if len(seen) >= _MAX_TAG_PAGES:
+                return [], "Registry pagination exceeded the page limit."
             seen.add(next_url)
             resp = requests.get(
                 next_url, auth=auth, headers=headers, timeout=timeout, allow_redirects=False

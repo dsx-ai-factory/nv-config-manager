@@ -16,10 +16,13 @@
 
 from __future__ import annotations
 
+import re
+
 import pytest
 import requests as _requests
 import responses
 
+from nv_config_manager_installer import registry_client
 from nv_config_manager_installer.registry_client import _tag_sort_key, list_tags
 
 
@@ -296,6 +299,22 @@ def test_invalid_or_repeating_pagination_discards_partial_tags(next_link: str) -
     assert tags == []
     assert "pagination" in error
     assert len(responses.calls) == (2 if next_link.startswith("?") else 1)
+
+
+@responses.activate
+def test_endless_new_cursors_stop_at_the_page_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(registry_client, "_MAX_TAG_PAGES", 3)
+    url = "https://registry.test/v2/repo/tags/list"
+    pages = iter(range(1, 100))
+
+    def endless_page(_request: object) -> tuple[int, dict[str, str], str]:
+        return 200, {"Link": f'<?last={next(pages)}>; rel="next"'}, '{"tags": ["v1"]}'
+
+    responses.add_callback(responses.GET, re.compile(re.escape(url) + r".*"), endless_page)
+    tags, error = list_tags("registry.test", "repo", "user", "fixture")
+    assert tags == []
+    assert "page limit" in error
+    assert len(responses.calls) == 3
 
 
 @responses.activate
