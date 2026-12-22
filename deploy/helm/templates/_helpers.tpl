@@ -420,11 +420,19 @@ nats://{{ $natsName }}:4222
 {{- end -}}
 
 {{/*
-Nautobot common labels
+Nautobot common labels.
+
+Accepts either the chart context (`.`) or a `dict "root" $ "component" "<name>"`
+pair; the dict form lets a caller override the default `component: nautobot`
+without emitting a second `app.kubernetes.io/component` key after the include
+(a duplicate key is last-one-wins at `kubectl apply` but is rejected by strict
+YAML parsers).
 */}}
 {{- define "nv-config-manager.nautobot.labels" -}}
-{{ include "nv-config-manager.labels" . }}
-app.kubernetes.io/component: nautobot
+{{- $root := default . .root -}}
+{{- $component := default "nautobot" .component -}}
+{{ include "nv-config-manager.labels" $root }}
+app.kubernetes.io/component: {{ $component }}
 {{- end -}}
 
 {{/* Bundled NATS common labels. The historical helper name is retained for compatibility. */}}
