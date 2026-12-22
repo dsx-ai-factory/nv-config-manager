@@ -36,7 +36,7 @@ RUN npm run build
 # =============================================================================
 # Runtime stage - NVIDIA distroless Node.js
 # =============================================================================
-FROM nvcr.io/nvidia/distroless/node:24-v4.2.1@sha256:51d7d06cba96c09730909a5209f9f9c6657d2474b0fea62efeadf0e43e4430c2 AS runner
+FROM nvcr.io/nvidia/distroless/node:24-v4.2.6@sha256:d9d15b6ad57e9498b153e7f748f8918819a0a4cd39740379f6cb62c4a596a36f AS runner
 
 WORKDIR /app
 

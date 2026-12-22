@@ -88,7 +88,7 @@ RUN mkdir -p /opt/nautobot/static \
 # =============================================================================
 # Runtime stage - NVIDIA distroless Python
 # =============================================================================
-FROM nvcr.io/nvidia/distroless/python:3.11-v4.2.1@sha256:3b342e1e55d104be799172d1d706345f3e28088546d806e64cb7d3a135533c90
+FROM nvcr.io/nvidia/distroless/python:3.11-v4.2.6@sha256:19275a078ecc783a027a7706ade910aab2fc5090bb174ec05db29ccf22f5db53
 
 # Replace the pinned runtime's trust store, including hashed certificate paths.
 # Copying only the bundle would leave distrusted roots reachable through capath.
