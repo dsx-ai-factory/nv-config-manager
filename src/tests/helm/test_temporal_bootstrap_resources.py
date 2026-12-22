@@ -82,6 +82,16 @@ def test_cli_init_containers_default_to_256mi(deployment: str, container: str) -
 
 
 @pytest.mark.parametrize(("deployment", "container"), _CLI_INIT_CONTAINERS)
+def test_cli_init_containers_default_when_bootstrap_values_are_missing(
+    deployment: str, container: str
+) -> None:
+    """``helm upgrade --reuse-values`` from an older chart has no bootstrap map."""
+    docs = _render("temporal.bootstrap=null")
+
+    assert _init_container(docs, deployment, container)["resources"] == _DEFAULT_RESOURCES
+
+
+@pytest.mark.parametrize(("deployment", "container"), _CLI_INIT_CONTAINERS)
 def test_cli_init_container_resources_are_configurable(deployment: str, container: str) -> None:
     """Operators can size both CLI init containers through one value."""
     docs = _render(
