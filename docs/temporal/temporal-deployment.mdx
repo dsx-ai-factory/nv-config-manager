@@ -195,8 +195,11 @@ drain on all of them would stall every workflow. The worker is stopped about
 activities are not cancelled first. This is a change from before this setting
 existed: the 25-second drain used to cancel them, so they ran their cleanup and
 were retried right away. Now they skip cleanup, and Temporal retries them only
-after their start-to-close or heartbeat timeout (5 minutes for most applies),
-within their retry policy. The SDK fixes the cancellation deadline when the
+after a timeout, within their retry policy. An activity that heartbeats is
+retried after its heartbeat timeout. One that does not heartbeat waits out its
+full start-to-close timeout: 5 minutes for most applies, 12 minutes for an
+IOS XR apply, 15 minutes for a BMC power-on or factory reset, and up to
+35 minutes for an MLNX-OS reload. The SDK fixes the cancellation deadline when the
 worker starts, and a configuration restart arrives as the same SIGTERM as a
 Kubernetes stop, so the worker cannot cancel early for this case alone. To
 protect long applies, change configuration when none are running. Rolling the worker pods, for example with

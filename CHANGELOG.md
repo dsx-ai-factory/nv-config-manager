@@ -28,9 +28,12 @@ The promotion workflow extracts GitHub release notes from that commit.
   long-running device activities after 25 seconds. A restart for a changed
   configuration file still stops the worker after about 30 seconds, because
   every worker restarts for the same change. That restart no longer cancels
-  running activities first: they skip their cleanup and are retried after
-  their start-to-close or heartbeat timeout (5 minutes for most applies)
-  instead of right away. With SPIFFE enabled, the
+  running activities first: they skip their cleanup and are retried after a
+  timeout instead of right away. Activities that heartbeat wait for their
+  heartbeat timeout. Activities that do not heartbeat wait out their full
+  start-to-close timeout: 5 minutes for most applies, 15 minutes for a BMC
+  power-on or factory reset, and up to 35 minutes for an MLNX-OS reload.
+  With SPIFFE enabled, the
   worker's `spiffe-helper` now runs as a native sidecar (Kubernetes 1.29 or
   later), so it keeps the JWT fresh until the worker has finished draining.
 - Opt-in DHCPv6 serving, configuration synchronization, and dual-stack DHCP/ZTP
