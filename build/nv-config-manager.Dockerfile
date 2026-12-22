@@ -93,7 +93,7 @@ RUN --mount=type=cache,id=nvcm-uv-cache,target=/root/.cache/uv \
 # =============================================================================
 # Runtime stage - NVIDIA distroless Python
 # =============================================================================
-FROM nvcr.io/nvidia/distroless/python:3.13-v4.2.1@sha256:794a5902c6b41c4e38088d6ad0c838e198c11f59497ca82b723a8f8f24ba5e4b
+FROM nvcr.io/nvidia/distroless/python:3.13-v4.2.6@sha256:3d0533a2f1dc9c985e6b4edad9d01a45e0b35fa54f8f6f2ffb624976616a280d
 
 # Replace the pinned runtime's trust store, including hashed certificate paths.
 # Copying only the bundle would leave distrusted roots reachable through capath.
