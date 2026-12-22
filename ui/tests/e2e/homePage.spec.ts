@@ -219,6 +219,64 @@ for (const [layout, width] of [["desktop", 1440], ["mobile", 390]] as const) {
   });
 }
 
+test("resizing moves focus from a resource link to the visible navigation button", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.goto("/");
+  const nav = page.getByRole("navigation", { name: "Main navigation" });
+  const menu = nav.getByRole("button", { name: "Toggle navigation" });
+  const resources = nav.getByRole("button", { name: "Resources" });
+  const link = nav.getByRole("link", { name: "Workflow API" });
+
+  await menu.press("Enter");
+  await resources.press("Enter");
+  await link.focus();
+  await page.setViewportSize({ width: 1024, height: 800 });
+  await expect(resources).toHaveAttribute("aria-expanded", "false");
+  await expect(resources).toBeFocused();
+
+  await resources.press("Enter");
+  await link.focus();
+  await page.setViewportSize({ width: 390, height: 800 });
+  await expect(menu).toHaveAttribute("aria-expanded", "false");
+  await expect(menu).toBeFocused();
+});
+
+test("resizing moves focus only when a navigation control disappears", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.goto("/");
+  const nav = page.getByRole("navigation", { name: "Main navigation" });
+  const menu = nav.getByRole("button", { name: "Toggle navigation" });
+  await menu.focus();
+  await page.setViewportSize({ width: 1024, height: 800 });
+  await expect(nav.getByRole("button", { name: "Resources" })).toBeFocused();
+
+  const workflows = nav.getByRole("link", { name: "Workflows" });
+  await workflows.focus();
+  await page.setViewportSize({ width: 390, height: 800 });
+  await expect(menu).toBeFocused();
+
+  await menu.press("Enter");
+  await workflows.focus();
+  await page.setViewportSize({ width: 1024, height: 800 });
+  await expect(workflows).toBeFocused();
+});
+
+test("leaving Resources by Tab or outside click does not return focus to the trigger", async ({ page }) => {
+  await page.goto("/");
+  const nav = page.getByRole("navigation", { name: "Main navigation" });
+  const resources = nav.getByRole("button", { name: "Resources" });
+  await resources.press("Enter");
+  await nav.getByRole("link", { name: "Nautobot" }).press("Tab");
+  await expect(resources).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByRole("button", { name: "New workflow", exact: true })).toBeFocused();
+
+  await resources.press("Enter");
+  await nav.getByRole("link", { name: "Workflow API" }).focus();
+  await page.getByRole("heading", { level: 1 }).click();
+  await expect(resources).toHaveAttribute("aria-expanded", "false");
+  await expect(resources).not.toBeFocused();
+});
+
 test("mobile navigation closes nested Resources first and restores keyboard focus", async ({
   page,
 }) => {
