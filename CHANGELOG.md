@@ -208,6 +208,11 @@ The promotion workflow extracts GitHub release notes from that commit.
 - DHCPv6 item lookups accept Kea's flat single-lease response as well as the
   wrapped `leases` response, avoiding false 404s for active IPv6 leases.
 
+- The installer and PVC updater now wait until the Deployment's total,
+  updated, ready, and available replica counts match the desired count.
+  Readiness reported for old replicas during surge no longer satisfies the
+  check while a replacement is unready.
+
 - The DHCP config-sync sidecar no longer gives up on a Kea apply after 10
   seconds when its `[dhcp.sync] kea_timeout` (Helm `networkDhcp.sync.keaTimeout`)
   is longer: its Kea HTTP client now uses the same deadline. New Helm
