@@ -410,6 +410,17 @@ The promotion workflow extracts GitHub release notes from that commit.
   migration is needed.
 - Updated `golang.org/x/net` to 0.64.0 and `golang.org/x/crypto` to 0.60.0 in
   the Temporal UI image, which fixes GO-2026-7051.
+- Rebuilt the OIDC proxy image's `oauth2-proxy` 7.15.6 with Go 1.26.12,
+  `golang.org/x/net` 0.64.0 and `golang.org/x/crypto` 0.60.0. This fixes
+  CVE-2026-97048, where a crafted `Content-Type` header could make the proxy
+  use excessive CPU and memory. It also clears scanner reports of
+  CVE-2026-97033 through CVE-2026-97039 and CVE-2026-97043. Those affect Go's
+  build tools, which the image doesn't include, not the running proxy. The
+  proxy version and its options stay the same.
+- Removed older system copies of the Kerberos (krb5) libraries from the
+  `nv-config-manager` and Nautobot images, which now use the runtime base
+  image's krb5 1.21.3. Scanners reported CVE-2024-37370, CVE-2024-37371 and
+  CVE-2025-24528 against the older copies.
 - Updated the distroless Python, Go and Node.js runtime images to v4.2.6,
   which includes OpenSSL 3.5.10. Updated the Ubuntu base image for the Kea,
   Kea admin and NATS-ready images to `noble-20261120.1`.
