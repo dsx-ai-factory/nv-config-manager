@@ -151,13 +151,9 @@ COPY --from=builder /lib/*-linux-gnu/libcurl-gnutls.so* /usr/lib/
 COPY --from=builder /lib/*-linux-gnu/libffi.so* /usr/lib/
 COPY --from=builder /lib/*-linux-gnu/libgmp.so* /usr/lib/
 COPY --from=builder /lib/*-linux-gnu/libgnutls.so* /usr/lib/
-COPY --from=builder /lib/*-linux-gnu/libgssapi_krb5.so* /usr/lib/
 COPY --from=builder /lib/*-linux-gnu/libhogweed.so* /usr/lib/
 COPY --from=builder /lib/*-linux-gnu/libidn2.so* /usr/lib/
-COPY --from=builder /lib/*-linux-gnu/libk5crypto.so* /usr/lib/
 COPY --from=builder /lib/*-linux-gnu/libkeyutils.so* /usr/lib/
-COPY --from=builder /lib/*-linux-gnu/libkrb5.so* /usr/lib/
-COPY --from=builder /lib/*-linux-gnu/libkrb5support.so* /usr/lib/
 
 COPY --from=builder /lib/*-linux-gnu/libnettle.so* /usr/lib/
 COPY --from=builder /lib/*-linux-gnu/libnghttp2.so* /usr/lib/
@@ -169,7 +165,8 @@ COPY --from=builder /lib/*-linux-gnu/librtmp.so* /usr/lib/
 COPY --from=builder /lib/*-linux-gnu/libssh2.so* /usr/lib/
 COPY --from=builder /lib/*-linux-gnu/libtasn1.so* /usr/lib/
 COPY --from=builder /lib/*-linux-gnu/libunistring.so* /usr/lib/
-# Use the runtime's security-patched libz.so.1 instead of the builder's copy.
+# Use the runtime's libz.so.1 and krb5 libraries instead of the builder's older
+# copies.
 COPY --from=builder /lib/*-linux-gnu/libzstd.so* /usr/lib/
 
 ## The following dependencies are required by git HTTPS but are already covered by an earlier COPY statement
