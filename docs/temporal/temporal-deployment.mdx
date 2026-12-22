@@ -306,6 +306,14 @@ Apache Thrift to 0.25.0, klauspost/compress to 1.20.2 or later, and
 golang.org/x/net to 0.62.0. See the
 [Temporal 1.31.6 release notes](https://github.com/temporalio/temporal/releases/tag/v1.31.6).
 
+Temporal 1.31.7 is a patch release on the same schema versions. It updates Go to
+1.26.12 and golang.org/x/net to 0.64.0. The matching bootstrap image includes
+Temporal CLI 1.11.0. In this release, `httpPort` on Temporal's internal frontend
+follows the internode TLS settings instead of the public frontend's. The managed
+chart does not run the internal frontend or set `httpPort`, so it needs no
+change. Operators who added either one must check their clients first. See the
+[Temporal 1.31.7 release notes](https://github.com/temporalio/temporal/releases/tag/v1.31.7).
+
 The container build checks the copied server and admin-tool binaries' Go build
 metadata. It accepts patched Go 1.26 and 1.27 releases, including experiment
 suffixes, and rejects prereleases or unknown versions. A future Go release

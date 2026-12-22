@@ -402,6 +402,14 @@ The promotion workflow extracts GitHub release notes from that commit.
 - Updated the Nautobot image's urllib3 to 2.8.1 and netutils to 1.19.3.
 - Updated the Stork agent in the Kea image to 2.6.2, which includes
   `golang.org/x/net` 0.65.0 and `go-jose` 4.1.9.
+- Updated the bundled Temporal server, bootstrap, and admin tools from 1.31.6
+  to 1.31.7. This patch release is built with Go 1.26.12 and
+  `golang.org/x/net` 0.64.0, which fix GO-2026-7037, GO-2026-7039,
+  GO-2026-7049 and GO-2026-7051. The bootstrap image now includes Temporal CLI
+  1.11.0. The PostgreSQL schema versions stay the same, so no database
+  migration is needed.
+- Updated `golang.org/x/net` to 0.64.0 and `golang.org/x/crypto` to 0.60.0 in
+  the Temporal UI image, which fixes GO-2026-7051.
 - Updated the distroless Python, Go and Node.js runtime images to v4.2.6,
   which includes OpenSSL 3.5.10. Updated the Ubuntu base image for the Kea,
   Kea admin and NATS-ready images to `noble-20261120.1`.

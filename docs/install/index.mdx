@@ -471,10 +471,11 @@ When upgrading from 1.4.3 or earlier, also complete the
 | Nautobot Jinja2 templates | Test user-authored templates, such as export templates, computed fields, custom links, and job buttons. Templates can reach only the models of select Django apps, Nautobot, and installed Apps. The `meta` filter returns only attributes that identify a model, such as `app_label`, and raises an error for others. |
 | Nautobot URLs | Review custom links and URL custom fields. They accept relative URLs and the schemes in Nautobot's `ALLOWED_URL_SCHEMES` setting. A custom link with another scheme is disabled, and writes of a custom field value with another scheme are rejected. |
 | Nautobot object export and import | Stop using the "Export Object List" and "Import Objects" jobs for API tokens. Both jobs now refuse them. |
+| Temporal server | No action is required for the bundled chart, which moves from Temporal 1.31.6 to 1.31.7. If you customized the chart to run Temporal's internal frontend with `httpPort`, review the [TLS change in 1.31.7](../temporal/temporal-deployment.mdx#upgrading-from-temporal-1308-to-1315) first. |
 | Temporal init containers | The worker's and scheduler's Temporal init containers now default to a 256Mi memory request and limit. If the namespace has a resource quota or limit range, confirm it allows this. Refer to [Bootstrap init container resources](../temporal/temporal-deployment.mdx#bootstrap-init-container-resources) before changing the values. |
 
-When upgrading from 1.4.4, the Nautobot update requires no database migration,
-and the Temporal version stays at 1.31.6.
+When upgrading from 1.4.4, the Nautobot and Temporal updates require no database
+migration.
 
 ### Preparing to Upgrade to 1.4.4
 
