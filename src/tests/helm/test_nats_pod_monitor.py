@@ -36,11 +36,6 @@ _NATS_ON = (
     "nautobotNats.enabled=true",
     "nautobotNats.metrics.enabled=true",
     "externalServices.nats.authMethod=password",
-    # Nautobot stays off to keep the rendered manifest set minimal and to
-    # skip Deployments whose rendered labels trip ruamel.yaml's strict
-    # duplicate-key check (celery / celery-beat emit
-    # app.kubernetes.io/component twice; tracked in #668).
-    "nautobot.enabled=false",
 )
 
 
