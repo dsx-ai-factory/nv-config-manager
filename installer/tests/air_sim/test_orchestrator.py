@@ -668,7 +668,9 @@ def test_post_deploy_preserves_native_switch_discovery(
     builder = SimpleNamespace(
         relay_return_prefixes=[],
         devices={
-            name: SimpleNamespace(name=name, platform="Cumulus Linux", air_enabled=enabled)
+            name: SimpleNamespace(
+                name=name, platform="Cumulus Linux", air_enabled=enabled, air_config={}
+            )
             for name, enabled in [("simulated", True), ("inventory-only", False)]
         },
     )
@@ -696,3 +698,36 @@ def test_post_deploy_preserves_native_switch_discovery(
     assert calls[0].kwargs == {}
     if ipv6:
         assert calls[1].kwargs == {"deployment": "nv-config-manager-dhcp-v6-refresh"}
+
+
+@pytest.mark.parametrize("ipv6, opted_in", [(False, True), (True, False), (True, True)])
+def test_native_dhcpv6_relay_follows_normal_provisioning(ipv6: bool, opted_in: bool) -> None:
+    orchestrator = SimOrchestrator(SimConfig(ipv6_enabled=ipv6), _Callback())
+    manager = Mock(spec=AirSimulationManager)
+    manager.resolve_iface_by_mac.return_value = "ens4"
+    manager.configure_dhcpv6_relay.side_effect = RuntimeError("relay failed")
+    builder = SimpleNamespace(
+        relay_return_prefixes=[],
+        devices={
+            "switch": SimpleNamespace(
+                name="switch",
+                platform="Cumulus Linux",
+                air_enabled=True,
+                air_config={"dhcpv6_client_interface": "swp1"} if opted_in else {},
+            )
+        },
+    )
+    if ipv6 and opted_in:
+        with pytest.raises(RuntimeError, match="relay failed"):
+            orchestrator._run_post_deploy(
+                manager, orchestrator._cfg, builder, "sim", "worker", 22, "mac", "10.0.0.1"
+            )
+        manager.configure_dhcpv6_relay.assert_called_once_with("worker", 22, "ens4")
+    else:
+        orchestrator._run_post_deploy(
+            manager, orchestrator._cfg, builder, "sim", "worker", 22, "mac", "10.0.0.1"
+        )
+        manager.configure_dhcpv6_relay.assert_not_called()
+    manager.queue_render_all.assert_called_once()
+    assert manager.restart_dhcp_refresh.call_count == (2 if ipv6 else 1)
+    manager.ensure_temporal_search_attributes.assert_called_once()

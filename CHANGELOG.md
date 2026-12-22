@@ -11,6 +11,11 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ### Added
 
+- Air trial and SuperPOD demos use MAC reservations and a persistent server
+  relay for the OOB leaf's `swp1`, preserving the client's native DUID. The guide
+  covers client enablement, dynamic address and server lease checks, repeat
+  acquisition, and restoration of both static address families.
+
 - Opt-in DHCPv6 serving, configuration synchronization, and dual-stack DHCP/ZTP
   load balancers. Configure IPv6 networking, addresses, allowed prefixes, and
   firewall rules before enabling `networkDhcp.dhcp6.enabled`. Cumulus ZTP over
@@ -164,7 +169,7 @@ The promotion workflow extracts GitHub release notes from that commit.
   rule management remains an explicit per-ingress choice.
 
 - The built-in Air trial and SuperPOD demos now include IPv6 management IPAM
-  data, primary IPv6 assignments, and DUID templates through their normal topology
+  data, primary IPv6 assignments, and MAC reservations through their normal topology
   job. Both presets enable IPv6 services by default, including management gateways,
   IPv6 BGP service routes, and Kind return routes through the Docker network's
   configured IPv6 gateway. CI uses the same data path;
@@ -239,11 +244,28 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ### Fixed
 
+- Air DHCPv6 relay setup reports command failures and timeouts without logging
+  SSH credentials from subprocess arguments.
+
 - The installer records a jobs or template PVC checksum after Helm and the
   corresponding consumer rollout succeed. A rollout timeout or an enabled
   Render Service with no matching Deployments now stops the upgrade before
   post-deploy jobs. Fix the failure and rerun `deploy` to retry the affected
   content, even when the local files are unchanged.
+- DHCPv6 item lookups accept Kea's flat single-lease response as well as the
+  wrapped `leases` response, avoiding false 404s for active IPv6 leases.
+
+- Installer `deploy --dry-run` generates Helm values locally and returns
+  before deployment steps run. It no longer requires an active cluster.
+- The installer and PVC updater now wait until the Deployment's total,
+  updated, ready, and available replica counts match the desired count.
+  Readiness reported for old replicas during surge no longer satisfies the
+  check while a replacement is unready.
+
+- The installer and PVC updater track the Deployment UID returned by each
+  rollout restart. A deleted or replaced Deployment can no longer be
+  mistaken for a completed rollout under the original name.
+
 - The DHCP config-sync sidecar no longer gives up on a Kea apply after 10
   seconds when its `[dhcp.sync] kea_timeout` (Helm `networkDhcp.sync.keaTimeout`)
   is longer: its Kea HTTP client now uses the same deadline. New Helm
