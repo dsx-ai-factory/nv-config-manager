@@ -1516,6 +1516,36 @@ class TestRerunState:
         assert deployer._rerun.jobs_changed is True
 
 
+@pytest.mark.parametrize(
+    "returncode,stderr,expected",
+    [
+        (0, "", True),
+        (1, "Error: release: not found\n", False),
+        (1, "WARNING: kubeconfig is group-readable\nError: release: not found\n", False),
+        (1, "Error: Kubernetes cluster unreachable: context deadline exceeded", None),
+        (1, "Error: secrets is forbidden", None),
+        (1, "Error: namespace not found", None),
+    ],
+)
+def test_detect_existing_state_requires_a_definitive_helm_result(
+    returncode: int, stderr: str, expected: bool | None
+) -> None:
+    """Proceed only when Helm determines whether the release exists."""
+    config = _make_config()
+    deployer = Deployer(config, DeployOptions(), RecordingCallback())
+    deployer._k8s = _mock_k8s()
+    with patch(
+        "nv_config_manager_installer.deployer._run",
+        return_value=SimpleNamespace(returncode=returncode, stdout="", stderr=stderr),
+    ):
+        if expected is None:
+            with pytest.raises(RuntimeError, match="Cannot determine whether Helm release"):
+                deployer._detect_existing_state()
+        else:
+            deployer._detect_existing_state()
+            assert deployer._rerun.is_rerun is expected
+
+
 class TestConditionalRestart:
     """Verify _restart_nautobot and _restart_render_service skip logic."""
 
@@ -1616,7 +1646,7 @@ class TestContentRolloutRetry:
         self.hashes: dict[str, str] = {}
         self.k8s.get_pvc_annotation.side_effect = lambda pvc, ns, key: self.hashes.get(pvc, "")
         self.k8s.annotate_pvc.side_effect = self._annotate
-        self.helm_status = SimpleNamespace(returncode=0)
+        self.helm_status = SimpleNamespace(returncode=0, stderr="")
         self.helm = MagicMock()
         self.post_deploy = MagicMock()
         monkeypatch.setattr(
@@ -1811,6 +1841,7 @@ class TestContentRolloutRetry:
 
     def test_fresh_install_commits_both_hashes_only_after_helm(self) -> None:
         self.helm_status.returncode = 1
+        self.helm_status.stderr = "Error: release: not found\n"
 
         def check_before_helm() -> None:
             assert not any(self.hashes.values())
