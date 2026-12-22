@@ -211,6 +211,16 @@ The promotion workflow extracts GitHub release notes from that commit.
 - Installer aborts a deployment when Helm cannot establish the current release
   state. A cluster connection or authorization error no longer selects the
   fresh-install path.
+- Installer `deploy --dry-run` generates Helm values locally and returns
+  before deployment steps run. It no longer requires an active cluster.
+- The installer and PVC updater now wait until the Deployment's total,
+  updated, ready, and available replica counts match the desired count.
+  Readiness reported for old replicas during surge no longer satisfies the
+  check while a replacement is unready.
+
+- The installer and PVC updater track the Deployment UID returned by each
+  rollout restart. A deleted or replaced Deployment can no longer be
+  mistaken for a completed rollout under the original name.
 
 - The DHCP config-sync sidecar no longer gives up on a Kea apply after 10
   seconds when its `[dhcp.sync] kea_timeout` (Helm `networkDhcp.sync.keaTimeout`)
