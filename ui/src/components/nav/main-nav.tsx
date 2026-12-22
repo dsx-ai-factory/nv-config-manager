@@ -75,6 +75,7 @@ export function MainNav({ items }: { items: NavItem[] }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [resourcesOpen, setResourcesOpen] = useState(false);
   const nav = useRef<HTMLElement>(null);
+  const primaryNav = useRef<HTMLDivElement>(null);
   const resources = useRef<HTMLDivElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
   const resourcesButton = useRef<HTMLButtonElement>(null);
@@ -91,8 +92,38 @@ export function MainNav({ items }: { items: NavItem[] }) {
   }
 
   useEffect(() => {
-    if (!mobileOpen && !resourcesOpen) return;
+    const navigation = nav.current;
     const desktop = window.matchMedia("(min-width: 50rem)");
+    let wasDesktop = desktop.matches;
+
+    function onBreakpointChange(event: MediaQueryListEvent | FocusEvent) {
+      if (desktop.matches === wasDesktop) return;
+      if (event instanceof FocusEvent && event.relatedTarget) return;
+      wasDesktop = desktop.matches;
+      const focused = event instanceof FocusEvent ? event.target : document.activeElement;
+      closeNavigation();
+      if (!(focused instanceof Node)) return;
+      if (desktop.matches) {
+        const inResourceList =
+          focused !== resourcesButton.current && resources.current?.contains(focused);
+        if (focused === menuButton.current || inResourceList) {
+          resourcesButton.current?.focus();
+        }
+      } else if (primaryNav.current?.contains(focused)) {
+        menuButton.current?.focus();
+      }
+    }
+
+    desktop.addEventListener("change", onBreakpointChange);
+    navigation?.addEventListener("focusout", onBreakpointChange);
+    return () => {
+      desktop.removeEventListener("change", onBreakpointChange);
+      navigation?.removeEventListener("focusout", onBreakpointChange);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!mobileOpen && !resourcesOpen) return;
     function dismiss(event: Event) {
       if (!(event.target instanceof Node)) return;
       if (!nav.current?.contains(event.target)) closeNavigation();
@@ -108,12 +139,10 @@ export function MainNav({ items }: { items: NavItem[] }) {
         menuButton.current?.focus();
       }
     }
-    desktop.addEventListener("change", closeNavigation);
     document.addEventListener("pointerdown", dismiss);
     document.addEventListener("focusin", dismiss);
     document.addEventListener("keydown", onEscape);
     return () => {
-      desktop.removeEventListener("change", closeNavigation);
       document.removeEventListener("pointerdown", dismiss);
       document.removeEventListener("focusin", dismiss);
       document.removeEventListener("keydown", onEscape);
@@ -146,6 +175,7 @@ export function MainNav({ items }: { items: NavItem[] }) {
         <span>{siteConfig.name}</span>
       </Link>
       <div
+        ref={primaryNav}
         id="primary-navigation"
         className={cn(
           "flex-1 min-[50rem]:flex min-[50rem]:items-center",
