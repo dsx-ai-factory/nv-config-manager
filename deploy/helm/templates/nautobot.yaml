@@ -540,7 +540,7 @@ spec:
             - sh
             - -c
             - |
-              until nc -z {{ $redisName }}-master 6379; do
+              until nc -z -w 5 {{ $redisName }}-master 6379; do
                 echo "Waiting for Redis..."
                 sleep 2
               done
@@ -557,7 +557,7 @@ spec:
             - -c
             - |
               DB_HOST="{{ tpl .Values.nautobot.server.db.host . }}"
-              until nc -z $DB_HOST {{ .Values.nautobot.server.db.port }}; do
+              until nc -z -w 5 $DB_HOST {{ .Values.nautobot.server.db.port }}; do
                 echo "Waiting for PostgreSQL at $DB_HOST..."
                 sleep 2
               done
@@ -952,7 +952,7 @@ spec:
             - sh
             - -c
             - |
-              until nc -z {{ $redisName }}-master 6379; do
+              until nc -z -w 5 {{ $redisName }}-master 6379; do
                 echo "Waiting for Redis..."
                 sleep 2
               done
