@@ -286,6 +286,9 @@ The promotion workflow extracts GitHub release notes from that commit.
 - `pvc-updater` reapplies the previous source on rollback after an interrupted
   update to jobs, templates or ZTP images. An outdated checksum could make
   the updater skip the upload and leave the new files in place.
+- InfiniBand PKey Member Add stops when UFM reports that the partition
+  does not exist. Create the partition before adding members. Member Update
+  can still reconcile a missing partition from a full set of desired members.
 - The DHCP config-sync sidecar no longer gives up on a Kea apply after 10
   seconds when its `[dhcp.sync] kea_timeout` (Helm `networkDhcp.sync.keaTimeout`)
   is longer: its Kea HTTP client now uses the same deadline. New Helm

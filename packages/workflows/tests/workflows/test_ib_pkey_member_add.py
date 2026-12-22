@@ -19,6 +19,7 @@ from collections.abc import Callable, Sequence
 from typing import Any, cast
 
 import pytest
+from temporalio.client import WorkflowFailureError
 from temporalio.worker import Worker
 
 from nv_config_manager_workflows.workflows.ib_pkey_member_add import (
@@ -92,6 +93,22 @@ async def test_add_members_full_workflow(env: Any, pkey_runtime: PKeyRuntime) ->
         assignment_ids=["assignment-001", "assignment-002"],
     )
     assert pkey_runtime.ufm.pkeys[PKEY].members == {GUID_1: "full", GUID_2: "full"}
+
+
+@pytest.mark.asyncio
+async def test_add_does_not_recreate_missing_ufm_partition(
+    env: Any, pkey_runtime: PKeyRuntime
+) -> None:
+    """A DCIM record can outlive the partition on UFM."""
+    del pkey_runtime.ufm.pkeys[PKEY]
+
+    with pytest.raises(WorkflowFailureError) as exc_info:
+        await _execute(env, _add_input())
+
+    assert f"PKey {PKEY} not found" in str(exc_info.value.cause)
+    assert pkey_runtime.ufm.calls == [("GET", f"/resources/pkeys/{PKEY}")]
+    assert PKEY not in pkey_runtime.ufm.pkeys
+    assert not pkey_runtime.dcim.assignments
 
 
 @pytest.mark.asyncio

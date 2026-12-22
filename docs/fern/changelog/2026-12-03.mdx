@@ -187,6 +187,9 @@ tags: ["deployment", "dcim", "rendering", "dhcp", "provisioning", "networking", 
 - `pvc-updater` reapplies the previous source on rollback after an interrupted
   update to jobs, templates or ZTP images. An outdated checksum could make
   the updater skip the upload and leave the new files in place.
+- InfiniBand PKey Member Add stops when UFM reports that the partition
+  does not exist. Create the partition before adding members. Member Update
+  can still reconcile a missing partition from a full set of desired members.
 - Retrying a failed workflow stage clears its previous output and traceback.
   The next successful attempt publishes its result normally.
 - Config Store API pods now apply schema migrations in a `migrate` init
