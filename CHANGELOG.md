@@ -208,6 +208,8 @@ The promotion workflow extracts GitHub release notes from that commit.
 - DHCPv6 item lookups accept Kea's flat single-lease response as well as the
   wrapped `leases` response, avoiding false 404s for active IPv6 leases.
 
+- Installer `deploy --dry-run` generates Helm values locally and returns
+  before deployment steps run. It no longer requires an active cluster.
 - The installer and PVC updater now wait until the Deployment's total,
   updated, ready, and available replica counts match the desired count.
   Readiness reported for old replicas during surge no longer satisfies the
