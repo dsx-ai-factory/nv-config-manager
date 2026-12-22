@@ -35,11 +35,9 @@ const states = [
 ];
 const templates = [
   ...ALL_WORKFLOW_DATA.workflows,
-  ...WORKFLOW_DETAIL_EXAMPLES.map(({ stages, result, ...summary }) => {
-    void stages;
-    void result;
-    return summary;
-  }),
+  ...WORKFLOW_DETAIL_EXAMPLES.map(
+    ({ stages: _stages, result: _result, ...summary }) => summary,
+  ),
 ];
 
 const additionalWorkflows = Array.from(
