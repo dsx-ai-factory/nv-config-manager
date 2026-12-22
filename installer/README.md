@@ -173,7 +173,7 @@ nvcm-installer deploy nv-config-manager-install.yaml \
 | `--recreate-secrets` | `false` | Force-recreate Kubernetes secrets |
 | `--vault-token-file` | unset | File containing a provisioning token when ESO/Vault is selected |
 | `--populate-vault` / `--skip-vault-population` | populate | Populate missing ESO values, or use pre-provisioned Vault paths |
-| `--dry-run` | `false` | Generate values but skip Helm install |
+| `--dry-run` | `false` | Generate Helm values locally without deploying or changing the cluster |
 
 Prerequisite operator versions are read from `deploy/operator-versions.env` in
 a source checkout or from an operator manifest alongside the chart. The

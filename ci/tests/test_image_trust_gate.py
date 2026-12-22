@@ -52,6 +52,7 @@ def gate(tmp_path: Path) -> Gate:
         ".gitlab/ci/scripts/promote_push_images.sh",
         "build/check-image-trust.sh",
         "build/python-ca.py",
+        "ci/tests/check_config_store_image_tls.py",
     ):
         target = repo / name
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -91,7 +92,9 @@ def gate(tmp_path: Path) -> Gate:
         '            echo "Could not find the file $path in container" >&2; exit 1; fi\n'
         '          cp "$flags" "$source" "${!#}" ;;\n'
         '      run) [[ "$*" == *"--network none"* && "$*" == *"--read-only"* ]] || exit 93\n'
-        '           cat "$base/roots.pem" ;;\n'
+        '           if [[ "$*" == *"/code/nv-config-manager/.venv/bin/python"* ]]; then\n'
+        '             cat >/dev/null; [[ ! -f "$base/fail-config-store" ]] || exit 96\n'
+        '           else cat "$base/roots.pem"; fi ;;\n'
         "    esac ;;\n"
         "esac\n"
     )
@@ -153,6 +156,11 @@ def test_release_manifests_use_both_audited_digests(gate: Gate) -> None:
         (binaries / "arch").write_text(arch)
         result = run_gate(gate, "main", arch)
         assert result.returncode == 0, result.stderr
+    checker = "/code/nv-config-manager/.venv/bin/python"
+    checks = [line for line in (binaries / "calls").read_text().splitlines() if checker in line]
+    assert len(checks) == 2
+    for arch, call in zip(("amd64", "arm64"), checks, strict=True):
+        assert f"--platform linux/{arch}" in call and "/nv-config-manager@sha256:" in call
     (binaries / "calls").write_text("")
     result = run_gate(gate, "manifests")
     assert result.returncode == 0, result.stderr
@@ -164,6 +172,34 @@ def test_release_manifests_use_both_audited_digests(gate: Gate) -> None:
     (binaries / "calls").write_text("")
     assert run_gate(gate, "manifests").returncode != 0
     assert not (binaries / "calls").read_text()
+
+
+def test_config_store_failure_stops_a_native_build(gate: Gate) -> None:
+    repo, binaries, _ = gate
+    (binaries / "fail-config-store").touch()
+    assert run_gate(gate, "main", "amd64").returncode == 96
+    assert not (repo / "audited-images/amd64.txt").read_text()
+
+    # PR promotion keeps its existing archive audit. The SDK ran on the PR runner.
+    (binaries / "calls").write_text("")
+    result = run_gate(gate, "promote")
+    assert result.returncode == 0, result.stderr
+    assert "/code/nv-config-manager/.venv/bin/python" not in (binaries / "calls").read_text()
+
+
+@pytest.mark.parametrize("option", ["--check-config-store-tls", "--config-store"])
+def test_standalone_config_store_tls_options(gate: Gate, option: str) -> None:
+    repo, binaries, env = gate
+    (binaries / "fail-config-store").touch()
+    result = subprocess.run(
+        ["sh", "build/check-image-trust.sh", "nv-config-manager:test", option],
+        cwd=repo,
+        env={"PATH": env["PATH"], "DOCKER_CONFIG": str(repo)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 96, result.stderr
 
 
 @pytest.mark.parametrize("mode", [("main", "amd64"), ("promote",)])

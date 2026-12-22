@@ -6,6 +6,11 @@ tags: ["deployment", "dcim", "rendering", "dhcp", "provisioning", "networking", 
 
 ### Added
 
+- Air trial and SuperPOD demos use MAC reservations and a persistent server
+  relay for the OOB leaf's `swp1`, preserving the client's native DUID. The guide
+  covers client enablement, dynamic address and server lease checks, repeat
+  acquisition, and restoration of both static address families.
+
 - Opt-in DHCPv6 serving and dual-stack DHCP/ZTP load balancers. Enable
   `networkDhcp.dhcp6.enabled` after configuring IPv6-capable cluster networking,
   load balancer addresses, allowed prefixes, and firewall rules. See the
@@ -122,7 +127,7 @@ tags: ["deployment", "dcim", "rendering", "dhcp", "provisioning", "networking", 
   rule management remains an explicit per-ingress choice.
 
 - The built-in Air trial and SuperPOD demos now include IPv6 management IPAM
-  data, primary IPv6 assignments, and DUID templates through their normal topology
+  data, primary IPv6 assignments, and MAC reservations through their normal topology
   job. Both presets enable IPv6 services by default, including management gateways,
   IPv6 BGP service routes, and Kind return routes through the Docker network's
   configured IPv6 gateway. CI uses the same data path;
@@ -178,11 +183,17 @@ tags: ["deployment", "dcim", "rendering", "dhcp", "provisioning", "networking", 
 
 ### Fixed
 
+- Air DHCPv6 relay setup reports command failures and timeouts without logging
+  SSH credentials from subprocess arguments.
+
 - The installer records a jobs or template PVC checksum after Helm and the
   corresponding consumer rollout succeed. A rollout timeout or an enabled
   Render Service with no matching Deployments now stops the upgrade before
   post-deploy jobs. Fix the failure and rerun `deploy` to retry the affected
   content, even when the local files are unchanged.
+- DHCPv6 item lookups accept Kea's flat single-lease response as well as the
+  wrapped `leases` response, avoiding false 404s for active IPv6 leases.
+
 - Retrying a failed workflow stage clears its previous output and traceback.
   The next successful attempt publishes its result normally.
 - Config Store API pods now apply schema migrations in a `migrate` init
