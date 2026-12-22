@@ -9,7 +9,11 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ## Unreleased
 
-Changes since 1.4.4, prepared for a 1.4.5 maintenance release.
+## 1.4.5
+
+Changes since 1.4.4. This maintenance release contains the changes below.
+Refer to the [1.4.5 upgrade checks](https://github.com/dsx-ai-factory/nv-config-manager/blob/1.4.5/docs/install/index.mdx#preparing-to-upgrade-to-145)
+before upgrading.
 
 ### Fixed
 
@@ -23,15 +27,24 @@ Changes since 1.4.4, prepared for a 1.4.5 maintenance release.
 
 ### Security
 
-- Updated bundled Nautobot to 2.4.49, which fixes upstream advisories
-  GHSA-cvgw-xvrj-67m9, GHSA-37vj-hj5p-776g, GHSA-3xc2-mjcm-cm8f,
-  GHSA-gm4p-rj53-r7qg, GHSA-f79c-pvw4-9rw3, GHSA-gfqr-fp2c-h495 and
-  GHSA-v8x2-8vhg-5vc3. Those fixes cover user-authored Jinja2 templates,
-  custom field and custom link URL schemes, Git repository sync, and the
-  `connected-device` API. It also updates urllib3 to 2.8.1 and netutils to
-  1.19.3. User-authored Jinja2 templates can now reach only the models of
-  allowlisted apps. URL custom fields and custom links now accept only the
-  schemes in `ALLOWED_URL_SCHEMES`.
+- Updated bundled Nautobot from 2.4.45 to 2.4.49. The update requires no
+  Nautobot database migration. It fixes these upstream advisories:
+  - API token exposure through the "Export Object List" job:
+    GHSA-h3qx-qrj8-q6wf.
+  - Access to sensitive data from user-authored Jinja2 templates:
+    GHSA-546w-cg72-vf5w, GHSA-w2v9-g37h-x98j, GHSA-cvgw-xvrj-67m9,
+    GHSA-37vj-hj5p-776g and GHSA-3xc2-mjcm-cm8f.
+  - Unsafe URL schemes in custom links and URL custom fields:
+    GHSA-gfqr-fp2c-h495 and GHSA-gm4p-rj53-r7qg.
+  - Symbolic links in Git repository sync: GHSA-v8x2-8vhg-5vc3.
+  - Missing permission checks in the `connected-device` API:
+    GHSA-f79c-pvw4-9rw3.
+- The Nautobot update changes some behavior. User-authored Jinja2 templates can
+  reach only the models of allowlisted apps, and the `meta` filter returns only
+  attributes that identify a model. URL custom fields and custom links accept
+  only relative URLs and the schemes in `ALLOWED_URL_SCHEMES`. The object
+  export and import jobs refuse API tokens.
+- Updated the Nautobot image's urllib3 to 2.8.1 and netutils to 1.19.3.
 - Updated the Stork agent in the Kea image to 2.6.2, which includes
   `golang.org/x/net` 0.65.0 and `go-jose` 4.1.9.
 - Updated the distroless Python, Go and Node.js runtime images to v4.2.6,

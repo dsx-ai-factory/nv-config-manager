@@ -402,6 +402,22 @@ place of the bundle's `./installer/nvcm-installer` command.
 
 You do not need to redeploy from scratch when you change data, add images, update templates, or upgrade versions. Treat `nv-config-manager-install.yaml` as the source of truth: re-open it with `nvcm-installer init --config nv-config-manager-install.yaml`, adjust the configuration, and deploy again. The deployer applies updates through Helm and only restarts services when relevant inputs have changed.
 
+### Preparing to Upgrade to 1.4.5
+
+Config Manager 1.4.5 is 1.4.4 with a Temporal startup fix and security updates.
+When upgrading from 1.4.3 or earlier, also complete the
+[1.4.4 upgrade checks](#preparing-to-upgrade-to-144).
+
+| Area | Upgrade Action |
+| :--- | :------------- |
+| Nautobot Jinja2 templates | Test user-authored templates, such as export templates, computed fields, custom links, and job buttons. Templates can reach only the models of select Django apps, Nautobot, and installed Apps. The `meta` filter returns only attributes that identify a model, such as `app_label`, and raises an error for others. |
+| Nautobot URLs | Review custom links and URL custom fields. They accept relative URLs and the schemes in Nautobot's `ALLOWED_URL_SCHEMES` setting. A custom link with another scheme is disabled, and writes of a custom field value with another scheme are rejected. |
+| Nautobot object export and import | Stop using the "Export Object List" and "Import Objects" jobs for API tokens. Both jobs now refuse them. |
+| Temporal init containers | The worker's and scheduler's Temporal init containers now default to a 256Mi memory request and limit. If the namespace has a resource quota or limit range, confirm it allows this. Refer to [Bootstrap init container resources](../temporal/temporal-deployment.mdx#bootstrap-init-container-resources) before changing the values. |
+
+When upgrading from 1.4.4, the Nautobot update requires no database migration,
+and the Temporal version stays at 1.31.6.
+
 ### Preparing to Upgrade to 1.4.4
 
 Config Manager 1.4.4 is 1.4.3 with the bundled Nautobot
