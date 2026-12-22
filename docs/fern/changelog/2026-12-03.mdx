@@ -45,6 +45,25 @@ tags: ["deployment", "dcim", "rendering", "dhcp", "provisioning", "networking", 
   defaults and invalid-input checks always run; no device interactions or
   client DHCP traffic are required.
 
+- On **Configurations**, choose **Intended** or **Backup**,
+  then choose **Active devices** (the default) or **All devices** to include
+  inactive devices. The table shows all loaded devices together and keeps
+  columns aligned when you switch filters. Select the chevron at the right
+  of a row to open that device’s configurations. Long values in **Device**,
+  **Author**, and **Latest change** end in an ellipsis. Hover over a
+  shortened value to read the full text.
+  **Search devices**, the device status filter, **Refresh**, and **Download all**
+  have matching borders and hover states. A thin green outline shows which
+  filter has focus and stays visible while the menu is open. As you type a device name,
+  the table immediately filters loaded devices and then shows the server
+  results. Matching rows stay visible during
+  slower searches. Once the search finishes, download configurations for
+  selected devices as a ZIP. Under **All devices**, dimmed rows show
+  the **Inactive** badge and the full device identifier. The **Last updated**
+  column shows the date and time for all devices. The trash icon at the right
+  of that row permanently deletes the device’s intended and backup
+  configurations, including all version history.
+
 - **Explore** now groups links to Workflows, Configurations, and DHCP above
   **External services** and **Developer resources**. Each card has a green
   chevron and a single keyboard stop. Screen readers announce which links

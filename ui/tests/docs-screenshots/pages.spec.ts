@@ -178,10 +178,10 @@ async function prepareConfigPage(content: Locator): Promise<void> {
     content.getByRole("link", { name: "spine-001", exact: true }),
   ).toBeVisible();
   await expect(
-    content.getByText(`All Devices (${devices.length})`, { exact: true }),
+    content.getByRole("button", { name: `Download all (${devices.length})` }),
   ).toBeVisible();
   await expect(
-    content.getByRole("tab", { name: "Intended Configs" }),
+    content.getByRole("tab", { name: "Intended" }),
   ).toHaveAttribute("aria-selected", "true");
 }
 

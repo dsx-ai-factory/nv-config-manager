@@ -24,7 +24,12 @@ export const CONFIG_STORE_DEVICES: DeviceWithLatestConfig[] = [
     site: "PDX01",
     latest_update: new Date().toISOString(),
     latest_author: "admin",
-    latest_message: "Updated routing config",
+    latest_message:
+      "Updated the PDX01 spine routing template to add redundant BGP sessions for the new leaf switches " +
+      "and advertise their loopback addresses to both route reflectors. Adjusted the inbound prefix lists " +
+      "to accept the new rack subnets, preserved the existing local preference for traffic through the " +
+      "primary border routers, and removed the temporary static routes used during migration. Verified " +
+      "that all expected prefixes remain reachable when either uplink is taken out of service.",
     active: true,
   },
   {

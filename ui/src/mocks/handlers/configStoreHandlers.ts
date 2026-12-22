@@ -55,7 +55,9 @@ async function configFile(
     commit_message:
       version === 1
         ? "Initial config backup"
-        : `Configuration version ${version}`,
+        : version === 3
+          ? device.latest_message
+          : `Configuration version ${version}`,
     created_at: new Date(
       Date.parse(device.latest_update) - (3 - version) * 3600000,
     ).toISOString(),
