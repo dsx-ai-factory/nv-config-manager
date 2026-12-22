@@ -34,7 +34,6 @@
         "dhcp": {
           "options": {
             "ipv6": {
-              "client_id_template": "00:03:00:01:44:38:39:00:00:06",
               "interface_names": {
                 "swp1": {
                   "subnet_config": {
@@ -116,7 +115,8 @@
                 "name": "OOB-MLEAF"
               }
             }
-          }
+          },
+          "mac_address": "44:38:39:02:00:06"
         },
         {
           "name": "swp2",

@@ -11,6 +11,11 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ### Added
 
+- Air trial and SuperPOD demos use MAC reservations and a persistent server
+  relay for the OOB leaf's `swp1`, preserving the client's native DUID. The guide
+  covers client enablement, dynamic address and server lease checks, repeat
+  acquisition, and restoration of both static address families.
+
 - Opt-in DHCPv6 serving, configuration synchronization, and dual-stack DHCP/ZTP
   load balancers. Configure IPv6 networking, addresses, allowed prefixes, and
   firewall rules before enabling `networkDhcp.dhcp6.enabled`. Cumulus ZTP over
@@ -41,6 +46,53 @@ The promotion workflow extracts GitHub release notes from that commit.
   [`temporal.api.probes`](docs/temporal/temporal-deployment.mdx#api-container-probes).
 
 ### Changed
+
+- The bundled NATS server pod template now carries
+  `app.kubernetes.io/component: nats-server`, and the chart's NATS
+  `PodMonitor` selects it on the positive `app.kubernetes.io/name` +
+  `app.kubernetes.io/component: nats-server` match. Downstream selectors
+  (`podAntiAffinity`, `topologySpreadConstraints`, custom `PodMonitor`s)
+  that previously distinguished the server from the `nats-box` utility pod
+  by requiring `app.kubernetes.io/component` to be `DoesNotExist` — the
+  pattern the chart's own NATS `PodMonitor` used before this release —
+  will silently stop matching the server after upgrade. Migrate those
+  selectors to `operator: In, values: [nats-server]`, or to `operator:
+  NotIn, values: [<fullname-of-nats-box>]` — where `<fullname-of-nats-box>`
+  is the actual `app.kubernetes.io/component` label value on the rendered
+  nats-box pod. Helm's `fullname` template determines this. The default is
+  `<release>-nv-config-manager-nats-box`, or `<release>-nats-box` when the
+  release name already contains `nv-config-manager` (for example, when the
+  release is itself named `nv-config-manager`). `nameOverride`,
+  `fullnameOverride`, and 63-character truncation can produce still other
+  values. To find your deployment's actual value, run:
+
+  ```sh
+  kubectl -n <namespace> get pod \
+    -l 'app.kubernetes.io/instance=<release>' \
+    -o jsonpath='{range .items[*]}{.metadata.labels.app\.kubernetes\.io/component}{"\n"}{end}' \
+    | grep -E '.-nats-box$' | sort -u
+  ```
+
+  Kubernetes treats a missing label as satisfying `NotIn`, so the `NotIn`
+  form is safe to roll out ahead of the chart upgrade. The server
+  Deployment's `spec.selector.matchLabels` is unchanged, so no Deployment
+  replace is required on upgrade — but note the pod template label change
+  does trigger a `RollingUpdate` of the NATS Deployment (the StatefulSet
+  controller does not apply here; this is a Deployment with `replicas: 1`
+  by default). On the chart's default single-replica + `emptyDir`
+  JetStream storage configuration (`deploy/helm/templates/nautobot.yaml`:
+  `volumes.data: emptyDir: {}`), that pod replace discards any in-flight
+  JetStream state — streams, consumers, and pending messages that have
+  not yet been drained to subscribers are lost. **Before upgrading on a
+  single-replica deployment, quiesce producers and let consumers drain
+  pending messages.** Persistent JetStream storage that survives the pod
+  replace (via a post-renderer, Kustomize patch, or chart fork) keeps the
+  streams and their pending messages. Additional NATS servers do not avoid
+  the interruption on their own: the chart creates its streams with one
+  replica (`--replicas=1` in the nats-box setup and `num_replicas=1` at
+  runtime), so a stream is unavailable while the server that holds it
+  restarts. Chart-native opt-in persistent-storage support is tracked in
+  #676.
 
 - Queued-render failed-attempt metrics now label transient dependency failures by
   their underlying exception class rather than the client wrapper, and count
@@ -116,8 +168,12 @@ The promotion workflow extracts GitHub release notes from that commit.
   chart values; manually managed DNS remains supported. Backend security-group
   rule management remains an explicit per-ingress choice.
 
+- The installer and `pvc-updater` now stop when the Kubernetes API cannot
+  read a PVC content hash. The updater also stops if the claim disappears
+  after preflight. A missing claim is still allowed for a fresh deployment.
+
 - The built-in Air trial and SuperPOD demos now include IPv6 management IPAM
-  data, primary IPv6 assignments, and DUID templates through their normal topology
+  data, primary IPv6 assignments, and MAC reservations through their normal topology
   job. Both presets enable IPv6 services by default, including management gateways,
   IPv6 BGP service routes, and Kind return routes through the Docker network's
   configured IPv6 gateway. CI uses the same data path;
@@ -192,6 +248,48 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ### Fixed
 
+- The worker's `temporal-setup` init container and the scheduler's
+  `wait-for-temporal-namespace` init container now have a 256Mi memory limit,
+  up from 64Mi. Under the old limit the Temporal CLI could take minutes to
+  start, so namespace and search-attribute calls could hit their 2-minute
+  timeout. A fresh install could then wait more than 20 minutes before the
+  worker and scheduler started. Each init container now requests 50m CPU
+  and 256Mi of memory by default. Check namespace quotas before
+  upgrading. Use `temporal.bootstrap.resources` to change these defaults.
+- Air DHCPv6 relay setup reports command failures and timeouts without logging
+  SSH credentials from subprocess arguments.
+
+- The installer records a jobs or template PVC checksum after Helm and the
+  corresponding consumer rollout succeed. A rollout timeout or an enabled
+  Render Service with no matching Deployments now stops the upgrade before
+  post-deploy jobs. Fix the failure and rerun `deploy` to retry the affected
+  content, even when the local files are unchanged.
+- DHCPv6 item lookups accept Kea's flat single-lease response as well as the
+  wrapped `leases` response, avoiding false 404s for active IPv6 leases.
+
+- Installer aborts a deployment when Helm cannot establish the current release
+  state. A cluster connection or authorization error no longer selects the
+  fresh-install path.
+- The installer follows registry tag pagination across replies for the same
+  repository. If a page is invalid or returns an error, it reports the error
+  instead of offering a partial tag list.
+- Installer `deploy --dry-run` generates Helm values locally and returns
+  before deployment steps run. It no longer requires an active cluster.
+- The installer and PVC updater now wait until the Deployment's total,
+  updated, ready, and available replica counts match the desired count.
+  Readiness reported for old replicas during surge no longer satisfies the
+  check while a replacement is unready.
+
+- The installer and PVC updater track the Deployment UID returned by each
+  rollout restart. A deleted or replaced Deployment can no longer be
+  mistaken for a completed rollout under the original name.
+
+- `pvc-updater` reapplies the previous source on rollback after an interrupted
+  update to jobs, templates or ZTP images. An outdated checksum could make
+  the updater skip the upload and leave the new files in place.
+- InfiniBand PKey Member Add stops when UFM reports that the partition
+  does not exist. Create the partition before adding members. Member Update
+  can still reconcile a missing partition from a full set of desired members.
 - The DHCP config-sync sidecar no longer gives up on a Kea apply after 10
   seconds when its `[dhcp.sync] kea_timeout` (Helm `networkDhcp.sync.keaTimeout`)
   is longer: its Kea HTTP client now uses the same deadline. New Helm
@@ -282,6 +380,85 @@ The promotion workflow extracts GitHub release notes from that commit.
   that target even while ESO is still updating the INI. Credentials continue to
   come from the INI, so if the new target needs different ones, `migrate`
   retries until the INI has them.
+
+### Security
+
+- Updated bundled Nautobot from 2.4.45 to 2.4.49. The update requires no
+  Nautobot database migration. It fixes these upstream advisories:
+  - API token exposure through the "Export Object List" job:
+    GHSA-h3qx-qrj8-q6wf.
+  - Access to sensitive data from user-authored Jinja2 templates:
+    GHSA-546w-cg72-vf5w, GHSA-w2v9-g37h-x98j, GHSA-cvgw-xvrj-67m9,
+    GHSA-37vj-hj5p-776g and GHSA-3xc2-mjcm-cm8f.
+  - Unsafe URL schemes in custom links and URL custom fields:
+    GHSA-gfqr-fp2c-h495 and GHSA-gm4p-rj53-r7qg.
+  - Symbolic links in Git repository sync: GHSA-v8x2-8vhg-5vc3.
+  - Missing permission checks in the `connected-device` API:
+    GHSA-f79c-pvw4-9rw3.
+- The Nautobot update changes some behavior. User-authored Jinja2 templates can
+  reach only the models of allowlisted apps, and the `meta` filter returns only
+  attributes that identify a model. URL custom fields and custom links accept
+  only relative URLs and the schemes in `ALLOWED_URL_SCHEMES`. The object
+  export and import jobs refuse API tokens.
+- If a Nautobot API client lacks permission to view a connected device, the
+  `connected-device` endpoint now returns only the device's `id`, `object_type`,
+  `url`, and `display` fields. Check integrations that rely on other fields.
+- Updated the Nautobot image's urllib3 to 2.8.1 and netutils to 1.19.3.
+- Updated the Stork agent in the Kea image to 2.6.2, which includes
+  `golang.org/x/net` 0.65.0 and `go-jose` 4.1.9.
+- Updated the bundled Temporal server, bootstrap, and admin tools from 1.31.6
+  to 1.31.7. This patch release is built with Go 1.26.12 and
+  `golang.org/x/net` 0.64.0, which fix GO-2026-7037, GO-2026-7039,
+  GO-2026-7049 and GO-2026-7051. The bootstrap image now includes Temporal CLI
+  1.11.0. The PostgreSQL schema versions stay the same, so no database
+  migration is needed.
+- Updated `golang.org/x/net` to 0.64.0 and `golang.org/x/crypto` to 0.60.0 in
+  the Temporal UI image, which fixes GO-2026-7051.
+- Rebuilt the OIDC proxy image's `oauth2-proxy` 7.15.6 with Go 1.26.12,
+  `golang.org/x/net` 0.64.0 and `golang.org/x/crypto` 0.60.0. This fixes
+  CVE-2026-97048, where a crafted `Content-Type` header could make the proxy
+  use excessive CPU and memory. It also clears scanner reports of
+  CVE-2026-97033 through CVE-2026-97039 and CVE-2026-97043. Those affect Go's
+  build tools, which the image doesn't include, not the running proxy. The
+  proxy version and its options stay the same.
+- Removed older system copies of the Kerberos (krb5) libraries from the
+  `nv-config-manager` and Nautobot images, which now use the runtime base
+  image's krb5 1.21.3. Scanners reported CVE-2024-37370, CVE-2024-37371 and
+  CVE-2025-24528 against the older copies.
+- Updated the distroless Python, Go and Node.js runtime images to v4.2.6,
+  which includes OpenSSL 3.5.10. Updated the Ubuntu base image for the Kea,
+  Kea admin and NATS-ready images to `noble-20261120.1`.
+
+## 1.4.4
+
+Changes since 1.4.3. This maintenance release contains the changes below.
+
+### Fixed
+
+- Restored the `nautobot_firewall_models` app in the bundled Nautobot image
+  and its enabled apps. 1.4.3 removed the app, which was an incompatible
+  change for a patch release. 1.4.4 bundles Firewall Models 2.4.0, the same
+  version as 1.4.2.
+  - Upgrading from 1.4.2 or earlier: upgrade directly to 1.4.4 and skip the
+    firewall-app cleanup described for 1.4.3.
+  - Upgrading from 1.4.3: the 1.4.3 upgrade did not drop firewall tables or
+    content types, so firewall data that was not explicitly deleted becomes
+    available again. If an operator ran
+    `nautobot-server migrate nautobot_firewall_models zero`, 1.4.4 recreates
+    empty tables. Restore those records from the backup taken before cleanup.
+  - Refer to [Firewall Models in 1.4.3 and 1.4.4](https://github.com/dsx-ai-factory/nv-config-manager/blob/1.4.4/docs/nautobot/nautobot-integration.mdx#firewall-models-in-143-and-144).
+
+- Aligned the repository license, source SPDX headers, and external-materials
+  notice with the Apache 2.0 release review.
+  Air-gapped bundles with optional Skopeo include its upstream Apache 2.0 license.
+
+### Security
+
+- Updated the bundled Temporal server, bootstrap, and admin tools from 1.31.5
+  to 1.31.6. This patch release rebuilds Temporal with Apache Thrift 0.25.0,
+  klauspost/compress 1.20.2 or later, and golang.org/x/net 0.62.0, which fix
+  the Thrift CVEs, GO-2026-6865 and GO-2026-6860. 1.31.6 keeps the same
+  PostgreSQL schema versions, so no database migration is needed.
 
 ## 1.4.3
 

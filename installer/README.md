@@ -173,7 +173,7 @@ nvcm-installer deploy nv-config-manager-install.yaml \
 | `--recreate-secrets` | `false` | Force-recreate Kubernetes secrets |
 | `--vault-token-file` | unset | File containing a provisioning token when ESO/Vault is selected |
 | `--populate-vault` / `--skip-vault-population` | populate | Populate missing ESO values, or use pre-provisioned Vault paths |
-| `--dry-run` | `false` | Generate values but skip Helm install |
+| `--dry-run` | `false` | Generate Helm values locally without deploying or changing the cluster |
 
 Prerequisite operator versions are read from `deploy/operator-versions.env` in
 a source checkout or from an operator manifest alongside the chart. The
@@ -198,6 +198,18 @@ tokens must be supplied in the installer configuration or already exist at the
 configured Vault path; the installer will not invent integration credentials.
 Use `--skip-vault-population` when those paths are managed separately; this also
 avoids requiring a provisioning token for the deployment command.
+
+When replacing custom jobs or template plugins, `deploy` clears the affected
+PVC's `nv-config-manager.nvidia.com/content-sha256` annotation value before
+uploading. It records the new checksum after Helm and the corresponding
+workload rollout succeed. On a fresh installation, Helm starts the workloads.
+An unchanged upload that already completed does not trigger another restart.
+
+If a required rollout times out or no Deployments match an enabled Render
+Service, the installer stops before running post-deploy jobs. Resolve the
+failure and rerun `deploy` with the desired files, including when rolling back.
+If an older installer already recorded a checksum for a failed rollout,
+verify the affected PVC and remove just that checksum annotation before retrying.
 
 ### `nvcm-installer test`
 
@@ -318,6 +330,16 @@ The default PVC names are `nautobot-custom-jobs`,
 `render-service-template-plugins`, and `ztp-os-images`; each can be overridden
 with `--pvc-name`. The updater calculates a content checksum, so unchanged
 sources leave the PVC and workloads untouched.
+
+Before replacing files under its Lease, the updater clears the previous
+`nv-config-manager.nvidia.com/content-sha256` value. It records the new
+checksum after the update and any required workload rollouts succeed. If
+the update stops partway through, rerun the same command with the desired
+source, including when reverting to the previous version. The retry may
+repeat an upload even if the files did not change.
+
+If an older updater was interrupted, verify the affected PVC first. Remove
+its checksum annotation before retrying if it no longer matches the files.
 
 ---
 

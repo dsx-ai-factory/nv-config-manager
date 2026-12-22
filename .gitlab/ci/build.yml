@@ -17,6 +17,7 @@
   - ".gitlab/**/*"
   - .gitlab-ci.yml
   - "build/**/*"
+  - "ci/tests/check_config_store_image_tls.py"
   - "components/**/*"
   - "db/**/*"
   - "deploy/helm/**/*"

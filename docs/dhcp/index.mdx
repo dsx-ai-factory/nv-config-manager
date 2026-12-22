@@ -137,6 +137,18 @@ produces the client's encoded DUID. The raw quoted serial used as an IPv4
 `client-id` is not a valid general DHCPv6 DUID fallback. Reservations with a MAC
 can still use `hw-address` when no DUID template applies.
 
+Kea6 retains its default `mac-sources: ["any"]` behavior. This includes extracting
+MACs from native DUID-LLT and DUID-LL clients, so inventory MAC reservations do
+not require predicting the DUID-LLT timestamp or changing the client identity.
+The inventory must contain the MAC Kea acquires, which can differ from another
+interface's or the chassis-label MAC. Kea stops at the first source that yields
+a MAC; it does not retry other sources until a reservation matches.
+
+DUID-EN and DUID-UUID do not contain an Ethernet MAC. Those clients need an
+actual-DUID reservation or another supported MAC source, such as RFC 6939
+option 79 supplied by a capable relay. See
+[Kea's MAC acquisition documentation](https://kea.readthedocs.io/en/kea-2.6.4/arm/dhcp6-srv.html#mac-hardware-addresses-in-dhcpv6).
+
 The chart renders separate `[dhcp.kea] server_v6` and `bootstrap_server_v6`
 control endpoints. Older INIs without these settings retain their shared
 control-agent behavior. Set `networkDhcp.kea.interface` (INI
@@ -310,6 +322,13 @@ The service commands use `--watch` to select continuous operation and read their
 interval from the INI; omitting it keeps one-shot CLI behavior. The healthcheck
 listener is selected by `--healthcheck`. Explicit CLI host/port options remain
 available for diagnostic runs; the chart supplies listener settings via INI.
+
+The DHCP API and health check watch only `cors_origins`, `listen_host`,
+`api_port`, and `healthcheck_port` in the `[dhcp]` section. A change to any
+of these settings restarts both processes. The refresh and sync commands
+watch all INI settings when running with `--watch`.
+See [When a Configuration Change Restarts a Service](../install/index.mdx#when-a-configuration-change-restarts-a-service)
+for timing and troubleshooting.
 
 Changing `dhcp6_enabled` requires redeploying with the matching Helm setting so
 Kea processes, sync containers, Service ports, and probes agree. Direct INI
