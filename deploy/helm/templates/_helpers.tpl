@@ -1123,12 +1123,7 @@ Usage: {{ include "nv-config-manager.waitForTemporalNamespace" . | nindent 6 }}
   - name: TEMPORAL_NAMESPACE
     value: {{ .Values.temporal.client.namespace | default "default" | quote }}
   resources:
-    requests:
-      cpu: 10m
-      memory: 32Mi
-    limits:
-      cpu: 50m
-      memory: 64Mi
+    {{- toYaml .Values.temporal.bootstrap.resources | nindent 4 }}
   {{- include "nv-config-manager.containerSecurityContext" . | nindent 2 }}
 {{- end -}}
 

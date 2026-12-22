@@ -398,12 +398,7 @@ spec:
         - name: TEMPORAL_NAMESPACE
           value: {{ .Values.temporal.client.namespace | default "default" | quote }}
         resources:
-          requests:
-            cpu: 50m
-            memory: 64Mi
-          limits:
-            cpu: 50m
-            memory: 64Mi
+          {{- toYaml .Values.temporal.bootstrap.resources | nindent 10 }}
         {{- include "nv-config-manager.containerSecurityContext" . | nindent 8 }}
       {{- end }}
       containers:

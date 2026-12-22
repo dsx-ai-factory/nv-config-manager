@@ -244,6 +244,13 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ### Fixed
 
+- The worker's `temporal-setup` init container and the scheduler's
+  `wait-for-temporal-namespace` init container now have a 256Mi memory limit,
+  up from 64Mi. Under the old limit the Temporal CLI could take minutes to
+  start, so namespace and search-attribute calls could hit their 2-minute
+  timeout. A fresh install could then wait more than 20 minutes before the
+  worker and scheduler started. Set both containers' resources with the new
+  `temporal.bootstrap.resources` Helm value.
 - Air DHCPv6 relay setup reports command failures and timeouts without logging
   SSH credentials from subprocess arguments.
 

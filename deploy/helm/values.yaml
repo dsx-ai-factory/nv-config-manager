@@ -1961,6 +1961,20 @@ temporal:
   # Temporal ignores changes after the first run; changing an existing cluster's
   # persisted shard count requires an approved shard migration.
   numHistoryShards: null
+  # Resources for the init containers that run the Temporal CLI against a
+  # chart-managed server: the worker's temporal-setup, which creates the
+  # namespace and search attributes, and the scheduler's
+  # wait-for-temporal-namespace. The CLI needs about 256Mi to start promptly.
+  # With a lower memory limit each CLI call can exceed the 2-minute command
+  # timeout, delaying the worker and scheduler for many minutes.
+  bootstrap:
+    resources:
+      requests:
+        cpu: 50m
+        memory: 256Mi
+      limits:
+        cpu: 50m
+        memory: 256Mi
   # Gateway routing - subdomain based
   gateway:
     api:
