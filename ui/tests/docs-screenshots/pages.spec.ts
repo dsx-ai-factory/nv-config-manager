@@ -91,7 +91,7 @@ type PageScreenshot = {
 const examples: PageScreenshot[] = [
   {
     route: "/",
-    title: "Explore",
+    title: "Explore Config Manager",
     image: "explore.png",
     fn: prepareExplorePage,
   },
@@ -166,7 +166,7 @@ for (const theme of ["light", "dark"] as const) {
 
 async function prepareExplorePage(content: Locator): Promise<void> {
   await expect(
-    content.getByRole("heading", { name: "API documentation", exact: true }),
+    content.getByRole("heading", { name: "Developer Resources", exact: true }),
   ).toBeVisible();
   await expect(
     content.getByRole("link", { name: /Grafana Dashboard/ }),

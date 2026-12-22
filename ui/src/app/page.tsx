@@ -16,247 +16,101 @@
  * limitations under the License.
  */
 
-import { useRuntimeConfig } from "@/config/runtime";
-import { PageContainer } from "@/components/layout/page-container";
-import { PageHeader } from "@/components/layout/page-header";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import {
-  ArrowRight,
-  ExternalLink,
-  Loader2,
-  Workflow,
-  FileText,
-  Database,
-  Clock,
-  Zap,
-  Server,
-  Globe,
-  BarChart3,
-  Network,
-} from "lucide-react";
+import { ArrowRight, FileText, Network, Workflow } from "lucide-react";
 import Link from "next/link";
 
-// Force dynamic rendering since we need runtime config
+import { PageContainer } from "@/components/layout/page-container";
+import { PageHeader } from "@/components/layout/page-header";
+import { ResourceLink, useResources, type Resource } from "@/components/nav/resources";
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+
 export const dynamic = "force-dynamic";
 
-interface ServiceLink {
-  name: string;
-  description: string;
-  url: string;
-  icon: React.ReactNode;
-  type: "internal" | "api" | "external";
-}
+const destinations = [
+  {
+    title: "Workflows",
+    href: "/workflows",
+    icon: Workflow,
+    description: "Run automation and review changes before they reach your network.",
+    action: "View Workflows",
+  },
+  {
+    title: "Configurations",
+    href: "/configs",
+    icon: FileText,
+    description: "Browse intended and backed-up files, with their complete version history.",
+    action: "Browse Configurations",
+  },
+  {
+    title: "DHCP",
+    href: "/dhcp",
+    icon: Network,
+    description: "Find address allocations, inspect reservations, and manage leases.",
+    action: "Inspect DHCP",
+  },
+];
 
-interface ServiceCardProps {
-  readonly service: ServiceLink;
-}
-
-function ServiceCard({ service }: Readonly<ServiceCardProps>) {
-  const isExternal = service.type !== "internal";
-  const iconBgClass =
-    service.type === "api"
-      ? "bg-background-subtle text-primary"
-      : "bg-brand/10 text-brand";
-
-  const cardContent = (
-    <Card
-      className="h-full min-w-0 cursor-pointer rounded-lg shadow-sm transition-all hover:shadow-lg hover:border-brand"
-      style={{
-        "--font-sans": 'ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji"',
-      } as React.CSSProperties}
-    >
-      <CardHeader className="p-6 pb-3">
-        <div className="flex min-w-0 items-center gap-3">
-          <div className={`shrink-0 rounded-lg p-2 ${iconBgClass}`}>{service.icon}</div>
-          <CardTitle className="min-w-0 flex-1 whitespace-normal text-body-semibold-xl font-[600] leading-none tracking-[-0.025em] [overflow-wrap:anywhere]">{service.name}</CardTitle>
-          {isExternal ? (
-            <ExternalLink className="h-4 w-4 shrink-0 text-secondary" aria-hidden="true" />
-          ) : (
-            <ArrowRight className="h-4 w-4 shrink-0 text-secondary" aria-hidden="true" />
-          )}
-        </div>
-      </CardHeader>
-      <CardContent className="px-6 pb-6">
-        <CardDescription className="text-body-regular-md leading-5">
-          {service.description}
-        </CardDescription>
-      </CardContent>
-    </Card>
-  );
-
-  if (isExternal) {
-    return (
-      <a
-        href={service.url}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="card-link min-w-0 border-b-2 border-transparent"
-      >
-        {cardContent}
-      </a>
-    );
-  }
-
+function ResourceSection({ title, links }: { title: string; links: Resource[] }) {
+  if (!links.length) return null;
   return (
-    <Link href={service.url} className="card-link min-w-0 border-b-2 border-transparent">
-      {cardContent}
-    </Link>
-  );
-}
-
-interface ServiceSectionProps {
-  readonly title: string;
-  readonly services: ServiceLink[];
-}
-
-function ServiceSection({ title, services }: Readonly<ServiceSectionProps>) {
-  if (services.length === 0) return null;
-
-  return (
-    <section className="flex min-w-0 flex-col gap-4">
-      <h2 className="text-title-md font-[600] leading-8 tracking-[-0.025em]">{title}</h2>
-      <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,300px),1fr))] gap-4">
-        {services.map((service) => (
-          <ServiceCard key={service.name} service={service} />
-        ))}
-      </div>
+    <section>
+      <h2 className="mb-3.5 text-title-sm">{title}</h2>
+      {links.map((resource) => (
+        <ResourceLink key={resource.name} resource={resource} />
+      ))}
     </section>
   );
 }
 
-/** Render the Config Manager splash page and service health overview. */
-export default function HomePage() {
-  const { config, isLoading } = useRuntimeConfig();
-
-  if (isLoading || !config) {
-    return (
-      <PageContainer as="main" className="flex flex-col gap-8">
-        <PageHeader
-          title="Explore"
-          description="Network automation and configuration management platform"
-        />
-        <div className="flex min-h-64 items-center justify-center">
-          <Loader2 className="h-8 w-8 animate-spin" />
-          <p className="ml-2">Loading services...</p>
-        </div>
-      </PageContainer>
-    );
+function ExploreResources() {
+  const { resources, message } = useResources();
+  if (!resources) {
+    return <p role="status" className="text-secondary">{message}</p>;
   }
-
-  const services: ServiceLink[] = [
-    // Internal UI Pages
-    {
-      name: "Workflows",
-      description: "View and run Temporal workflows",
-      url: "/workflows",
-      icon: <Workflow className="h-6 w-6" />,
-      type: "internal",
-    },
-    {
-      name: "Device Configs",
-      description: "Browse and search device configurations",
-      url: "/configs",
-      icon: <FileText className="h-6 w-6" />,
-      type: "internal",
-    },
-    {
-      name: "DHCP Dashboard",
-      description: "Inspect active leases, reservations, and configured pools",
-      url: "/dhcp",
-      icon: <Network className="h-6 w-6" />,
-      type: "internal",
-    },
-    // External Services
-    {
-      name: config.dcimDisplayName,
-      description: "Network Source of Truth",
-      url: config.dcimUrl,
-      icon: <Database className="h-6 w-6" />,
-      type: "external",
-    },
-    // Temporal UI is conditionally added below if configured
-    // API Documentation
-    {
-      name: "Workflow API",
-      description: "Temporal workflow API",
-      url: `${config.workflowApiUrl}/docs`,
-      icon: <Server className="h-6 w-6" />,
-      type: "api",
-    },
-    {
-      name: "Config Store API",
-      description: "Device configuration API",
-      url: `${config.configStoreApiUrl}/docs`,
-      icon: <Server className="h-6 w-6" />,
-      type: "api",
-    },
-    {
-      name: "Render Service API",
-      description: "Configuration rendering service",
-      url: `${config.renderServiceUrl}/docs`,
-      icon: <Server className="h-6 w-6" />,
-      type: "api",
-    },
-    {
-      name: "ZTP API",
-      description: "Zero Touch Provisioning service",
-      url: `${config.ztpUrl}/docs`,
-      icon: <Zap className="h-6 w-6" />,
-      type: "api",
-    },
-    {
-      name: "DHCP API",
-      description: "DHCP configuration service",
-      url: `${config.dhcpUrl}/docs`,
-      icon: <Globe className="h-6 w-6" />,
-      type: "api",
-    },
-  ];
-
-  // Add Temporal UI if configured (external service - not a NVIDIA Config Manager-built UI)
-  if (config.temporalUiUrl) {
-    services.push({
-      name: "Temporal UI",
-      description: "Native Temporal workflow management interface",
-      url: config.temporalUiUrl,
-      icon: <Clock className="h-6 w-6" />,
-      type: "external",
-    });
-  }
-
-  if (config.grafanaUrl) {
-    services.push({
-      name: "Grafana Dashboard",
-      description:
-        "Platform observability dashboards for service health, error rates, and logs",
-      url: config.grafanaUrl,
-      icon: <BarChart3 className="h-6 w-6" />,
-      type: "external",
-    });
-  }
-
-  const internalServices = services.filter((s) => s.type === "internal");
-  const externalServices = services.filter((s) => s.type === "external");
-  const apiServices = services.filter((s) => s.type === "api");
 
   return (
-    <PageContainer as="main">
-      <div className="flex flex-col gap-8">
-        <PageHeader
-          title="Explore"
-          description="Network automation and configuration management platform"
-        />
+    <div className="grid gap-7 min-[621px]:grid-cols-2 min-[621px]:gap-6">
+      <ResourceSection title="External Services" links={resources.externalServices} />
+      <ResourceSection title="Developer Resources" links={resources.documentation} />
+    </div>
+  );
+}
 
-        <ServiceSection title="User interfaces" services={internalServices} />
-        <ServiceSection title="External services" services={externalServices} />
-        <ServiceSection title="API documentation" services={apiServices} />
+export default function HomePage() {
+  return (
+    <PageContainer as="main">
+      <p className="mb-2 text-label-semibold-sm uppercase tracking-[0.1em] text-secondary">
+        Network Automation Workspace
+      </p>
+      <PageHeader
+        className="mb-8 max-[701px]:[&_.nv-page-header-description]:hidden"
+        title="Explore Config Manager"
+        description="Your network operations, connected in one place."
+      />
+      <div className="mb-6 grid gap-4 min-[701px]:mb-[30px] min-[851px]:grid-cols-3">
+        {destinations.map(({ title, href, icon: Icon, description, action }) => (
+          <Card key={href} asChild interactive>
+            <Link href={href}>
+              <CardHeader className="gap-4 pb-2">
+                <Icon
+                  className="box-content size-6 bg-[var(--app-accent-subtle)] p-3 text-[color:var(--app-link)]"
+                  aria-hidden="true"
+                />
+                <CardTitle as="h2" className="text-title-sm">{title}</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <CardDescription>{description}</CardDescription>
+              </CardContent>
+              <CardFooter>
+                <span className="flex items-center gap-1 text-label-bold-md text-[color:var(--app-link)]">
+                  {action} <ArrowRight className="size-3.5" aria-hidden="true" />
+                </span>
+              </CardFooter>
+            </Link>
+          </Card>
+        ))}
       </div>
+      <ExploreResources />
     </PageContainer>
   );
 }
