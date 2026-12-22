@@ -213,6 +213,10 @@ The promotion workflow extracts GitHub release notes from that commit.
   Readiness reported for old replicas during surge no longer satisfies the
   check while a replacement is unready.
 
+- The installer and PVC updater track the Deployment UID returned by each
+  rollout restart. A deleted or replaced Deployment can no longer be
+  mistaken for a completed rollout under the original name.
+
 - The DHCP config-sync sidecar no longer gives up on a Kea apply after 10
   seconds when its `[dhcp.sync] kea_timeout` (Helm `networkDhcp.sync.keaTimeout`)
   is longer: its Kea HTTP client now uses the same deadline. New Helm

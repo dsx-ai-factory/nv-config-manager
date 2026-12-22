@@ -50,7 +50,7 @@ from nv_config_manager_installer.deployer import (
     _unready_pod_summary_lines,
     find_project_root,
 )
-from nv_config_manager_installer.k8s import LOADER_POD_IMAGE, PodExecError
+from nv_config_manager_installer.k8s import LOADER_POD_IMAGE, PodExecError, RolloutTarget
 from nv_config_manager_installer.nautobot_jobs import NautobotJobRunner
 from nv_config_manager_installer.schema import (
     ClusterConfig,
@@ -169,7 +169,7 @@ def _mock_k8s():
     k8s.read_secret_data.return_value = {}
     k8s.get_pvc_annotation.return_value = ""
     k8s.list_deployment_names.return_value = []
-    k8s.restart_deployment.return_value = 0
+    k8s.restart_deployment_for_rollout.return_value = RolloutTarget("test-uid", 4)
     # Match what the real K8sClient sets after binding to a context. The
     # deployer's prereq + create-namespace steps now check these explicitly to
     # detect Python-vs-kubectl context drift; a bare MagicMock would surface
@@ -225,8 +225,32 @@ def test_post_deploy_refreshes_each_enabled_dhcp_family(ipv6, release):
     expected = [f"{base}-config-store-cache-refresh", f"{base}-dhcp-refresh"]
     if ipv6:
         expected.append(f"{base}-dhcp-v6-refresh")
-    assert [call.args[0] for call in deployer._k8s.restart_deployment.call_args_list] == expected
+    assert [
+        call.args[0] for call in deployer._k8s.restart_deployment_for_rollout.call_args_list
+    ] == expected
     assert [call.args[0] for call in deployer._k8s.wait_for_rollout.call_args_list] == expected
+
+
+def test_cache_refresh_waits_only_for_restarted_deployments() -> None:
+    config = _make_config()
+    config.services.config_store = True
+    config.services.dhcp = True
+    config.services.dhcp6 = False
+    config.content.run_after_deploy = [PostDeployJob(job="jobs.bootstrap.SiteBootstrap")]
+    deployer = Deployer(config, DeployOptions(), RecordingCallback())
+    k8s = _mock_k8s()
+    target = RolloutTarget("dhcp-uid", 9)
+    k8s.restart_deployment_for_rollout.side_effect = [ApiException(status=503), target]
+    deployer._k8s = k8s
+
+    deployer._refresh_caches()
+
+    k8s.wait_for_rollout.assert_called_once_with(
+        "nv-config-manager-dhcp-refresh",
+        config.cluster.namespace,
+        timeout=120,
+        target=target,
+    )
 
 
 class TestDeployerInit:
@@ -1536,7 +1560,7 @@ class TestConditionalRestart:
         deployer._restart_nautobot()
         statuses = dict(cb.step_updates)
         assert statuses.get("restart-nautobot") == StepStatus.SUCCESS
-        deployer._k8s.restart_deployment.assert_called()
+        deployer._k8s.restart_deployment_for_rollout.assert_called()
 
     def test_skip_restart_render_on_fresh_install(self):
         deployer, cb = self._make_deployer(templates=True)
@@ -1564,7 +1588,7 @@ class TestConditionalRestart:
         deployer._restart_render_service()
         statuses = dict(cb.step_updates)
         assert statuses.get("restart-render") == StepStatus.SUCCESS
-        assert deployer._k8s.restart_deployment.call_count == 2
+        assert deployer._k8s.restart_deployment_for_rollout.call_count == 2
 
     def test_skip_restart_render_when_no_template_plugins(self):
         deployer, cb = self._make_deployer(templates=False)
@@ -1646,7 +1670,7 @@ class TestContentRolloutRetry:
         if failure == "helm":
             self.helm.side_effect = RuntimeError("upgrade failed")
         elif failure == "restart":
-            self.k8s.restart_deployment.side_effect = RuntimeError("restart failed")
+            self.k8s.restart_deployment_for_rollout.side_effect = RuntimeError("restart failed")
         else:
             self.k8s.wait_for_rollout.side_effect = TimeoutError("rollout timed out")
 
@@ -1655,7 +1679,7 @@ class TestContentRolloutRetry:
         assert not any(self.hashes.values())
 
         self.helm.side_effect = None
-        self.k8s.restart_deployment.side_effect = None
+        self.k8s.restart_deployment_for_rollout.side_effect = None
         self.k8s.wait_for_rollout.side_effect = None
         self.k8s.reset_mock()
         assert self._deploy(kind)
@@ -1664,7 +1688,7 @@ class TestContentRolloutRetry:
         self.k8s.reset_mock()
         assert self._deploy(kind)
         self.k8s.copy_to_pod.assert_not_called()
-        self.k8s.restart_deployment.assert_not_called()
+        self.k8s.restart_deployment_for_rollout.assert_not_called()
 
     @pytest.mark.parametrize("kind", ["jobs", "templates"])
     def test_rollback_after_interrupted_extraction_cannot_skip_old_source(self, kind: str) -> None:
@@ -1692,7 +1716,7 @@ class TestContentRolloutRetry:
         self.config.services.render = False
         assert self._deploy("templates")
         self.k8s.list_deployment_names.assert_not_called()
-        self.k8s.restart_deployment.assert_not_called()
+        self.k8s.restart_deployment_for_rollout.assert_not_called()
 
     def test_custom_release_restarts_render_and_publishes_hash(self) -> None:
         self.config.cluster.release_name = "lab"
@@ -1711,16 +1735,33 @@ class TestContentRolloutRetry:
             return []
 
         self.k8s.list_deployment_names.side_effect = list_deployments
+        targets = {
+            name: RolloutTarget(f"uid-{index}", index + 7) for index, name in enumerate(deployments)
+        }
+
+        def restart(name: str, namespace: str) -> RolloutTarget:
+            assert namespace == self.config.cluster.namespace
+            return targets[name]
+
+        self.k8s.restart_deployment_for_rollout.side_effect = restart
 
         assert self._deploy("templates")
-        assert [call.args[0] for call in self.k8s.restart_deployment.call_args_list] == deployments
-        assert [call.args[0] for call in self.k8s.wait_for_rollout.call_args_list] == deployments
+        assert [
+            call.args[0] for call in self.k8s.restart_deployment_for_rollout.call_args_list
+        ] == deployments
+        assert [
+            (call.args[0], call.args[1], call.kwargs.get("target"))
+            for call in self.k8s.wait_for_rollout.call_args_list
+        ] == [(name, self.config.cluster.namespace, targets[name]) for name in deployments]
         assert len(self.hashes["render-service-template-plugins"]) == 64
 
     def test_custom_nautobot_names_with_celery_beat_disabled(self) -> None:
         self.config.cluster.release_name = "lab"
-        generations = {"custom-nvcm-nautobot": 3, "custom-nvcm-nautobot-celery": 5}
-        rollout_targets = list(generations)
+        targets = {
+            "custom-nvcm-nautobot": RolloutTarget("nautobot-uid", 3),
+            "custom-nvcm-nautobot-celery": RolloutTarget("celery-uid", 5),
+        }
+        rollout_targets = list(targets)
 
         def list_deployments(namespace: str, label_selector: str) -> list[str]:
             assert namespace == self.config.cluster.namespace
@@ -1738,28 +1779,25 @@ class TestContentRolloutRetry:
 
         self.k8s.list_deployment_names.side_effect = list_deployments
 
-        def restart(name: str, namespace: str) -> int:
+        def restart(name: str, namespace: str) -> RolloutTarget:
             assert namespace == self.config.cluster.namespace
             if name not in rollout_targets:
                 raise RuntimeError(f"Deployment {name} was not rendered")
-            return generations[name]
+            return targets[name]
 
-        self.k8s.restart_deployment.side_effect = restart
+        self.k8s.restart_deployment_for_rollout.side_effect = restart
         assert self._deploy("jobs")
         assert [
-            (call.args[0], call.args[1], call.kwargs.get("min_generation"))
+            (call.args[0], call.args[1], call.kwargs.get("target"))
             for call in self.k8s.wait_for_rollout.call_args_list
-        ] == [
-            (name, self.config.cluster.namespace, generation)
-            for name, generation in generations.items()
-        ]
+        ] == [(name, self.config.cluster.namespace, target) for name, target in targets.items()]
         assert len(self.hashes["nautobot-custom-jobs"]) == 64
 
     def test_enabled_nautobot_with_no_server_is_not_marked_applied(self) -> None:
         self.k8s.list_deployment_names.side_effect = None
         self.k8s.list_deployment_names.return_value = []
         assert not self._deploy("jobs")
-        self.k8s.restart_deployment.assert_not_called()
+        self.k8s.restart_deployment_for_rollout.assert_not_called()
         assert not self.hashes.get("nautobot-custom-jobs")
 
     def test_enabled_render_with_no_consumers_is_not_marked_applied(self) -> None:
@@ -1776,7 +1814,7 @@ class TestContentRolloutRetry:
 
         self.helm.side_effect = check_before_helm
         assert self._deploy("both")
-        self.k8s.restart_deployment.assert_not_called()
+        self.k8s.restart_deployment_for_rollout.assert_not_called()
         assert len(self.hashes) == 2
         assert all(len(digest) == 64 for digest in self.hashes.values())
 
@@ -1792,7 +1830,7 @@ class TestContentRolloutRetry:
         self.k8s.annotate_pvc.side_effect = RuntimeError("PVC patch failed")
         assert not self._deploy("jobs")
         self.k8s.exec_command.assert_not_called()
-        self.k8s.restart_deployment.assert_not_called()
+        self.k8s.restart_deployment_for_rollout.assert_not_called()
 
 
 class TestPvcContentUpload:
