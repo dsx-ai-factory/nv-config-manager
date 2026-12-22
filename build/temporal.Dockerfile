@@ -9,10 +9,10 @@
 
 # Keep this source line aligned with the currently approved production server
 # version.  Changing it requires the Temporal database-upgrade procedure.
-ARG TEMPORAL_SERVER_VERSION=1.31.6@sha256:360a1f7a00089b5fc724bf5d1351f192a258d584723d6afaf84a5f3166aaf4a9
+ARG TEMPORAL_SERVER_VERSION=1.31.7@sha256:ea78970b567ac8afa847e7ae3dc7fac8a3cc12b8b886af78c45131c761304d9b
 # The bootstrap-only admin-tools image supplies Temporal's schema files and
 # command-line tools.
-ARG TEMPORAL_ADMIN_TOOLS_VERSION=1.31.6@sha256:10ccabb5c28048ea4b7c09c1a42e3a74e13d6a13984058fa017eadfe637ef983
+ARG TEMPORAL_ADMIN_TOOLS_VERSION=1.31.7@sha256:83afd6bfb3169aac3ede212906262b4c992ed551aa69f662966b37900853e70e
 # The UI is independently deployable and does not change Temporal persistence.
 ARG TEMPORAL_UI_VERSION=2.58.1@sha256:ac3c13eddb4547d830991bb5eee93a5d97140134522b7297fdb2be1fe25ef925
 
@@ -68,8 +68,8 @@ RUN ui_version="${TEMPORAL_UI_VERSION%%@*}" && \
     cp -R /go/pkg/mod/github.com/temporalio/ui-server/v2@v${ui_version}/. . && \
     chmod -R u+w . && \
     go get github.com/gomarkdown/markdown@v0.0.0-20260724235538-61af6e1e6971 \
-        golang.org/x/crypto@v0.59.0 \
-        golang.org/x/net@v0.63.0 \
+        golang.org/x/crypto@v0.60.0 \
+        golang.org/x/net@v0.64.0 \
         golang.org/x/text@v0.44.0 \
         google.golang.org/grpc@v1.83.2 && \
     CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o /out/ui-server ./cmd/server/main.go
