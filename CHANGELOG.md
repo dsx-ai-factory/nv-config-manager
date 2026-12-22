@@ -248,6 +248,13 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ### Fixed
 
+- The worker's `temporal-setup` init container and the scheduler's
+  `wait-for-temporal-namespace` init container now have a 256Mi memory limit,
+  up from 64Mi. Under the old limit the Temporal CLI could take minutes to
+  start, so namespace and search-attribute calls could hit their 2-minute
+  timeout. A fresh install could then wait more than 20 minutes before the
+  worker and scheduler started. Set both containers' resources with the new
+  `temporal.bootstrap.resources` Helm value.
 - Air DHCPv6 relay setup reports command failures and timeouts without logging
   SSH credentials from subprocess arguments.
 
@@ -259,6 +266,9 @@ The promotion workflow extracts GitHub release notes from that commit.
 - DHCPv6 item lookups accept Kea's flat single-lease response as well as the
   wrapped `leases` response, avoiding false 404s for active IPv6 leases.
 
+- Installer aborts a deployment when Helm cannot establish the current release
+  state. A cluster connection or authorization error no longer selects the
+  fresh-install path.
 - The installer follows registry tag pagination across replies for the same
   repository. If a page is invalid or returns an error, it reports the error
   instead of offering a partial tag list.
@@ -369,6 +379,63 @@ The promotion workflow extracts GitHub release notes from that commit.
   that target even while ESO is still updating the INI. Credentials continue to
   come from the INI, so if the new target needs different ones, `migrate`
   retries until the INI has them.
+
+### Security
+
+- Updated bundled Nautobot from 2.4.45 to 2.4.49. The update requires no
+  Nautobot database migration. It fixes these upstream advisories:
+  - API token exposure through the "Export Object List" job:
+    GHSA-h3qx-qrj8-q6wf.
+  - Access to sensitive data from user-authored Jinja2 templates:
+    GHSA-546w-cg72-vf5w, GHSA-w2v9-g37h-x98j, GHSA-cvgw-xvrj-67m9,
+    GHSA-37vj-hj5p-776g and GHSA-3xc2-mjcm-cm8f.
+  - Unsafe URL schemes in custom links and URL custom fields:
+    GHSA-gfqr-fp2c-h495 and GHSA-gm4p-rj53-r7qg.
+  - Symbolic links in Git repository sync: GHSA-v8x2-8vhg-5vc3.
+  - Missing permission checks in the `connected-device` API:
+    GHSA-f79c-pvw4-9rw3.
+- The Nautobot update changes some behavior. User-authored Jinja2 templates can
+  reach only the models of allowlisted apps, and the `meta` filter returns only
+  attributes that identify a model. URL custom fields and custom links accept
+  only relative URLs and the schemes in `ALLOWED_URL_SCHEMES`. The object
+  export and import jobs refuse API tokens.
+- Updated the Nautobot image's urllib3 to 2.8.1 and netutils to 1.19.3.
+- Updated the Stork agent in the Kea image to 2.6.2, which includes
+  `golang.org/x/net` 0.65.0 and `go-jose` 4.1.9.
+- Updated the distroless Python, Go and Node.js runtime images to v4.2.6,
+  which includes OpenSSL 3.5.10. Updated the Ubuntu base image for the Kea,
+  Kea admin and NATS-ready images to `noble-20261120.1`.
+
+## 1.4.4
+
+Changes since 1.4.3. This maintenance release contains the changes below.
+
+### Fixed
+
+- Restored the `nautobot_firewall_models` app in the bundled Nautobot image
+  and its enabled apps. 1.4.3 removed the app, which was an incompatible
+  change for a patch release. 1.4.4 bundles Firewall Models 2.4.0, the same
+  version as 1.4.2.
+  - Upgrading from 1.4.2 or earlier: upgrade directly to 1.4.4 and skip the
+    firewall-app cleanup described for 1.4.3.
+  - Upgrading from 1.4.3: the 1.4.3 upgrade did not drop firewall tables or
+    content types, so firewall data that was not explicitly deleted becomes
+    available again. If an operator ran
+    `nautobot-server migrate nautobot_firewall_models zero`, 1.4.4 recreates
+    empty tables. Restore those records from the backup taken before cleanup.
+  - Refer to [Firewall Models in 1.4.3 and 1.4.4](https://github.com/dsx-ai-factory/nv-config-manager/blob/1.4.4/docs/nautobot/nautobot-integration.mdx#firewall-models-in-143-and-144).
+
+- Aligned the repository license, source SPDX headers, and external-materials
+  notice with the Apache 2.0 release review.
+  Air-gapped bundles with optional Skopeo include its upstream Apache 2.0 license.
+
+### Security
+
+- Updated the bundled Temporal server, bootstrap, and admin tools from 1.31.5
+  to 1.31.6. This patch release rebuilds Temporal with Apache Thrift 0.25.0,
+  klauspost/compress 1.20.2 or later, and golang.org/x/net 0.62.0, which fix
+  the Thrift CVEs, GO-2026-6865 and GO-2026-6860. 1.31.6 keeps the same
+  PostgreSQL schema versions, so no database migration is needed.
 
 ## 1.4.3
 
