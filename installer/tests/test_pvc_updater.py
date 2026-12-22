@@ -416,8 +416,9 @@ def test_rollback_reapplies_previous_content_after_an_interrupted_update(
     identity = (pvc_name, "nv-config-manager", CONTENT_HASH_ANNOTATION)
     annotations: dict[tuple[str, str, str], str] = {}
 
-    def read_annotation(pvc: str, namespace: str, key: str) -> str:
+    def read_annotation(pvc: str, namespace: str, key: str, *, missing_ok: bool = True) -> str:
         assert (pvc, namespace, key) == identity
+        assert not missing_ok
         return annotations.get(identity, "")
 
     def annotate(pvc: str, namespace: str, key: str, value: str) -> None:
