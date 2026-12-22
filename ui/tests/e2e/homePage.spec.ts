@@ -15,118 +15,211 @@
  * limitations under the License.
  */
 import { expect } from "@playwright/test";
-import { test, TEST_TIMEOUT } from "./shared/utils";
+import { test } from "./shared/utils";
 
-test.describe("Home Page (Splash Page)", () => {
-  test.beforeEach(async ({ page }) => {
+test("Explore shows the three destinations and configured services", async ({ page }) => {
+  await page.goto("/");
+  const main = page.getByRole("main");
+  await expect(main.getByRole("heading", { level: 1 })).toHaveText("Explore Config Manager");
+  await expect(main.getByRole("heading", { level: 2 })).toHaveText([
+    "Workflows",
+    "Configurations",
+    "DHCP",
+    "External Services",
+    "Developer Resources",
+  ]);
+  const service = main.getByRole("link", { name: /Nautobot/ });
+  await expect(service).toHaveAttribute("href", "https://nautobot.example.com");
+  const description = service.getByText("Network source of truth");
+  const canHover = await page.evaluate(() => matchMedia("(hover: hover)").matches);
+  await description.hover();
+  await expect(service.getByText("Nautobot")).toHaveCSS(
+    "text-decoration-line",
+    canHover ? "underline" : "none",
+  );
+  await expect(service).toHaveCSS("text-decoration-line", "none");
+  await expect(description).toHaveCSS("text-decoration-line", "none");
+  await expect(main.getByRole("link", { name: /Grafana|Temporal UI/ })).toHaveCount(0);
+  await expect(page.getByTestId("dhcp-dashboard")).toHaveCount(0);
+
+  const nav = page.getByRole("navigation", { name: "Main navigation" });
+  await expect(nav.getByRole("link", { name: "Explore" })).toHaveAttribute("aria-current", "page");
+  await expect(nav.getByRole("link", { name: "Workflows" })).toHaveText("Workflows");
+  await nav.getByRole("button", { name: "Resources" }).click();
+  await expect(nav.getByRole("heading")).toHaveText(["API documentation", "Infrastructure"]);
+  await expect(nav.getByRole("link", { name: "Nautobot" })).toHaveAttribute(
+    "href",
+    "https://nautobot.example.com",
+  );
+
+  const apis = ["Workflow API", "Config Store API", "Render Service API", "ZTP API", "DHCP API"];
+  for (const [index, name] of apis.entries()) {
+    for (const container of [main, nav]) {
+      const link = container.getByRole("link", { name, exact: true });
+      await expect(link).toHaveAttribute("href", `http://localhost:${9000 + index}/docs`);
+      await expect(link).toHaveAttribute("target", "_blank");
+      await expect(link).toHaveAttribute("rel", "noopener noreferrer");
+      await expect(link.locator(".lucide-code-xml")).toHaveCount(container === main ? 1 : 0);
+      await expect(link.locator(".nv-icon-open-external")).toBeVisible();
+    }
+  }
+});
+
+test("Explore and the Resources menu share loading and configuration error messages", async ({ page }) => {
+  let releaseConfig!: () => void;
+  const gate = new Promise<void>((resolve) => { releaseConfig = resolve; });
+  await page.route("**/api/config", async (route) => {
+    await gate;
+    await route.fulfill({ status: 503, json: { message: "Service unavailable" } });
+  });
+
+  await page.goto("/");
+  const main = page.getByRole("main");
+  const nav = page.getByRole("navigation", { name: "Main navigation" });
+  const toggle = nav.getByRole("button", { name: "Resources" });
+  await toggle.click();
+  await expect(main.getByRole("status")).toHaveText("Loading resources…");
+  await expect(nav.getByRole("status")).toHaveText("Loading resources…");
+
+  releaseConfig();
+  await expect(main.getByRole("status")).toHaveText("Could not load resources.");
+  await expect(nav.getByRole("status")).toHaveText("Could not load resources.");
+  await expect(main.getByRole("link")).toHaveCount(3);
+  await toggle.click();
+  await toggle.click();
+  await expect(nav.getByRole("status")).toBeVisible();
+  await expect(nav.getByRole("status")).toHaveText("Could not load resources.");
+});
+
+test("Resources follows the configured DCIM provider and monitoring URLs", async ({ page }) => {
+  await page.route("**/api/config", (route) =>
+    route.fulfill({
+      json: {
+        workflowApiUrl: "http://localhost:9000/",
+        configStoreApiUrl: "http://localhost:9001",
+        renderServiceUrl: "http://localhost:9002",
+        ztpUrl: "http://localhost:9003",
+        dhcpUrl: "http://localhost:9004",
+        dcimDisplayName: "NetBox",
+        dcimUrl: "https://netbox.example.com",
+        grafanaUrl: "https://grafana.example.com/d/overview",
+        temporalUiUrl: "https://temporal.example.com",
+      },
+    }),
+  );
+  await page.goto("/");
+  const nav = page.getByRole("navigation", { name: "Main navigation" });
+  const toggle = nav.getByRole("button", { name: "Resources" });
+  await toggle.click();
+  await expect(nav.getByRole("heading")).toHaveText([
+    "API documentation",
+    "Monitoring",
+    "Infrastructure",
+  ]);
+  for (const container of [page.getByRole("main"), nav]) {
+    await expect(container.getByRole("link", { name: /NetBox/ })).toHaveAttribute(
+      "href",
+      "https://netbox.example.com",
+    );
+    await expect(container.getByRole("link", { name: /Grafana/ })).toHaveAttribute(
+      "href",
+      "https://grafana.example.com/d/overview",
+    );
+    await expect(container.getByRole("link", { name: /Temporal UI/ })).toHaveAttribute(
+      "href",
+      "https://temporal.example.com",
+    );
+    await expect(container.getByRole("link", { name: "Workflow API" })).toHaveAttribute(
+      "href",
+      "http://localhost:9000/docs",
+    );
+  }
+  await page.getByRole("heading", { level: 1 }).click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+});
+
+test("Explore cards have one keyboard stop per destination", async ({ page }) => {
+  await page.goto("/");
+  const main = page.getByRole("main");
+  await main.getByRole("link", { name: /View Workflows/ }).focus();
+  for (const name of [/Browse Configurations/, /Inspect DHCP/]) {
+    await page.keyboard.press("Tab");
+    const card = main.getByRole("link", { name });
+    await expect(card).toBeFocused();
+    await expect(card).toHaveCSS("outline-style", "solid");
+  }
+  await page.keyboard.press("Enter");
+  await page.waitForURL("**/dhcp");
+});
+
+for (const [action, path, title] of [
+  ["View Workflows", "/workflows", "Workflows"],
+  ["Browse Configurations", "/configs", "Configurations"],
+  ["Inspect DHCP", "/dhcp", "DHCP"],
+]) {
+  test(`Explore opens ${title} and keeps Resources available`, async ({ page }) => {
     await page.goto("/");
+    await page.getByText(action, { exact: true }).click();
+    await page.waitForURL(`**${path}`);
+    const nav = page.getByRole("navigation", { name: "Main navigation" });
+    await expect(nav.getByRole("link", { name: title })).toHaveAttribute("aria-current", "page");
+    await nav.getByRole("button", { name: "Resources" }).click();
+    await expect(nav.getByRole("link", { name: "Workflow API" })).toBeVisible();
+    if (path === "/dhcp") {
+      await expect(
+        page.getByRole("heading", { name: "DHCP lease activity", level: 1 }),
+      ).toBeVisible();
+    }
   });
+}
 
-  test("renders the home page with correct title", async ({
-    page,
-  }) => {
-    await expect(
-      page.getByRole("heading", { name: "Explore", level: 1 })
-    ).toBeVisible({ timeout: TEST_TIMEOUT });
+for (const [layout, width] of [["desktop", 1440], ["mobile", 390]] as const) {
+  test(`Resources restores focus after opening a new tab on ${layout}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.context().route("http://localhost:9000/docs", (route) =>
+      route.fulfill({ contentType: "text/html", body: "<title>Workflow API</title>" }),
+    );
+    await page.goto("/");
+    const nav = page.getByRole("navigation", { name: "Main navigation" });
+    const menu = nav.getByRole("button", { name: "Toggle navigation" });
+    const resources = nav.getByRole("button", { name: "Resources" });
+    if (layout === "mobile") await menu.press("Enter");
+    await resources.press("Enter");
 
-    await expect(
-      page.getByText("Network automation and configuration management platform")
-    ).toBeVisible({ timeout: TEST_TIMEOUT });
+    const [tab] = await Promise.all([
+      page.context().waitForEvent("page"),
+      nav.getByRole("link", { name: "Workflow API" }).press("Enter"),
+    ]);
+    await expect(tab).toHaveURL("http://localhost:9000/docs");
+    await tab.close();
+    await page.bringToFront();
+
+    const trigger = layout === "mobile" ? menu : resources;
+    await expect(trigger).toHaveAttribute("aria-expanded", "false");
+    await expect(trigger).toBeFocused();
   });
+}
 
-  test("displays links to the primary user interfaces", async ({ page }) => {
-    // Check section heading
-    await expect(
-      page.getByRole("heading", { name: "User interfaces", level: 2 })
-    ).toBeVisible({ timeout: TEST_TIMEOUT });
-
-    // Check Workflows card exists (look for card with heading, not nav link)
-    const workflowsHeading = page.getByRole("heading", { name: "Workflows" });
-    await expect(workflowsHeading).toBeVisible({ timeout: TEST_TIMEOUT });
-
-    // Check Device Configs card exists (look for card with heading)
-    const configsHeading = page.getByRole("heading", {
-      name: "Device Configs",
-    });
-    await expect(configsHeading).toBeVisible({ timeout: TEST_TIMEOUT });
-
-    const dhcpHeading = page.getByRole("heading", { name: "DHCP Dashboard" });
-    await expect(dhcpHeading).toBeVisible({ timeout: TEST_TIMEOUT });
-    await expect(page.getByTestId("dhcp-dashboard")).toHaveCount(0);
-  });
-
-  test("displays External Services section with Nautobot link", async ({
-    page,
-  }) => {
-    await expect(
-      page.getByRole("heading", { name: "External services", level: 2 })
-    ).toBeVisible({ timeout: TEST_TIMEOUT });
-
-    // Check Nautobot card (external link)
-    const nautobotLink = page.locator("a[href='https://nautobot.example.com']");
-    await expect(nautobotLink).toBeVisible({ timeout: TEST_TIMEOUT });
-    await expect(nautobotLink.getByText("Nautobot")).toBeVisible();
-    await expect(
-      nautobotLink.getByText("Network Source of Truth")
-    ).toBeVisible();
-  });
-
-  test("displays API Documentation section with all API links", async ({
-    page,
-  }) => {
-    await expect(
-      page.getByRole("heading", { name: "API documentation", level: 2 })
-    ).toBeVisible({ timeout: TEST_TIMEOUT });
-
-    // Check API cards are visible (use heading role for card titles)
-    await expect(
-      page.getByRole("heading", { name: "Workflow API" })
-    ).toBeVisible({ timeout: TEST_TIMEOUT });
-    await expect(
-      page.getByRole("heading", { name: "Config Store API" })
-    ).toBeVisible({ timeout: TEST_TIMEOUT });
-    await expect(
-      page.getByRole("heading", { name: "Render Service API" })
-    ).toBeVisible({ timeout: TEST_TIMEOUT });
-    await expect(page.getByRole("heading", { name: "ZTP API" })).toBeVisible({
-      timeout: TEST_TIMEOUT,
-    });
-    await expect(page.getByRole("heading", { name: "DHCP API" })).toBeVisible({
-      timeout: TEST_TIMEOUT,
-    });
-  });
-
-  test("navigates to Workflows page when clicking Workflows card", async ({
-    page,
-  }) => {
-    // Click the Workflows heading/card in the main content area
-    const workflowsHeading = page.getByRole("heading", { name: "Workflows" });
-    await workflowsHeading.click();
-
-    await page.waitForURL("**/workflows");
-    await expect(page).toHaveURL(/\/workflows$/);
-  });
-
-  test("navigates to Configs page when clicking Device Configs card", async ({
-    page,
-  }) => {
-    // Click the Device Configs heading/card in the main content area
-    const configsHeading = page.getByRole("heading", {
-      name: "Device Configs",
-    });
-    await configsHeading.click();
-
-    await page.waitForURL("**/configs");
-    await expect(page).toHaveURL(/\/configs$/);
-  });
-
-  test("navigates to the dedicated DHCP dashboard", async ({ page }) => {
-    await page.getByRole("heading", { name: "DHCP Dashboard" }).click();
-
-    await page.waitForURL("**/dhcp");
-    await expect(page).toHaveURL(/\/dhcp$/);
-    await expect(
-      page.getByRole("heading", { name: "DHCP lease activity", level: 1, exact: true })
-    ).toBeVisible();
-  });
+test("mobile navigation closes nested Resources first and restores keyboard focus", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 640 });
+  await page.goto("/");
+  const toggle = page.getByRole("button", { name: "Toggle navigation" });
+  const resources = page.getByRole("button", { name: "Resources" });
+  await expect(resources).toBeHidden();
+  await toggle.click();
+  await resources.press("Enter");
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("banner").getByRole("link", { name: "Workflow API" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(resources).toBeFocused();
+  await expect(resources).toHaveAttribute("aria-expanded", "false");
+  await page.keyboard.press("Escape");
+  await expect(toggle).toBeFocused();
+  await expect(resources).toBeHidden();
+  await toggle.click();
+  await page.getByRole("banner").getByRole("link", { name: "Configurations" }).click();
+  await page.waitForURL("**/configs");
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
 });

@@ -79,7 +79,7 @@ export const siteConfig = {
       href: "/workflows",
     },
     {
-      title: "Configs",
+      title: "Configurations",
       href: "/configs",
       activePaths: ["/device"],
     },
