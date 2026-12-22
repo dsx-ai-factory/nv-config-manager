@@ -25,7 +25,7 @@ from typing import Any
 import pytest
 from ruamel.yaml import YAML
 
-_CHART_DIR = Path(__file__).resolve().parents[3] / "deploy" / "helm"
+_CHART_DIR = Path(__file__).resolve().parents[2] / "deploy" / "helm"
 _WORKER_DEPLOYMENT = "test-nv-config-manager-temporal-nv-config-manager-worker"
 _SCHEDULER_DEPLOYMENT = "test-nv-config-manager-temporal-scheduler"
 _CLI_INIT_CONTAINERS = (
