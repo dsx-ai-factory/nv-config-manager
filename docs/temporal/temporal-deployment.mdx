@@ -225,6 +225,28 @@ connection](external-temporal.mdx) instead. The chart does not run the server,
 UI, database schema, namespace, or search-attribute bootstrap workloads in
 that mode.
 
+### Bootstrap init container resources
+
+Two init containers run the Temporal CLI from the bootstrap image. The
+worker's `temporal-setup` container creates the namespace and registers search
+attributes. The scheduler's `wait-for-temporal-namespace` container waits for
+that namespace. Both use `temporal.bootstrap.resources`, which defaults to
+50m CPU and a 256Mi memory request and limit. Keep the memory limit at 256Mi
+or higher. Under a lower limit the CLI can take minutes to start, so each
+call can hit its 2-minute timeout and delay the worker and scheduler.
+
+```yaml
+temporal:
+  bootstrap:
+    resources:
+      requests:
+        cpu: 50m
+        memory: 256Mi
+      limits:
+        cpu: 200m
+        memory: 384Mi
+```
+
 ### Upgrading from Temporal 1.30.8 to 1.31.5
 
 Upgrade the server and bootstrap images together. Temporal 1.31 requires
