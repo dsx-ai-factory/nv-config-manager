@@ -55,8 +55,8 @@ The promotion workflow extracts GitHub release notes from that commit.
   fails the stage on the first attempt instead of retrying twice more.
 - Arista diff comparison no longer treats an approved empty diff as matching any
   current diff. No workflow applies an empty approved diff, so behavior is
-  unchanged; a retry whose current diff is empty still fails, because the earlier
-  attempt may have left an unconfirmed timed commit.
+  unchanged; a retry that finds an empty diff for a non-empty approved diff still
+  fails, because the earlier attempt may have left an unconfirmed timed commit.
 
 - Migrated shared UI components to NVIDIA Foundations (Kaizen), including
   navigation, form controls, tables, and dialogs. The UI uses a green-tinted
