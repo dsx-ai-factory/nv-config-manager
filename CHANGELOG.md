@@ -168,6 +168,10 @@ The promotion workflow extracts GitHub release notes from that commit.
   chart values; manually managed DNS remains supported. Backend security-group
   rule management remains an explicit per-ingress choice.
 
+- The installer and `pvc-updater` now stop when the Kubernetes API cannot
+  read a PVC content hash. The updater also stops if the claim disappears
+  after preflight. A missing claim is still allowed for a fresh deployment.
+
 - The built-in Air trial and SuperPOD demos now include IPv6 management IPAM
   data, primary IPv6 assignments, and MAC reservations through their normal topology
   job. Both presets enable IPv6 services by default, including management gateways,
@@ -262,6 +266,9 @@ The promotion workflow extracts GitHub release notes from that commit.
 - DHCPv6 item lookups accept Kea's flat single-lease response as well as the
   wrapped `leases` response, avoiding false 404s for active IPv6 leases.
 
+- Installer aborts a deployment when Helm cannot establish the current release
+  state. A cluster connection or authorization error no longer selects the
+  fresh-install path.
 - The installer follows registry tag pagination across replies for the same
   repository. If a page is invalid or returns an error, it reports the error
   instead of offering a partial tag list.
@@ -276,6 +283,9 @@ The promotion workflow extracts GitHub release notes from that commit.
   rollout restart. A deleted or replaced Deployment can no longer be
   mistaken for a completed rollout under the original name.
 
+- `pvc-updater` reapplies the previous source on rollback after an interrupted
+  update to jobs, templates or ZTP images. An outdated checksum could make
+  the updater skip the upload and leave the new files in place.
 - The DHCP config-sync sidecar no longer gives up on a Kea apply after 10
   seconds when its `[dhcp.sync] kea_timeout` (Helm `networkDhcp.sync.keaTimeout`)
   is longer: its Kea HTTP client now uses the same deadline. New Helm
