@@ -68,6 +68,9 @@ class NautobotRenderEventClient(Protocol):
     async def get_cable_termination_device_id(self, termination: Mapping[str, Any]) -> str:
         """Resolve a Nautobot cable termination to its owning device."""
 
+    async def get_module_parent_device_id(self, module_id: str) -> str:
+        """Resolve the device holding the module bay a Nautobot module is installed in."""
+
 
 def _nautobot_client(client: DCIMClient) -> NautobotRenderEventClient:
     """Validate the client supplied by the selected Nautobot provider."""
@@ -133,9 +136,16 @@ async def device(event: DCIMChangeEvent, _: DCIMClient) -> tuple[RenderEventRequ
     return _requests(event, [_id(_record(event).get("id"), "device id")])
 
 
-async def _device_port(event: DCIMChangeEvent, _: DCIMClient) -> tuple[RenderEventRequest, ...]:
+async def _device_port(
+    event: DCIMChangeEvent, client: DCIMClient
+) -> tuple[RenderEventRequest, ...]:
     """Handle interface, front-port, and rear-port events."""
-    return _requests(event, [_nested_id(_record(event), "device", "port device id")])
+    record = _record(event)
+    if not record.get("device") and isinstance(record.get("module"), Mapping):
+        module_id = _nested_id(record, "module", "port module id")
+        device_id = await _nautobot_client(client).get_module_parent_device_id(module_id)
+        return _requests(event, [device_id])
+    return _requests(event, [_nested_id(record, "device", "port device id")])
 
 
 async def interface(event: DCIMChangeEvent, client: DCIMClient) -> tuple[RenderEventRequest, ...]:

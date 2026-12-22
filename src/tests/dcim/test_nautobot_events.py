@@ -22,6 +22,8 @@ from nv_config_manager_dcim_nautobot_2x.events import (
     _id,
     cable,
     configcontext,
+    frontport,
+    interface,
     prefix,
     relationshipassociation,
     vlan,
@@ -365,3 +367,115 @@ async def test_unknown_relationship_source_resolution_is_ignored():
         is None
     )
     client.get.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_interface_handler_renders_the_device_of_a_device_interface():
+    """A device interface renders its own device without extra lookups."""
+    client = _client()
+    client.get_module_parent_device_id = AsyncMock()
+    event = _event(
+        "dcim.interface",
+        {"id": "port-1", "name": "swp1", "device": {"id": "leaf-1"}, "module": None},
+    )
+
+    requests = await interface(event, client)
+
+    assert [request.device_id for request in requests] == ["leaf-1"]
+    client.get_module_parent_device_id.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_interface_handler_renders_the_device_holding_the_module_of_a_module_interface():
+    """A module interface renders the device that holds the module bay."""
+    client = _client()
+    client.get_module_parent_device_id = AsyncMock(return_value="router-1")
+    event = _event(
+        "dcim.interface",
+        {"id": "port-1", "name": "et-0/0/0:0", "device": None, "module": {"id": "module-1"}},
+    )
+
+    requests = await interface(event, client)
+
+    assert [request.device_id for request in requests] == ["router-1"]
+    client.get_module_parent_device_id.assert_awaited_once_with("module-1")
+
+
+@pytest.mark.asyncio
+async def test_frontport_handler_renders_the_device_holding_the_module_of_a_module_port():
+    """Front ports on modules resolve their device the same way as interfaces."""
+    client = _client()
+    client.get_module_parent_device_id = AsyncMock(return_value="router-1")
+    event = _event("dcim.frontport", {"id": "port-1", "device": None, "module": {"id": "module-1"}})
+
+    requests = await frontport(event, client)
+
+    assert [request.device_id for request in requests] == ["router-1"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "record", [{"id": "port-1"}, {"id": "port-1", "device": None, "module": None}]
+)
+async def test_interface_handler_rejects_ports_with_neither_device_nor_module(record: dict):
+    """A port with no parent is invalid event data, not a crash."""
+    client = _client()
+    client.get_module_parent_device_id = AsyncMock()
+
+    with pytest.raises(DCIMInvalidDataError, match="missing port device id"):
+        await interface(_event("dcim.interface", record), client)
+
+    client.get_module_parent_device_id.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_interface_handler_rejects_a_module_reference_without_an_id():
+    """A module reference with no id is invalid event data."""
+    client = _client()
+    event = _event("dcim.interface", {"id": "port-1", "device": None, "module": {"name": "LC0"}})
+
+    with pytest.raises(DCIMInvalidDataError, match="missing port module id"):
+        await interface(event, client)
+
+
+@pytest.mark.asyncio
+async def test_module_parent_device_is_resolved_through_its_module_bay():
+    """The provider follows module to module bay to parent device."""
+    client = _client()
+    client.get = AsyncMock(
+        side_effect=[
+            {"id": "module-1", "parent_module_bay": {"id": "bay-1"}},
+            {"id": "bay-1", "parent_device": {"id": "router-1"}},
+        ]
+    )
+
+    assert await client.get_module_parent_device_id("module-1") == "router-1"
+    assert [call.args[0] for call in client.get.await_args_list] == [
+        "dcim/modules/module-1/",
+        "dcim/module-bays/bay-1/",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_module_without_a_module_bay_is_invalid_data():
+    """A module that is not installed has no device to render."""
+    client = _client()
+    client.get = AsyncMock(return_value={"id": "module-1", "parent_module_bay": None})
+
+    with pytest.raises(DCIMInvalidDataError, match="not installed in a module bay"):
+        await client.get_module_parent_device_id("module-1")
+
+
+@pytest.mark.asyncio
+async def test_module_bay_without_a_parent_device_is_invalid_data():
+    """A nested module bay has no parent device and is reported as invalid data."""
+    client = _client()
+    client.get = AsyncMock(
+        side_effect=[
+            {"id": "module-1", "parent_module_bay": {"id": "bay-1"}},
+            {"id": "bay-1", "parent_device": None},
+        ]
+    )
+
+    with pytest.raises(DCIMInvalidDataError, match="incomplete module bay data"):
+        await client.get_module_parent_device_id("module-1")

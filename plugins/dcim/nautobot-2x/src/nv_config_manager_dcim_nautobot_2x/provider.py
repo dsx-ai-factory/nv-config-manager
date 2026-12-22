@@ -1189,6 +1189,16 @@ class NautobotDCIMClient(NautobotDHCPOperations, NautobotWorkflowClient):
                 f"Nautobot returned incomplete module bay data for {module_bay_id}"
             ) from exc
 
+    async def get_module_parent_device_id(self, module_id: str) -> str:
+        """Return the device holding the module bay a module is installed in."""
+        module = await self.get(f"dcim/modules/{module_id}/")
+        module_bay = module.get("parent_module_bay") if isinstance(module, Mapping) else None
+        if not isinstance(module_bay, Mapping) or not module_bay.get("id"):
+            raise DCIMInvalidDataError(
+                f"Nautobot module {module_id} is not installed in a module bay"
+            )
+        return await self.get_module_bay_parent_device_id(str(module_bay["id"]))
+
     async def get_cable_termination_device_id(self, termination: Mapping[str, Any]) -> str:
         """Resolve a Nautobot cable termination to its owning device.
 
