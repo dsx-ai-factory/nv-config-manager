@@ -36,19 +36,19 @@ data:
 
 ---
 apiVersion: apps/v1
-kind: Deployment
+kind: StatefulSet
 metadata:
   name: {{ $natsName }}
   namespace: {{ .Values.global.namespace }}
   labels:
     {{- include "nv-config-manager.nautobot-nats.labels" . | nindent 4 }}
 spec:
+  serviceName: {{ $natsName }}-headless
   replicas: 1
   selector:
     matchLabels:
       app.kubernetes.io/name: {{ $natsName }}
       app.kubernetes.io/instance: {{ .Release.Name }}
-  {{- include "nv-config-manager.deploymentStrategy" (dict "root" .) | nindent 2 }}
   template:
     metadata:
       labels:
@@ -141,8 +141,51 @@ spec:
         - name: config
           configMap:
             name: {{ $natsName }}-config
+        {{- if not .Values.nautobotNats.persistence.enabled }}
         - name: data
           emptyDir: {}
+        {{- end }}
+  {{- if .Values.nautobotNats.persistence.enabled }}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+        labels:
+          {{- include "nv-config-manager.nautobot-nats.labels" . | nindent 10 }}
+      spec:
+        accessModes:
+          - {{ .Values.nautobotNats.persistence.accessMode | default "ReadWriteOnce" }}
+        {{- if .Values.nautobotNats.persistence.storageClass }}
+        storageClassName: {{ .Values.nautobotNats.persistence.storageClass }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.nautobotNats.persistence.size }}
+  {{- end }}
+
+---
+# Headless Service backing the NATS StatefulSet, required by the
+# `serviceName` field on the StatefulSet spec. Client traffic uses the
+# ClusterIP Service below.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $natsName }}-headless
+  namespace: {{ .Values.global.namespace }}
+  labels:
+    {{- include "nv-config-manager.nautobot-nats.labels" . | nindent 4 }}
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  ports:
+    - port: 4222
+      targetPort: client
+      name: client
+    - port: 8222
+      targetPort: monitor
+      name: monitor
+  selector:
+    app.kubernetes.io/name: {{ $natsName }}
+    app.kubernetes.io/instance: {{ .Release.Name }}
 
 ---
 apiVersion: v1

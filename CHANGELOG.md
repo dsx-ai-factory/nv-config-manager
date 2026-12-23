@@ -11,6 +11,17 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ### Added
 
+- Opt-in persistent storage for the bundled NATS JetStream data directory
+  through `nautobotNats.persistence` (`enabled`, `storageClass`,
+  `accessMode`, `size`). With `enabled: false` (the default) the NATS
+  StatefulSet pod continues to mount `/data` from an `emptyDir` so
+  `helm install` works without a StorageClass or PVC provisioning,
+  matching the chart's lightweight-eval posture. With `enabled: true`
+  the StatefulSet emits a per-pod `volumeClaimTemplate` named `data`
+  that the controller provisions as a PersistentVolumeClaim; JetStream
+  streams, consumers, and pending messages survive pod replaces and
+  chart upgrades.
+
 - Air trial and SuperPOD demos use MAC reservations and a persistent server
   relay for the OOB leaf's `swp1`, preserving the client's native DUID. The guide
   covers client enablement, dynamic address and server lease checks, repeat
@@ -75,24 +86,42 @@ The promotion workflow extracts GitHub release notes from that commit.
 
   Kubernetes treats a missing label as satisfying `NotIn`, so the `NotIn`
   form is safe to roll out ahead of the chart upgrade. The server
-  Deployment's `spec.selector.matchLabels` is unchanged, so no Deployment
-  replace is required on upgrade — but note the pod template label change
-  does trigger a `RollingUpdate` of the NATS Deployment (the StatefulSet
-  controller does not apply here; this is a Deployment with `replicas: 1`
-  by default). On the chart's default single-replica + `emptyDir`
-  JetStream storage configuration (`deploy/helm/templates/nautobot.yaml`:
-  `volumes.data: emptyDir: {}`), that pod replace discards any in-flight
-  JetStream state — streams, consumers, and pending messages that have
-  not yet been drained to subscribers are lost. **Before upgrading on a
-  single-replica deployment, quiesce producers and let consumers drain
-  pending messages.** Persistent JetStream storage that survives the pod
-  replace (via a post-renderer, Kustomize patch, or chart fork) keeps the
-  streams and their pending messages. Additional NATS servers do not avoid
-  the interruption on their own: the chart creates its streams with one
+  workload's `spec.selector.matchLabels` is unchanged, so no selector
+  replace is required on upgrade. The NATS workload itself is now a
+  `StatefulSet` rather than a `Deployment`; see the StatefulSet-migration
+  entry below for the upgrade handling. On a deployment that stays on the
+  default `emptyDir`-backed storage, **quiesce producers and let consumers
+  drain pending messages before upgrading a single-replica deployment** —
+  the pod replace otherwise discards in-flight JetStream state. Setting
+  `nautobotNats.persistence.enabled=true` keeps streams, consumers, and
+  pending messages across restarts via a per-pod volumeClaimTemplate;
+  see the Added entry below. Additional NATS servers do not avoid the
+  interruption on their own: the chart creates its streams with one
   replica (`--replicas=1` in the nats-box setup and `num_replicas=1` at
   runtime), so a stream is unavailable while the server that holds it
-  restarts. Chart-native opt-in persistent-storage support is tracked in
-  #676.
+  restarts.
+
+- The bundled NATS server workload is now a `StatefulSet` rather than a
+  `Deployment`. The pod labels, Service DNS name, and NATS client URL
+  (`nats://<fullname>:4222`) are unchanged, so in-cluster clients and the
+  NATS `PodMonitor` continue to work without edits. On upgrade from a
+  prior chart version, Helm cannot replace an existing `Deployment` with
+  a `StatefulSet` in place; delete the existing `Deployment` before
+  `helm upgrade`:
+
+  ```sh
+  kubectl -n <namespace> delete deployment <release>-nv-config-manager-nats
+  helm upgrade <release> ./deploy/helm ...
+  ```
+
+  Omitting the pre-upgrade delete leaves both workloads running
+  simultaneously — the ClusterIP Service load-balances between them and
+  the deploy is in a broken state until an operator intervenes. On a
+  default `emptyDir`-backed install (no `nautobotNats.persistence`) the
+  pod replace loses in-flight JetStream state the same way #667's
+  pod-template label change does; apply the quiesce procedure above, or
+  set `nautobotNats.persistence.enabled=true` at the same time to
+  migrate onto durable storage in a single upgrade.
 
 - Queued-render failed-attempt metrics now label transient dependency failures by
   their underlying exception class rather than the client wrapper, and count

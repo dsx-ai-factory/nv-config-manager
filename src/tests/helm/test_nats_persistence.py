@@ -1,0 +1,156 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+"""Helm rendering contracts for the bundled-NATS StatefulSet migration and the
+opt-in `nautobotNats.persistence` volumeClaimTemplate. See issue #676.
+"""
+
+from __future__ import annotations
+
+import io
+import shutil
+import subprocess
+from pathlib import Path
+from typing import Any
+
+import pytest
+from ruamel.yaml import YAML
+
+_CHART_DIR = Path(__file__).resolve().parents[3] / "deploy" / "helm"
+_RELEASE = "test"
+_NATS_STATEFULSET = f"{_RELEASE}-nv-config-manager-nats"
+_NATS_HEADLESS_SERVICE = f"{_NATS_STATEFULSET}-headless"
+_NATS_CLIENT_SERVICE = _NATS_STATEFULSET
+
+_NATS_BASE = (
+    "nautobotNats.enabled=true",
+    "externalServices.nats.authMethod=password",
+    # Nautobot off keeps the rendered manifest set minimal; the Nautobot
+    # workload is exercised by sibling tests.
+    "nautobot.enabled=false",
+)
+
+
+def _render(*set_args: str) -> list[dict[str, Any]]:
+    """Render `templates/nautobot.yaml` and parse it in strict mode."""
+    if shutil.which("helm") is None:
+        pytest.skip("helm binary not available")
+    if not (_CHART_DIR / "charts").is_dir():
+        pytest.skip("helm chart dependencies not vendored (run `helm dependency build`)")
+
+    command = [
+        "helm",
+        "template",
+        _RELEASE,
+        str(_CHART_DIR),
+        "--values",
+        str(_CHART_DIR / "values-ci.yaml"),
+        "--show-only",
+        "templates/nautobot.yaml",
+    ]
+    for set_arg in set_args:
+        command += ["--set", set_arg]
+    result = subprocess.run(command, capture_output=True, text=True, check=False)
+    if result.returncode != 0:
+        pytest.fail(f"helm template failed:\n{result.stderr.strip()}")
+    yaml = YAML(typ="safe", pure=True)
+    return [doc for doc in yaml.load_all(io.StringIO(result.stdout)) if isinstance(doc, dict)]
+
+
+def _find(docs: list[dict[str, Any]], kind: str, name: str) -> dict[str, Any] | None:
+    for doc in docs:
+        if doc.get("kind") == kind and doc["metadata"]["name"] == name:
+            return doc
+    return None
+
+
+def _volume(workload: dict[str, Any], name: str) -> dict[str, Any] | None:
+    for volume in workload["spec"]["template"]["spec"].get("volumes") or []:
+        if volume["name"] == name:
+            return volume
+    return None
+
+
+def test_nats_workload_is_a_statefulset_bound_to_the_headless_service() -> None:
+    """The NATS workload renders as a StatefulSet whose `serviceName` names the
+    accompanying headless Service — required by Kubernetes for StatefulSet
+    plumbing."""
+    docs = _render(*_NATS_BASE)
+
+    statefulset = _find(docs, "StatefulSet", _NATS_STATEFULSET)
+    assert statefulset is not None
+    assert statefulset["spec"]["serviceName"] == _NATS_HEADLESS_SERVICE
+    assert _find(docs, "Deployment", _NATS_STATEFULSET) is None
+
+
+def test_headless_and_client_services_select_the_same_pods() -> None:
+    """The chart emits a headless Service for StatefulSet DNS and a ClusterIP
+    Service for client traffic. Both select on the same `{name, instance}` pair
+    so NATS clients and the StatefulSet see the same pod set."""
+    docs = _render(*_NATS_BASE)
+
+    headless = _find(docs, "Service", _NATS_HEADLESS_SERVICE)
+    client = _find(docs, "Service", _NATS_CLIENT_SERVICE)
+    assert headless is not None and client is not None
+
+    assert headless["spec"]["clusterIP"] == "None"
+    assert headless["spec"]["publishNotReadyAddresses"] is True
+    assert headless["spec"]["selector"] == client["spec"]["selector"]
+
+
+def test_default_mounts_data_from_emptydir_and_emits_no_volumeclaimtemplate() -> None:
+    """With `persistence.enabled=false` (the default) the StatefulSet mounts
+    `data` from an `emptyDir` and emits no `volumeClaimTemplates` block —
+    keeping the lightweight-eval install path free of PVC provisioning."""
+    docs = _render(*_NATS_BASE)
+    statefulset = _find(docs, "StatefulSet", _NATS_STATEFULSET)
+    assert statefulset is not None
+
+    data_volume = _volume(statefulset, "data")
+    assert data_volume == {"name": "data", "emptyDir": {}}
+    assert statefulset["spec"].get("volumeClaimTemplates") in (None, [])
+
+
+def test_opt_in_moves_data_to_volumeclaimtemplate_with_configured_knobs() -> None:
+    """With `persistence.enabled=true` the StatefulSet replaces the `data`
+    emptyDir with a per-pod volumeClaimTemplate carrying the configured access
+    mode, storage class, and size. The controller provisions one PVC per
+    ordinal, surviving pod replaces without the operator managing PVCs."""
+    docs = _render(
+        *_NATS_BASE,
+        "nautobotNats.persistence.enabled=true",
+        "nautobotNats.persistence.storageClass=gp3",
+        "nautobotNats.persistence.size=20Gi",
+    )
+    statefulset = _find(docs, "StatefulSet", _NATS_STATEFULSET)
+    assert statefulset is not None
+
+    assert _volume(statefulset, "data") is None
+    templates = statefulset["spec"]["volumeClaimTemplates"]
+    assert len(templates) == 1
+    data_template = templates[0]
+    assert data_template["metadata"]["name"] == "data"
+    assert data_template["spec"]["accessModes"] == ["ReadWriteOnce"]
+    assert data_template["spec"]["storageClassName"] == "gp3"
+    assert data_template["spec"]["resources"]["requests"]["storage"] == "20Gi"
+
+
+def test_opt_in_without_storage_class_leaves_cluster_default() -> None:
+    """An unset `storageClass` omits `spec.storageClassName` from the
+    volumeClaimTemplate, letting the cluster's default StorageClass bind."""
+    docs = _render(*_NATS_BASE, "nautobotNats.persistence.enabled=true")
+    statefulset = _find(docs, "StatefulSet", _NATS_STATEFULSET)
+    assert statefulset is not None
+    data_template = statefulset["spec"]["volumeClaimTemplates"][0]
+    assert "storageClassName" not in data_template["spec"]
