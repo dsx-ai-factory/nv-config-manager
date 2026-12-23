@@ -23,15 +23,39 @@ The promotion workflow extracts GitHub release notes from that commit.
   provisions as a PersistentVolumeClaim; JetStream streams, consumers,
   and pending messages survive pod replaces and chart upgrades.
 
+  The commands below use `<workload>` for the rendered NATS workload
+  name. By default this is `<release>-nv-config-manager-nats`; when the
+  release name already contains `nv-config-manager` (notably a release
+  literally named `nv-config-manager`) the fullname template produces
+  `<release>-nats` instead, and `nameOverride` / `fullnameOverride` can
+  produce still other values. Discover the actual name with:
+
+  ```sh
+  kubectl -n <namespace> get sts,deploy \
+      -l app.kubernetes.io/name=nv-config-manager,app.kubernetes.io/component=nats \
+      -o jsonpath='{.items[0].metadata.name}'
+  ```
+
+  The chart caps the StatefulSet name at 52 characters (truncating
+  `<workload>` further when needed) because the StatefulSet controller
+  labels each pod with `controller-revision-hash: <sts-name>-<10-char-hash>`,
+  and label values are limited to 63 characters. This cap applies to every
+  bundled-NATS install on the StatefulSet shape, not only
+  persistence-enabled ones — a Deployment did not have this constraint, so
+  longer release names that worked before this release's
+  Deployment-to-StatefulSet migration need to shorten before upgrading.
+  The headless Service name truncates independently to 63 characters and
+  matches the StatefulSet's `serviceName` under any input length, so DNS
+  resolution is unaffected.
+
   The `persistence.enabled`, `storageClass`, `accessMode`, and `size`
   knobs are one-way commitments once the StatefulSet exists. Kubernetes
   forbids every mutation to `spec.volumeClaimTemplates`, and the escape
-  hatch of `kubectl -n <namespace> delete statefulset
-  <release>-nv-config-manager-nats --cascade=orphan` followed by
-  `helm upgrade` only preserves pod continuity — it does not propagate
-  the new knob values to the existing volume. On adoption the controller
-  binds the new pod to the existing PVC by its ordinal name
-  (`data-<release>-nv-config-manager-nats-0`), keeping its original
+  hatch of `kubectl -n <namespace> delete statefulset <workload>
+  --cascade=orphan` followed by `helm upgrade` only preserves pod
+  continuity — it does not propagate the new knob values to the existing
+  volume. On adoption the controller binds the new pod to the existing
+  PVC by its ordinal name (`data-<workload>-0`), keeping its original
   storage class, access mode, and size regardless of what the new
   volumeClaimTemplate declares. Flipping `enabled` between `false` and
   `true` also changes the pod template (`emptyDir` ↔ PVC reference), so
@@ -43,29 +67,19 @@ The promotion workflow extracts GitHub release notes from that commit.
   the storage class sets `allowVolumeExpansion: true`; otherwise delete
   and recreate the PVC on an empty volume).
 
-  Release names cap at 52 characters for persistence-enabled deployments.
-  The StatefulSet's pod names are `<release>-nv-config-manager-nats-<ordinal>`;
-  Kubernetes caps pod names at the 63-character DNS label limit, and the
-  chart's shared `trunc 63` leaves no ordinal headroom at 63. The
-  volumeClaimTemplate's generated PVCs follow the same cap through
-  `data-<pod-name>`. The headless Service name is auto-truncated to 63
-  characters and matches the StatefulSet's `serviceName` field under any
-  input length, so DNS resolution is unaffected.
-
   Installer-driven redeploys set no `nautobotNats.persistence`, so the
   first redeploy after enabling persistence on an installer-managed
   release fails with the Kubernetes `volumeClaimTemplates` immutability
-  error. Until the installer gains a persistence setting, drive
-  persistence-enabled releases with direct `helm upgrade` and skip the
-  installer path on redeploys.
+  error. Installer support for the knob is tracked in #710; until then,
+  drive persistence-enabled releases with direct `helm upgrade` and skip
+  the installer path on redeploys.
 
   A StatefulSet rolling update halts on an unready new pod and does not
   auto-roll-back. Roll the StatefulSet back first with `kubectl -n
-  <namespace> rollout undo statefulset <release>-nv-config-manager-nats`;
-  if the stuck pod does not recover on its own, delete it so the
-  controller recreates it against the just-restored template. Deleting
-  the pod without the rollout undo first only recreates it from the same
-  broken template.
+  <namespace> rollout undo statefulset <workload>`; if the stuck pod does
+  not recover on its own, delete it so the controller recreates it
+  against the just-restored template. Deleting the pod without the
+  rollout undo first only recreates it from the same broken template.
 
 - Air trial and SuperPOD demos use MAC reservations and a persistent server
   relay for the OOB leaf's `swp1`, preserving the client's native DUID. The guide
@@ -157,10 +171,15 @@ The promotion workflow extracts GitHub release notes from that commit.
   seconds, but on an Argo CD install with pruning disabled, or an
   installer redeploy that skips the delete step, the old `Deployment` can
   linger indefinitely. Delete the `Deployment` explicitly before
-  `helm upgrade` so only the StatefulSet remains behind the Service:
+  `helm upgrade` so only the StatefulSet remains behind the Service. The
+  rendered Deployment name is usually `<release>-nv-config-manager-nats`
+  but Helm's fullname template produces `<release>-nats` when the release
+  name already contains `nv-config-manager`; discover it with the
+  `kubectl get sts,deploy -l app.kubernetes.io/component=nats` recipe
+  under the Added entry if unsure.
 
   ```sh
-  kubectl -n <namespace> delete deployment <release>-nv-config-manager-nats
+  kubectl -n <namespace> delete deployment <workload>
   helm upgrade <release> ./deploy/helm ...
   ```
 

@@ -2,6 +2,9 @@
 #
 {{- $nautobotName := include "nv-config-manager.componentName" (dict "root" . "component" "nautobot") }}
 {{- $natsName := include "nv-config-manager.componentName" (dict "root" . "component" "nats") }}
+{{- /* StatefulSet name capped at 52 to leave room for the controller-revision-hash
+       label's 10-char suffix (<sts-name>-<hash>, 63-char label limit). */ -}}
+{{- $natsStsName := $natsName | trunc 52 | trimSuffix "-" }}
 {{- $natsHeadlessName := printf "%s-headless" $natsName | trunc 63 | trimSuffix "-" }}
 {{- $natsUser := include "nv-config-manager.natsUser" . }}
 {{- $natsSecretName := include "nv-config-manager.natsSecretName" . }}
@@ -39,7 +42,7 @@ data:
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
-  name: {{ $natsName }}
+  name: {{ $natsStsName }}
   namespace: {{ .Values.global.namespace }}
   labels:
     {{- include "nv-config-manager.nautobot-nats.labels" . | nindent 4 }}
@@ -160,7 +163,7 @@ spec:
         accessModes:
           - {{ .Values.nautobotNats.persistence.accessMode | default "ReadWriteOnce" }}
         {{- if .Values.nautobotNats.persistence.storageClass }}
-        storageClassName: {{ .Values.nautobotNats.persistence.storageClass }}
+        storageClassName: {{ .Values.nautobotNats.persistence.storageClass | quote }}
         {{- end }}
         resources:
           requests:

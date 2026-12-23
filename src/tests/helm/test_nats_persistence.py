@@ -179,19 +179,47 @@ def test_volumeclaimtemplate_labels_exclude_chart_version() -> None:
     assert labels["app.kubernetes.io/component"] == "nats"
 
 
+def test_statefulset_name_capped_at_52_chars() -> None:
+    """The StatefulSet controller's `controller-revision-hash` label is
+    `<sts-name>-<10-char-hash>`; label values cap at 63 chars, so the
+    StatefulSet name must stay at 52 or fewer. A longer name silently
+    prevents the controller from creating pods at all. Exercise with a
+    34-char release so the composite is 57 chars untruncated."""
+    long_release = "longreleaseforwhichtruncationkicks"  # 34 chars
+    docs = _render(*_NATS_BASE, release=long_release)
+    stsets = [doc for doc in docs if doc.get("kind") == "StatefulSet"]
+    assert len(stsets) == 1
+    sts_name = stsets[0]["metadata"]["name"]
+    assert len(sts_name) <= 52, f"StatefulSet name {sts_name!r} is {len(sts_name)} chars"
+
+
 def test_headless_service_name_matches_statefulset_servicename() -> None:
     """The headless Service name and the StatefulSet's `serviceName` field must
     match exactly — the StatefulSet controller uses `serviceName` to resolve
     the governing Service, and a mismatch (from independent truncation of
     `<fullname>-nats-headless` past the 63-char DNS label limit) would
     silently leave pods without stable DNS."""
-    # Composite "<release>-nv-config-manager-nats-headless" would be 73 chars
-    # untruncated; the chart's shared `trunc 63` must trim it consistently.
     long_release = "longreleaseforwhichtruncationkicks"
     docs = _render(*_NATS_BASE, release=long_release)
-    sts_name = f"{long_release}-nv-config-manager-nats"
-    statefulset = _find(docs, "StatefulSet", sts_name)
-    assert statefulset is not None
+    stsets = [doc for doc in docs if doc.get("kind") == "StatefulSet"]
+    assert len(stsets) == 1
+    statefulset = stsets[0]
     service_name = statefulset["spec"]["serviceName"]
     assert len(service_name) <= 63
     assert _find(docs, "Service", service_name) is not None
+
+
+def test_storage_class_name_is_quoted() -> None:
+    """A `storageClass` value that YAML would read as another type (e.g. the
+    string `"true"`) must render as a quoted string, or the PVC API rejects
+    the claim template."""
+    docs = _render(
+        *_NATS_BASE,
+        "nautobotNats.persistence.enabled=true",
+        "nautobotNats.persistence.storageClass=true",
+    )
+    statefulset = _find(docs, "StatefulSet", _NATS_STATEFULSET)
+    assert statefulset is not None
+    class_name = statefulset["spec"]["volumeClaimTemplates"][0]["spec"]["storageClassName"]
+    assert class_name == "true"
+    assert isinstance(class_name, str)
