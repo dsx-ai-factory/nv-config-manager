@@ -155,7 +155,9 @@ test-promote-build:
     - docker
     - nvcm-github-app-signing
   environment:
-    name: github-pr-lookup
+    # Reserved namespace: target-name rules reject '/', so dynamic deployment,
+    # rollback and release environments cannot match this credential scope.
+    name: ci/github-pr-lookup
     action: access
   needs: []
   image: $NVCM_CI_IMAGE_ALPINE

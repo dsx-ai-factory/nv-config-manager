@@ -17,6 +17,7 @@
 import base64
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -45,12 +46,37 @@ def test_signing_key_is_isolated_to_lookup_job() -> None:
         for name, job in jobs.items()
         if isinstance(job, dict)
         and isinstance(job.get("environment"), dict)
-        and job["environment"].get("name") == "github-pr-lookup"
+        and job["environment"].get("name") == "ci/github-pr-lookup"
     }
     assert lookup_jobs == {"test-promote-build"}
     job = jobs["test-promote-build"]
     assert job["environment"]["action"] == "access"
     assert "nvcm-github-app-signing" in job["tags"]
+
+
+@pytest.mark.parametrize(
+    "job_name", ["test-promote-deploy-state", "test-rollback-env", "test-release-env"]
+)
+def test_dynamic_environments_cannot_receive_signing_key(job_name: str) -> None:
+    """Reject the credential scope at pipeline creation, before secret injection."""
+    jobs = yaml.safe_load((ROOT / ".gitlab/ci/promote-test-envs.yml").read_text())
+    signing_scope = jobs["test-promote-build"]["environment"]["name"]
+    job = jobs[job_name]
+    assert job["environment"]["name"] == "$NVCM_PROMOTE_ENV"
+    assert job["rules"][-1] == {"when": "never"}
+    for rule in job["rules"]:
+        if rule.get("when") == "never":
+            continue
+        # These rules require a target regex as an AND operand. Exercise the
+        # actual YAML regex, rather than duplicating its allowed-name syntax.
+        condition = rule["if"]
+        assert "||" not in condition.split("&&", 1)[-1]
+        target_match = re.search(r"\$NVCM_PROMOTE_ENV =~ /([^/]+)/", condition)
+        assert target_match is not None
+        pattern = target_match.group(1)
+        assert re.search(pattern, "test01") is not None
+        assert re.search(pattern, "github-pr-lookup") is not None
+        assert re.search(pattern, signing_scope) is None
 
 
 MOCK_CURL = r"""
