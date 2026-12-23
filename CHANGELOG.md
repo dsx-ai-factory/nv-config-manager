@@ -76,9 +76,10 @@ The promotion workflow extracts GitHub release notes from that commit.
   `emptyDir` — NATS remounts the kept PVC on its pre-gap contents:
   messages pending before the gap are delivered late, and anything
   written during the gap (streams, consumer offsets, KV values, and any
-  new messages consumers saw and processed on `emptyDir`) is lost.
-  Quiesce producers and delete the PVC before re-enabling if that isn't
-  wanted.
+  new messages consumers saw and processed on `emptyDir`) is lost either
+  way, because switching the mount discards the emptyDir. Before
+  re-enabling, quiesce producers and let consumers drain; also delete
+  the PVC if the pre-gap state should not come back.
 
 - Air trial and SuperPOD demos use MAC reservations and a persistent server
   relay for the OOB leaf's `swp1`, preserving the client's native DUID. The guide
