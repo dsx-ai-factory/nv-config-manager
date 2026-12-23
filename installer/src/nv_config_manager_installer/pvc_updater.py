@@ -544,8 +544,9 @@ class PVCUpdater:
                 PVC_UPDATE_LEASE_DURATION_SECONDS,
             ) as lease_renewer:
                 content_hash = _hash_staged_content(staging)
+                # A claim that disappeared after preflight cannot be updated.
                 current_hash = self._k8s.get_pvc_annotation(
-                    pvc_name, self.namespace, CONTENT_HASH_ANNOTATION
+                    pvc_name, self.namespace, CONTENT_HASH_ANNOTATION, missing_ok=False
                 )
                 if current_hash == content_hash:
                     self._on_log(f"{kind}: content unchanged; PVC and workloads left untouched")
@@ -586,6 +587,12 @@ class PVCUpdater:
                             if publish_manifest_last
                             else _replace_pvc_content_command(mount_path, post_extract)
                         )
+                        # A lost exec response or failed rollout can leave new files live.
+                        # Clear even on an empty read, which can mask an older checksum.
+                        self._k8s.annotate_pvc(
+                            pvc_name, self.namespace, CONTENT_HASH_ANNOTATION, ""
+                        )
+                        lease_renewer.ensure_healthy()
                         self._k8s.exec_command(pod_name, self.namespace, ["sh", "-c", command])
                         lease_renewer.ensure_healthy()
                     finally:

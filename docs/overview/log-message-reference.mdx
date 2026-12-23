@@ -27,6 +27,7 @@ For broad triage, filter on `category` first. Use `service` to narrow to a speci
 | `render.api` | Render service HTTP API and consumer management | Render |
 | `dhcp` | DHCP config generation and Kea interactions | DHCP |
 | `dhcp.data` | DHCP data validation issues from Nautobot modeling | DHCP |
+| `config` | Changes to the mounted INI file and service restarts | Services that watch the INI file |
 | `config_store` | Config storage and retrieval operations | Config Store |
 | `config_store.api` | Config Store HTTP API and startup | Config Store |
 | `ztp` | ZTP file serving, SFTP, sync, and firmware streaming | ZTP |
@@ -136,6 +137,21 @@ Warning and error messages:
 | WARNING | `"Subnet conflict: auto-generated subnet %s conflicts with existing subnet. Using auto-generated subnet."` |
 | ERROR | `"Conflicting values for option '{opt}': '{value1}' vs '{value2}'"` |
 | ERROR | `"Subnet {prefix} {label} for {address} conflicts with existing option {opt}: ..."` |
+
+### `config`
+
+Filter on `category=config` to check whether a configuration change triggered
+a [service restart](../install/index.mdx#when-a-configuration-change-restarts-a-service).
+The watcher logs the names of changed settings without their values.
+
+| Level | Message | What it means |
+| :---- | :------ | :------------ |
+| INFO | `"Watching %s for configuration changes to %s"` | The service lists the file and settings it watches. |
+| INFO | `"Configuration file %s changed, restarting to pick it up. Changed settings: %s"` | A restart is pending. Check container status to confirm it completed. |
+| INFO | `"Configuration file %s changed back, not restarting"` | The original settings were restored during the delay. |
+| ERROR | `"Configuration file %s changed but cannot be parsed, keeping the configuration already loaded"` | The watcher skipped the restart. Correct the INI syntax at the source. |
+| ERROR | `"Configuration file %s can no longer be loaded, keeping the configuration already loaded"` | The file became unreadable or invalid during the delay. Check the mount and file contents. |
+| WARNING | `"Still running %.0fs after SIGTERM, exiting without a clean shutdown"` | The service exceeded its shutdown time limit. The watcher forces it to exit. |
 
 ### `config_store`
 
@@ -372,7 +388,7 @@ Warning and error messages:
 
 Representative INFO messages:
 
-- `"Publishing to NATS subject=%s (message_len=%d)"`
+- `"Publishing to NATS stream=%s subject=%s (message_len=%d)"`
 - `"Connected to NATS %s"`
 
 Warning and error messages:
@@ -386,6 +402,13 @@ Warning and error messages:
 
 The configured-stream diagnostic is conditional: connecting to externally
 managed NATS skips the startup stream-info check.
+
+A single publish error can be temporary. If the worker exhausts its
+attempts to publish a workflow result, check the Temporal worker logs for the
+warning `"Failed to publish the result for %s; consumers will not see this run: %s"`.
+Check the [workflow status](workflows.mdx#workflow-management) before
+rerunning the workflow. The run can succeed even if the result is missing
+from the archive.
 
 ### `cache`
 

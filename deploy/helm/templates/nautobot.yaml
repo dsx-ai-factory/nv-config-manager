@@ -54,6 +54,7 @@ spec:
       labels:
         app.kubernetes.io/name: {{ $natsName }}
         app.kubernetes.io/instance: {{ .Release.Name }}
+        app.kubernetes.io/component: nats-server
       annotations:
         checksum/nats-config: {{ include "nv-config-manager.configmap.nats-config" . | sha256sum }}
     spec:
@@ -910,8 +911,7 @@ metadata:
   name: {{ $nautobotName }}-celery
   namespace: {{ .Values.global.namespace }}
   labels:
-    {{- include "nv-config-manager.nautobot.labels" . | nindent 4 }}
-    app.kubernetes.io/component: celery
+    {{- include "nv-config-manager.nautobot.labels" (dict "root" $ "component" "celery") | nindent 4 }}
 spec:
   replicas: {{ .Values.nautobot.celery.replicas }}
   progressDeadlineSeconds: 1800
@@ -1079,8 +1079,7 @@ metadata:
   name: {{ $nautobotName }}-celery-beat
   namespace: {{ .Values.global.namespace }}
   labels:
-    {{- include "nv-config-manager.nautobot.labels" . | nindent 4 }}
-    app.kubernetes.io/component: celery-beat
+    {{- include "nv-config-manager.nautobot.labels" (dict "root" $ "component" "celery-beat") | nindent 4 }}
 spec:
   replicas: 1  # Beat must be single instance
   progressDeadlineSeconds: 1800
