@@ -254,11 +254,11 @@ The promotion workflow extracts GitHub release notes from that commit.
   output. Live objects are unchanged.
 
 - Init containers that wait for PostgreSQL, Redis, NATS, Nautobot, or the
-  Temporal frontend now limit each connection attempt to 5 seconds, or 10
-  seconds for HTTP health checks. Previously, one attempt to an address that
-  dropped packets, such as a pod that had just stopped, could delay a pod's
-  startup by about 2 minutes. The containers still wait until the service is
-  ready.
+  Temporal frontend now use a 5-second TCP connection timeout, or a 10-second
+  connect and read timeout for HTTP health checks, and then retry. Previously,
+  one attempt to an address that dropped packets, such as a pod that had just
+  stopped, could delay a pod's startup by about 2 minutes. The containers still
+  wait until the service is ready.
 - The worker's `temporal-setup` init container and the scheduler's
   `wait-for-temporal-namespace` init container now have a 256Mi memory limit,
   up from 64Mi. Under the old limit the Temporal CLI could take minutes to

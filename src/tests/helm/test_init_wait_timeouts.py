@@ -33,7 +33,8 @@ from ruamel.yaml import YAML
 
 _CHART_DIR = Path(__file__).resolve().parents[3] / "deploy" / "helm"
 _PROBE = re.compile(r"\buntil (?P<tool>nc|wget) (?P<args>[^;|\n]*)")
-_TIMEOUT = {"nc": re.compile(r"(^|\s)-w \d+\b"), "wget": re.compile(r"(^|\s)-T \d+\b")}
+# A timeout of 0 disables the limit, so require the exact values.
+_TIMEOUT = {"nc": re.compile(r"(^|\s)-w 5(\s|$)"), "wget": re.compile(r"(^|\s)-T 10(\s|$)")}
 _WAIT_CONTAINERS = {
     "wait-for-frontend",
     "wait-for-nats",

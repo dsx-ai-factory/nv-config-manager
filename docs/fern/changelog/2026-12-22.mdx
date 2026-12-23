@@ -33,11 +33,11 @@ upgrading.
   Use `temporal.bootstrap.resources` to change these defaults. See
   [Bootstrap init container resources](../../temporal/temporal-deployment.mdx#bootstrap-init-container-resources).
 - Init containers that wait for PostgreSQL, Redis, NATS, Nautobot, or the
-  Temporal frontend now limit each connection attempt to 5 seconds, or 10
-  seconds for HTTP health checks. Previously, one attempt to an address that
-  dropped packets, such as a pod that had just stopped, could delay a pod's
-  startup by about 2 minutes. The containers still wait until the service is
-  ready.
+  Temporal frontend now use a 5-second TCP connection timeout, or a 10-second
+  connect and read timeout for HTTP health checks, and then retry. Previously,
+  one attempt to an address that dropped packets, such as a pod that had just
+  stopped, could delay a pod's startup by about 2 minutes. The containers still
+  wait until the service is ready.
 
 ### Security
 
