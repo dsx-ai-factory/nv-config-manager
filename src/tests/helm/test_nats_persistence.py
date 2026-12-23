@@ -103,7 +103,7 @@ def test_opt_in_swaps_volume_adds_pvc_and_forces_recreate_strategy() -> None:
         *_NATS_BASE,
         "nautobotNats.persistence.enabled=true",
         "nautobotNats.persistence.storageClass=gp3",
-        "nautobotNats.persistence.size=20Gi",
+        "nautobotNats.persistence.size=30Gi",
     )
 
     deployment = _find(docs, "Deployment", _NATS_DEPLOYMENT)
@@ -118,7 +118,9 @@ def test_opt_in_swaps_volume_adds_pvc_and_forces_recreate_strategy() -> None:
     assert pvc is not None
     assert pvc["spec"]["accessModes"] == ["ReadWriteOnce"]
     assert pvc["spec"]["storageClassName"] == "gp3"
-    assert pvc["spec"]["resources"]["requests"]["storage"] == "20Gi"
+    assert pvc["spec"]["resources"]["requests"]["storage"] == "30Gi"
+    # Pins PVC retention across uninstall or a redeploy that omits persistence.
+    assert pvc["metadata"]["annotations"]["helm.sh/resource-policy"] == "keep"
 
 
 def test_opt_in_without_storage_class_leaves_cluster_default() -> None:
@@ -128,3 +130,22 @@ def test_opt_in_without_storage_class_leaves_cluster_default() -> None:
     pvc = _find(docs, "PersistentVolumeClaim", _NATS_PVC)
     assert pvc is not None
     assert "storageClassName" not in pvc["spec"]
+    # Default size is 20Gi — above jetstream.maxFile (10G) for WAL headroom.
+    assert pvc["spec"]["resources"]["requests"]["storage"] == "20Gi"
+
+
+def test_global_deployment_strategy_does_not_override_recreate_when_persistence_on() -> None:
+    """A chart-wide `global.deploymentStrategy: RollingUpdate` must not override
+    NATS's forced `Recreate` when persistence is on — a rolling update over a
+    ReadWriteOnce claim would otherwise start a second server on the same
+    store."""
+    docs = _render(
+        *_NATS_BASE,
+        "nautobotNats.persistence.enabled=true",
+        "global.deploymentStrategy.type=RollingUpdate",
+        "global.deploymentStrategy.rollingUpdate.maxSurge=50%",
+        "global.deploymentStrategy.rollingUpdate.maxUnavailable=0",
+    )
+    deployment = _find(docs, "Deployment", _NATS_DEPLOYMENT)
+    assert deployment is not None
+    assert deployment["spec"]["strategy"] == {"type": "Recreate"}

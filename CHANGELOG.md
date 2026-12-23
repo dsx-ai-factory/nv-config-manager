@@ -13,14 +13,33 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 - Opt-in persistent storage for the bundled NATS JetStream data directory
   through `nautobotNats.persistence` (`enabled`, `storageClass`,
-  `accessMode`, `size`). With `enabled: false` (the default) the NATS
-  pod continues to mount `/data` from an `emptyDir` so a `helm install`
-  works without a StorageClass or PVC provisioning, matching the chart's
-  lightweight-eval posture. With `enabled: true` the chart emits a
-  PersistentVolumeClaim and the NATS Deployment switches to
-  `strategy: Recreate` so a single ReadWriteOnce claim detaches and
-  re-attaches cleanly across pod replaces, keeping streams, consumers,
-  and pending messages across restarts and chart upgrades.
+  `accessMode`, `size` — default 20Gi, above the default
+  `nautobotNats.jetstream.maxFile` of 10G so JetStream has WAL and index
+  headroom). With `enabled: false` (the default) the NATS pod continues to
+  mount `/data` from an `emptyDir` so a `helm install` works without a
+  StorageClass or PVC provisioning, matching the chart's lightweight-eval
+  posture. With `enabled: true` the chart emits a PersistentVolumeClaim and
+  the NATS Deployment switches to `strategy: Recreate` so a rolling update
+  cannot start a second NATS server on the same store before the first
+  stops — a single ReadWriteOnce claim can be mounted by two pods
+  co-scheduled on the same node, and concurrent writers to
+  `/data/jetstream` corrupt the store. The PVC carries
+  `helm.sh/resource-policy: keep` so JetStream state survives a chart
+  uninstall or an installer redeploy that renders without the persistence
+  block; delete the PVC explicitly when retiring the release.
+
+  Enabling persistence on an existing release writes to an empty PVC on the
+  first upgrade — the old `emptyDir` is discarded with the old pod.
+  Quiesce producers and let consumers drain before flipping the knob, the
+  same way the #667 upgrade note covers chart upgrades on `emptyDir`
+  storage. On Helm 4 (server-side apply), the in-place strategy swap on an
+  existing NATS Deployment may fail with a conflict on the
+  `spec.strategy.rollingUpdate` field Kubernetes forbids when
+  `type: Recreate`; re-run with `helm upgrade --force` (which
+  delete-and-recreates the Deployment), or clear the field first with
+  `kubectl -n <ns> patch deployment <release>-nv-config-manager-nats
+  --type=json -p='[{"op":"remove","path":"/spec/strategy/rollingUpdate"}]'`
+  and re-run the upgrade.
 
 - Air trial and SuperPOD demos use MAC reservations and a persistent server
   relay for the OOB leaf's `swp1`, preserving the client's native DUID. The guide
@@ -97,9 +116,9 @@ The promotion workflow extracts GitHub release notes from that commit.
   not yet been drained to subscribers are lost. Set
   `nautobotNats.persistence.enabled=true` to back the NATS data directory
   with a PersistentVolumeClaim; the Deployment then switches to
-  `strategy: Recreate` so the ReadWriteOnce PVC detaches and re-attaches
-  cleanly across the upgrade, and JetStream streams and consumers survive
-  the pod replace. On a deployment that stays on the default `emptyDir`-
+  `strategy: Recreate` so a rolling update cannot start a second NATS
+  server on the same store before the first stops, and JetStream streams
+  and consumers survive the pod replace. On a deployment that stays on the default `emptyDir`-
   backed storage, **quiesce producers and let consumers drain pending
   messages before upgrading a single-replica deployment** — the pod
   replace otherwise discards in-flight state. Additional NATS servers do

@@ -48,7 +48,7 @@ spec:
     matchLabels:
       app.kubernetes.io/name: {{ $natsName }}
       app.kubernetes.io/instance: {{ .Release.Name }}
-  {{- if .Values.nautobotNats.persistence.enabled }}
+  {{- if (.Values.nautobotNats.persistence).enabled }}
   strategy:
     type: Recreate
   {{- else }}
@@ -147,7 +147,7 @@ spec:
           configMap:
             name: {{ $natsName }}-config
         - name: data
-          {{- if .Values.nautobotNats.persistence.enabled }}
+          {{- if (.Values.nautobotNats.persistence).enabled }}
           persistentVolumeClaim:
             claimName: {{ $natsName }}-data
           {{- else }}
@@ -383,13 +383,15 @@ spec:
           secretName: {{ $natsName }}-box-contexts
 {{- end }}
 
-{{- if .Values.nautobotNats.persistence.enabled }}
+{{- if (.Values.nautobotNats.persistence).enabled }}
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: {{ $natsName }}-data
   namespace: {{ .Values.global.namespace }}
+  annotations:
+    helm.sh/resource-policy: keep
   labels:
     {{- include "nv-config-manager.nautobot-nats.labels" . | nindent 4 }}
 spec:
@@ -400,7 +402,7 @@ spec:
   {{- end }}
   resources:
     requests:
-      storage: {{ .Values.nautobotNats.persistence.size }}
+      storage: {{ .Values.nautobotNats.persistence.size | default "20Gi" }}
 {{- end }}
 {{- end }}
 
