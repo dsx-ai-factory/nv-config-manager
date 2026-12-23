@@ -42,15 +42,21 @@ The promotion workflow extracts GitHub release notes from that commit.
   the admission check sees a consistent object — removing only the
   `rollingUpdate` subfield leaves `type: RollingUpdate` behind, and
   Kubernetes repopulates the default `rollingUpdate` values on the next
-  update:
+  update. The rendered Deployment name is usually
+  `<release>-nv-config-manager-nats`, but Helm's fullname template
+  produces `<release>-nats` when the release name already contains
+  `nv-config-manager` and `nameOverride` / `fullnameOverride` can
+  produce still other values; discover it with `kubectl -n <namespace>
+  get deploy -l
+  app.kubernetes.io/name=nv-config-manager,app.kubernetes.io/component=nats
+  -o jsonpath='{.items[0].metadata.name}'` and substitute for
+  `<workload>`:
 
   ```sh
-  kubectl -n <namespace> patch deployment \
-      <release>-nv-config-manager-nats \
-      --type=json -p='[
-        {"op":"remove","path":"/spec/strategy/rollingUpdate"},
-        {"op":"replace","path":"/spec/strategy/type","value":"Recreate"}
-      ]'
+  kubectl -n <namespace> patch deployment <workload> --type=json -p='[
+    {"op":"remove","path":"/spec/strategy/rollingUpdate"},
+    {"op":"replace","path":"/spec/strategy/type","value":"Recreate"}
+  ]'
   helm upgrade <release> ./deploy/helm ...
   ```
 
