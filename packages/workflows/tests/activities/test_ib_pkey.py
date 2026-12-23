@@ -160,16 +160,13 @@ async def test_verify_pkey_created_preserves_response() -> None:
     client.request.assert_awaited_once_with("GET", f"/resources/pkeys/{PKEY}")
 
 
-@pytest.mark.parametrize("current_guid", ["guid-2", " \tGUID-2\n"])
-async def test_add_guids_merges_existing_member_and_preserves_current_ip_setting(
-    current_guid: str,
-) -> None:
+async def test_add_guids_merges_case_insensitively_and_preserves_current_ip_setting() -> None:
     client = _ufm_client()
     client.request.side_effect = [
         {
             "guids": [
                 {"guid": "GUID-1", "membership": "FULL"},
-                {"guid": current_guid, "membership": "limited"},
+                {"guid": "guid-2", "membership": "limited"},
             ],
             "ip_over_ib": False,
         },
@@ -198,6 +195,27 @@ async def test_add_guids_merges_existing_member_and_preserves_current_ip_setting
                 "memberships": ["full", "full", "limited"],
                 "ip_over_ib": False,
             },
+        ),
+    ]
+
+
+async def test_add_guids_updates_a_padded_guid_without_adding_a_second_member() -> None:
+    client = _ufm_client()
+    client.request.side_effect = [
+        {"guids": [{"guid": " \tGUID-1\n", "membership": "limited"}]},
+        None,
+    ]
+
+    await add_guids_to_pkey(
+        AddGuidsInput(host=HOST, pkey=PKEY, guids=["guid-1"], memberships=["full"])
+    )
+
+    assert client.request.await_args_list == [
+        call("GET", f"/resources/pkeys/{PKEY}", params={"guids_data": "true"}),
+        call(
+            "PUT",
+            "/resources/pkeys/",
+            json={"pkey": PKEY, "guids": ["guid-1"], "memberships": ["full"], "ip_over_ib": True},
         ),
     ]
 
