@@ -87,7 +87,7 @@ def test_shared_workflow_detail_fixture_matches_api_contract() -> None:
     """Keep the UI's running-workflow fixture valid against the API model."""
     fixture = json.loads(
         (
-            Path(__file__).resolve().parents[4]
+            Path(__file__).resolve().parents[3]
             / "packages/workflows/tests/fixtures/workflow_detail_deploy_pending_approval.json"
         ).read_text()
     )
@@ -100,7 +100,7 @@ def test_shared_workflow_detail_fixture_matches_api_contract() -> None:
 def test_shared_workflow_summary_fixtures_match_api_contract() -> None:
     """Keep browser workflow summaries aligned with registered Python workflows."""
     canonical_directory = (
-        Path(__file__).resolve().parents[4] / "packages/workflows/tests/fixtures/workflow_summaries"
+        Path(__file__).resolve().parents[3] / "packages/workflows/tests/fixtures/workflow_summaries"
     )
     canonical_paths = sorted(canonical_directory.glob("*.json"))
     input_models = {

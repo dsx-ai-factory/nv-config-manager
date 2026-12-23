@@ -33,7 +33,7 @@ test runner only needs a working ``kubectl`` context pointed at the cluster.
 
 Enable with::
 
-    pytest src/tests/integration/test_spiffe.py \\
+    pytest tests/integration/test_spiffe.py \\
         --spiffe \\
         --nv-config-manager-namespace nv-config-manager-test01 \\
         --spiffe-release nv-config-manager-test01

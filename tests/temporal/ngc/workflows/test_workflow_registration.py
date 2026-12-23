@@ -62,7 +62,7 @@ def test_workflow_rbac_exists():
     workflow_names = {cls.__name__ for cls in workflow_classes}
 
     # Find all values-rbac.* files in the helm chart directory
-    chart_dir = Path(__file__).parent.parent.parent.parent.parent.parent / "deploy" / "helm"
+    chart_dir = Path(__file__).parent.parent.parent.parent.parent / "deploy" / "helm"
     rbac_files = glob.glob(str(chart_dir / "values-rbac*.yaml"))
 
     assert rbac_files, "No values-rbac*.yaml files found"

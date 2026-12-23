@@ -22,7 +22,7 @@ Requires:
   - A valid Jira issue key: --jira-issue-key GNI-1234 or JIRA_ISSUE_KEY env var
 
 Run example:
-  pytest src/tests/integration/test_diagnostics.py \\
+  pytest tests/integration/test_diagnostics.py \\
       --override-ini="addopts=" \\
       --jira-issue-key GNI-1234
 

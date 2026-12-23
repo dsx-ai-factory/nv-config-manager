@@ -15,7 +15,7 @@
 """The v1 forms of the built-in API workflows.
 
 The full envelopes are snapshotted in
-``src/tests/temporal/api/fixtures/workflow_forms.json``.
+``tests/temporal/api/fixtures/workflow_forms.json``.
 """
 
 import json

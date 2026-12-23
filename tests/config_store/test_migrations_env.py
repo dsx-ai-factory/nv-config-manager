@@ -33,7 +33,7 @@ from alembic.util import CommandError, load_python_file
 from sqlalchemy.engine import URL
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-MIGRATIONS = Path(__file__).resolve().parents[3] / "db" / "migrations"
+MIGRATIONS = Path(__file__).resolve().parents[2] / "db" / "migrations"
 ALLOW_NEWER = ["allow_newer_schema=true"]
 LoadEnv = Callable[[str | None, list[str]], tuple[bool, ModuleType]]
 RunEnv = Callable[[str | None, list[str]], bool]

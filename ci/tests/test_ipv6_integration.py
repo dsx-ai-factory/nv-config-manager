@@ -109,7 +109,7 @@ def test_ci_has_no_adhoc_seed_or_ipv6_opt_in() -> None:
     assert "refresh-kea-configuration --ip-version 6" in publish["run"]
     assert '-dhcp-v6-refresh" -c config-refresh-v6' in publish["run"]
     assert "nbshell" not in publish["run"] and "helm upgrade" not in publish["run"]
-    conftest = (ROOT / "src/tests/integration/conftest.py").read_text()
+    conftest = (ROOT / "tests/integration/conftest.py").read_text()
     assert '"--ipv6"' not in conftest
     assert not (ROOT / "development/air_sim/ipv6").exists()
     assert not (ROOT / "ci/seed_dhcpv6.py").exists()

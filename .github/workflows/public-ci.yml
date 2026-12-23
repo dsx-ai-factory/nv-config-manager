@@ -44,8 +44,8 @@ jobs:
       - name: Sorted list check (keep-sorted)
         run: make sort-check
       - run: uv sync --frozen
-      - run: uv run ruff format --check src/ packages plugins/dcim/nautobot-2x .github/scripts/check-cnpg-podmonitors.py .gitlab/ci/scripts/wait_for_argocd.py .gitlab/ci/scripts/test_wait_for_argocd.py
-      - run: uv run ruff check src/ packages plugins/dcim/nautobot-2x .github/scripts/check-cnpg-podmonitors.py .gitlab/ci/scripts/wait_for_argocd.py .gitlab/ci/scripts/test_wait_for_argocd.py
+      - run: uv run ruff format --check src/ tests/ deploy/helm/tests/ packages plugins/dcim/nautobot-2x .github/scripts/check-cnpg-podmonitors.py .gitlab/ci/scripts/wait_for_argocd.py .gitlab/ci/scripts/test_wait_for_argocd.py
+      - run: uv run ruff check src/ tests/ deploy/helm/tests/ packages plugins/dcim/nautobot-2x .github/scripts/check-cnpg-podmonitors.py .gitlab/ci/scripts/wait_for_argocd.py .gitlab/ci/scripts/test_wait_for_argocd.py
       - run: uv run ty check src/nv_config_manager/ packages/clients/src packages/infrastructure/src packages/logging/src packages/dcim/src packages/workflows scripts/generate_python_bindings.py .github/scripts/check-cnpg-podmonitors.py .gitlab/ci/scripts/wait_for_argocd.py .gitlab/ci/scripts/test_wait_for_argocd.py
       - run: uv run mypy src/nv_config_manager packages/clients/src packages/infrastructure/src packages/logging/src packages/dcim/src packages/workflows scripts/generate_python_bindings.py .github/scripts/check-cnpg-podmonitors.py .gitlab/ci/scripts/wait_for_argocd.py .gitlab/ci/scripts/test_wait_for_argocd.py --no-incremental
       - name: Installer lint
@@ -368,7 +368,7 @@ jobs:
           # tests silently stopped exercising the chart: fail instead.
           set -euo pipefail
           uv sync --frozen
-          uv run pytest src/tests/helm ci/tests/test_config_store_migrations.py ci/tests/test_helm_hook_order.py ci/tests/test_temporal_api_probes.py -v -rs | tee /tmp/nvcm-helm-pytest.log
+          uv run pytest deploy/helm/tests ci/tests/test_config_store_migrations.py ci/tests/test_helm_hook_order.py ci/tests/test_temporal_api_probes.py -v -rs | tee /tmp/nvcm-helm-pytest.log
           if grep -q '^SKIPPED' /tmp/nvcm-helm-pytest.log; then
             echo "ERROR: Helm render tests were skipped; helm and chart dependencies must be available"
             exit 1

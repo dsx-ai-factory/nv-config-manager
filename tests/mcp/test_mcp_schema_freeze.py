@@ -27,7 +27,7 @@ Both must match exactly, and the set of workflow tools must not change. Annotati
 workflow inputs for generic forms must not alter either. Regenerate the snapshot
 only after an intentional change with::
 
-    NVCM_UPDATE_SNAPSHOTS=1 uv run pytest src/tests/mcp/test_mcp_schema_freeze.py
+    NVCM_UPDATE_SNAPSHOTS=1 uv run pytest tests/mcp/test_mcp_schema_freeze.py
 """
 
 import difflib

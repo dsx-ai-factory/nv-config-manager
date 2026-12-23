@@ -8,7 +8,7 @@ on:
       test_path:
         description: Pytest path to run
         required: true
-        default: src/tests/integration/
+        default: tests/integration/
         type: string
       observability:
         description: Deploy the observability stack (Prometheus + Alloy) and run observability tests
@@ -55,7 +55,7 @@ jobs:
       NV_CONFIG_MANAGER_NAMESPACE: nv-config-manager
       NV_CONFIG_MANAGER_RELEASE: nv-config-manager
       NV_CONFIG_MANAGER_HOSTNAME: config-manager.local
-      TEST_PATH: ${{ inputs.test_path || 'src/tests/integration/' }}
+      TEST_PATH: ${{ inputs.test_path || 'tests/integration/' }}
     steps:
       - uses: &actions_checkout actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         timeout-minutes: 5

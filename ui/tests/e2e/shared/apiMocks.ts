@@ -42,11 +42,11 @@ import {
 } from "@/mocks/data";
 import { DEPLOY_PENDING_APPROVAL_WORKFLOW } from "../../shared/deployPendingApprovalFixture";
 
-/** A JSON fixture the workflow API tests keep in `src/tests/temporal/api/fixtures/`. */
+/** A JSON fixture the workflow API tests keep in `tests/temporal/api/fixtures/`. */
 function readApiFixture<T>(file: string): T {
   return JSON.parse(
     readFileSync(
-      join(__dirname, "../../../../src/tests/temporal/api/fixtures", file),
+      join(__dirname, "../../../../tests/temporal/api/fixtures", file),
       "utf8"
     )
   );
@@ -1831,7 +1831,7 @@ export async function mockWorkflowDetailsEndpoint(page: Page) {
 
 /**
  * The real `GET /v1/workflow/{form_id}/form` response for every built-in API workflow with
- * a form, as the API tests snapshot it (`src/tests/temporal/api/test_workflow_form.py`;
+ * a form, as the API tests snapshot it (`tests/temporal/api/test_workflow_form.py`;
  * regenerate with `NVCM_UPDATE_SNAPSHOTS=1`), so UI tests run against actual server output.
  * The dev-server MSW mocks keep verbatim copies of a few entries
  * (`src/mocks/data/workflowForms.json`, checked by `tests/unit/workflow-form-mocks.test.ts`):

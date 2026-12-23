@@ -27,7 +27,7 @@ const serverMetadata = JSON.parse(
   readFileSync(
     fileURLToPath(
       new URL(
-        "../../../src/tests/temporal/api/fixtures/workflow_metadata_baseline.json",
+        "../../../tests/temporal/api/fixtures/workflow_metadata_baseline.json",
         import.meta.url
       )
     ),

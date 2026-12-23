@@ -32,7 +32,7 @@ and ``nautobot.rbac.autoCreateGroups: true`` so the managed Django Groups are
 created on first login. See conftest ``rbac_*`` fixtures for the plumbing.
 
 Run:
-    uv run pytest src/tests/integration/test_rbac_group_mapping.py --rbac -v
+    uv run pytest tests/integration/test_rbac_group_mapping.py --rbac -v
 """
 
 import json

@@ -124,7 +124,6 @@ module.exports = async ({ github, context, core }) => {
     workflow_id: "kind-integration.yml",
     ref: trustedBranch,
     inputs: {
-      test_path: "src/tests/integration/",
       observability: "false",
       approved_sha: currentSha,
     },

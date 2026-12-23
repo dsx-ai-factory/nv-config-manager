@@ -16,7 +16,7 @@
  */
 /**
  * The server's `/form` snapshot and form exclusions, kept by the API tests outside
- * `ui/` (`src/tests/temporal/api/fixtures/`).
+ * `ui/` (`tests/temporal/api/fixtures/`).
  */
 import { readFileSync } from "node:fs";
 
@@ -25,7 +25,7 @@ import type { WorkflowFormResponse } from "@/types/workflow-catalog.types";
 const readApiFixture = <T>(file: string): T =>
   JSON.parse(
     readFileSync(
-      new URL(`../../../src/tests/temporal/api/fixtures/${file}`, import.meta.url),
+      new URL(`../../../tests/temporal/api/fixtures/${file}`, import.meta.url),
       "utf8"
     )
   ) as T;

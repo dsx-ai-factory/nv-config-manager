@@ -8,6 +8,7 @@
 #   - db/**             - Database migrations
 #   - deploy/helm/**    - Helm charts
 #   - src/**            - Python source code
+#   - tests/integration - Integration suite copied into the service image
 #   - ui/**             - Frontend code
 #   - pyproject.toml    - Python dependencies
 #   - uv.lock           - Python lock file
@@ -22,6 +23,8 @@
   - "db/**/*"
   - "deploy/helm/**/*"
   - "src/**/*"
+  - "tests/__init__.py"
+  - "tests/integration/**/*"
   - "ui/**/*"
   - pyproject.toml
   - uv.lock

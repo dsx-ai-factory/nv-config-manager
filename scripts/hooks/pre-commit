@@ -137,6 +137,9 @@ EXTENSIONS=("py" "ts" "tsx" "js" "jsx" "mjs" "cjs" "go")
 
 CHECK_DIRS=(
     "src/"
+    "tests/"
+    "ci/tests/"
+    "deploy/helm/tests/"
     "ui/src/"
     "ui/tests/"
     "components/"

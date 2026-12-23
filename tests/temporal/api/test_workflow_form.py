@@ -20,7 +20,7 @@ class name. Each exclusion maps a workflow to the reason it has no launcher form
 snapshot keeps the server's key order, because the form renderer lays fields out in
 ``schema.properties`` order. Regenerate it only after an intentional change with::
 
-    NVCM_UPDATE_SNAPSHOTS=1 uv run pytest src/tests/temporal/api/test_workflow_form.py
+    NVCM_UPDATE_SNAPSHOTS=1 uv run pytest tests/temporal/api/test_workflow_form.py
 """
 
 import difflib

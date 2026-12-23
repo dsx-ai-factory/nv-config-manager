@@ -13,7 +13,7 @@ NVIDIA Config Manager is a Kubernetes-deployed platform that combines inventory,
   - `dhcp/` - Kea DHCP configuration generation
   - `ztp/` - ZTP and provisioning services
   - `temporal/` - workflow APIs, workers, activities, and clients
-- `src/tests/`: Unit, integration, and workflow tests
+- `tests/`: Unit, integration, and workflow tests
 - `installer/`: `nv-config-manager-installer` package (TUI + CLI)
   - `README.md` - installer usage and operational flow
 - `deploy/helm/`: Main chart and values overlays
@@ -129,8 +129,8 @@ Python tooling in this repository is run through `uv run` (pytest, ruff, mypy, a
 
 Test coverage includes:
 
-- Domain-specific unit tests (`src/tests/*`)
-- Integration tests for deployed environments (`src/tests/integration/`)
+- Domain-specific unit tests (`tests/*`)
+- Integration tests for deployed environments (`tests/integration/`)
 - Workflow and activity tests for Temporal components
 - Service-specific test suites (render, ztp, dhcp, config_store, common)
 

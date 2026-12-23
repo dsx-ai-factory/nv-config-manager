@@ -40,7 +40,7 @@ from nv_config_manager_dcim import (
 )
 from nv_config_manager_templates.render import Renderer
 
-REPOSITORY_ROOT = Path(__file__).parents[3]
+REPOSITORY_ROOT = Path(__file__).parents[2]
 PLUGIN_TEMPLATE_ROOT = (
     REPOSITORY_ROOT
     / "development/air_sim/template_plugins/superpod-template-plugin/src"

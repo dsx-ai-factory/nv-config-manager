@@ -147,7 +147,7 @@ async def test_old_child_histories_replay_with_retry_window_interceptor(
     filename: str, workflow_class: type
 ) -> None:
     fixture = (
-        Path(__file__).parents[3] / "packages/workflows/tests/workflows/replay/fixtures" / filename
+        Path(__file__).parents[2] / "packages/workflows/tests/workflows/replay/fixtures" / filename
     )
     await Replayer(
         workflows=[workflow_class],

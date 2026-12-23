@@ -25,11 +25,11 @@ Requirements:
   - config-manager.local service hostnames resolve to the Envoy Gateway address
 
 Run example (from OOB management server):
-  uv run pytest src/tests/integration/test_diagnostics_ticketless.py \\
+  uv run pytest tests/integration/test_diagnostics_ticketless.py \\
       -v
 
   # With tech-support collection (slow — ~5 min per device):
-  uv run pytest src/tests/integration/test_diagnostics_ticketless.py \\
+  uv run pytest tests/integration/test_diagnostics_ticketless.py \\
       -v -k tech_support
 """
 

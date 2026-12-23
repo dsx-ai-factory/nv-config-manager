@@ -204,7 +204,7 @@ const ALPHABETICAL_LAUNCHER = [...LEGACY_LAUNCHER].sort(
  */
 const SERVER_METADATA_BASELINE = fileURLToPath(
   new URL(
-    "../../../src/tests/temporal/api/fixtures/workflow_metadata_baseline.json",
+    "../../../tests/temporal/api/fixtures/workflow_metadata_baseline.json",
     import.meta.url
   )
 );

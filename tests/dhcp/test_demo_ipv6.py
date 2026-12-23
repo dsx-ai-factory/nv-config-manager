@@ -23,7 +23,7 @@ import pytest
 
 from nv_config_manager.dhcp.kea_dhcp_confgen import generate_config
 
-ROOT = Path(__file__).resolve().parents[3] / "development/mock_topology/context"
+ROOT = Path(__file__).resolve().parents[2] / "development/mock_topology/context"
 
 
 def demo_provider(blueprint: str) -> Mock:

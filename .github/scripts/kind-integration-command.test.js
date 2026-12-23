@@ -115,7 +115,6 @@ test("dispatches Kind integration for the trusted current PR commit", async () =
     workflow_id: "kind-integration.yml",
     ref: "pull-request/123",
     inputs: {
-      test_path: "src/tests/integration/",
       observability: "false",
       approved_sha: CURRENT_SHA,
     },

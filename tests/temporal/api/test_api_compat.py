@@ -29,7 +29,7 @@ Baselines live in ``fixtures/``:
 
         make openapi
         cp docs/api-specs/temporal.openapi.json \\
-            src/tests/temporal/api/fixtures/openapi_baseline.json
+            tests/temporal/api/fixtures/openapi_baseline.json
 
 ``workflow_metadata_baseline.json``
     ``GET /v1/workflow/metadata`` captured with deterministic RBAC roles. The
@@ -37,7 +37,7 @@ Baselines live in ``fixtures/``:
     ``name``) must be present with every baseline key and value unchanged.
     Regenerate it after an intentional change with::
 
-        NVCM_UPDATE_SNAPSHOTS=1 uv run pytest src/tests/temporal/api/test_api_compat.py
+        NVCM_UPDATE_SNAPSHOTS=1 uv run pytest tests/temporal/api/test_api_compat.py
 """
 
 import difflib

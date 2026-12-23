@@ -40,12 +40,12 @@ def _load_module(name: str, path: Path) -> ModuleType:
 # Load only the standalone test helpers; CI tooling needs neither application
 # fixtures nor an installed/importable "tests" package or a custom PYTHONPATH.
 adapter_module = _load_module(
-    "nvcm_scale_fixture_adapter", ROOT / "src/tests/integration/dcim_adapter.py"
+    "nvcm_scale_fixture_adapter", ROOT / "tests/integration/dcim_adapter.py"
 )
 with patch.dict(sys.modules, {"tests.integration.dcim_adapter": adapter_module}):
-    scale = _load_module("nvcm_scale_fixture", ROOT / "src/tests/integration/test_dhcp.py")
+    scale = _load_module("nvcm_scale_fixture", ROOT / "tests/integration/test_dhcp.py")
 NautobotIntegrationAdapter = adapter_module.NautobotIntegrationAdapter
-ipv6 = _load_module("nvcm_ipv6_fixture", ROOT / "src/tests/integration/test_dhcp_ipv6.py")
+ipv6 = _load_module("nvcm_ipv6_fixture", ROOT / "tests/integration/test_dhcp_ipv6.py")
 
 
 @pytest.mark.parametrize("reverse", [False, True])

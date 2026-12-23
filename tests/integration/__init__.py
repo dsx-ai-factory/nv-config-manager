@@ -23,13 +23,13 @@ routing and gateway configuration, including TLS and hostname-based routing.
 
 Usage:
     # Run integration tests through Envoy Gateway
-    pytest src/tests/integration/ -v
+    pytest tests/integration/ -v
 
     # Run with custom namespace
-    pytest src/tests/integration/ -v --nv-config-manager-namespace nv-config-manager
+    pytest tests/integration/ -v --nv-config-manager-namespace nv-config-manager
 
     # Run with custom base hostname
-    pytest src/tests/integration/ -v --base-hostname config-manager.example.com
+    pytest tests/integration/ -v --base-hostname config-manager.example.com
 
     # Local Kind runs require config-manager.local hostnames to resolve to the
     # host port exposed by deploy/kind-config.yaml.

@@ -184,12 +184,12 @@ test-cov:
 test-integration:
 	@echo "🧪 Running integration tests against running cluster..."
 	@echo "   Requires: NVIDIA Config Manager deployed to local k8s (run 'make kind-up' first)"
-	uv run pytest src/tests/integration/ -v --timeout=900
+	uv run pytest tests/integration/ -v --timeout=900
 
 test-integration-local:
 	@echo "🧪 Running integration tests against local Envoy Gateway..."
 	@echo "   Using namespace: $(NAMESPACE)"
-	uv run pytest src/tests/integration/ -v --nv-config-manager-namespace $(NAMESPACE) --timeout=900
+	uv run pytest tests/integration/ -v --nv-config-manager-namespace $(NAMESPACE) --timeout=900
 
 test-workflow-package:
 	./scripts/workflows/check-package.sh
@@ -285,13 +285,13 @@ docker-build-nb-test:
 	@echo "✅ Built $(NB_TEST_IMAGE)"
 
 lint: sort-check
-	uv run ruff check src/ packages/
+	uv run ruff check src/ tests/ deploy/helm/tests/ packages/
 	uv run ty check src/nv_config_manager/ packages/
 	uv run mypy src/nv_config_manager packages --no-incremental
 
 format: sort-fix
-	uv run ruff format src/ packages/
-	uv run ruff check --fix src/ packages/
+	uv run ruff format src/ tests/ deploy/helm/tests/ packages/
+	uv run ruff check --fix src/ tests/ deploy/helm/tests/ packages/
 
 # Enforces alphabetical order for lists marked with `# keep-sorted start` /
 # `# keep-sorted end` comments (see

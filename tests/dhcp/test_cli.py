@@ -1000,7 +1000,7 @@ def test_confgen_metrics_port_is_scrapeable() -> None:
     processes are covered: config-refresh-v4 is a separate Deployment, so it
     needs its own named port and PodMonitor endpoint.
     """
-    repo = Path(__file__).resolve().parents[3]
+    repo = Path(__file__).resolve().parents[2]
     dhcp_yaml = (repo / "deploy/helm/templates/dhcp.yaml").read_text()
     monitoring_yaml = (repo / "deploy/helm/templates/monitoring.yaml").read_text()
     policy_yaml = (repo / "deploy/helm/templates/network-policy.yaml").read_text()

@@ -318,14 +318,14 @@ See [Air-Gapped Installation](docs/install/install-airgapped.mdx) for the full o
 ```text
 nv-config-manager/
 ├── src/nv_config_manager/       # Python services and shared libraries
-├── src/tests/                   # Python test suites
+├── tests/                       # Python service and integration tests
 ├── ui/                          # React/Next.js UI
 ├── packages/                    # Public, independently installable libraries
 ├── plugins/                     # Installable extension implementations
 ├── components/                  # Separately built or deployed infrastructure components
 ├── development/mock_topology/   # Local development topology job data
 ├── installer/                   # Interactive and headless installer package
-├── deploy/helm/                 # Helm chart and values overlays
+├── deploy/helm/                 # Helm chart, values overlays, and render tests
 ├── deploy/airgapped/            # Offline bundle tooling
 ├── docs/                        # Fern documentation site and generated API specs
 ├── build/                       # Dockerfiles
@@ -383,16 +383,17 @@ development server download.
 Run an individual service suite directly when a narrower check is sufficient:
 
 ```bash
-uv run pytest src/tests/ztp/
-uv run pytest src/tests/temporal/
-uv run pytest src/tests/render/
+uv run pytest tests/ztp/
+uv run pytest tests/temporal/
+uv run pytest tests/render/
+uv run pytest deploy/helm/tests/   # Needs helm and `helm dependency build deploy/helm`
 ```
 
 Integration tests require a running deployment:
 
 ```bash
 make test-integration
-uv run pytest src/tests/integration/ -v \
+uv run pytest tests/integration/ -v \
   --nv-config-manager-namespace nv-config-manager \
   --base-hostname config-manager.local
 ```
@@ -404,7 +405,7 @@ both address families and uses the IPv6 data created by the normal
 in their checked-in device data. No post-deployment seed script is required.
 
 ```bash
-uv run pytest src/tests/integration/test_dhcp_ipv6.py -v \
+uv run pytest tests/integration/test_dhcp_ipv6.py -v \
   --nv-config-manager-namespace nv-config-manager \
   --base-hostname config-manager.local
 ```
@@ -422,7 +423,7 @@ demo setup. Factory Cumulus ZTP still uses IPv4.
 With real OIDC authentication:
 
 ```bash
-uv run pytest src/tests/integration/ -v \
+uv run pytest tests/integration/ -v \
   --base-hostname qa.config-manager.example.com \
   --sso
 ```

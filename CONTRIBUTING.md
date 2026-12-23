@@ -184,7 +184,9 @@ defaults and must be refreshed to matching versions and digests too.
 
 Build, container, and CI tooling tests belong in `ci/tests/`. Run them with
 `make test-ci`; GitHub and GitLab CI run this suite separately from the
-application tests and their coverage collection. Service tests belong in `src/tests/`.
+application tests and their coverage collection. Service tests belong in `tests/`,
+with integration tests in `tests/integration/`. Helm chart render tests belong in
+`deploy/helm/tests/`. Do not add tests to `src/tests/`; no test run collects it.
 
 1. **Fork the repository** on GitHub
 2. **Clone your fork** locally:

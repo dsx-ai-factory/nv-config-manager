@@ -44,12 +44,14 @@ change, not cleanup for a minor or patch release.
 
 ## Project Map and Validation
 
-- `src/nv_config_manager/` and `src/tests/`: Python services and tests.
+- `src/nv_config_manager/`: Python services.
+- `tests/`: service unit tests, and integration tests in `tests/integration/`.
 - `ci/tests/`: build, container, and CI tooling tests, run with `make test-ci`.
 - `packages/` and `plugins/`: shared libraries and DCIM integrations.
 - `installer/`: deployment configuration, CLI, TUI, and installer tests.
 - `ui/`: Next.js UI and Playwright tests.
 - `build/`, `components/`, and `deploy/helm/`: containers and deployment assets.
+- `deploy/helm/tests/`: Helm chart render tests.
 - `.github/workflows/` and `.gitlab/ci/`: public validation and mirrored CI.
 - `docs/`: Fern pages; see [docs/README.md](docs/README.md) for publishing and checks.
 
@@ -58,9 +60,27 @@ Use [CONTRIBUTING.md](CONTRIBUTING.md) for coding and review requirements,
 for the release process. Run checks appropriate to the changed component;
 integration tests require a deployed environment. Do not claim unrun checks passed.
 
-Place new build, container, and CI tooling tests in `ci/tests/` and service tests
-in `src/tests/`. Keep tooling tests independent of application fixtures and
-application coverage.
+### Test Locations
+
+Do NOT add tests, fixtures, or test helpers to `src/tests/`. No test run collects
+that directory, and `ci/tests/test_test_layout.py` fails if it contains files. If a
+branch or merge brings files back there, move them to the matching location below.
+
+| What the test covers | Location |
+|---|---|
+| Services in `src/nv_config_manager/` | `tests/<service>/`, such as `tests/render/` |
+| A deployed environment | `tests/integration/` |
+| Rendered Helm chart output | `deploy/helm/tests/` |
+| Build, container, and CI tooling, including `scripts/` | `ci/tests/` |
+| A library in `packages/` | `packages/<name>/tests/` |
+| The installer | `installer/tests/` |
+| The UI | `ui/tests/` |
+
+Keep tooling tests independent of application fixtures and application coverage.
+Tests of the Nautobot DCIM provider that use service fixtures belong in
+`tests/dcim/`. The service image keeps the integration suite at
+`src/tests/integration/` because the installer runs it from that path; this is a
+location inside the image, not in the repository.
 
 ## User Guides
 

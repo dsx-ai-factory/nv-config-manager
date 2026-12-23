@@ -57,7 +57,7 @@ _NGC_MODULE_NAMES = (
     "spx_overlay",
 )
 _SERVICE_WORKFLOW_ROOT = (
-    Path(__file__).parents[2] / "nv_config_manager" / "temporal" / "ngc" / "workflows"
+    Path(__file__).parents[2] / "src" / "nv_config_manager" / "temporal" / "ngc" / "workflows"
 )
 
 

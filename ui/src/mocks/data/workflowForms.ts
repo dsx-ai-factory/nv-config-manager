@@ -21,7 +21,7 @@ import serverForms from "./workflowForms.json";
 
 /**
  * `GET /v1/workflow/{form_id}/form` responses for the dev-server MSW mocks: a verbatim
- * copy of the server snapshot (`src/tests/temporal/api/fixtures/workflow_forms.json`,
+ * copy of the server snapshot (`tests/temporal/api/fixtures/workflow_forms.json`,
  * which the browser bundle cannot import because it lives outside `ui/`).
  * `tests/unit/workflow-form-mocks.test.ts` fails when the copy drifts; re-copy the file
  * then. Playwright serves the snapshot itself (`SERVER_WORKFLOW_FORMS` in

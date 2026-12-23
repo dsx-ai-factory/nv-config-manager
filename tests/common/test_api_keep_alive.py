@@ -23,13 +23,13 @@ from ruamel.yaml import YAML
 
 from nv_config_manager.common.config_watch import SERVICE_KEEP_ALIVE_SECONDS
 
-VALUES = Path(__file__).resolve().parents[3] / "deploy" / "helm" / "values.yaml"
+VALUES = Path(__file__).resolve().parents[2] / "deploy" / "helm" / "values.yaml"
 
 # Module, how main() starts Uvicorn, and any attribute main() calls that would
 # otherwise start real work. DHCP and ZTP build a uvicorn.Config and run a
 # uvicorn.Server so they can pass their own sockets; the rest call uvicorn.run.
 # The Config Store API reads its INI at import, so its case lives in
-# src/tests/config_store/, whose conftest provides that file.
+# tests/config_store/, whose conftest provides that file.
 API_SERVERS = [
     ("nv_config_manager.dhcp.api", "Server", ()),
     ("nv_config_manager.mcp.main", "run", ("create_app",)),

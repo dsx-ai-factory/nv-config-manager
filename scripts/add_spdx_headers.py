@@ -82,7 +82,9 @@ GO_HEADER = """\
 
 PYTHON_DIRS = [
     "src/nv_config_manager",
-    "src/tests",
+    "tests",
+    "ci/tests",
+    "deploy/helm/tests",
     "db/migrations",
     "scripts",
     "packages/dcim",

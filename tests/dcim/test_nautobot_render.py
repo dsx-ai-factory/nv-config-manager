@@ -777,7 +777,7 @@ async def test_intended_interface_neighbors_resolve_parent_bay_chassis() -> None
 async def test_air_hyperreach_fixture_requires_parent_chassis_for_validation() -> None:
     """The actual AIR fixture must pass through chassis resolution, never the fallback."""
     fixture = (
-        Path(__file__).resolve().parents[3]
+        Path(__file__).resolve().parents[2]
         / "development/mock_topology/context/air_superpod/devices/su02-hyperreach-host.json"
     )
     host = json.loads(fixture.read_text())["data"]["device"]

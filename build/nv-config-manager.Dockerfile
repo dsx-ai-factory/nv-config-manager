@@ -53,7 +53,10 @@ ARG TEMPLATE_ENGINE_VERSION=""
 # Copy only the project files and directories required by the image
 COPY pyproject.toml uv.lock README.md /code/nv-config-manager/
 COPY src/nv_config_manager/ /code/nv-config-manager/src/nv_config_manager/
-COPY src/tests/ /code/nv-config-manager/src/tests/
+# The in-image path stays src/tests/integration: nv-config-manager-installer runs
+# the suite there and may be a different version from the image.
+COPY tests/__init__.py /code/nv-config-manager/src/tests/__init__.py
+COPY tests/integration/ /code/nv-config-manager/src/tests/integration/
 COPY packages/clients/ /code/nv-config-manager/packages/clients/
 COPY packages/infrastructure/ /code/nv-config-manager/packages/infrastructure/
 COPY packages/logging/ /code/nv-config-manager/packages/logging/

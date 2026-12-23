@@ -144,5 +144,5 @@ The following items were reviewed during the security audit and accepted:
 
 - Internal-only API surfaces behind NetworkPolicy (config-store, render,
   codec server) — authentication is handled at the gateway layer.
-- Test credentials in `src/tests/` — intentional fixtures for unit/integration
+- Test credentials in `tests/` — intentional fixtures for unit/integration
   tests, never deployed.

@@ -18,7 +18,7 @@ The probes are rendered by the ``nv-config-manager.probe`` helper from the
 ``GET /healthcheck`` handler on port 9000 plus ``temporal.api.probes``. Liveness
 keeps the timings the chart used to hardcode; readiness and startup are on by
 default.
-Helper semantics (merge, replace, ``null``) are covered by ``src/tests/helm/test_dhcp_probes.py``.
+Helper semantics (merge, replace, ``null``) are covered by ``deploy/helm/tests/test_dhcp_probes.py``.
 """
 
 from __future__ import annotations

@@ -7,7 +7,7 @@ NVIDIA Config Manager combines Nautobot inventory, event-driven rendering, ZTP, 
 ## Components
 
 - `src/nv_config_manager/`: Python services and shared libraries for core platform behavior
-- `src/tests/`: Python unit and integration tests
+- `tests/`: Python unit and integration tests
 - `installer/`: Interactive TUI and headless CLI installer (`nv-config-manager-installer`)
 - `deploy/helm/`: Helm chart and environment overlays for Kubernetes deployment
 - `deploy/airgapped/`: Air-gapped packaging and registry upload tooling
