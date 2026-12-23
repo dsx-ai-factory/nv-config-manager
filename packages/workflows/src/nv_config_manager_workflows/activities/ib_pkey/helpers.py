@@ -54,8 +54,9 @@ def pkey_guid_entries(
 
 def member_guid(pkey: str, entry: Any) -> str:
     """Normalize a member's GUID, also accepting bare GUIDs during verification."""
-    guid = entry.get("guid") if isinstance(entry, dict) else entry
-    if not isinstance(guid, str) or not guid.strip():
+    raw_guid = entry.get("guid") if isinstance(entry, dict) else entry
+    guid = raw_guid.strip() if isinstance(raw_guid, str) else ""
+    if not guid:
         raise ApplicationError(
             f"PKey {pkey}: UFM returned a member with no guid",
             non_retryable=True,
@@ -146,7 +147,7 @@ def verify_memberships(
     membership_by_guid: dict[str, str] = {}
     for entry in raw_guids:
         if isinstance(entry, dict):
-            guid = str(entry.get("guid", "")).lower()
+            guid = member_guid(pkey, entry)
             membership_by_guid[guid] = str(entry.get("membership", "")).lower()
 
     mismatches = {

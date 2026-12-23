@@ -160,13 +160,16 @@ async def test_verify_pkey_created_preserves_response() -> None:
     client.request.assert_awaited_once_with("GET", f"/resources/pkeys/{PKEY}")
 
 
-async def test_add_guids_merges_case_insensitively_and_preserves_current_ip_setting() -> None:
+@pytest.mark.parametrize("current_guid", ["guid-2", " \tGUID-2\n"])
+async def test_add_guids_merges_existing_member_and_preserves_current_ip_setting(
+    current_guid: str,
+) -> None:
     client = _ufm_client()
     client.request.side_effect = [
         {
             "guids": [
                 {"guid": "GUID-1", "membership": "FULL"},
-                {"guid": "guid-2", "membership": "limited"},
+                {"guid": current_guid, "membership": "limited"},
             ],
             "ip_over_ib": False,
         },
@@ -218,6 +221,7 @@ async def test_add_guids_rejects_misaligned_memberships_without_opening_client()
         {},
         {"guids": {}},
         {"guids": [{"guid": None, "membership": "full"}]},
+        {"guids": [{"guid": " \t\n", "membership": "full"}]},
         {"guids": [{"guid": "guid-1", "membership": None}]},
     ],
 )
@@ -336,9 +340,12 @@ async def test_set_members_preserves_exact_payload_and_omits_index0() -> None:
     )
 
 
-async def test_verify_members_is_case_insensitive_and_checks_membership() -> None:
+@pytest.mark.parametrize("reported_guid", ["GUID-1", " \tGUID-1\n"])
+async def test_verify_members_normalizes_guid_for_presence_and_membership(
+    reported_guid: str,
+) -> None:
     client = _ufm_client()
-    client.request.return_value = {"guids": [{"guid": "GUID-1", "membership": "FULL"}]}
+    client.request.return_value = {"guids": [{"guid": reported_guid, "membership": "FULL"}]}
 
     output = await verify_pkey_members(
         VerifyPKeyMembersInput(
@@ -403,6 +410,24 @@ async def test_verify_members_absent_accepts_a_guid_list(guids: list[str]) -> No
 
     assert output.partition_exists is True
     assert output.remaining_member_count == len(guids)
+
+
+@pytest.mark.parametrize(
+    "entry",
+    ["GUID-1", " \tGUID-1\n", {"guid": " \tGUID-1\n", "membership": "full"}],
+)
+async def test_verify_members_absent_detects_same_guid_with_padding(
+    entry: str | dict[str, str],
+) -> None:
+    client = _ufm_client()
+    client.request.return_value = {"guids": [entry]}
+
+    with pytest.raises(ApplicationError, match=r"still present on UFM: \['guid-1'\]") as exc_info:
+        await verify_pkey_members_absent(
+            VerifyPKeyMembersAbsentInput(host=HOST, pkey=PKEY, forbidden_guids=["guid-1"])
+        )
+
+    assert exc_info.value.non_retryable is False
 
 
 async def test_verify_members_absent_treats_404_as_success() -> None:
