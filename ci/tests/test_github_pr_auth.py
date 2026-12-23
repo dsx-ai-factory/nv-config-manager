@@ -44,13 +44,63 @@ def test_signing_key_is_isolated_to_lookup_job() -> None:
     lookup_jobs = {
         name
         for name, job in jobs.items()
-        if isinstance(job, dict)
-        and isinstance(job.get("environment"), dict)
-        and job["environment"].get("name") == "ci/github-pr-lookup"
+        if isinstance(job, dict) and environment_name(job) == "ci/github-pr-lookup"
     }
     assert lookup_jobs == {"test-promote-build"}
     job = jobs["test-promote-build"]
     assert job["environment"]["action"] == "access"
+
+
+def environment_name(job: dict[str, Any]) -> str | None:
+    """Return a job's environment name from either GitLab declaration form."""
+    environment = job.get("environment")
+    if isinstance(environment, dict):
+        return environment.get("name")
+    return environment if isinstance(environment, str) else None
+
+
+def required_target_pattern(condition: str) -> str | None:
+    """Return the target regex only if every successful branch requires it.
+
+    Splits on top-level ``&&`` outside parentheses and regex literals, so
+    ``(a || b) && target`` qualifies but ``a || (b && target)`` does not.
+    """
+    patterns: list[str] = []
+
+    def stash(match: re.Match[str]) -> str:
+        patterns.append(match.group(1))
+        return f"=~ __regex{len(patterns) - 1}__"
+
+    masked = re.sub(r"=~ /([^/]+)/", stash, condition)
+    conjuncts, depth, start = [], 0, 0
+    for index, char in enumerate(masked):
+        depth += {"(": 1, ")": -1}.get(char, 0)
+        if depth == 0 and masked.startswith("||", index):
+            return None
+        if depth == 0 and masked.startswith("&&", index):
+            conjuncts.append(masked[start:index].strip())
+            start = index + 2
+    conjuncts.append(masked[start:].strip())
+    for conjunct in conjuncts:
+        target = re.fullmatch(r"\$NVCM_PROMOTE_ENV =~ __regex(\d+)__", conjunct)
+        if target:
+            return patterns[int(target.group(1))]
+    return None
+
+
+@pytest.mark.parametrize(
+    ("condition", "required"),
+    [
+        ('($S == "web" || $S == "api") && $NVCM_PROMOTE_ENV =~ /^[a-z]+$/', True),
+        ('$S == "web" && $NVCM_PROMOTE_ENV =~ /^(a|b)$/ && $X == null', True),
+        ('($S == "web") || ($S == "api" && $NVCM_PROMOTE_ENV =~ /^[a-z0-9-]*$/)', False),
+        ('$S == "web" && ($X || $NVCM_PROMOTE_ENV =~ /^[a-z]+$/)', False),
+        ('$S == "web" && $NVCM_PROMOTE_ENV', False),
+    ],
+)
+def test_required_target_pattern(condition: str, required: bool) -> None:
+    """Accept only conditions whose every branch requires the target regex."""
+    assert (required_target_pattern(condition) is not None) is required
 
 
 @pytest.mark.parametrize(
@@ -59,20 +109,18 @@ def test_signing_key_is_isolated_to_lookup_job() -> None:
 def test_dynamic_environments_cannot_receive_signing_key(job_name: str) -> None:
     """Reject the credential scope at pipeline creation, before secret injection."""
     jobs = yaml.safe_load((ROOT / ".gitlab/ci/promote-test-envs.yml").read_text())
-    signing_scope = jobs["test-promote-build"]["environment"]["name"]
+    signing_scope = environment_name(jobs["test-promote-build"])
+    assert signing_scope is not None
     job = jobs[job_name]
-    assert job["environment"]["name"] == "$NVCM_PROMOTE_ENV"
+    assert environment_name(job) == "$NVCM_PROMOTE_ENV"
     assert job["rules"][-1] == {"when": "never"}
     for rule in job["rules"]:
         if rule.get("when") == "never":
             continue
-        # These rules require a target regex as an AND operand. Exercise the
-        # actual YAML regex, rather than duplicating its allowed-name syntax.
-        condition = rule["if"]
-        assert "||" not in condition.split("&&", 1)[-1]
-        target_match = re.search(r"\$NVCM_PROMOTE_ENV =~ /([^/]+)/", condition)
-        assert target_match is not None
-        pattern = target_match.group(1)
+        # Exercise the actual YAML regex, rather than duplicating its
+        # allowed-name syntax.
+        pattern = required_target_pattern(rule["if"])
+        assert pattern is not None
         assert re.search(pattern, "test01") is not None
         assert re.search(pattern, "github-pr-lookup") is not None
         assert re.search(pattern, signing_scope) is None
