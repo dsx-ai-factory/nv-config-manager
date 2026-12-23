@@ -185,22 +185,33 @@ def test_nats_podmonitor_selects_server_not_nats_box(nats_podmonitor: dict) -> N
 
 
 @pytest.fixture(scope="module")
-def nats_server_workload(config_manager_namespace: str, nats_podmonitor: dict) -> dict:
+def nats_server_workload(config_manager_namespace: str) -> dict:
     """Return the nautobot NATS server StatefulSet.
 
-    The chart names the PodMonitor and the NATS server workload identically
-    (both ``$natsName``), so we resolve the workload by the PodMonitor's name
-    rather than reconstructing a label selector — this pins the assertion to
-    the server workload and sidesteps the nats-box pod sharing the name label.
+    Resolve by label selector rather than by name: the StatefulSet's name is
+    capped at 52 characters while the client Service and PodMonitor keep the
+    full ``$natsName`` (up to 63), so on long release names the two diverge
+    and a name-based lookup would silently miss the StatefulSet.
+    ``component=nats`` filters out the nats-box pod, which shares the name
+    label but has ``component=<fullname>-box``.
     """
-    name = nats_podmonitor.get("metadata", {}).get("name")
-    assert name, "NATS PodMonitor has no metadata.name"
-    data = _kubectl_get_json("statefulset", name, "-n", config_manager_namespace)
+    data = _kubectl_get_json(
+        "statefulset",
+        "-l",
+        "app.kubernetes.io/name=nv-config-manager,app.kubernetes.io/component=nats",
+        "-n",
+        config_manager_namespace,
+    )
     assert data is not None, (
-        f"NATS server StatefulSet '{name}' not found in '{config_manager_namespace}' "
+        f"NATS server StatefulSet not found in '{config_manager_namespace}' "
         f"though {OBSERVABILITY_ENV}=true"
     )
-    return data
+    items = data.get("items", [])
+    assert len(items) == 1, (
+        f"expected exactly one NATS server StatefulSet in '{config_manager_namespace}', "
+        f"got {len(items)}"
+    )
+    return items[0]
 
 
 def _exporter_container(workload: dict) -> dict | None:

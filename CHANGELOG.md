@@ -36,17 +36,18 @@ The promotion workflow extracts GitHub release notes from that commit.
       -o jsonpath='{.items[0].metadata.name}'
   ```
 
-  The chart caps the StatefulSet name at 52 characters (truncating
-  `<workload>` further when needed) because the StatefulSet controller
-  labels each pod with `controller-revision-hash: <sts-name>-<10-char-hash>`,
-  and label values are limited to 63 characters. This cap applies to every
-  bundled-NATS install on the StatefulSet shape, not only
-  persistence-enabled ones — a Deployment did not have this constraint, so
-  longer release names that worked before this release's
-  Deployment-to-StatefulSet migration need to shorten before upgrading.
+  The chart caps the StatefulSet name at 52 characters (shortening the
+  fullname and keeping the stable `-nats` suffix) because the StatefulSet
+  controller labels each pod with
+  `controller-revision-hash: <sts-name>-<10-char-hash>`, and label values
+  are limited to 63 characters. This cap applies to every bundled-NATS
+  install on the StatefulSet shape, not only persistence-enabled ones.
   The headless Service name truncates independently to 63 characters and
   matches the StatefulSet's `serviceName` under any input length, so DNS
-  resolution is unaffected.
+  resolution is unaffected. The client Service, PodMonitor, and pod
+  labels keep the full 63-character `$natsName`, so on long release names
+  the StatefulSet's name is shorter than the sibling resources — the
+  discovery one-liner above resolves whichever name is on disk.
 
   The `persistence.enabled`, `storageClass`, `accessMode`, and `size`
   knobs are one-way commitments once the StatefulSet exists. Kubernetes

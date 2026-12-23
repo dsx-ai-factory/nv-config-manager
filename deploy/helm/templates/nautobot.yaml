@@ -3,8 +3,11 @@
 {{- $nautobotName := include "nv-config-manager.componentName" (dict "root" . "component" "nautobot") }}
 {{- $natsName := include "nv-config-manager.componentName" (dict "root" . "component" "nats") }}
 {{- /* StatefulSet name capped at 52 to leave room for the controller-revision-hash
-       label's 10-char suffix (<sts-name>-<hash>, 63-char label limit). */ -}}
-{{- $natsStsName := $natsName | trunc 52 | trimSuffix "-" }}
+       label's 10-char suffix (<sts-name>-<hash>, 63-char label limit).
+       Shorten the fullname front and keep the `-nats` suffix — a bare `trunc 52`
+       on $natsName can lop off `-nats` on long release names and leave the chart's
+       generic fullname as the StatefulSet's identity. */ -}}
+{{- $natsStsName := printf "%s-nats" (include "nv-config-manager.fullname" . | trunc 47 | trimSuffix "-") }}
 {{- $natsHeadlessName := printf "%s-headless" $natsName | trunc 63 | trimSuffix "-" }}
 {{- $natsUser := include "nv-config-manager.natsUser" . }}
 {{- $natsSecretName := include "nv-config-manager.natsSecretName" . }}
