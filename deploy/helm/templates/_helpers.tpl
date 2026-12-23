@@ -420,11 +420,19 @@ nats://{{ $natsName }}:4222
 {{- end -}}
 
 {{/*
-Nautobot common labels
+Nautobot common labels.
+
+Accepts either the chart context (`.`) or a `dict "root" $ "component" "<name>"`
+pair; the dict form lets a caller override the default `component: nautobot`
+without emitting a second `app.kubernetes.io/component` key after the include
+(a duplicate key is last-one-wins at `kubectl apply` but is rejected by strict
+YAML parsers).
 */}}
 {{- define "nv-config-manager.nautobot.labels" -}}
-{{ include "nv-config-manager.labels" . }}
-app.kubernetes.io/component: nautobot
+{{- $root := default . .root -}}
+{{- $component := default "nautobot" .component -}}
+{{ include "nv-config-manager.labels" $root }}
+app.kubernetes.io/component: {{ $component }}
 {{- end -}}
 
 {{/* Bundled NATS common labels. The historical helper name is retained for compatibility. */}}
@@ -1104,6 +1112,18 @@ Usage: {{ include "nv-config-manager.waitForNats" . | nindent 6 }}
 {{- end -}}
 
 {{/*
+Resources for the init containers that run the Temporal CLI.
+The default repeats temporal.bootstrap.resources in values.yaml. It covers
+helm upgrade --reuse-values from an older chart, whose stored values have no
+temporal.bootstrap map; keep both in sync.
+Usage: {{ include "nv-config-manager.temporalBootstrapResources" . | nindent 10 }}
+*/}}
+{{- define "nv-config-manager.temporalBootstrapResources" -}}
+{{- $default := dict "requests" (dict "cpu" "50m" "memory" "256Mi") "limits" (dict "cpu" "50m" "memory" "256Mi") -}}
+{{- toYaml (dig "bootstrap" "resources" $default .Values.temporal) -}}
+{{- end -}}
+
+{{/*
 Wait-for-Temporal-namespace init container
 Polls the Temporal frontend until the configured namespace is registered.
 This must run after the nv-config-manager-worker "temporal-setup" init container has
@@ -1123,12 +1143,7 @@ Usage: {{ include "nv-config-manager.waitForTemporalNamespace" . | nindent 6 }}
   - name: TEMPORAL_NAMESPACE
     value: {{ .Values.temporal.client.namespace | default "default" | quote }}
   resources:
-    requests:
-      cpu: 10m
-      memory: 32Mi
-    limits:
-      cpu: 50m
-      memory: 64Mi
+    {{- include "nv-config-manager.temporalBootstrapResources" . | nindent 4 }}
   {{- include "nv-config-manager.containerSecurityContext" . | nindent 2 }}
 {{- end -}}
 

@@ -39,6 +39,7 @@ import tempfile
 import time
 from collections.abc import Generator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -48,6 +49,14 @@ from kubernetes.client.rest import ApiException
 from kubernetes.stream import stream as k8s_stream
 
 LOADER_POD_IMAGE = "docker.io/library/busybox:1.36"
+
+
+@dataclass(frozen=True)
+class RolloutTarget:
+    """Identify the Deployment and minimum generation returned by a restart patch."""
+
+    uid: str
+    generation: int
 
 
 class PodExecError(RuntimeError):
@@ -466,22 +475,22 @@ class K8sClient:
             for n in sorted(nodes, key=lambda n: n.metadata.name)
         ]
 
-    def get_pvc_annotation(self, name: str, namespace: str, annotation: str) -> str:
+    def get_pvc_annotation(
+        self, name: str, namespace: str, annotation: str, *, missing_ok: bool = True
+    ) -> str:
+        """Return an annotation or an empty string for an unset value or optional claim."""
         try:
             pvc = self.v1.read_namespaced_persistent_volume_claim(name, namespace)
-            if pvc.metadata and pvc.metadata.annotations:
-                return pvc.metadata.annotations.get(annotation, "")
-            return ""
-        except ApiException:
-            return ""
+        except ApiException as exc:
+            if missing_ok and exc.status == 404:
+                return ""
+            raise
+        if pvc.metadata and pvc.metadata.annotations:
+            return pvc.metadata.annotations.get(annotation, "")
+        return ""
 
     def pvc_exists(self, name: str, namespace: str) -> bool:
-        """Return whether a PersistentVolumeClaim exists.
-
-        Unlike :meth:`get_pvc_annotation`, this deliberately preserves API
-        errors other than ``404`` so callers do not mistake an authorization or
-        connectivity issue for an absent PVC.
-        """
+        """Return whether a claim exists, propagating API errors other than 404."""
         try:
             self.v1.read_namespaced_persistent_volume_claim(name, namespace)
             return True
@@ -1041,6 +1050,22 @@ class K8sClient:
             namespace, label_selector=label_selector, grace_period_seconds=0
         )
 
+    @staticmethod
+    def _watched_deployment(
+        event: dict[str, Any], name: str, target: RolloutTarget | None = None
+    ) -> client.V1Deployment | None:
+        """Ignore stale availability and fail if a tracked restart loses its Deployment."""
+        if event["type"] == "BOOKMARK":
+            return None
+        dep: client.V1Deployment = event["object"]
+        if event["type"] == "DELETED" or dep.metadata.deletion_timestamp:
+            if target is not None:
+                raise RuntimeError(f"Deployment {name} was deleted during rollout")
+            return None
+        if target is not None and dep.metadata.uid != target.uid:
+            raise RuntimeError(f"Deployment {name} was replaced during rollout")
+        return dep
+
     def wait_for_deployment_available(self, name: str, namespace: str, timeout: int = 120) -> None:
         """Block until a deployment's Available condition is True."""
         w = watch.Watch()
@@ -1051,8 +1076,8 @@ class K8sClient:
                 field_selector=f"metadata.name={name}",
                 timeout_seconds=timeout,
             ):
-                dep: client.V1Deployment = event["object"]
-                if dep.status and dep.status.conditions:
+                dep = self._watched_deployment(event, name)
+                if dep and dep.status and dep.status.conditions:
                     for cond in dep.status.conditions:
                         if cond.type == "Available" and cond.status == "True":
                             return
@@ -1061,11 +1086,18 @@ class K8sClient:
         raise TimeoutError(f"Deployment {name} not available within {timeout}s")
 
     def restart_deployment(self, name: str, namespace: str) -> int:
-        """Trigger a rollout restart by patching the pod template annotation.
+        """Restart a Deployment and return its generation for existing callers."""
+        return self._restart_deployment_metadata(name, namespace).generation or 0
 
-        Returns the new metadata.generation so callers can pass it to
-        wait_for_rollout to avoid treating a stale pre-restart event as done.
-        """
+    def restart_deployment_for_rollout(self, name: str, namespace: str) -> RolloutTarget:
+        """Restart a Deployment and identify it from the patch response, before the watch."""
+        metadata = self._restart_deployment_metadata(name, namespace)
+        if not metadata.uid or not metadata.generation:
+            raise RuntimeError(f"Restart of Deployment {name} did not return a UID and generation")
+        return RolloutTarget(uid=metadata.uid, generation=metadata.generation)
+
+    def _restart_deployment_metadata(self, name: str, namespace: str) -> client.V1ObjectMeta:
+        """Patch the pod template and return metadata from that same operation."""
         now = datetime.datetime.now(datetime.UTC).isoformat()
         patch = {
             "spec": {
@@ -1075,7 +1107,7 @@ class K8sClient:
             }
         }
         result = self.apps_v1.patch_namespaced_deployment(name, namespace, patch)
-        return result.metadata.generation or 0
+        return result.metadata
 
     @staticmethod
     def _rollout_complete(dep: Any) -> bool:
@@ -1088,11 +1120,13 @@ class K8sClient:
             return (status.observed_generation or 0) >= (dep.metadata.generation or 0) and (
                 status.replicas or 0
             ) == 0
+        # Ready and available counts can include old replicas during a rolling update.
         return (
             (status.observed_generation or 0) >= (dep.metadata.generation or 0)
-            and (status.updated_replicas or 0) >= spec_replicas
-            and (status.ready_replicas or 0) >= spec_replicas
-            and (status.available_replicas or 0) >= spec_replicas
+            and status.replicas == spec_replicas
+            and status.updated_replicas == spec_replicas
+            and status.ready_replicas == spec_replicas
+            and status.available_replicas == spec_replicas
         )
 
     def _handle_rollout_event(
@@ -1101,9 +1135,12 @@ class K8sClient:
         name: str,
         min_generation: int,
         on_message: Any | None,
+        target: RolloutTarget | None = None,
     ) -> bool:
         """Process one Watch event; returns True when the rollout is complete."""
-        dep: client.V1Deployment = event["object"]
+        dep = self._watched_deployment(event, name, target)
+        if dep is None:
+            return False
         if min_generation and (dep.metadata.generation or 0) < min_generation:
             return False
         status = dep.status
@@ -1130,13 +1167,19 @@ class K8sClient:
         timeout: int = 360,
         on_message: Any | None = None,
         min_generation: int = 0,
+        *,
+        target: RolloutTarget | None = None,
     ) -> None:
         """Wait for a deployment rollout to complete, emitting progress messages.
 
         min_generation: if non-zero, ignore events where metadata.generation is
         still below this value (guards against the Watch returning a stale
         pre-restart snapshot before Kubernetes propagates the generation bump).
+        target: also require the UID and generation from restart_deployment_for_rollout.
+        A same-name replacement starts a new generation sequence.
         """
+        if target is not None:
+            min_generation = max(min_generation, target.generation)
         deadline = time.monotonic() + timeout
         w = watch.Watch()
         try:
@@ -1148,7 +1191,7 @@ class K8sClient:
             ):
                 if time.monotonic() > deadline:
                     break
-                if self._handle_rollout_event(event, name, min_generation, on_message):
+                if self._handle_rollout_event(event, name, min_generation, on_message, target):
                     return
         finally:
             w.stop()

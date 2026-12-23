@@ -34,7 +34,6 @@
         "dhcp": {
           "options": {
             "ipv6": {
-              "client_id_template": "00:03:00:01:44:38:39:00:00:11",
               "interface_names": {
                 "swp49": {
                   "subnet_config": {
@@ -321,7 +320,8 @@
                 "name": "OOB-SPINE"
               }
             }
-          }
+          },
+          "mac_address": "44:38:39:02:00:11"
         },
         {
           "name": "swp50",
