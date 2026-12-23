@@ -32,9 +32,13 @@ The promotion workflow extracts GitHub release notes from that commit.
 
   ```sh
   kubectl -n <namespace> get sts,deploy \
-      -l app.kubernetes.io/name=nv-config-manager,app.kubernetes.io/component=nats \
+      -l app.kubernetes.io/instance=<release>,app.kubernetes.io/component=nats \
       -o jsonpath='{.items[0].metadata.name}'
   ```
+
+  The selector uses `instance=<release>` rather than
+  `name=nv-config-manager` so it still resolves when `nameOverride`
+  changes the `app.kubernetes.io/name` label value.
 
   The chart caps the StatefulSet name at 52 characters (shortening the
   fullname and keeping the stable `-nats` suffix) because the StatefulSet

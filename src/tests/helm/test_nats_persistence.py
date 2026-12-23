@@ -214,6 +214,24 @@ def test_headless_service_name_matches_statefulset_servicename() -> None:
     assert _find(docs, "Service", service_name) is not None
 
 
+def test_headless_service_name_distinct_from_client_service_name() -> None:
+    """A 40-char release pushes `$natsName` to 63 chars (the default fullname
+    cap). Appending `-headless` and `trunc 63` on that `$natsName` would strip
+    the suffix back to `$natsName` and collapse the headless and client
+    Services onto one name — the chart would then emit two Services with the
+    same name, failing the install."""
+    long_release = "a" * 40
+    docs = _render(*_NATS_BASE, release=long_release)
+    services = [doc["metadata"]["name"] for doc in docs if doc.get("kind") == "Service"]
+    assert len(services) == len(set(services)), f"duplicate Service names: {services}"
+    stsets = [doc for doc in docs if doc.get("kind") == "StatefulSet"]
+    assert len(stsets) == 1
+    headless_name = stsets[0]["spec"]["serviceName"]
+    assert headless_name.endswith("-headless"), (
+        f"headless Service name {headless_name!r} lost the -headless suffix"
+    )
+
+
 def test_storage_class_name_is_quoted() -> None:
     """A `storageClass` value that YAML would read as another type (e.g. the
     string `"true"`) must render as a quoted string, or the PVC API rejects

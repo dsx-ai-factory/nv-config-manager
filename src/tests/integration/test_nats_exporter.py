@@ -192,13 +192,14 @@ def nats_server_workload(config_manager_namespace: str) -> dict:
     capped at 52 characters while the client Service and PodMonitor keep the
     full ``$natsName`` (up to 63), so on long release names the two diverge
     and a name-based lookup would silently miss the StatefulSet.
-    ``component=nats`` filters out the nats-box pod, which shares the name
-    label but has ``component=<fullname>-box``.
+    ``component=nats`` filters out the nats-box pod, which shares the chart's
+    name label but has ``component=<fullname>-box``; the name label is not
+    part of the filter because ``nameOverride`` can change its value.
     """
     data = _kubectl_get_json(
         "statefulset",
         "-l",
-        "app.kubernetes.io/name=nv-config-manager,app.kubernetes.io/component=nats",
+        "app.kubernetes.io/component=nats",
         "-n",
         config_manager_namespace,
     )

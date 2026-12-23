@@ -8,7 +8,11 @@
        on $natsName can lop off `-nats` on long release names and leave the chart's
        generic fullname as the StatefulSet's identity. */ -}}
 {{- $natsStsName := printf "%s-nats" (include "nv-config-manager.fullname" . | trunc 47 | trimSuffix "-") }}
-{{- $natsHeadlessName := printf "%s-headless" $natsName | trunc 63 | trimSuffix "-" }}
+{{- /* Build the headless Service name off $natsStsName (≤52) rather than $natsName
+       (up to 63): on long releases where $natsName is already 63, appending
+       `-headless` and `trunc 63` strips the suffix back to $natsName, collapsing
+       the headless and client Services onto the same name. */ -}}
+{{- $natsHeadlessName := printf "%s-headless" $natsStsName | trunc 63 | trimSuffix "-" }}
 {{- $natsUser := include "nv-config-manager.natsUser" . }}
 {{- $natsSecretName := include "nv-config-manager.natsSecretName" . }}
 {{- $redisName := include "nv-config-manager.componentName" (dict "root" . "component" "redis") }}
