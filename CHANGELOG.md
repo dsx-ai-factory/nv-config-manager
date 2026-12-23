@@ -69,7 +69,7 @@ The promotion workflow extracts GitHub release notes from that commit.
   Every installer redeploy therefore drops persistence: the PVC survives,
   but the Deployment's `volumes[data]` entry rolls back to `emptyDir`
   and the NATS pod never reads the kept PVC. Installer support for the
-  knob is a follow-up; until then, drive persistence-enabled releases
+  knob is tracked in #710; until then, drive persistence-enabled releases
   with direct `helm upgrade` and skip the installer path on redeploys.
   When persistence is restored after a gap — a stretch during which
   `nautobotNats.persistence.enabled` was false and NATS ran on
