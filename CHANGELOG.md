@@ -53,10 +53,13 @@ The promotion workflow extracts GitHub release notes from that commit.
   locks, queue subjects, and autoscaling configuration are unchanged.
 - A configuration apply whose approved diff no longer matches the device now
   fails the stage on the first attempt instead of retrying twice more.
-- Arista diff comparison no longer treats an approved empty diff as matching any
-  current diff. No workflow applies an empty approved diff, so behavior is
-  unchanged; a retry that finds an empty diff for a non-empty approved diff still
-  fails, because the earlier attempt may have left an unconfirmed timed commit.
+- An Arista apply that finds the device already matching a non-empty approved
+  diff now fails with its own message instead of "Diff has changed since
+  approval". An earlier attempt may have left a timed commit that rolls back
+  unless confirmed, or a confirmed change that was never saved, so the message
+  says to wait for the commit timer to expire, run Config Diff, and check that
+  startup-config holds the change before running Deploy again. The stage still
+  fails without retrying.
 
 - Migrated shared UI components to NVIDIA Foundations (Kaizen), including
   navigation, form controls, tables, and dialogs. The UI uses a green-tinted

@@ -106,10 +106,25 @@ def test_retry_with_an_empty_diff_fails_without_saving() -> None:
     setattr(conn, "_diff", MagicMock(return_value=""))
     conn._node = MagicMock()
 
-    with pytest.raises(DiffChangedException, match="changed since approval"):
+    with pytest.raises(DiffChangedException, match="already matches") as raised:
         conn.commit_candidate_config("config", "approved-diff")
 
+    assert "commit timer to expire" in str(raised.value)
+    assert "startup-config" in str(raised.value)
+    assert raised.value.non_retryable
     conn._node.run_commands.assert_not_called()
+    conn._node.enable.assert_not_called()
+
+
+def test_whitespace_only_diff_counts_as_empty_on_retry() -> None:
+    """A diff of only blank lines is treated like an empty one."""
+    conn = _arista_connection()
+    setattr(conn, "_diff", MagicMock(return_value="\n  \n"))
+    conn._node = MagicMock()
+
+    with pytest.raises(DiffChangedException, match="already matches"):
+        conn.commit_candidate_config("config", "approved-diff")
+
     conn._node.enable.assert_not_called()
 
 

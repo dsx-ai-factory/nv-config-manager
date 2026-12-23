@@ -415,6 +415,15 @@ class AristaConnection(NetworkConnection):
             # fail here, not be saved: an earlier attempt may have stopped after
             # `commit timer` but before confirming, and saving that running-config
             # would keep it in startup-config after the timer rolls it back.
+            if approved_diff.strip() and not diff.strip():
+                raise DiffChangedException(
+                    f"{self._host} already matches the intended configuration, but this "
+                    "attempt did not make the change. An earlier attempt may have committed "
+                    "it on a timer that rolls back unless confirmed, or confirmed it without "
+                    "saving it to startup-config. Wait for the commit timer to expire, then "
+                    "run Config Diff: if the diff is empty, check that startup-config holds "
+                    "the change before relying on it; otherwise run Deploy again."
+                )
             if not self._diff_eq(diff, approved_diff):
                 raise DiffChangedException("Diff has changed since approval, aborting.")
             if commit_confirm:
