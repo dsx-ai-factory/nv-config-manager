@@ -34,6 +34,12 @@ before upgrading.
   worker and scheduler started. Each init container now requests 50m CPU
   and 256Mi of memory by default. Check namespace quotas before
   upgrading. Use `temporal.bootstrap.resources` to change these defaults.
+- Init containers that wait for PostgreSQL, Redis, NATS, Nautobot, or the
+  Temporal frontend now use a 5-second TCP connection timeout, or a 10-second
+  connect and read timeout for HTTP health checks, and then retry. Previously,
+  one attempt to an address that dropped packets, such as a pod that had just
+  stopped, could delay a pod's startup by about 2 minutes. The containers still
+  wait until the service is ready.
 
 ### Security
 
