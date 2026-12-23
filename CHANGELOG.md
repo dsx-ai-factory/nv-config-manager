@@ -48,9 +48,11 @@ The promotion workflow extracts GitHub release notes from that commit.
   `nv-config-manager` and `nameOverride` / `fullnameOverride` can
   produce still other values; discover it with `kubectl -n <namespace>
   get deploy -l
-  app.kubernetes.io/name=nv-config-manager,app.kubernetes.io/component=nats
+  app.kubernetes.io/instance=<release>,app.kubernetes.io/component=nats
   -o jsonpath='{.items[0].metadata.name}'` and substitute for
-  `<workload>`:
+  `<workload>` (the selector uses `instance=<release>` rather than
+  `name=nv-config-manager` so it still resolves when `nameOverride`
+  changes the `app.kubernetes.io/name` label value):
 
   ```sh
   kubectl -n <namespace> patch deployment <workload> --type=json -p='[
