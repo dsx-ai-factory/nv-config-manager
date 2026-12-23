@@ -43,7 +43,7 @@ dependencies = [
     # Security: Fix DoS via unbounded recursion (GHSA-jr27-m4p2-rc6r, GHSA-63vm-454h-vhhq)
     "pyasn1>=0.6.5",
     "soupsieve>=4.0",
-    "sqlparse>=0.6.0",
+    "sqlparse>=0.6.1",
     # Multi-provider JWT validation (external IdPs, Azure AD, SPIFFE JWT-SVIDs)
     # cryptography is already a transitive dep of nautobot but pin for JWKS key support
     "PyJWT[crypto]>=2.14.0",
