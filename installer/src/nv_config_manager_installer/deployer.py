@@ -1572,6 +1572,19 @@ class Deployer:
 
         result = _run(["helm", "status", release, "-n", ns], check=False)
         self._rerun.is_rerun = result.returncode == 0
+        if not self._rerun.is_rerun:
+            # Helm uses the same exit code for a missing release and an API
+            # failure. Only Helm's specific storage error means fresh install.
+            diagnostics = result.stderr.strip().splitlines()
+            if (
+                result.returncode != 1
+                or not diagnostics
+                or diagnostics[-1] != "Error: release: not found"
+            ):
+                reason = result.stderr.strip() or f"Helm exited with code {result.returncode}"
+                raise RuntimeError(
+                    f"Cannot determine whether Helm release {release!r} exists in {ns!r}: {reason}"
+                )
         if self._rerun.is_rerun:
             self.callback.on_log(f"Re-run detected: Helm release '{release}' already exists")
         else:

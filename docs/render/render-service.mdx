@@ -109,6 +109,17 @@ For each render pull-consumer `<prefix>`, `<stream>`, and `<consumer>` tuple, th
 
 The account also needs the ordinary data-plane permissions for its configured subjects: subscribe access to request/delivery inboxes, permission to publish acknowledgements to the reply subjects supplied by JetStream, and publish access to any event subjects produced by the application. In an account-import design, the owning administrator must export the corresponding JetStream service subjects and the application account must import them at `apiPrefix`.
 
+#### Workflow result delivery
+
+Config Manager makes up to three attempts to publish a workflow result
+event to NATS. If publication fails, the workflow can still complete.
+The archive service can retry only events that reach NATS.
+
+If a result is missing, look for the [publish warning](../overview/log-message-reference.mdx#nats)
+and workflow ID in the Temporal worker logs. Before rerunning the workflow,
+check its status in the UI or use
+[`GET /v1/workflow/{workflow_id}`](../overview/workflows.mdx#workflow-management).
+
 When `temporal.archive.enabled=true`, the archive service consumes `archiveSubject` through the fixed `archiveConsumer.name` and `archiveConsumer.deliverySubject`. It requires consumer INFO and durable CREATE for that exact stream and durable, subscribe access to the configured delivery subject, and publish access to JetStream acknowledgement subjects. The archive service creates the push durable when it is missing. An administrator can provision the same durable with `deliver_policy=new`, `ack_policy=explicit`, `ack_wait=360s`, `max_deliver=288`, `max_ack_pending=2`, the configured filter and delivery subjects, and a delivery group matching the durable name.
 
 The archive service acknowledges a message only after the record is written.
@@ -136,6 +147,8 @@ taking messages and allows in-flight writes 20 seconds to finish; JetStream
 redelivers unacknowledged messages.
 
 The archive service exits, and Kubernetes restarts the pod, when neither its durable nor the pod has made progress for 600 seconds, longer than the 360-second ack wait. A pod that is still receiving and retrying messages, as during an archive backend outage, is not restarted. With more than one replica, replicas that receive none of the retries restart each time the timeout passes. If the durable is deleted while the service runs, the service re-creates it after the last acknowledged message, so events published in between are still archived. If re-creation fails, for example without create permission, or if the durable is deleted while no archive pod is running, events published before the durable next exists are not archived. The pod serves `nv_config_manager_archive_consumer_last_progress_timestamp_seconds` and `nv_config_manager_archive_consumer_processing_start_timestamp_seconds` (the start of the oldest in-flight delivery, or 0 when idle) on `temporal.archive.metricsPort` (default `8000`). The chart scrapes them when `monitoring.podMonitors.enabled` is set. Alert on them to find a pod whose event loop is blocked, because such a pod cannot detect its own stall. The chart does not ship these alerts.
+
+#### Stream administration and render consumers
 
 Clients specify their stream explicitly and do not request `STREAM.INFO` for externally managed streams. Stream creation, mutation, and inspection therefore remain administrator operations. When `externalServices.nats.local=true`, the application retains its existing stream setup behavior for local development.
 

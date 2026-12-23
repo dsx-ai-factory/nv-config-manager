@@ -1015,7 +1015,7 @@ sdist = { url = "https://files.pythonhosted.org/packages/71/c5/2564d917503fe8d68
 
 [[package]]
 name = "nautobot"
-version = "2.4.45"
+version = "2.4.49"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "celery" },
@@ -1066,9 +1066,9 @@ dependencies = [
     { name = "svgwrite" },
     { name = "urllib3" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/bd/a5/80d522cd5dd060bb4a94b945324ceb8653ab559ab2cac5ea9cefdf78c840/nautobot-2.4.45.tar.gz", hash = "sha256:7e3eff328233dd627f8aa044a9d0d933e99b2fe0b875b45232c5ab85778e006e", size = 43779430, upload-time = "2026-10-27T18:52:26.062Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/b6/67/8d96e2f59ab0822704ca8f09e4bfb53acdf31f8911b2624986d1da0c3598/nautobot-2.4.49.tar.gz", hash = "sha256:a9b29a85cd29f3db8de51bb8ccd69aaeddac3e864318045e0d020eba9313b60b", size = 43913389, upload-time = "2026-12-21T18:05:30.078Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/83/3e/f2386c75d8cfda2e2376e7f8f23a6f1ef30937773dc5441bb60bc00f2384/nautobot-2.4.45-py3-none-any.whl", hash = "sha256:885ede328c8228f5461aa1284e3dea64d682844a17006de9cf5cb18fec7d9b07", size = 45133415, upload-time = "2026-10-27T18:52:22.079Z" },
+    { url = "https://files.pythonhosted.org/packages/2d/0a/3ce5a33f48a2e7da7846cd7b03ea5a0df9b916dcb849f6022061bf4daf3a/nautobot-2.4.49-py3-none-any.whl", hash = "sha256:3c0eb3db492a8759e8a405ca73dc7ad356c860ee19509f5332a58f5a86c3af8b", size = 45273714, upload-time = "2026-12-21T18:05:26.118Z" },
 ]
 
 [[package]]
@@ -1244,7 +1244,7 @@ requires-dist = [
     { name = "django", specifier = ">=4.2.30" },
     { name = "gitpython", specifier = ">=3.2.1" },
     { name = "idna", specifier = ">=3.15" },
-    { name = "nautobot", specifier = "==2.4.45" },
+    { name = "nautobot", specifier = "==2.4.49" },
     { name = "nautobot-app-overlays", directory = "nautobot-app-overlays" },
     { name = "nautobot-bgp-models", specifier = ">=2.3.1" },
     { name = "nautobot-broker-nats", git = "https://github.com/NVIDIA/nautobot-broker-nats.git?rev=f8b46f8d3471157eaa64fe81e866e409076048dd" },
@@ -1297,11 +1297,11 @@ wheels = [
 
 [[package]]
 name = "netutils"
-version = "1.15.1"
+version = "1.19.3"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/f5/f0/b47cc635d34c8ec526f7cb39e04703a44648fcf030f52fbb4ba8f2c3cf17/netutils-1.15.1.tar.gz", hash = "sha256:67a932a77067cbe18b65e7a9f3a3e85c4bff3e4c2c3abbe0286967ba87064793", size = 517508, upload-time = "2025-10-21T00:41:07.675Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/2d/41/e7e383ca31d98f3c1047153b77743498f2f08f447869a2a7a0c74f585f91/netutils-1.19.3.tar.gz", hash = "sha256:c483c3fba965601d831f45b37f60f555cd0ae278f29dc72b2cde8a66f14f0860", size = 551137, upload-time = "2026-11-30T21:26:00.721Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/da/a2/20e3cc569b3a41cc36181212c99f3e3c0aa9201174b2bf99313328824a2b/netutils-1.15.1-py3-none-any.whl", hash = "sha256:c42886d456f9b21bee395628b100dc2cd4b68fcc223f33c669672c3468d6b4dc", size = 532245, upload-time = "2025-10-21T00:41:06.141Z" },
+    { url = "https://files.pythonhosted.org/packages/c5/68/0135d816e2a1e9b7407007c431e63aec2a8e3cba569e822bdd1adffac89e/netutils-1.19.3-py3-none-any.whl", hash = "sha256:f907ab4a286a99f21aae7eb1111eee995fab47674e571b45976d97233c19fca3", size = 566865, upload-time = "2026-11-30T21:25:58.8Z" },
 ]
 
 [[package]]
@@ -2083,11 +2083,11 @@ wheels = [
 
 [[package]]
 name = "urllib3"
-version = "2.8.0"
+version = "2.8.1"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/e3/05/b17359e1cefb4f909b5e40b1b90a496d987258916dbbf88e842c729f510e/urllib3-2.8.0.tar.gz", hash = "sha256:63bf2ead4c879426ebf22ef2a781eeb4aa3b4ae798a0435506f8687fd5bb9b63", size = 458972, upload-time = "2026-09-15T19:29:36.253Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/d4/a4/bbf89623456fed491a6620fb1983795ae40d3bdd29baa3816895f4047240/urllib3-2.8.1.tar.gz", hash = "sha256:e7d3300530d62cdca7358781619e2d9ec169098e948ec0a2c5bef45b652f6b95", size = 538743, upload-time = "2026-12-15T06:58:42.355Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/92/9d/c4e665119135114480843e7ab388fa94d8480650450e6f8e26b70d323a4c/urllib3-2.8.0-py3-none-any.whl", hash = "sha256:0cf3cae568d36aa9576b28dfb35f11328f1cb974ca7647d9475ebb86c75ac6e3", size = 135717, upload-time = "2026-09-15T19:29:34.577Z" },
+    { url = "https://files.pythonhosted.org/packages/2a/6c/4df62db7d535c9b55abf7dfc92f86f15234eb82f7f45ce9ffc2be9f70743/urllib3-2.8.1-py3-none-any.whl", hash = "sha256:12e17a1ecf5a4b92c85b50e43c624b039033bf0ffadb98f77cd8e53fa57b0435", size = 137362, upload-time = "2026-12-15T06:58:41.065Z" },
 ]
 
 [[package]]

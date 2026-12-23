@@ -25,10 +25,14 @@ from pathlib import Path
 from unittest.mock import ANY, MagicMock, call, patch
 
 import pytest
+from kubernetes.client.rest import ApiException
 
-from nv_config_manager_installer.k8s import RolloutTarget
+from nv_config_manager_installer.k8s import K8sClient, RolloutTarget
 from nv_config_manager_installer.pvc_updater import (
+    CONTENT_HASH_ANNOTATION,
     JOBS_PVC_NAME,
+    TEMPLATES_PVC_NAME,
+    ZTP_PVC_NAME,
     PVCUpdater,
     ZTPImageSource,
     _hash_staged_content,
@@ -94,7 +98,11 @@ def test_jobs_updates_existing_pvc_and_restarts_consumers(tmp_path: Path) -> Non
     loader_call = k8s.create_loader_pod.call_args.args
     assert loader_call[0].startswith("nvcm-pvc-updater-jobs-")
     assert loader_call[1:] == ("nv-config-manager", JOBS_PVC_NAME, "/jobs")
-    k8s.annotate_pvc.assert_called_once()
+    assert k8s.annotate_pvc.call_args_list == [
+        call(JOBS_PVC_NAME, "nv-config-manager", CONTENT_HASH_ANNOTATION, ""),
+        call(JOBS_PVC_NAME, "nv-config-manager", CONTENT_HASH_ANNOTATION, ANY),
+    ]
+    assert len(k8s.annotate_pvc.call_args.args[3]) == 64
     expected_deployments = [
         "nv-config-manager-nautobot",
         "nv-config-manager-nautobot-celery",
@@ -109,23 +117,22 @@ def test_jobs_updates_existing_pvc_and_restarts_consumers(tmp_path: Path) -> Non
     assert command.index("tar xzf") < command.index("move_old_content")
     assert "rollback_new_content" in command
 
-    annotation_index = next(
+    invalidation_index, annotation_index = (
         index
         for index, recorded_call in enumerate(k8s.mock_calls)
-        if recorded_call
-        == call.annotate_pvc(
-            JOBS_PVC_NAME,
-            "nv-config-manager",
-            "nv-config-manager.nvidia.com/content-sha256",
-            ANY,
-        )
+        if recorded_call[0] == "annotate_pvc"
+    )
+    swap_index = next(
+        index
+        for index, recorded_call in enumerate(k8s.mock_calls)
+        if recorded_call[0] == "exec_command"
     )
     rollout_index = max(
         index
         for index, recorded_call in enumerate(k8s.mock_calls)
         if recorded_call[0] == "wait_for_rollout"
     )
-    assert rollout_index < annotation_index
+    assert invalidation_index < swap_index < rollout_index < annotation_index
     assert k8s.wait_for_pod_gone.call_count == 2
 
     loader_pod_name = loader_call[0]
@@ -147,6 +154,35 @@ def test_jobs_updates_existing_pvc_and_restarts_consumers(tmp_path: Path) -> Non
     k8s.release_lease.assert_called_once()
 
 
+@pytest.mark.parametrize("status", [404, 503])
+def test_pvc_read_failure_after_lease_stops_before_mutation(tmp_path: Path, status: int) -> None:
+    source = tmp_path / "templates"
+    source.mkdir()
+    (source / "plugin.py").write_text("PLUGIN = True\n")
+    k8s = object.__new__(K8sClient)
+    k8s.v1 = MagicMock()
+    k8s.v1.read_namespaced_persistent_volume_claim.side_effect = [
+        MagicMock(),  # Existing claim during preflight.
+        ApiException(status=status),
+    ]
+    updater = PVCUpdater(k8s, "ns", "site")
+
+    with (
+        patch.object(k8s, "acquire_lease") as acquire,
+        patch.object(k8s, "release_lease") as release,
+        patch.object(k8s, "list_deployment_names") as consumers,
+        pytest.raises(ApiException) as exc,
+    ):
+        updater.update_templates([source])
+
+    assert exc.value.status == status
+    acquire.assert_called_once()
+    release.assert_called_once()
+    consumers.assert_not_called()
+    k8s.v1.delete_namespaced_pod.assert_not_called()
+    k8s.v1.patch_namespaced_persistent_volume_claim.assert_not_called()
+
+
 def test_unchanged_templates_do_not_create_loader_or_restart(tmp_path: Path) -> None:
     source = tmp_path / "templates"
     source.mkdir()
@@ -164,6 +200,7 @@ def test_unchanged_templates_do_not_create_loader_or_restart(tmp_path: Path) -> 
     assert changed is False
     k8s.create_loader_pod.assert_not_called()
     k8s.restart_deployment_for_rollout.assert_not_called()
+    k8s.annotate_pvc.assert_not_called()
 
 
 def test_loader_targets_the_node_currently_mounting_the_pvc(tmp_path: Path) -> None:
@@ -362,6 +399,88 @@ def test_jobs_preserve_a_source_provided_package_init(tmp_path: Path) -> None:
     assert package_init == "from .example import Example\n"
 
 
+@pytest.mark.parametrize(
+    ("kind", "failure"),
+    [("jobs", "rollout"), ("templates", "rollout"), ("templates", "reply"), ("ztp", "reply")],
+)
+def test_rollback_reapplies_previous_content_after_an_interrupted_update(
+    tmp_path: Path, kind: str, failure: str
+) -> None:
+    source = tmp_path / "source"
+    source.mkdir()
+    payload = source / "payload.bin"
+    k8s = MagicMock()
+    k8s.pvc_exists.return_value = True
+    k8s.list_deployment_names.return_value = ["consumer"]
+    pvc_name = {"jobs": JOBS_PVC_NAME, "templates": TEMPLATES_PVC_NAME, "ztp": ZTP_PVC_NAME}[kind]
+    identity = (pvc_name, "nv-config-manager", CONTENT_HASH_ANNOTATION)
+    annotations: dict[tuple[str, str, str], str] = {}
+
+    def read_annotation(pvc: str, namespace: str, key: str, *, missing_ok: bool = True) -> str:
+        assert (pvc, namespace, key) == identity
+        assert not missing_ok
+        return annotations.get(identity, "")
+
+    def annotate(pvc: str, namespace: str, key: str, value: str) -> None:
+        assert (pvc, namespace, key) == identity
+        annotations[identity] = value
+
+    k8s.get_pvc_annotation.side_effect = read_annotation
+    k8s.annotate_pvc.side_effect = annotate
+
+    def update(content: bytes) -> bool:
+        payload.write_bytes(content)
+        updater = _updater(k8s)
+        if kind == "jobs":
+            return updater.update_jobs([source])
+        if kind == "templates":
+            return updater.update_templates([source])
+        return updater.update_ztp(
+            [ZTPImageSource(platform="Cumulus Linux", version="5.13", path=payload)]
+        )
+
+    assert update(b"first")
+    original_hash = annotations[identity]
+    assert len(original_hash) == 64
+
+    failed_call = k8s.wait_for_rollout if failure == "rollout" else k8s.exec_command
+    failed_call.side_effect = RuntimeError("update interrupted")
+    with pytest.raises(RuntimeError, match="update interrupted"):
+        update(b"second")
+
+    failed_call.side_effect = None
+    assert update(b"first")
+    assert annotations == {identity: original_hash}
+    assert not update(b"first")
+    assert k8s.exec_command.call_count == 3
+    assert k8s.release_lease.call_count == 4
+
+
+@pytest.mark.parametrize("observed_hash", ["old-content", ""])
+def test_failed_invalidation_prevents_content_replacement(
+    tmp_path: Path, observed_hash: str
+) -> None:
+    source = tmp_path / "templates"
+    source.mkdir()
+    (source / "plugin.py").write_text("VERSION = 2")
+    k8s = MagicMock()
+    k8s.pvc_exists.return_value = True
+    # An empty read can also mean that the annotation could not be retrieved.
+    k8s.get_pvc_annotation.return_value = observed_hash
+    k8s.list_deployment_names.return_value = ["consumer"]
+    k8s.annotate_pvc.side_effect = RuntimeError("PVC patch failed")
+
+    with pytest.raises(RuntimeError, match="PVC patch failed"):
+        _updater(k8s).update_templates([source])
+
+    k8s.annotate_pvc.assert_called_once_with(
+        TEMPLATES_PVC_NAME, "nv-config-manager", CONTENT_HASH_ANNOTATION, ""
+    )
+    k8s.exec_command.assert_not_called()
+    k8s.restart_deployment_for_rollout.assert_not_called()
+    k8s.release_lease.assert_called_once()
+
+
 def test_failed_consumer_rollout_does_not_record_content_hash(tmp_path: Path) -> None:
     source = tmp_path / "templates"
     source.mkdir()
@@ -378,7 +497,9 @@ def test_failed_consumer_rollout_does_not_record_content_hash(tmp_path: Path) ->
     k8s.restart_deployment_for_rollout.assert_called_once_with(
         "nv-config-manager-render", "nv-config-manager"
     )
-    k8s.annotate_pvc.assert_not_called()
+    k8s.annotate_pvc.assert_called_once_with(
+        TEMPLATES_PVC_NAME, "nv-config-manager", CONTENT_HASH_ANNOTATION, ""
+    )
 
 
 def test_failed_content_swap_does_not_restart_consumers(tmp_path: Path) -> None:
@@ -396,7 +517,9 @@ def test_failed_content_swap_does_not_restart_consumers(tmp_path: Path) -> None:
         updater.update_templates([source])
 
     k8s.restart_deployment_for_rollout.assert_not_called()
-    k8s.annotate_pvc.assert_not_called()
+    k8s.annotate_pvc.assert_called_once_with(
+        TEMPLATES_PVC_NAME, "nv-config-manager", CONTENT_HASH_ANNOTATION, ""
+    )
 
 
 def test_lease_failure_before_swap_does_not_replace_content_or_restart_consumers(
@@ -425,7 +548,8 @@ def test_lease_failure_before_swap_does_not_replace_content_or_restart_consumers
     k8s.annotate_pvc.assert_not_called()
 
 
-def test_lease_failure_after_swap_prevents_checksum_commit(tmp_path: Path) -> None:
+@pytest.mark.parametrize("lost_after", ["invalidation", "swap"])
+def test_lease_failure_prevents_checksum_commit(tmp_path: Path, lost_after: str) -> None:
     source = tmp_path / "templates"
     source.mkdir()
     (source / "plugin.py").write_text("PLUGIN = True\n")
@@ -436,10 +560,14 @@ def test_lease_failure_after_swap_prevents_checksum_commit(tmp_path: Path) -> No
     updater = _updater(k8s)
     renewer = MagicMock()
     renewer.__enter__.return_value = renewer
-    renewer.ensure_healthy.side_effect = [
-        None,
-        RuntimeError("lease lost"),
-    ]
+
+    def lose_lease(*_args: object) -> None:
+        renewer.ensure_healthy.side_effect = RuntimeError("lease lost")
+
+    if lost_after == "invalidation":
+        k8s.annotate_pvc.side_effect = lose_lease
+    else:
+        k8s.exec_command.side_effect = lose_lease
 
     with (
         patch("nv_config_manager_installer.pvc_updater._LeaseRenewer", return_value=renewer),
@@ -447,9 +575,14 @@ def test_lease_failure_after_swap_prevents_checksum_commit(tmp_path: Path) -> No
     ):
         updater.update_templates([source])
 
-    k8s.exec_command.assert_called_once()
+    if lost_after == "invalidation":
+        k8s.exec_command.assert_not_called()
+    else:
+        k8s.exec_command.assert_called_once()
     k8s.restart_deployment_for_rollout.assert_not_called()
-    k8s.annotate_pvc.assert_not_called()
+    k8s.annotate_pvc.assert_called_once_with(
+        TEMPLATES_PVC_NAME, "nv-config-manager", CONTENT_HASH_ANNOTATION, ""
+    )
 
 
 def test_lease_renewer_retries_a_transient_failure() -> None:
