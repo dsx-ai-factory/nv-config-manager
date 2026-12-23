@@ -151,14 +151,14 @@ spec:
         - -c
         - |
           echo "Waiting for temporal postgres..."
-          until nc -z {{ tpl $.Values.externalServices.postgres.temporal.host $ }} {{ $.Values.externalServices.postgres.port }}; do
+          until nc -z -w 5 {{ tpl $.Values.externalServices.postgres.temporal.host $ }} {{ $.Values.externalServices.postgres.port }}; do
             echo "waiting for postgres at {{ tpl $.Values.externalServices.postgres.temporal.host $ }}:{{ $.Values.externalServices.postgres.port }}"
             sleep 2
           done
           echo "Temporal postgres is ready"
           
           echo "Waiting for visibility postgres..."
-          until nc -z {{ tpl $.Values.externalServices.postgres.temporal.visibilityHost $ }} {{ $.Values.externalServices.postgres.port }}; do
+          until nc -z -w 5 {{ tpl $.Values.externalServices.postgres.temporal.visibilityHost $ }} {{ $.Values.externalServices.postgres.port }}; do
             echo "waiting for postgres at {{ tpl $.Values.externalServices.postgres.temporal.visibilityHost $ }}:{{ $.Values.externalServices.postgres.port }}"
             sleep 2
           done
@@ -211,7 +211,7 @@ spec:
         resources:
           {{- include "nv-config-manager.globalResources" (dict "root" $ "key" "initContainerResources") | nindent 10 }}
         image: "{{ $.Values.global.images.busybox.repository }}:{{ $.Values.global.images.busybox.tag }}"
-        command: ['sh', '-c', 'until nc -z {{ $temporalName }}-frontend-service.{{ $.Values.global.namespace }}.svc.cluster.local {{ (index $.Values.temporal.services "frontend").port }}; do echo "waiting for {{ $temporalName }}-frontend-service.{{ $.Values.global.namespace }}.svc.cluster.local"; sleep 2; done; echo "frontend is ready"']
+        command: ['sh', '-c', 'until nc -z -w 5 {{ $temporalName }}-frontend-service.{{ $.Values.global.namespace }}.svc.cluster.local {{ (index $.Values.temporal.services "frontend").port }}; do echo "waiting for {{ $temporalName }}-frontend-service.{{ $.Values.global.namespace }}.svc.cluster.local"; sleep 2; done; echo "frontend is ready"']
       {{- end }}
       containers:
       - name: temporal-{{ $service }}
