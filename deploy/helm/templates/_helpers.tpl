@@ -862,6 +862,11 @@ Wait-For Init Container Helpers
 =============================================================================
 Init containers that wait for dependent services to be ready before
 allowing the main containers to start.
+
+Always give each connection attempt a timeout (nc -w, wget -T). Without one, an
+attempt to an address that drops packets, such as a pod that has just stopped,
+blocks for the kernel's TCP connect timeout (about 2 minutes) before the loop
+retries.
 =============================================================================
 */}}
 
@@ -900,7 +905,7 @@ Usage: {{ include "nv-config-manager.waitForNautobot" . | nindent 6 }}
       {{- end }}
       NAUTOBOT_HEALTH_URL="${NAUTOBOT_SCHEME}://${NAUTOBOT_HOST}:${NAUTOBOT_PORT}/health"
       echo "Waiting for Nautobot at ${NAUTOBOT_HEALTH_URL}..."
-      until wget -q -O- "$NAUTOBOT_HEALTH_URL" >/dev/null 2>&1; do
+      until wget -q -T 10 -O- "$NAUTOBOT_HEALTH_URL" >/dev/null 2>&1; do
         echo "Nautobot not ready, waiting..."
         sleep 5
       done
@@ -942,7 +947,7 @@ Usage: {{ include "nv-config-manager.waitForRedis" . | nindent 6 }}
       REDIS_PORT="{{ .Values.externalServices.redis.port }}"
       {{- end }}
       echo "Waiting for Redis at ${REDIS_HOST}:${REDIS_PORT}..."
-      until nc -z "$REDIS_HOST" "$REDIS_PORT"; do
+      until nc -z -w 5 "$REDIS_HOST" "$REDIS_PORT"; do
         echo "Redis not ready, waiting..."
         sleep 2
       done
@@ -1049,7 +1054,7 @@ Usage: {{ include "nv-config-manager.waitForNats" . | nindent 6 }}
       NATS_MONITOR_PORT="${NATS_PORT:-$DEFAULT_PORT}"
       {{- end }}
       echo "Waiting for NATS at ${NATS_HOST}:${NATS_MONITOR_PORT}..."
-      until wget -q -O- "${HEALTH_SCHEME:-http}://${NATS_HOST}:${NATS_MONITOR_PORT}/healthz" 2>/dev/null | grep -q "ok"; do
+      until wget -q -T 10 -O- "${HEALTH_SCHEME:-http}://${NATS_HOST}:${NATS_MONITOR_PORT}/healthz" 2>/dev/null | grep -q "ok"; do
         echo "NATS not ready, waiting..."
         sleep 2
       done
