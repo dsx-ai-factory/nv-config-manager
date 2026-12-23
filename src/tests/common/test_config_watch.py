@@ -72,6 +72,21 @@ def _digest(contents: str) -> str:
     return hashlib.sha256(contents.encode()).hexdigest()
 
 
+def _replace(path: Path, contents: str | bytes) -> None:
+    """Swap in new contents in one step, as a Kubernetes volume update does.
+
+    The watch polls from its own thread. Writing in place lets it read a
+    half-written file, and a prefix of an INI file can parse as another valid
+    version.
+    """
+    staged = path.with_name(f"{path.name}.new")
+    if isinstance(contents, bytes):
+        staged.write_bytes(contents)
+    else:
+        staged.write_text(contents)
+    os.replace(staged, path)
+
+
 @pytest.fixture
 def ini(tmp_path: Path) -> Path:
     """Write a starting INI file and return its path."""
@@ -150,14 +165,14 @@ def _watch_while(
 
 def test_a_rotated_password_stops_the_process(ini: Path) -> None:
     """A new credential only reaches an open connection by way of a restart."""
-    signals = _watch_while(ini, change=lambda: ini.write_text(ROTATED))
+    signals = _watch_while(ini, change=lambda: _replace(ini, ROTATED))
 
     assert signals == [(os.getpid(), signal.SIGTERM)]
 
 
 def test_a_renamed_stream_stops_the_process(ini: Path) -> None:
     """Consumers bind their stream at startup, so a rename needs a restart too."""
-    signals = _watch_while(ini, change=lambda: ini.write_text(RENAMED_STREAM))
+    signals = _watch_while(ini, change=lambda: _replace(ini, RENAMED_STREAM))
 
     assert signals == [(os.getpid(), signal.SIGTERM)]
 
@@ -166,8 +181,8 @@ def test_a_service_restarts_only_for_the_settings_it_reads_at_startup(ini: Path)
     """A service that reads a setting on each use gains nothing from a restart for it."""
     only = ("nats.config_manager_stream",)
 
-    assert _watch_while(ini, change=lambda: ini.write_text(ROTATED), only=only) == []
-    assert _watch_while(ini, change=lambda: ini.write_text(RENAMED_STREAM), only=only) == [
+    assert _watch_while(ini, change=lambda: _replace(ini, ROTATED), only=only) == []
+    assert _watch_while(ini, change=lambda: _replace(ini, RENAMED_STREAM), only=only) == [
         (os.getpid(), signal.SIGTERM)
     ]
 
@@ -177,7 +192,7 @@ def test_an_unchanged_file_leaves_the_process_alone(ini: Path) -> None:
     assert _watch_while(ini) == []
 
 
-def test_an_identical_rewrite_is_not_a_change(ini: Path, tmp_path: Path) -> None:
+def test_an_identical_rewrite_is_not_a_change(ini: Path) -> None:
     """Kubernetes and Vault Agent rewrite these files on their own schedules.
 
     The replacement arrives with a new inode and new timestamps, so watching
@@ -185,9 +200,7 @@ def test_an_identical_rewrite_is_not_a_change(ini: Path, tmp_path: Path) -> None
     """
 
     def rewrite_with_the_same_contents() -> None:
-        replacement = tmp_path / "replacement.ini"
-        replacement.write_text(ORIGINAL)
-        os.replace(replacement, ini)
+        _replace(ini, ORIGINAL)
 
     signals = _watch_while(ini, change=rewrite_with_the_same_contents)
 
@@ -202,7 +215,7 @@ def test_an_unreadable_file_is_not_a_change(ini: Path) -> None:
 
 def test_a_change_that_only_moves_comments_and_order_is_not_a_change(ini: Path) -> None:
     """A re-rendered template with the same settings gives a service nothing new."""
-    assert _watch_while(ini, change=lambda: ini.write_text(COMMENTED)) == []
+    assert _watch_while(ini, change=lambda: _replace(ini, COMMENTED)) == []
 
 
 @pytest.mark.parametrize(
@@ -215,7 +228,7 @@ def test_a_file_a_service_could_not_load_is_not_acted_on(
 ) -> None:
     """Restarting into a broken file would take every service down together."""
     with caplog.at_level("ERROR", logger=config_watch.logger.name):
-        signals = _watch_while(ini, change=lambda: ini.write_bytes(broken))
+        signals = _watch_while(ini, change=lambda: _replace(ini, broken))
 
     assert signals == []
     assert [r.getMessage() for r in caplog.records].count(
@@ -228,9 +241,9 @@ def test_a_valid_file_after_a_broken_one_still_stops_the_process(ini: Path) -> N
     """The watch has to survive a bad update to act on the fix that follows it."""
 
     def break_then_fix() -> None:
-        ini.write_text(NO_SECTION_HEADER)
+        _replace(ini, NO_SECTION_HEADER)
         time.sleep(POLL_INTERVAL * 10)
-        ini.write_text(ROTATED)
+        _replace(ini, ROTATED)
 
     assert _watch_while(ini, change=break_then_fix) == [(os.getpid(), signal.SIGTERM)]
 
@@ -297,7 +310,7 @@ def test_the_watch_waits_out_its_delay_before_signalling(ini: Path) -> None:
     with patch(
         "nv_config_manager.common.config_watch._seconds_until_restart", return_value=0.0
     ) as wait:
-        signals = _watch_while(ini, change=lambda: ini.write_text(ROTATED), max_jitter=20.0)
+        signals = _watch_while(ini, change=lambda: _replace(ini, ROTATED), max_jitter=20.0)
 
     wait.assert_called_once_with(str(ini), POLL_INTERVAL, 20.0, _digest(ROTATED))
     assert signals == [(os.getpid(), signal.SIGTERM)]
@@ -352,10 +365,10 @@ def _second_write(
 def test_a_second_change_during_the_delay_reschedules_from_the_newer_version(ini: Path) -> None:
     """A container that slept through the second change would signal apart from its pod."""
 
-    with _second_write(lambda: ini.write_text(RENAMED_STREAM)) as (write_again, wait):
+    with _second_write(lambda: _replace(ini, RENAMED_STREAM)) as (write_again, wait):
 
         def change_twice() -> None:
-            ini.write_text(ROTATED)
+            _replace(ini, ROTATED)
             write_again()
 
         signals = _watch_while(ini, change=change_twice)
@@ -401,7 +414,7 @@ def test_a_second_change_is_noticed_before_the_delay_runs_out(ini: Path) -> None
         )
         holding.start()
         assert first_scheduled.wait(timeout=5.0)
-        ini.write_text(RENAMED_STREAM)
+        _replace(ini, RENAMED_STREAM)
         holding.join(timeout=5.0)
 
     assert not holding.is_alive()
@@ -418,12 +431,12 @@ def test_a_change_that_is_undone_during_the_delay_does_not_restart(
     """A value that flips and flips back leaves a process nothing to pick up."""
 
     with (
-        _second_write(lambda: ini.write_text(ORIGINAL)) as (write_again, wait),
+        _second_write(lambda: _replace(ini, ORIGINAL)) as (write_again, wait),
         caplog.at_level("INFO", logger=config_watch.logger.name),
     ):
 
         def flip_and_flip_back() -> None:
-            ini.write_text(ROTATED)
+            _replace(ini, ROTATED)
             write_again()
 
         signals = _watch_while(ini, change=flip_and_flip_back)
@@ -436,8 +449,8 @@ def test_a_change_that_is_undone_during_the_delay_does_not_restart(
 @pytest.mark.parametrize(
     "replace",
     [
-        lambda ini: ini.write_text(NO_SECTION_HEADER),
-        lambda ini: ini.write_bytes(b"[nats]\npassword = \xff\xfe\n"),
+        lambda ini: _replace(ini, NO_SECTION_HEADER),
+        lambda ini: _replace(ini, b"[nats]\npassword = \xff\xfe\n"),
         lambda ini: ini.unlink(),
     ],
     ids=["unparseable", "not-utf8", "missing"],
@@ -450,7 +463,7 @@ def test_a_change_that_breaks_during_the_delay_does_not_restart(
     with _second_write(lambda: replace(ini)) as (write_again, wait):
 
         def change_then_break() -> None:
-            ini.write_text(ROTATED)
+            _replace(ini, ROTATED)
             write_again()
 
         signals = _watch_while(ini, change=change_then_break)
@@ -484,7 +497,7 @@ def test_a_process_that_ignores_the_signal_is_stopped_outright(ini: Path) -> Non
 def test_a_process_that_shuts_down_in_time_is_not_forced(ini: Path) -> None:
     """A service with a SIGTERM handler keeps its clean exit."""
     with patch("nv_config_manager.common.config_watch.os._exit") as forced_exit:
-        signals = _watch_while(ini, change=lambda: ini.write_text(ROTATED))
+        signals = _watch_while(ini, change=lambda: _replace(ini, ROTATED))
 
     assert signals == [(os.getpid(), signal.SIGTERM)]
     forced_exit.assert_not_called()
