@@ -2,6 +2,7 @@
 #
 {{- $nautobotName := include "nv-config-manager.componentName" (dict "root" . "component" "nautobot") }}
 {{- $natsName := include "nv-config-manager.componentName" (dict "root" . "component" "nats") }}
+{{- $natsHeadlessName := printf "%s-headless" $natsName | trunc 63 | trimSuffix "-" }}
 {{- $natsUser := include "nv-config-manager.natsUser" . }}
 {{- $natsSecretName := include "nv-config-manager.natsSecretName" . }}
 {{- $redisName := include "nv-config-manager.componentName" (dict "root" . "component" "redis") }}
@@ -43,7 +44,7 @@ metadata:
   labels:
     {{- include "nv-config-manager.nautobot-nats.labels" . | nindent 4 }}
 spec:
-  serviceName: {{ $natsName }}-headless
+  serviceName: {{ $natsHeadlessName }}
   replicas: 1
   selector:
     matchLabels:
@@ -149,8 +150,12 @@ spec:
   volumeClaimTemplates:
     - metadata:
         name: data
+        # Stable labels only — `nv-config-manager.nautobot-nats.labels`
+        # includes chart-version labels, which Kubernetes rejects on upgrade
+        # because `spec.volumeClaimTemplates` is immutable.
         labels:
-          {{- include "nv-config-manager.nautobot-nats.labels" . | nindent 10 }}
+          {{- include "nv-config-manager.selectorLabels" . | nindent 10 }}
+          app.kubernetes.io/component: nats
       spec:
         accessModes:
           - {{ .Values.nautobotNats.persistence.accessMode | default "ReadWriteOnce" }}
@@ -169,7 +174,7 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: {{ $natsName }}-headless
+  name: {{ $natsHeadlessName }}
   namespace: {{ .Values.global.namespace }}
   labels:
     {{- include "nv-config-manager.nautobot-nats.labels" . | nindent 4 }}

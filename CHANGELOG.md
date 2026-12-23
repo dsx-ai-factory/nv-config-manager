@@ -23,28 +23,49 @@ The promotion workflow extracts GitHub release notes from that commit.
   provisions as a PersistentVolumeClaim; JetStream streams, consumers,
   and pending messages survive pod replaces and chart upgrades.
 
-  Kubernetes forbids changing `spec.volumeClaimTemplates` on an existing
-  StatefulSet, so set `enabled`, `storageClass`, `accessMode`, and `size`
-  at the initial install or at the migration upgrade from the Deployment.
-  Flipping persistence on or off, or changing storage class / access mode
-  / size, after the StatefulSet exists requires detaching the pods before
-  the upgrade:
+  The `persistence.enabled`, `storageClass`, `accessMode`, and `size`
+  knobs are one-way commitments once the StatefulSet exists. Kubernetes
+  forbids every mutation to `spec.volumeClaimTemplates`, and the escape
+  hatch of `kubectl -n <namespace> delete statefulset
+  <release>-nv-config-manager-nats --cascade=orphan` followed by
+  `helm upgrade` only preserves pod continuity — it does not propagate
+  the new knob values to the existing volume. On adoption the controller
+  binds the new pod to the existing PVC by its ordinal name
+  (`data-<release>-nv-config-manager-nats-0`), keeping its original
+  storage class, access mode, and size regardless of what the new
+  volumeClaimTemplate declares. Flipping `enabled` between `false` and
+  `true` also changes the pod template (`emptyDir` ↔ PVC reference), so
+  the pod is replaced and any data that lived in the old volume is lost.
+  In practice: commit to the right storage class, access mode, and size
+  at the initial install (or at the migration upgrade from the
+  Deployment). Change them later only by accepting data loss or by
+  managing the PVC separately (expand with a `kubectl patch pvc` when
+  the storage class sets `allowVolumeExpansion: true`; otherwise delete
+  and recreate the PVC on an empty volume).
 
-  ```sh
-  kubectl -n <namespace> delete statefulset <release>-nv-config-manager-nats \
-      --cascade=orphan
-  helm upgrade <release> ./deploy/helm ...
-  ```
+  Release names cap at 52 characters for persistence-enabled deployments.
+  The StatefulSet's pod names are `<release>-nv-config-manager-nats-<ordinal>`;
+  Kubernetes caps pod names at the 63-character DNS label limit, and the
+  chart's shared `trunc 63` leaves no ordinal headroom at 63. The
+  volumeClaimTemplate's generated PVCs follow the same cap through
+  `data-<pod-name>`. The headless Service name is auto-truncated to 63
+  characters and matches the StatefulSet's `serviceName` field under any
+  input length, so DNS resolution is unaffected.
 
-  `--cascade=orphan` keeps the NATS pod running and lets the controller
-  adopt it under the new StatefulSet spec; without it the pod is deleted
-  with the StatefulSet. On a non-GitOps install, an installer redeploy
-  that renders without the persistence block also removes the
-  `volumeClaimTemplate` and fails the same way; carry the setting through
-  installer redeploys. A StatefulSet rolling update halts on an unready
-  new pod and does not auto-roll-back — if a new revision fails its
-  readiness probe, delete the new pod so the controller recreates it
-  against the previous template.
+  Installer-driven redeploys set no `nautobotNats.persistence`, so the
+  first redeploy after enabling persistence on an installer-managed
+  release fails with the Kubernetes `volumeClaimTemplates` immutability
+  error. Until the installer gains a persistence setting, drive
+  persistence-enabled releases with direct `helm upgrade` and skip the
+  installer path on redeploys.
+
+  A StatefulSet rolling update halts on an unready new pod and does not
+  auto-roll-back. Roll the StatefulSet back first with `kubectl -n
+  <namespace> rollout undo statefulset <release>-nv-config-manager-nats`;
+  if the stuck pod does not recover on its own, delete it so the
+  controller recreates it against the just-restored template. Deleting
+  the pod without the rollout undo first only recreates it from the same
+  broken template.
 
 - Air trial and SuperPOD demos use MAC reservations and a persistent server
   relay for the OOB leaf's `swp1`, preserving the client's native DUID. The guide

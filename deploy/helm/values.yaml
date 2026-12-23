@@ -3368,11 +3368,13 @@ nautobotNats:
   # in environments where NATS restarts or chart upgrades must preserve
   # JetStream stream and consumer state.
   #
-  # Kubernetes forbids changing `spec.volumeClaimTemplates` on an existing
-  # StatefulSet. Set these knobs at the initial install or at the migration
-  # upgrade from the Deployment; changing them later requires
-  # `kubectl delete sts <release>-nv-config-manager-nats --cascade=orphan`
-  # then `helm upgrade`. See the CHANGELOG for the full recipe.
+  # These knobs are one-way commitments once the StatefulSet exists —
+  # Kubernetes forbids every mutation to `spec.volumeClaimTemplates`, and the
+  # `--cascade=orphan` workaround keeps pod continuity but does not propagate
+  # new settings to the existing PVC. Commit to the right storage class,
+  # access mode, and size at the initial install (or at the migration upgrade
+  # from the Deployment). See the CHANGELOG for the full rationale and the
+  # manual PVC management needed to change them later.
   persistence:
     enabled: false
     # Empty string selects the cluster default StorageClass.

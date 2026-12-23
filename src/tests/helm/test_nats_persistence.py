@@ -42,7 +42,7 @@ _NATS_BASE = (
 )
 
 
-def _render(*set_args: str) -> list[dict[str, Any]]:
+def _render(*set_args: str, release: str = _RELEASE) -> list[dict[str, Any]]:
     """Render `templates/nautobot.yaml` and parse it in strict mode."""
     if shutil.which("helm") is None:
         pytest.skip("helm binary not available")
@@ -52,7 +52,7 @@ def _render(*set_args: str) -> list[dict[str, Any]]:
     command = [
         "helm",
         "template",
-        _RELEASE,
+        release,
         str(_CHART_DIR),
         "--values",
         str(_CHART_DIR / "values-ci.yaml"),
@@ -156,3 +156,42 @@ def test_opt_in_without_storage_class_leaves_cluster_default() -> None:
     assert "storageClassName" not in data_template["spec"]
     # Default size is 20Gi — above jetstream.maxFile (10G) for WAL headroom.
     assert data_template["spec"]["resources"]["requests"]["storage"] == "20Gi"
+
+
+def test_volumeclaimtemplate_labels_exclude_chart_version() -> None:
+    """The volumeClaimTemplate's labels must stay stable across chart versions
+    — Kubernetes rejects any mutation to `spec.volumeClaimTemplates` on an
+    existing StatefulSet, so chart-version labels (`helm.sh/chart`,
+    `app.kubernetes.io/version`) would fail every upgrade across a bump."""
+    docs = _render(*_NATS_BASE, "nautobotNats.persistence.enabled=true")
+    statefulset = _find(docs, "StatefulSet", _NATS_STATEFULSET)
+    assert statefulset is not None
+    labels = statefulset["spec"]["volumeClaimTemplates"][0]["metadata"]["labels"]
+    assert "helm.sh/chart" not in labels
+    assert "app.kubernetes.io/version" not in labels
+    assert "app.kubernetes.io/managed-by" not in labels
+    assert "app.kubernetes.io/part-of" not in labels
+    assert set(labels) == {
+        "app.kubernetes.io/name",
+        "app.kubernetes.io/instance",
+        "app.kubernetes.io/component",
+    }
+    assert labels["app.kubernetes.io/component"] == "nats"
+
+
+def test_headless_service_name_matches_statefulset_servicename() -> None:
+    """The headless Service name and the StatefulSet's `serviceName` field must
+    match exactly — the StatefulSet controller uses `serviceName` to resolve
+    the governing Service, and a mismatch (from independent truncation of
+    `<fullname>-nats-headless` past the 63-char DNS label limit) would
+    silently leave pods without stable DNS."""
+    # Composite "<release>-nv-config-manager-nats-headless" would be 73 chars
+    # untruncated; the chart's shared `trunc 63` must trim it consistently.
+    long_release = "longreleaseforwhichtruncationkicks"
+    docs = _render(*_NATS_BASE, release=long_release)
+    sts_name = f"{long_release}-nv-config-manager-nats"
+    statefulset = _find(docs, "StatefulSet", sts_name)
+    assert statefulset is not None
+    service_name = statefulset["spec"]["serviceName"]
+    assert len(service_name) <= 63
+    assert _find(docs, "Service", service_name) is not None
