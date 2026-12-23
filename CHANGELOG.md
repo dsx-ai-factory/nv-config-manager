@@ -62,19 +62,22 @@ The promotion workflow extracts GitHub release notes from that commit.
 
   This repo's installer at
   `installer/src/nv_config_manager_installer/helm_values.py` sets no
-  `nautobotNats.persistence`, and its `helm upgrade` does not pass
-  `--reuse-values`, so every installer redeploy drops persistence: the
-  PVC survives, but the Deployment's `volumes[data]` entry rolls back to
-  `emptyDir` and the NATS pod never reads the kept PVC. Operators who
-  need persistence must drive the release with direct `helm upgrade` or
-  re-set `nautobotNats.persistence.enabled=true` on every installer
-  redeploy. When persistence is restored after a gap — an installer
-  redeploy that dropped the setting, a deliberate `true → false → true`
-  flip, or similar — NATS remounts the kept PVC on its pre-gap contents.
-  Streams and consumer offsets from before the gap come back as if the
-  pod never moved off the PVC, so messages that consumers processed
-  while NATS was running on `emptyDir` will be redelivered. Quiesce
-  producers and delete the PVC before re-enabling if that replay is not
+  `nautobotNats.persistence`, and its `helm upgrade --install`
+  (`installer/src/nv_config_manager_installer/deployer.py`) layers only
+  the generated values file, the size profile, and the observability
+  overlay — it takes no `--set` or extra `--values` from the operator.
+  Every installer redeploy therefore drops persistence: the PVC survives,
+  but the Deployment's `volumes[data]` entry rolls back to `emptyDir`
+  and the NATS pod never reads the kept PVC. Installer support for the
+  knob is a follow-up; until then, drive persistence-enabled releases
+  with direct `helm upgrade` and skip the installer path on redeploys.
+  When persistence is restored after a gap — a stretch during which
+  `nautobotNats.persistence.enabled` was false and NATS ran on
+  `emptyDir` — NATS remounts the kept PVC on its pre-gap contents:
+  messages pending before the gap are delivered late, and anything
+  written during the gap (streams, consumer offsets, KV values, and any
+  new messages consumers saw and processed on `emptyDir`) is lost.
+  Quiesce producers and delete the PVC before re-enabling if that isn't
   wanted.
 
 - Air trial and SuperPOD demos use MAC reservations and a persistent server
