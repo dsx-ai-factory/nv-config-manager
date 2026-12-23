@@ -24,9 +24,12 @@ The promotion workflow extracts GitHub release notes from that commit.
   stops — a single ReadWriteOnce claim can be mounted by two pods
   co-scheduled on the same node, and concurrent writers to
   `/data/jetstream` corrupt the store. The PVC carries
-  `helm.sh/resource-policy: keep` so JetStream state survives a chart
-  uninstall or an installer redeploy that renders without the persistence
-  block; delete the PVC explicitly when retiring the release.
+  `helm.sh/resource-policy: keep`, so its data survives a chart uninstall;
+  reinstall with `nautobotNats.persistence.enabled: true` to mount it
+  again. A redeploy that renders without `nautobotNats.persistence` runs
+  NATS on `emptyDir` and does not read the PVC; the kept data sits
+  unmounted until the setting is restored. Delete the PVC explicitly when
+  retiring the release.
 
   Enabling persistence on an existing release writes to an empty PVC on the
   first upgrade — the old `emptyDir` is discarded with the old pod.
@@ -51,14 +54,28 @@ The promotion workflow extracts GitHub release notes from that commit.
   helm upgrade <release> ./deploy/helm ...
   ```
 
-  Non-interactive install paths that render the chart afresh on every
-  redeploy — typical installers that do not use `helm upgrade
-  --reuse-values` — must carry `nautobotNats.persistence.enabled=true`
-  through to every subsequent redeploy. The PVC survives the
-  render-without-persistence gap because of
-  `helm.sh/resource-policy: keep`, but the Deployment's `volumes[data]`
-  entry rolls back to `emptyDir` and the kept PVC sits orphaned until the
-  setting is restored.
+  Alternatively, run that one upgrade with client-side apply —
+  `helm upgrade <release> ./deploy/helm --server-side=false ...` —
+  whose strategic-merge patch uses `retainKeys` semantics and drops the
+  `rollingUpdate` subfield when the manifest switches `type` to
+  `Recreate`. Subsequent upgrades can return to server-side apply.
+
+  This repo's installer at
+  `installer/src/nv_config_manager_installer/helm_values.py` sets no
+  `nautobotNats.persistence`, and its `helm upgrade` does not pass
+  `--reuse-values`, so every installer redeploy drops persistence: the
+  PVC survives, but the Deployment's `volumes[data]` entry rolls back to
+  `emptyDir` and the NATS pod never reads the kept PVC. Operators who
+  need persistence must drive the release with direct `helm upgrade` or
+  re-set `nautobotNats.persistence.enabled=true` on every installer
+  redeploy. When persistence is restored after a gap — an installer
+  redeploy that dropped the setting, a deliberate `true → false → true`
+  flip, or similar — NATS remounts the kept PVC on its pre-gap contents.
+  Streams and consumer offsets from before the gap come back as if the
+  pod never moved off the PVC, so messages that consumers processed
+  while NATS was running on `emptyDir` will be redelivered. Quiesce
+  producers and delete the PVC before re-enabling if that replay is not
+  wanted.
 
 - Air trial and SuperPOD demos use MAC reservations and a persistent server
   relay for the OOB leaf's `swp1`, preserving the client's native DUID. The guide
