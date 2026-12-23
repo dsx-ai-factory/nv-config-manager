@@ -12,7 +12,7 @@
 #                             NVCM_PROMOTE_BUILD_PIPELINE_ID, NVCM_PROMOTE_ENV
 #   Optional: NVCM_PROMOTE_REQUIRE_PR_HEAD (default false),
 #             NVCM_PROMOTE_ALLOW_UNVERIFIED_PR_STATE (default false),
-#             NVCM_GITHUB_APP_{ID,INSTALLATION_ID,PRIVATE_KEY} (PR API auth)
+#             NVCM_GITHUB_APP_{ID,INSTALLATION_ID,PRIVATE_KEY_B64} (PR API auth)
 # Requires: NVCM_MIRROR_API_TOKEN (read_api; polling/job-listing endpoints are
 #           not in the CI_JOB_TOKEN allowlist), CI_JOB_TOKEN (repo clone)
 # Output:   promote.env (dotenv + file artifact) - PR_NUM, PR_REF, PR_SHA,

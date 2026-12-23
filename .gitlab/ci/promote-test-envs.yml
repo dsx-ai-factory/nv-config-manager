@@ -146,14 +146,9 @@ test-promote-buttons:
 test-promote-build:
   stage: deploy
   <<: *test-promote-runner
-  # Only this job receives the environment-scoped App credentials. The extra
-  # runner tag must only be assigned after debug_trace_disabled=true is enforced
-  # in runner config: File variables are materialized before script's set +x.
-  tags:
-    - dca
-    - linux/amd64
-    - docker
-    - nvcm-github-app-signing
+  # Only this job receives the environment-scoped App credentials. The private
+  # key must stay a masked env variable, never a File variable: Runner writes
+  # File variables before script's set +x, unmasked under debug tracing.
   environment:
     # Reserved namespace: target-name rules reject '/', so dynamic deployment,
     # rollback and release environments cannot match this credential scope.

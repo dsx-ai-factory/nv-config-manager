@@ -35,10 +35,10 @@ type Harness = tuple[dict[str, str], Path]
 
 
 def test_signing_key_is_isolated_to_lookup_job() -> None:
-    """Keep App credentials off unrelated protected jobs and ordinary runners.
+    """Keep App credentials off unrelated protected jobs.
 
-    Runner admins must separately enforce debug_trace_disabled before assigning
-    the signing tag; repository tests cannot attest to runner configuration.
+    The variable's masked type and exact scope live in GitLab settings;
+    repository tests cannot attest to them.
     """
     jobs = yaml.safe_load((ROOT / ".gitlab/ci/promote-test-envs.yml").read_text())
     lookup_jobs = {
@@ -51,7 +51,6 @@ def test_signing_key_is_isolated_to_lookup_job() -> None:
     assert lookup_jobs == {"test-promote-build"}
     job = jobs["test-promote-build"]
     assert job["environment"]["action"] == "access"
-    assert "nvcm-github-app-signing" in job["tags"]
 
 
 @pytest.mark.parametrize(
@@ -149,9 +148,10 @@ def run_lookup(
         env.update(
             NVCM_GITHUB_APP_ID="123",
             NVCM_GITHUB_APP_INSTALLATION_ID="456",
-            NVCM_GITHUB_APP_PRIVATE_KEY=str(key),
+            NVCM_GITHUB_APP_PRIVATE_KEY_B64=base64.b64encode(key.read_bytes()).decode(),
         )
     env.update(overrides)
+    encoded_key = env.get("NVCM_GITHUB_APP_PRIVATE_KEY_B64", "")
     # Exercise the helper under xtrace too: credentials must not reach logs.
     result = subprocess.run(
         ["bash", "-x", str(SCRIPT), "example/repo", "7"],
@@ -166,6 +166,8 @@ def run_lookup(
     if token:
         assert token not in result.stdout + result.stderr
     assert "PRIVATE KEY" not in result.stdout + result.stderr
+    if encoded_key:
+        assert encoded_key not in result.stdout + result.stderr
     for request in requests:
         if token:
             assert token not in " ".join(request["args"])
@@ -293,7 +295,12 @@ def test_malformed_token_is_rejected(harness: Harness, token: str) -> None:
         {"NVCM_GITHUB_APP_ID": "123"},
         {"NVCM_GITHUB_APP_ID": "wrong"},
         {"NVCM_GITHUB_APP_INSTALLATION_ID": "456"},
-        {"NVCM_GITHUB_APP_PRIVATE_KEY": "/missing.pem"},
+        {"NVCM_GITHUB_APP_PRIVATE_KEY_B64": "c2VjcmV0"},
+        {
+            "NVCM_GITHUB_APP_ID": "123",
+            "NVCM_GITHUB_APP_INSTALLATION_ID": "456",
+            "NVCM_GITHUB_APP_PRIVATE_KEY_B64": "-----BEGIN PRIVATE KEY-----\nc2VjcmV0\n",
+        },
     ],
 )
 def test_incomplete_configuration_fails_before_http(
@@ -308,7 +315,7 @@ def test_incomplete_configuration_fails_before_http(
 
 
 def test_invalid_private_key_fails_before_http(harness: Harness) -> None:
-    """Fail locally when the provided File variable cannot sign a JWT."""
+    """Fail locally when the decoded key cannot sign a JWT."""
     harness[1].write_text("invalid private key")
     result, requests = run_lookup(harness, app=True)
     assert result.returncode != 0

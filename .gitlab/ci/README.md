@@ -222,15 +222,16 @@ manifests from the exact audited digests, without resolving the tags again.
 | `NVCM_UPSTREAM_GITHUB_REPO` | Optional override for the upstream GitHub repo checked by the stale-HEAD guard (default `dsx-ai-factory/nv-config-manager`) |
 | `NVCM_GITHUB_APP_ID` | Numeric ID of the GitHub App used for the PR-open check. Protected, exact environment scope `ci/github-pr-lookup` |
 | `NVCM_GITHUB_APP_INSTALLATION_ID` | Numeric ID of the App installation on the upstream organization. Protected, exact environment scope `ci/github-pr-lookup` |
-| `NVCM_GITHUB_APP_PRIVATE_KEY` | GitLab **File** variable containing the App's PEM private key; its environment value is the temporary file path. Protected, exact environment scope `ci/github-pr-lookup`; disable variable expansion |
+| `NVCM_GITHUB_APP_PRIVATE_KEY_B64` | Single-line base64 encoding of the App's PEM private key, as a plain (not **File**) variable. Protected, masked and hidden, exact environment scope `ci/github-pr-lookup`; disable variable expansion |
 
 Create an organization-owned GitHub App and install it on the upstream repo with
 **Pull requests: Read-only** and **Metadata: Read-only**. It needs no webhooks or
 organization permissions. An App Manager generates its private key. In the
 GitLab mirror project's **Settings > CI/CD > Variables**, configure the three
-variables above; paste the entire PEM into the **File** variable. Multiline PEM
-values generally cannot be masked, so keep the variable protected, restrict
-settings access and never print it. All three variables must use the exact
+variables above. GitLab masks only single-line values, so store the key as
+base64, produced with `openssl base64 -A < app.pem`, and select **Masked and
+hidden**. The helper validates and decodes it after disabling shell tracing.
+All three variables must use the exact
 `ci/github-pr-lookup` environment scope. Only `test-promote-build` declares this
 environment, with `action: access` so the lookup creates no deployment. The
 reserved `ci/` namespace is outside the target-name syntax accepted by the
@@ -243,21 +244,17 @@ refs alone would expose the signing key to unrelated build and test jobs.
 Narrowing the token in the helper does not constrain a stolen signing key,
 which can request the installation's full granted permissions.
 
-Before enabling the File variable, a runner administrator must set
-`debug_trace_disabled = true` in the runner's `[[runners]]` configuration and
-verify it is effective. Only then assign that runner the
-`nvcm-github-app-signing` tag, alongside `dca`, `linux/amd64`, and `docker`.
-`test-promote-build` requires all four tags and stays pending without a matching
-runner. Do not add the signing tag to an unverified shared runner or remove it
-from the job to work around a pending pipeline. Runner creates File variables
-before the helper starts; debug tracing can log the unmasked PEM during that
-step, before `set +x` takes effect. A YAML `CI_DEBUG_TRACE: "false"` setting is
-overridable and is not a substitute for runner-side enforcement. See
-[Runner configuration](https://docs.gitlab.com/runner/configuration/advanced-configuration.html#the-runners-section)
+Do not store the PEM as a **File** variable or as an unmasked variable. Runner
+writes File variables before the helper starts, and debug tracing can log the
+unmasked PEM during that step, before `set +x` takes effect. Masking redacts
+the encoded value from job logs, including debug traces, but it does not stop
+a job that receives the variable from reading it; the environment scope above
+is what limits which jobs receive it. See
+[masked variables](https://docs.gitlab.com/ci/variables/#mask-a-cicd-variable)
 and [environment scopes](https://docs.gitlab.com/ci/environments/#limit-the-environment-scope-of-a-cicd-variable).
 
 Rotate the key by adding a new App key,
-updating the File variable and validating a promotion before deleting the old key.
+updating `NVCM_GITHUB_APP_PRIVATE_KEY_B64` and validating a promotion before deleting the old key.
 
 Each PR lookup signs a short-lived RS256 JWT and exchanges it for an installation
 token, narrowed to the requested repository and read-only PR metadata. GitHub's

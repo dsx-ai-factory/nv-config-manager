@@ -17,10 +17,12 @@
 # Print the GitHub API JSON for one pull request, or explain why it could not
 # be read.
 #
-# Configure NVCM_GITHUB_APP_ID, NVCM_GITHUB_APP_INSTALLATION_ID and the GitLab
-# File variable NVCM_GITHUB_APP_PRIVATE_KEY to mint a short-lived installation
-# token. With no App configuration, requests remain anonymous for compatibility.
-# Credentials go to curl on stdin, never in its process arguments.
+# Configure NVCM_GITHUB_APP_ID, NVCM_GITHUB_APP_INSTALLATION_ID and the masked
+# variable NVCM_GITHUB_APP_PRIVATE_KEY_B64 (single-line base64 of the PEM) to
+# mint a short-lived installation token. With no App configuration, requests
+# remain anonymous for compatibility. The key is decoded only after tracing is
+# off, into a private scratch directory removed on exit. Credentials go to curl
+# on stdin, never in its process arguments.
 #
 # On any response other than HTTP 200, prints the status, GitHub's error
 # message and rate-limit headers to stderr and exits 1.
@@ -82,18 +84,21 @@ report_failure() {
         retry_after="$(header retry-after)"
         [[ -z "$retry_after" ]] || echo "  retry-after: ${retry_after}s"
         if [[ "$auth" == unauthenticated && "$status" =~ ^(403|429)$ ]]; then
-            echo "  Configure NVCM_GITHUB_APP_ID, NVCM_GITHUB_APP_INSTALLATION_ID and NVCM_GITHUB_APP_PRIVATE_KEY to use an authenticated rate limit."
+            echo "  Configure NVCM_GITHUB_APP_ID, NVCM_GITHUB_APP_INSTALLATION_ID and NVCM_GITHUB_APP_PRIVATE_KEY_B64 to use an authenticated rate limit."
         fi
     fi
 } >&2
 
-if [[ -n "${NVCM_GITHUB_APP_ID:-}${NVCM_GITHUB_APP_INSTALLATION_ID:-}${NVCM_GITHUB_APP_PRIVATE_KEY:-}" ]]; then
+if [[ -n "${NVCM_GITHUB_APP_ID:-}${NVCM_GITHUB_APP_INSTALLATION_ID:-}${NVCM_GITHUB_APP_PRIVATE_KEY_B64:-}" ]]; then
+    # GitLab can mask only single-line values from the base64 alphabet.
     if [[ ! "${NVCM_GITHUB_APP_ID:-}" =~ ^[0-9]+$ \
         || ! "${NVCM_GITHUB_APP_INSTALLATION_ID:-}" =~ ^[0-9]+$ \
-        || ! -r "${NVCM_GITHUB_APP_PRIVATE_KEY:-}" ]]; then
-        echo "GitHub App requires numeric NVCM_GITHUB_APP_ID and NVCM_GITHUB_APP_INSTALLATION_ID, and a readable NVCM_GITHUB_APP_PRIVATE_KEY File variable." >&2
+        || ! "${NVCM_GITHUB_APP_PRIVATE_KEY_B64:-}" =~ ^[A-Za-z0-9+/]+=*$ ]]; then
+        echo "GitHub App requires numeric NVCM_GITHUB_APP_ID and NVCM_GITHUB_APP_INSTALLATION_ID, and a single-line base64 NVCM_GITHUB_APP_PRIVATE_KEY_B64." >&2
         exit 1
     fi
+    private_key="$work/app.pem"
+    printf '%s' "$NVCM_GITHUB_APP_PRIVATE_KEY_B64" | openssl base64 -d -A > "$private_key" 2>/dev/null || true
     base64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
     now="$(date +%s)"
     jwt_header="$(printf '%s' '{"alg":"RS256","typ":"JWT"}' | base64url)"
@@ -103,10 +108,11 @@ if [[ -n "${NVCM_GITHUB_APP_ID:-}${NVCM_GITHUB_APP_INSTALLATION_ID:-}${NVCM_GITH
         '{iss: $iss, iat: $iat, exp: $exp}' | base64url)"
     unsigned_jwt="${jwt_header}.${jwt_payload}"
     if ! signature="$(printf '%s' "$unsigned_jwt" \
-        | openssl dgst -sha256 -sign "$NVCM_GITHUB_APP_PRIVATE_KEY" -passin pass: 2>/dev/null | base64url)"; then
-        echo "Could not sign the GitHub App JWT; check the private-key File variable." >&2
+        | openssl dgst -sha256 -sign "$private_key" -passin pass: 2>/dev/null | base64url)"; then
+        echo "Could not sign the GitHub App JWT; check NVCM_GITHUB_APP_PRIVATE_KEY_B64." >&2
         exit 1
     fi
+    rm -f "$private_key"
     auth_token="${unsigned_jwt}.${signature}"
     auth="GitHub App"
     # Narrow the installation's grant to this one repository and read-only PRs.
