@@ -13,14 +13,38 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 - Opt-in persistent storage for the bundled NATS JetStream data directory
   through `nautobotNats.persistence` (`enabled`, `storageClass`,
-  `accessMode`, `size`). With `enabled: false` (the default) the NATS
-  StatefulSet pod continues to mount `/data` from an `emptyDir` so
-  `helm install` works without a StorageClass or PVC provisioning,
-  matching the chart's lightweight-eval posture. With `enabled: true`
-  the StatefulSet emits a per-pod `volumeClaimTemplate` named `data`
-  that the controller provisions as a PersistentVolumeClaim; JetStream
-  streams, consumers, and pending messages survive pod replaces and
-  chart upgrades.
+  `accessMode`, `size` — default 20Gi, above the default
+  `nautobotNats.jetstream.maxFile` of 10G so JetStream has WAL and index
+  headroom). With `enabled: false` (the default) the NATS StatefulSet pod
+  continues to mount `/data` from an `emptyDir` so `helm install` works
+  without a StorageClass or PVC provisioning, matching the chart's
+  lightweight-eval posture. With `enabled: true` the StatefulSet emits a
+  per-pod `volumeClaimTemplate` named `data` that the controller
+  provisions as a PersistentVolumeClaim; JetStream streams, consumers,
+  and pending messages survive pod replaces and chart upgrades.
+
+  Kubernetes forbids changing `spec.volumeClaimTemplates` on an existing
+  StatefulSet, so set `enabled`, `storageClass`, `accessMode`, and `size`
+  at the initial install or at the migration upgrade from the Deployment.
+  Flipping persistence on or off, or changing storage class / access mode
+  / size, after the StatefulSet exists requires detaching the pods before
+  the upgrade:
+
+  ```sh
+  kubectl -n <namespace> delete statefulset <release>-nv-config-manager-nats \
+      --cascade=orphan
+  helm upgrade <release> ./deploy/helm ...
+  ```
+
+  `--cascade=orphan` keeps the NATS pod running and lets the controller
+  adopt it under the new StatefulSet spec; without it the pod is deleted
+  with the StatefulSet. On a non-GitOps install, an installer redeploy
+  that renders without the persistence block also removes the
+  `volumeClaimTemplate` and fails the same way; carry the setting through
+  installer redeploys. A StatefulSet rolling update halts on an unready
+  new pod and does not auto-roll-back — if a new revision fails its
+  readiness probe, delete the new pod so the controller recreates it
+  against the previous template.
 
 - Air trial and SuperPOD demos use MAC reservations and a persistent server
   relay for the OOB leaf's `swp1`, preserving the client's native DUID. The guide
@@ -105,23 +129,30 @@ The promotion workflow extracts GitHub release notes from that commit.
   `Deployment`. The pod labels, Service DNS name, and NATS client URL
   (`nats://<fullname>:4222`) are unchanged, so in-cluster clients and the
   NATS `PodMonitor` continue to work without edits. On upgrade from a
-  prior chart version, Helm cannot replace an existing `Deployment` with
-  a `StatefulSet` in place; delete the existing `Deployment` before
-  `helm upgrade`:
+  prior chart version, Helm adds the StatefulSet and removes the old
+  `Deployment` on its own, but the two workloads run side-by-side during
+  the brief window between create and delete and the ClusterIP Service
+  load-balances across both; on a non-GitOps install path this costs
+  seconds, but on an Argo CD install with pruning disabled, or an
+  installer redeploy that skips the delete step, the old `Deployment` can
+  linger indefinitely. Delete the `Deployment` explicitly before
+  `helm upgrade` so only the StatefulSet remains behind the Service:
 
   ```sh
   kubectl -n <namespace> delete deployment <release>-nv-config-manager-nats
   helm upgrade <release> ./deploy/helm ...
   ```
 
-  Omitting the pre-upgrade delete leaves both workloads running
-  simultaneously — the ClusterIP Service load-balances between them and
-  the deploy is in a broken state until an operator intervenes. On a
-  default `emptyDir`-backed install (no `nautobotNats.persistence`) the
-  pod replace loses in-flight JetStream state the same way #667's
-  pod-template label change does; apply the quiesce procedure above, or
-  set `nautobotNats.persistence.enabled=true` at the same time to
-  migrate onto durable storage in a single upgrade.
+  The migration upgrade starts the StatefulSet on an empty volume — the
+  old pod's `emptyDir` (or its PersistentVolumeClaim, if persistence was
+  turned on under a Deployment-shaped chart that named the claim
+  `<fullname>-data` instead of the StatefulSet's `data-<fullname>-0`) is
+  discarded with the old pod. Quiesce producers and let consumers drain
+  pending messages before the migration upgrade regardless of the
+  `nautobotNats.persistence` setting; the same rule as #667's pod-replace
+  guidance applies. Turning persistence on at the same upgrade does not
+  preserve the old emptyDir content; it only ensures the next pod replace
+  preserves the data on the new StatefulSet's volumeClaimTemplate.
 
 - Queued-render failed-attempt metrics now label transient dependency failures by
   their underlying exception class rather than the client wrapper, and count

@@ -154,3 +154,5 @@ def test_opt_in_without_storage_class_leaves_cluster_default() -> None:
     assert statefulset is not None
     data_template = statefulset["spec"]["volumeClaimTemplates"][0]
     assert "storageClassName" not in data_template["spec"]
+    # Default size is 20Gi — above jetstream.maxFile (10G) for WAL headroom.
+    assert data_template["spec"]["resources"]["requests"]["storage"] == "20Gi"

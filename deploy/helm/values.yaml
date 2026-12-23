@@ -3367,12 +3367,22 @@ nautobotNats:
   # provisioning, matching the chart's lightweight-eval posture. Turn on
   # in environments where NATS restarts or chart upgrades must preserve
   # JetStream stream and consumer state.
+  #
+  # Kubernetes forbids changing `spec.volumeClaimTemplates` on an existing
+  # StatefulSet. Set these knobs at the initial install or at the migration
+  # upgrade from the Deployment; changing them later requires
+  # `kubectl delete sts <release>-nv-config-manager-nats --cascade=orphan`
+  # then `helm upgrade`. See the CHANGELOG for the full recipe.
   persistence:
     enabled: false
     # Empty string selects the cluster default StorageClass.
     storageClass: ""
+    # Supported: ReadWriteOnce (recommended) or ReadWriteOncePod. Network
+    # filesystems (ReadWriteMany/NFS) are not supported for JetStream.
     accessMode: ReadWriteOnce
-    size: 10Gi
+    # Sized above jetstream.maxFile (10G default) so JetStream has WAL and
+    # index headroom. Raise alongside jetstream.maxFile.
+    size: 20Gi
   # Max payload size (8MB)
   maxPayload: 8388608
   # Prometheus metrics exporter (prometheus-nats-exporter sidecar).
