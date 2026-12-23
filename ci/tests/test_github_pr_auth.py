@@ -25,11 +25,34 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / ".gitlab/ci/scripts/github_pr_json.sh"
 TOKEN = "ghs_synthetic_installation_token"
 type Harness = tuple[dict[str, str], Path]
+
+
+def test_signing_key_is_isolated_to_lookup_job() -> None:
+    """Keep App credentials off unrelated protected jobs and ordinary runners.
+
+    Runner admins must separately enforce debug_trace_disabled before assigning
+    the signing tag; repository tests cannot attest to runner configuration.
+    """
+    jobs = yaml.safe_load((ROOT / ".gitlab/ci/promote-test-envs.yml").read_text())
+    lookup_jobs = {
+        name
+        for name, job in jobs.items()
+        if isinstance(job, dict)
+        and isinstance(job.get("environment"), dict)
+        and job["environment"].get("name") == "github-pr-lookup"
+    }
+    assert lookup_jobs == {"test-promote-build"}
+    job = jobs["test-promote-build"]
+    assert job["environment"]["action"] == "access"
+    assert "nvcm-github-app-signing" in job["tags"]
+
+
 MOCK_CURL = r"""
 import json, os, pathlib, sys
 args = sys.argv[1:]

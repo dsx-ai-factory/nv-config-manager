@@ -220,9 +220,9 @@ manifests from the exact audited digests, without resolving the tags again.
 | `NVCM_ARGOCD_PROJECT` | Required ArgoCD project containing the allowlisted Applications |
 | `NVCM_ARGOCD_SYNC_TIMEOUT` / `NVCM_ARGOCD_POLL_INTERVAL` | Optional health-gate tuning in seconds; defaults to 1800 / 10. The sync timeout may be lowered but must not exceed 1800, preserving headroom under the job's 35-minute timeout; the poll interval must be greater than zero |
 | `NVCM_UPSTREAM_GITHUB_REPO` | Optional override for the upstream GitHub repo checked by the stale-HEAD guard (default `dsx-ai-factory/nv-config-manager`) |
-| `NVCM_GITHUB_APP_ID` | Numeric ID of the GitHub App used for the PR-open check. Protected, environment scope `*` |
-| `NVCM_GITHUB_APP_INSTALLATION_ID` | Numeric ID of the App installation on the upstream organization. Protected, environment scope `*` |
-| `NVCM_GITHUB_APP_PRIVATE_KEY` | GitLab **File** variable containing the App's PEM private key; its environment value is the temporary file path. Protected, environment scope `*`; disable variable expansion |
+| `NVCM_GITHUB_APP_ID` | Numeric ID of the GitHub App used for the PR-open check. Protected, exact environment scope `github-pr-lookup` |
+| `NVCM_GITHUB_APP_INSTALLATION_ID` | Numeric ID of the App installation on the upstream organization. Protected, exact environment scope `github-pr-lookup` |
+| `NVCM_GITHUB_APP_PRIVATE_KEY` | GitLab **File** variable containing the App's PEM private key; its environment value is the temporary file path. Protected, exact environment scope `github-pr-lookup`; disable variable expansion |
 
 Create an organization-owned GitHub App and install it on the upstream repo with
 **Pull requests: Read-only** and **Metadata: Read-only**. It needs no webhooks or
@@ -230,7 +230,28 @@ organization permissions. An App Manager generates its private key. In the
 GitLab mirror project's **Settings > CI/CD > Variables**, configure the three
 variables above; paste the entire PEM into the **File** variable. Multiline PEM
 values generally cannot be masked, so keep the variable protected, restrict
-settings access and never print it. Rotate the key by adding a new App key,
+settings access and never print it. All three variables must use the exact
+`github-pr-lookup` environment scope. Only `test-promote-build` declares this
+environment, with `action: access` so the lookup creates no deployment. Remove
+any existing `*`-scoped copies, including inherited group variables: protected
+refs alone would expose the signing key to unrelated build and test jobs.
+Narrowing the token in the helper does not constrain a stolen signing key,
+which can request the installation's full granted permissions.
+
+Before enabling the File variable, a runner administrator must set
+`debug_trace_disabled = true` in the runner's `[[runners]]` configuration and
+verify it is effective. Only then assign that runner the
+`nvcm-github-app-signing` tag, alongside `dca`, `linux/amd64`, and `docker`.
+`test-promote-build` requires all four tags and stays pending without a matching
+runner. Do not add the signing tag to an unverified shared runner or remove it
+from the job to work around a pending pipeline. Runner creates File variables
+before the helper starts; debug tracing can log the unmasked PEM during that
+step, before `set +x` takes effect. A YAML `CI_DEBUG_TRACE: "false"` setting is
+overridable and is not a substitute for runner-side enforcement. See
+[Runner configuration](https://docs.gitlab.com/runner/configuration/advanced-configuration.html#the-runners-section)
+and [environment scopes](https://docs.gitlab.com/ci/environments/#limit-the-environment-scope-of-a-cicd-variable).
+
+Rotate the key by adding a new App key,
 updating the File variable and validating a promotion before deleting the old key.
 
 Each PR lookup signs a short-lived RS256 JWT and exchanges it for an installation

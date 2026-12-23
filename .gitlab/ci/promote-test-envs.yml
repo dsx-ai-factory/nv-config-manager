@@ -146,6 +146,17 @@ test-promote-buttons:
 test-promote-build:
   stage: deploy
   <<: *test-promote-runner
+  # Only this job receives the environment-scoped App credentials. The extra
+  # runner tag must only be assigned after debug_trace_disabled=true is enforced
+  # in runner config: File variables are materialized before script's set +x.
+  tags:
+    - dca
+    - linux/amd64
+    - docker
+    - nvcm-github-app-signing
+  environment:
+    name: github-pr-lookup
+    action: access
   needs: []
   image: $NVCM_CI_IMAGE_ALPINE
   rules: *test-promote-rules
