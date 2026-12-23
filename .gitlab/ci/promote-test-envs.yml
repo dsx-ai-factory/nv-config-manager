@@ -146,7 +146,8 @@ test-promote-buttons:
 test-promote-build:
   stage: deploy
   <<: *test-promote-runner
-  # Only this job receives the environment-scoped App credentials. The private
+  # Only this job receives the environment-scoped App credentials; jobs that
+  # extend it must set `environment: null`. The private
   # key must stay a masked env variable, never a File variable: Runner writes
   # File variables before script's set +x, unmasked under debug tracing.
   environment:

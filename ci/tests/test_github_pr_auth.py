@@ -40,15 +40,58 @@ def test_signing_key_is_isolated_to_lookup_job() -> None:
     The variable's masked type and exact scope live in GitLab settings;
     repository tests cannot attest to them.
     """
-    jobs = yaml.safe_load((ROOT / ".gitlab/ci/promote-test-envs.yml").read_text())
+    config = load_ci_config()
     lookup_jobs = {
         name
-        for name, job in jobs.items()
-        if isinstance(job, dict) and environment_name(job) == "ci/github-pr-lookup"
+        for name, job in config.items()
+        if isinstance(job, dict)
+        and not name.startswith(".")
+        and environment_name(resolve_job(config, name)) == "ci/github-pr-lookup"
     }
     assert lookup_jobs == {"test-promote-build"}
-    job = jobs["test-promote-build"]
+    job = resolve_job(config, "test-promote-build")
     assert job["environment"]["action"] == "access"
+
+
+def load_ci_config() -> dict[str, Any]:
+    """Merge the root pipeline and every included ``.gitlab/ci`` file."""
+    config: dict[str, Any] = {}
+    for path in [ROOT / ".gitlab-ci.yml", *sorted((ROOT / ".gitlab/ci").glob("*.yml"))]:
+        config.update(yaml.safe_load(path.read_text()) or {})
+    return config
+
+
+def deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
+    """Merge like GitLab ``extends``: hashes merge, other values replace."""
+    merged = dict(base)
+    for key, value in override.items():
+        if isinstance(value, dict) and isinstance(merged.get(key), dict):
+            merged[key] = deep_merge(merged[key], value)
+        else:
+            merged[key] = value
+    return merged
+
+
+def resolve_job(config: dict[str, Any], name: str) -> dict[str, Any]:
+    """Return a job's effective configuration after resolving ``extends``."""
+    job = config[name]
+    parents = job.get("extends", [])
+    resolved: dict[str, Any] = {}
+    for parent in [parents] if isinstance(parents, str) else parents:
+        resolved = deep_merge(resolved, resolve_job(config, parent))
+    return deep_merge(resolved, {k: v for k, v in job.items() if k != "extends"})
+
+
+def test_resolve_job_follows_extends_and_null_overrides() -> None:
+    """Catch environments inherited through ``extends`` and honor ``null``."""
+    config = {
+        ".base": {"environment": {"name": "ci/github-pr-lookup", "action": "access"}},
+        "parent": {"extends": ".base", "script": ["a"]},
+        "inherits": {"extends": "parent", "script": ["b"]},
+        "drops": {"extends": "parent", "environment": None},
+    }
+    assert environment_name(resolve_job(config, "inherits")) == "ci/github-pr-lookup"
+    assert environment_name(resolve_job(config, "drops")) is None
 
 
 def environment_name(job: dict[str, Any]) -> str | None:
