@@ -1442,11 +1442,15 @@ class TestHelmInstall:
 
 
 class TestCertManagerRefresh:
-    def test_restarts_the_release_and_deletes_no_secret(self, monkeypatch):
+    @pytest.fixture
+    def deployer(self, monkeypatch):
         monkeypatch.setattr("nv_config_manager_installer.deployer.time.sleep", lambda _: None)
         deployer = Deployer(_make_config(), DeployOptions(), RecordingCallback())
         deployer._k8s = _mock_k8s()
         deployer._k8s.namespace_exists.return_value = True
+        return deployer
+
+    def test_restarts_the_release_and_deletes_no_secret(self, deployer):
         deployer._k8s.list_deployment_names.return_value = ["cert-manager-webhook"]
 
         deployer._refresh_cert_manager()
@@ -1458,6 +1462,16 @@ class TestCertManagerRefresh:
             "cert-manager-webhook", "cert-manager"
         )
         deployer._k8s.delete_secret.assert_not_called()
+
+    def test_logs_when_the_release_has_no_deployment(self, deployer):
+        deployer._k8s.list_deployment_names.return_value = []
+
+        deployer._refresh_cert_manager()
+
+        assert (
+            "No cert-manager release Deployments found; skipping refresh" in deployer.callback.logs
+        )
+        deployer._k8s.restart_deployment_for_rollout.assert_not_called()
 
 
 class TestContentHashing:

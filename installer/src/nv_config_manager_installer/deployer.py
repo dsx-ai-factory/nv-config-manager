@@ -2942,6 +2942,7 @@ class Deployer:
             return
 
         if not deploys:
+            self.callback.on_log("No cert-manager release Deployments found; skipping refresh")
             return
 
         targets = {}
