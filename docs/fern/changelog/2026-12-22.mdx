@@ -9,8 +9,8 @@ SPDX-License-Identifier: Apache-2.0
 
 ## Config Manager 1.4.5 (Unreleased)
 
-Fixes slow Temporal startup on fresh installs and updates bundled components
-with security fixes. Changes since 1.4.4. Review the
+Fixes slow Temporal startup on fresh installs, shortens delays in startup checks,
+and updates bundled components with security fixes. Changes since 1.4.4. Review the
 [upgrade checks](../../install/index.mdx#preparing-to-upgrade-to-145) before
 upgrading.
 
@@ -32,6 +32,12 @@ upgrading.
   of memory by default. Check namespace quotas before upgrading.
   Use `temporal.bootstrap.resources` to change these defaults. See
   [Bootstrap init container resources](../../temporal/temporal-deployment.mdx#bootstrap-init-container-resources).
+- Init containers that wait for PostgreSQL, Redis, NATS, Nautobot, or the
+  Temporal frontend now use a 5-second TCP connection timeout, or a 10-second
+  connect and read timeout for HTTP health checks, and then retry. Previously,
+  one attempt to an address that dropped packets, such as a pod that had just
+  stopped, could delay a pod's startup by about 2 minutes. The containers still
+  wait until the service is ready.
 
 ### Security
 
