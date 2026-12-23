@@ -134,6 +134,21 @@ def test_opt_in_without_storage_class_leaves_cluster_default() -> None:
     assert pvc["spec"]["resources"]["requests"]["storage"] == "20Gi"
 
 
+def test_missing_persistence_key_renders_default_off_path() -> None:
+    """A `helm upgrade --reuse-values` from a release predating this chart
+    carries forward values with no `persistence` key at all. The template's
+    nil-safe guard (`(.Values.nautobotNats.persistence).enabled`) must treat
+    that as off: NATS stays on `emptyDir`, no PVC is emitted, and no `strategy`
+    override fires. Without the parens the chained selector panics."""
+    docs = _render(*_NATS_BASE, "nautobotNats.persistence=null")
+
+    deployment = _find(docs, "Deployment", _NATS_DEPLOYMENT)
+    assert deployment is not None
+    assert _nats_data_volume(deployment) == {"name": "data", "emptyDir": {}}
+    assert "strategy" not in deployment["spec"]
+    assert _find(docs, "PersistentVolumeClaim", _NATS_PVC) is None
+
+
 def test_global_deployment_strategy_does_not_override_recreate_when_persistence_on() -> None:
     """A chart-wide `global.deploymentStrategy: RollingUpdate` must not override
     NATS's forced `Recreate` when persistence is on — a rolling update over a
