@@ -34,7 +34,6 @@
         "dhcp": {
           "options": {
             "ipv6": {
-              "client_id_template": "00:03:00:01:44:38:39:00:00:02",
               "interface_names": {
                 "eth0": {
                   "subnet_config": {

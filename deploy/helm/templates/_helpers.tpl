@@ -420,11 +420,19 @@ nats://{{ $natsName }}:4222
 {{- end -}}
 
 {{/*
-Nautobot common labels
+Nautobot common labels.
+
+Accepts either the chart context (`.`) or a `dict "root" $ "component" "<name>"`
+pair; the dict form lets a caller override the default `component: nautobot`
+without emitting a second `app.kubernetes.io/component` key after the include
+(a duplicate key is last-one-wins at `kubectl apply` but is rejected by strict
+YAML parsers).
 */}}
 {{- define "nv-config-manager.nautobot.labels" -}}
-{{ include "nv-config-manager.labels" . }}
-app.kubernetes.io/component: nautobot
+{{- $root := default . .root -}}
+{{- $component := default "nautobot" .component -}}
+{{ include "nv-config-manager.labels" $root }}
+app.kubernetes.io/component: {{ $component }}
 {{- end -}}
 
 {{/* Bundled NATS common labels. The historical helper name is retained for compatibility. */}}
@@ -895,6 +903,11 @@ Wait-For Init Container Helpers
 =============================================================================
 Init containers that wait for dependent services to be ready before
 allowing the main containers to start.
+
+Always give each connection attempt a timeout (nc -w, wget -T). Without one, an
+attempt to an address that drops packets, such as a pod that has just stopped,
+blocks for the kernel's TCP connect timeout (about 2 minutes) before the loop
+retries.
 =============================================================================
 */}}
 
@@ -933,7 +946,7 @@ Usage: {{ include "nv-config-manager.waitForNautobot" . | nindent 6 }}
       {{- end }}
       NAUTOBOT_HEALTH_URL="${NAUTOBOT_SCHEME}://${NAUTOBOT_HOST}:${NAUTOBOT_PORT}/health"
       echo "Waiting for Nautobot at ${NAUTOBOT_HEALTH_URL}..."
-      until wget -q -O- "$NAUTOBOT_HEALTH_URL" >/dev/null 2>&1; do
+      until wget -q -T 10 -O- "$NAUTOBOT_HEALTH_URL" >/dev/null 2>&1; do
         echo "Nautobot not ready, waiting..."
         sleep 5
       done
@@ -975,7 +988,7 @@ Usage: {{ include "nv-config-manager.waitForRedis" . | nindent 6 }}
       REDIS_PORT="{{ .Values.externalServices.redis.port }}"
       {{- end }}
       echo "Waiting for Redis at ${REDIS_HOST}:${REDIS_PORT}..."
-      until nc -z "$REDIS_HOST" "$REDIS_PORT"; do
+      until nc -z -w 5 "$REDIS_HOST" "$REDIS_PORT"; do
         echo "Redis not ready, waiting..."
         sleep 2
       done
@@ -1082,7 +1095,7 @@ Usage: {{ include "nv-config-manager.waitForNats" . | nindent 6 }}
       NATS_MONITOR_PORT="${NATS_PORT:-$DEFAULT_PORT}"
       {{- end }}
       echo "Waiting for NATS at ${NATS_HOST}:${NATS_MONITOR_PORT}..."
-      until wget -q -O- "${HEALTH_SCHEME:-http}://${NATS_HOST}:${NATS_MONITOR_PORT}/healthz" 2>/dev/null | grep -q "ok"; do
+      until wget -q -T 10 -O- "${HEALTH_SCHEME:-http}://${NATS_HOST}:${NATS_MONITOR_PORT}/healthz" 2>/dev/null | grep -q "ok"; do
         echo "NATS not ready, waiting..."
         sleep 2
       done
@@ -1101,6 +1114,18 @@ Usage: {{ include "nv-config-manager.waitForNats" . | nindent 6 }}
     limits:
       cpu: 50m
       memory: 32Mi
+{{- end -}}
+
+{{/*
+Resources for the init containers that run the Temporal CLI.
+The default repeats temporal.bootstrap.resources in values.yaml. It covers
+helm upgrade --reuse-values from an older chart, whose stored values have no
+temporal.bootstrap map; keep both in sync.
+Usage: {{ include "nv-config-manager.temporalBootstrapResources" . | nindent 10 }}
+*/}}
+{{- define "nv-config-manager.temporalBootstrapResources" -}}
+{{- $default := dict "requests" (dict "cpu" "50m" "memory" "256Mi") "limits" (dict "cpu" "50m" "memory" "256Mi") -}}
+{{- toYaml (dig "bootstrap" "resources" $default .Values.temporal) -}}
 {{- end -}}
 
 {{/*
@@ -1123,12 +1148,7 @@ Usage: {{ include "nv-config-manager.waitForTemporalNamespace" . | nindent 6 }}
   - name: TEMPORAL_NAMESPACE
     value: {{ .Values.temporal.client.namespace | default "default" | quote }}
   resources:
-    requests:
-      cpu: 10m
-      memory: 32Mi
-    limits:
-      cpu: 50m
-      memory: 64Mi
+    {{- include "nv-config-manager.temporalBootstrapResources" . | nindent 4 }}
   {{- include "nv-config-manager.containerSecurityContext" . | nindent 2 }}
 {{- end -}}
 

@@ -100,6 +100,54 @@ def test_commit_confirm_controls_arista_commit_timer(commit_confirm: bool) -> No
         ]
 
 
+def test_retry_with_an_empty_diff_fails_without_saving() -> None:
+    """An empty diff may be an unconfirmed timed commit; never save it to startup-config."""
+    conn = _arista_connection()
+    setattr(conn, "_diff", MagicMock(return_value=""))
+    conn._node = MagicMock()
+
+    with pytest.raises(DiffChangedException, match="already matches") as raised:
+        conn.commit_candidate_config("config", "approved-diff")
+
+    assert "commit timer to expire" in str(raised.value)
+    assert "startup-config" in str(raised.value)
+    assert raised.value.non_retryable
+    conn._node.run_commands.assert_not_called()
+    conn._node.enable.assert_not_called()
+
+
+def test_whitespace_only_diff_counts_as_empty_on_retry() -> None:
+    """A diff of only blank lines is treated like an empty one."""
+    conn = _arista_connection()
+    setattr(conn, "_diff", MagicMock(return_value="\n  \n"))
+    conn._node = MagicMock()
+
+    with pytest.raises(DiffChangedException, match="already matches"):
+        conn.commit_candidate_config("config", "approved-diff")
+
+    conn._node.enable.assert_not_called()
+
+
+def test_empty_approved_diff_does_not_match_a_new_change() -> None:
+    """Approving no change never authorizes committing one that appeared since."""
+    conn = _arista_connection()
+    conn._node = MagicMock()
+
+    with pytest.raises(DiffChangedException, match="changed since approval"):
+        conn.commit_candidate_config("config", "")
+
+    conn._node.enable.assert_not_called()
+
+
+def test_diff_comparison_ignores_session_names() -> None:
+    conn = _arista_connection()
+    approved = "--- system:/running-config\n+++ session:/aaa-session-config\n+vlan 10\n"
+    retried = "--- system:/running-config\n+++ session:/bbb-session-config\n+vlan 10\n"
+
+    assert conn._diff_eq(retried, approved)
+    assert not conn._diff_eq(retried.replace("10", "20"), approved)
+
+
 def test_commit_preserves_diff_changed_when_abort_fails() -> None:
     """Abort failure after a stale diff must not replace DiffChangedException."""
     conn = _arista_connection()
