@@ -258,6 +258,51 @@ def test_worker_limits_are_written_to_unified_ini(secret_method: str, template: 
     assert "failed_stage_retry_timeout_seconds = 7200" in overridden
 
 
+@pytest.mark.parametrize(
+    ("secret_method", "template"),
+    [
+        ("eso", _VAULT_SECRETS_TEMPLATE),
+        ("kubernetes", _KUBERNETES_SECRETS_TEMPLATE),
+        ("vault-agent", _VAULT_AGENT_CONFIGMAP_TEMPLATE),
+    ],
+)
+@pytest.mark.parametrize(("value", "expected"), [("null", 150), ("240", 240)])
+def test_backup_jitter_window_is_written_to_unified_ini(
+    secret_method: str, template: str, value: str, expected: int
+) -> None:
+    rendered = _render(
+        f"secrets.method={secret_method}",
+        f"temporal.scheduler.backupJitterWindowMinutes={value}",
+        templates=(template,),
+    )
+
+    assert "[temporal.scheduler]" in rendered
+    assert f"backup_jitter_window_minutes = {expected}\n" in rendered
+
+
+@pytest.mark.parametrize("value", ["89", "721", "240.5", "true"])
+def test_backup_jitter_window_rejects_invalid_values(value: str) -> None:
+    assert "backupJitterWindowMinutes must be an integer from 90 to 720" in _render_failure(
+        f"temporal.scheduler.backupJitterWindowMinutes={value}"
+    )
+
+
+@pytest.mark.parametrize("secret_method", ["eso", "kubernetes", "vault-agent"])
+def test_backup_window_rollout_follows_the_ini_delivery_method(secret_method: str) -> None:
+    def annotations(*set_args: str) -> dict[str, str]:
+        deployment = _scheduler_deployment(_render(f"secrets.method={secret_method}", *set_args))
+        assert deployment is not None
+        return deployment["spec"]["template"]["metadata"]["annotations"]
+
+    default = annotations()
+    changed = annotations("temporal.scheduler.backupJitterWindowMinutes=240")
+    if secret_method == "vault-agent":
+        assert default["checksum/vault-agent-ini"] != changed["checksum/vault-agent-ini"]
+    else:
+        # The INI watcher restarts the service after the mounted Secret changes.
+        assert default == changed
+
+
 @pytest.mark.parametrize("secret_method", ["eso", "kubernetes", "vault-agent"])
 @pytest.mark.parametrize(
     "override",

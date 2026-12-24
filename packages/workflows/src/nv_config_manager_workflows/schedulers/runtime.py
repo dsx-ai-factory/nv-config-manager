@@ -36,6 +36,10 @@ type WorkflowRolesProvider = Callable[[str], SchedulerWorkflowRoles | None]
 type SleepProvider = Callable[[float], Awaitable[None]]
 type DesiredBackupDevicesProvider = Callable[[], Awaitable[set[str]]]
 
+DEFAULT_BACKUP_JITTER_WINDOW_MINUTES: Final = 150
+BACKUP_WINDOW_TAIL_MINUTES: Final = 90
+BACKUP_INTERVAL_MINUTES: Final = 12 * 60
+
 
 @dataclass(frozen=True, slots=True)
 class SchedulerRuntime:
@@ -59,6 +63,18 @@ class BuiltinSchedulerRuntime:
     """Immutable capabilities used only by schedulers from the built-in plugin."""
 
     desired_backup_devices: DesiredBackupDevicesProvider
+    backup_jitter_window_minutes: int = DEFAULT_BACKUP_JITTER_WINDOW_MINUTES
+
+    def __post_init__(self) -> None:
+        window = self.backup_jitter_window_minutes
+        if (
+            type(window) is not int
+            or not BACKUP_WINDOW_TAIL_MINUTES <= window <= BACKUP_INTERVAL_MINUTES
+        ):
+            raise ValueError(
+                "backup_jitter_window_minutes must be an integer from "
+                f"{BACKUP_WINDOW_TAIL_MINUTES} to {BACKUP_INTERVAL_MINUTES}"
+            )
 
 
 class SchedulerRuntimeNotConfiguredError(RuntimeError):
@@ -113,6 +129,9 @@ def get_builtin_scheduler_runtime() -> BuiltinSchedulerRuntime:
 
 
 __all__ = [
+    "BACKUP_INTERVAL_MINUTES",
+    "BACKUP_WINDOW_TAIL_MINUTES",
+    "DEFAULT_BACKUP_JITTER_WINDOW_MINUTES",
     "BuiltinSchedulerRuntime",
     "BuiltinSchedulerRuntimeNotConfiguredError",
     "DesiredBackupDevicesProvider",

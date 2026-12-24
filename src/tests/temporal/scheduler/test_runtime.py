@@ -49,10 +49,33 @@ def test_scheduler_runtime_contains_service_adapters_without_io() -> None:
 
 
 @pytest.mark.usefixtures("forbid_scheduler_io")
-def test_builtin_scheduler_runtime_contains_service_adapters_without_io() -> None:
+@pytest.mark.parametrize(
+    ("ini", "expected"),
+    [("", 150), ("[temporal.scheduler]\nbackup_jitter_window_minutes = 240\n", 240)],
+)
+def test_builtin_scheduler_runtime_reads_the_backup_window(
+    monkeypatch: pytest.MonkeyPatch, ini: str, expected: int
+) -> None:
+    config = ConfigParser()
+    config.read_string(ini)
+    monkeypatch.setattr(runtime, "load_config", lambda: config)
+
     builtin_runtime = runtime.build_builtin_scheduler_runtime()
 
     assert builtin_runtime.desired_backup_devices is runtime._desired_backup_devices
+    assert builtin_runtime.backup_jitter_window_minutes == expected
+
+
+@pytest.mark.parametrize("raw", ["89", "721", "240.5", "true", ""])
+def test_builtin_scheduler_runtime_rejects_invalid_backup_windows(
+    monkeypatch: pytest.MonkeyPatch, raw: str
+) -> None:
+    config = ConfigParser()
+    config.read_dict({"temporal.scheduler": {"backup_jitter_window_minutes": raw}})
+    monkeypatch.setattr(runtime, "load_config", lambda: config)
+
+    with pytest.raises(ValueError, match="backup_jitter_window_minutes"):
+        runtime.build_builtin_scheduler_runtime()
 
 
 @pytest.mark.parametrize(
