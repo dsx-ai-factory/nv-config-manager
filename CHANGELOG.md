@@ -11,6 +11,84 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ### Added
 
+- Opt-in persistent storage for the bundled NATS JetStream data directory
+  through `nautobotNats.persistence` (`enabled`, `storageClass`,
+  `accessMode`, `size` — default 20Gi, above the default
+  `nautobotNats.jetstream.maxFile` of 10G so JetStream has WAL and index
+  headroom). With `enabled: false` (the default) the NATS pod continues to
+  mount `/data` from an `emptyDir` so a `helm install` works without a
+  StorageClass or PVC provisioning, matching the chart's lightweight-eval
+  posture. With `enabled: true` the chart emits a PersistentVolumeClaim and
+  the NATS Deployment switches to `strategy: Recreate` so a rolling update
+  cannot start a second NATS server on the same store before the first
+  stops — a single ReadWriteOnce claim can be mounted by two pods
+  co-scheduled on the same node, and concurrent writers to
+  `/data/jetstream` corrupt the store. The PVC carries
+  `helm.sh/resource-policy: keep`, so its data survives a chart uninstall;
+  reinstall with `nautobotNats.persistence.enabled: true` to mount it
+  again. A redeploy that renders without `nautobotNats.persistence` runs
+  NATS on `emptyDir` and does not read the PVC; the kept data sits
+  unmounted until the setting is restored. Delete the PVC explicitly when
+  retiring the release.
+
+  Enabling persistence on an existing release writes to an empty PVC on the
+  first upgrade — the old `emptyDir` is discarded with the old pod.
+  Quiesce producers and let consumers drain before flipping the knob, the
+  same way the #667 upgrade note covers chart upgrades on `emptyDir`
+  storage. On Helm 4 (server-side apply), the in-place strategy swap on
+  an existing NATS Deployment fails with a Kubernetes validation error
+  because the admission check forbids `spec.strategy.rollingUpdate` when
+  `type: Recreate`. Patch both fields in one step before the upgrade so
+  the admission check sees a consistent object — removing only the
+  `rollingUpdate` subfield leaves `type: RollingUpdate` behind, and
+  Kubernetes repopulates the default `rollingUpdate` values on the next
+  update. The rendered Deployment name is usually
+  `<release>-nv-config-manager-nats`, but Helm's fullname template
+  produces `<release>-nats` when the release name already contains
+  `nv-config-manager` and `nameOverride` / `fullnameOverride` can
+  produce still other values; discover it with `kubectl -n <namespace>
+  get deploy -l
+  app.kubernetes.io/instance=<release>,app.kubernetes.io/component=nats
+  -o jsonpath='{.items[0].metadata.name}'` and substitute for
+  `<workload>` (the selector uses `instance=<release>` rather than
+  `name=nv-config-manager` so it still resolves when `nameOverride`
+  changes the `app.kubernetes.io/name` label value):
+
+  ```sh
+  kubectl -n <namespace> patch deployment <workload> --type=json -p='[
+    {"op":"remove","path":"/spec/strategy/rollingUpdate"},
+    {"op":"replace","path":"/spec/strategy/type","value":"Recreate"}
+  ]'
+  helm upgrade <release> ./deploy/helm ...
+  ```
+
+  Alternatively, run that one upgrade with client-side apply —
+  `helm upgrade <release> ./deploy/helm --server-side=false ...` —
+  whose strategic-merge patch uses `retainKeys` semantics and drops the
+  `rollingUpdate` subfield when the manifest switches `type` to
+  `Recreate`. Subsequent upgrades can return to server-side apply.
+
+  This repo's installer at
+  `installer/src/nv_config_manager_installer/helm_values.py` sets no
+  `nautobotNats.persistence`, and its `helm upgrade --install`
+  (`installer/src/nv_config_manager_installer/deployer.py`) layers only
+  the generated values file, the size profile, and the observability
+  overlay — it takes no `--set` or extra `--values` from the operator.
+  Every installer redeploy therefore drops persistence: the PVC survives,
+  but the Deployment's `volumes[data]` entry rolls back to `emptyDir`
+  and the NATS pod never reads the kept PVC. Installer support for the
+  knob is tracked in #710; until then, drive persistence-enabled releases
+  with direct `helm upgrade` and skip the installer path on redeploys.
+  When persistence is restored after a gap — a stretch during which
+  `nautobotNats.persistence.enabled` was false and NATS ran on
+  `emptyDir` — NATS remounts the kept PVC on its pre-gap contents:
+  messages pending before the gap are delivered late, and anything
+  written during the gap (streams, consumer offsets, KV values, and any
+  new messages consumers saw and processed on `emptyDir`) is lost either
+  way, because switching the mount discards the emptyDir. Before
+  re-enabling, quiesce producers and let consumers drain; also delete
+  the PVC if the pre-gap state should not come back.
+
 - Air trial and SuperPOD demos use MAC reservations and a persistent server
   relay for the OOB leaf's `swp1`, preserving the client's native DUID. The guide
   covers client enablement, dynamic address and server lease checks, repeat
@@ -83,16 +161,23 @@ The promotion workflow extracts GitHub release notes from that commit.
   JetStream storage configuration (`deploy/helm/templates/nautobot.yaml`:
   `volumes.data: emptyDir: {}`), that pod replace discards any in-flight
   JetStream state — streams, consumers, and pending messages that have
-  not yet been drained to subscribers are lost. **Before upgrading on a
-  single-replica deployment, quiesce producers and let consumers drain
-  pending messages.** Persistent JetStream storage that survives the pod
-  replace (via a post-renderer, Kustomize patch, or chart fork) keeps the
-  streams and their pending messages. Additional NATS servers do not avoid
-  the interruption on their own: the chart creates its streams with one
-  replica (`--replicas=1` in the nats-box setup and `num_replicas=1` at
-  runtime), so a stream is unavailable while the server that holds it
-  restarts. Chart-native opt-in persistent-storage support is tracked in
-  #676.
+  not yet been drained to subscribers are lost. Set
+  `nautobotNats.persistence.enabled=true` to back the NATS data directory
+  with a PersistentVolumeClaim; the Deployment then switches to
+  `strategy: Recreate` so a rolling update cannot start a second NATS
+  server on the same store before the first stops, and from the upgrade
+  after persistence is first enabled JetStream streams and consumers
+  survive every subsequent pod replace. The upgrade that flips persistence
+  from off to on still loses in-flight state — the new PersistentVolumeClaim
+  starts empty, and the old emptyDir is discarded with the old pod — so
+  quiesce before that upgrade as well. On a deployment that stays on the
+  default `emptyDir`-backed storage, **quiesce producers and let consumers
+  drain pending messages before upgrading a single-replica deployment** —
+  the pod replace otherwise discards in-flight state. Additional NATS
+  servers do not avoid the interruption on their own: the chart creates
+  its streams with one replica (`--replicas=1` in the nats-box setup and
+  `num_replicas=1` at runtime), so a stream is unavailable while the
+  server that holds it restarts.
 
 - Queued-render failed-attempt metrics now label transient dependency failures by
   their underlying exception class rather than the client wrapper, and count
