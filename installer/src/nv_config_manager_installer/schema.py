@@ -26,7 +26,7 @@ import os
 import re
 from enum import StrEnum
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import yaml
 from pydantic import (
@@ -876,6 +876,39 @@ class ExternalNATSConfig(BaseModel):
         return self
 
 
+class BundledNATSPersistenceConfig(BaseModel):
+    """Persistent storage for the bundled NATS JetStream data directory.
+
+    Maps to the chart's `nautobotNats.persistence` surface. Takes effect only
+    when `external_services.nats.enabled` is false (i.e. the installer deploys
+    the bundled NATS service); otherwise the chart does not emit a bundled
+    NATS workload at all. See the chart's CHANGELOG for the migration and
+    strategy-swap caveats that apply when flipping `enabled` on an existing
+    release.
+    """
+
+    enabled: bool = False
+    storage_class: str = ""
+    access_mode: Literal["ReadWriteOnce", "ReadWriteOncePod"] = "ReadWriteOnce"
+    size: str = Field(default="20Gi", pattern=r"^[1-9][0-9]*(Gi|Ti)$")
+
+    @field_validator("storage_class")
+    @classmethod
+    def reject_unsafe_strings(cls, value: str) -> str:
+        if any(character in value for character in "\r\n\x00"):
+            raise ValueError("bundled NATS storage_class must not contain control characters")
+        return value
+
+
+class BundledNATSConfig(BaseModel):
+    """Settings for the bundled NATS service.
+
+    Only consulted when `external_services.nats.enabled` is false.
+    """
+
+    persistence: BundledNATSPersistenceConfig = Field(default_factory=BundledNATSPersistenceConfig)
+
+
 class ExternalPostgresConfig(BaseModel):
     """External PostgreSQL host overrides (per-service).
 
@@ -971,6 +1004,7 @@ class InfrastructureConfig(BaseModel):
     monitoring: MonitoringConfig = Field(default_factory=MonitoringConfig)
     load_balancer: LoadBalancerConfig = Field(default_factory=LoadBalancerConfig)
     ztp_storage: ZTPStorageConfig = Field(default_factory=ZTPStorageConfig)
+    bundled_nats: BundledNATSConfig = Field(default_factory=BundledNATSConfig)
 
     @model_validator(mode="after")
     def validate_kgateway_nlb(self) -> InfrastructureConfig:
@@ -1239,6 +1273,27 @@ class NVConfigManagerInstallConfig(BaseModel):
             )
             raise ValueError(msg)
 
+        return self
+
+    @model_validator(mode="after")
+    def validate_bundled_nats_persistence(self) -> NVConfigManagerInstallConfig:
+        """Reject bundled-NATS persistence on top of external NATS.
+
+        The chart only emits a bundled NATS workload when
+        `external_services.nats.enabled` is false; a persistence block paired
+        with external NATS silently does nothing. Fail loud so operators
+        notice at config-validation time rather than discovering the no-op
+        in production.
+        """
+        bundled_persistence_on = self.infrastructure.bundled_nats.persistence.enabled
+        external_nats_on = self.external_services.nats.enabled
+        if bundled_persistence_on and external_nats_on:
+            raise ValueError(
+                "infrastructure.bundled_nats.persistence.enabled requires bundled NATS "
+                "(external_services.nats.enabled=false); the chart does not render a "
+                "bundled NATS workload under external NATS, so the persistence block "
+                "would have no effect"
+            )
         return self
 
     @model_validator(mode="after")

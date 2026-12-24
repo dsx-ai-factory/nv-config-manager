@@ -30,6 +30,8 @@ from nv_config_manager_installer.helm_values import (
 )
 from nv_config_manager_installer.schema import (
     NV_CONFIG_MANAGER_IMAGE_KEYS,
+    BundledNATSConfig,
+    BundledNATSPersistenceConfig,
     ClusterConfig,
     ContentConfig,
     DCIMConfig,
@@ -300,6 +302,99 @@ class TestGenerateHelmValues:
         assert values["nautobotNats"]["enabled"] is True
         assert values["nautobotNats"]["jetstream"]["enabled"] is True
         assert values["nautobotNats"]["natsReady"]["useNatsCli"] is True
+
+    def test_nautobot_nats_persistence_omitted_by_default(self):
+        """A default installer config renders no `nautobotNats.persistence`
+        block, so the chart's own default (`persistence.enabled: false`,
+        emptyDir) applies. Keeps `helm install` free of StorageClass
+        provisioning on the common path."""
+        values = _gen(_make_config())
+        assert "persistence" not in values["nautobotNats"]
+
+    def test_nautobot_nats_persistence_propagates_when_enabled(self):
+        """With bundled NATS persistence on, the installer emits a
+        `nautobotNats.persistence` block carrying every configured knob under
+        chart-expected camelCase keys. `storageClass` carries only when set
+        (empty string omits the key so the cluster default binds the PVC)."""
+        config = _make_config(
+            infrastructure=InfrastructureConfig(
+                bundled_nats=BundledNATSConfig(
+                    persistence=BundledNATSPersistenceConfig(
+                        enabled=True,
+                        storage_class="gp3",
+                        access_mode="ReadWriteOncePod",
+                        size="40Gi",
+                    ),
+                ),
+            ),
+        )
+        values = _gen(config)
+        persistence = values["nautobotNats"]["persistence"]
+        assert persistence == {
+            "enabled": True,
+            "accessMode": "ReadWriteOncePod",
+            "size": "40Gi",
+            "storageClass": "gp3",
+        }
+
+    def test_nautobot_nats_persistence_without_storage_class_omits_the_key(self):
+        """An empty `storage_class` (the default) must omit `storageClass` from
+        the emitted block — the chart's own template then skips
+        `spec.storageClassName`, which lets the cluster's default StorageClass
+        bind the claim."""
+        config = _make_config(
+            infrastructure=InfrastructureConfig(
+                bundled_nats=BundledNATSConfig(
+                    persistence=BundledNATSPersistenceConfig(enabled=True),
+                ),
+            ),
+        )
+        values = _gen(config)
+        persistence = values["nautobotNats"]["persistence"]
+        assert "storageClass" not in persistence
+        assert persistence["enabled"] is True
+        assert persistence["accessMode"] == "ReadWriteOnce"
+        assert persistence["size"] == "20Gi"
+
+    def test_nautobot_nats_persistence_access_mode_rejects_rwx(self):
+        """NATS JetStream requires POSIX fsync semantics that network
+        filesystems (RWX/NFS) do not guarantee, so the chart documents only
+        ReadWriteOnce and ReadWriteOncePod as supported. Pydantic's Literal
+        catches the typo before the config leaves the installer."""
+        import pydantic
+
+        with pytest.raises(pydantic.ValidationError):
+            BundledNATSPersistenceConfig(enabled=True, access_mode="ReadWriteMany")
+
+    def test_nautobot_nats_persistence_size_rejects_non_quantity(self):
+        """`size` is a Kubernetes quantity in Gi/Ti — a bare number, a decimal,
+        or a suffix the chart doesn't take (Mi, G) should fail validation at
+        the installer so operators don't ship a values file the PVC API will
+        reject later."""
+        import pydantic
+
+        for bad in ("20", "1.5Gi", "500Mi", "20G", "20gi"):
+            with pytest.raises(pydantic.ValidationError, match="size"):
+                BundledNATSPersistenceConfig(enabled=True, size=bad)
+
+    def test_nautobot_nats_persistence_rejects_combination_with_external_nats(self):
+        """Pairing bundled persistence with external NATS silently does nothing
+        at the chart level because the chart skips the bundled workload entirely
+        when external NATS is on. A top-level validator fails the config at
+        install time so operators notice at the terminal, not in production."""
+        import pydantic
+
+        with pytest.raises(pydantic.ValidationError, match="bundled_nats.persistence.enabled"):
+            _make_config(
+                external_services=ExternalServicesConfig(
+                    nats=ExternalNATSConfig(enabled=True, server="nats://ext.example:4222"),
+                ),
+                infrastructure=InfrastructureConfig(
+                    bundled_nats=BundledNATSConfig(
+                        persistence=BundledNATSPersistenceConfig(enabled=True),
+                    ),
+                ),
+            )
 
     def test_neither_secrets_method_overrides_stream_names(self):
         """Both paths leave stream naming to the chart.
