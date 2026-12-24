@@ -65,7 +65,9 @@ def get_device_mac_table() -> None: ...
 
 The worker reports the declaration as the `dependency` label of
 `nv_config_manager_activity_outcomes_total`, which lets operators separate
-failures against unreachable devices from failures in the platform. Choose the
+failures against unreachable devices from failures in the platform. A workflow
+run that the activity fails carries the same label in
+`nv_config_manager_workflow_outcomes_total`. Choose the
 dependency least under the platform's control, in this order: `DEVICE`,
 `EXTERNAL`, `DCIM`, `INTERNAL`, then `NONE` for an activity that only computes.
 `DEVICE` covers network devices and server BMCs.
