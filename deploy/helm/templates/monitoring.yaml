@@ -659,7 +659,6 @@ spec:
   selector:
     matchLabels:
       app: {{ $temporalName }}
-      component: worker
       app.kubernetes.io/component: nv-config-manager-worker
   podMetricsEndpoints:
     - port: metrics

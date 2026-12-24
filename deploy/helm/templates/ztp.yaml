@@ -32,6 +32,7 @@ spec:
     metadata:
       labels:
         app: {{ $ztpName }}
+        app.kubernetes.io/component: network-ztp
         {{- include "nv-config-manager.spiffe.podLabels" . | nindent 8 }}
         {{- include "nv-config-manager.customPodLabels" . | nindent 8 }}
       annotations:
