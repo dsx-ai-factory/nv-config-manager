@@ -8,6 +8,9 @@
 
 main-promote-prepare:
   extends: test-promote-build
+  # Drop the inherited lookup environment so the GitHub App key stays scoped
+  # to test-promote-build; this job never calls GitHub.
+  environment: null
   rules: *main-promote-rules
   script:
     - bash .gitlab/ci/scripts/prepare_main_promotion.sh
