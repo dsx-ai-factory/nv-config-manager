@@ -27,9 +27,9 @@ from ruamel.yaml import YAML
 
 _CHART_DIR = Path(__file__).resolve().parents[3] / "deploy" / "helm"
 _RELEASE = "test"
-_NATS_DEPLOYMENT = f"{_RELEASE}-nv-config-manager-nats"
-_NATS_BOX_DEPLOYMENT = f"{_NATS_DEPLOYMENT}-box"
-_NATS_POD_MONITOR = _NATS_DEPLOYMENT
+_NATS_NAME = f"{_RELEASE}-nv-config-manager-nats"
+_NATS_BOX_DEPLOYMENT = f"{_NATS_NAME}-box"
+_NATS_POD_MONITOR = _NATS_NAME
 _NATS_SERVER_COMPONENT = "nats-server"
 
 _NATS_ON = (
@@ -81,18 +81,19 @@ def _selects(selector: dict[str, str], labels: dict[str, str]) -> bool:
 
 
 def test_nats_server_pod_template_carries_component_label() -> None:
-    """The NATS server pod template gains the component label, and the Deployment's
-    immutable `spec.selector.matchLabels` stays `{name, instance}` so the chart
-    upgrade does not force a Deployment replace on existing installs."""
+    """The NATS server pod template carries the `nats-server` component label
+    from #667, and the StatefulSet's immutable `spec.selector.matchLabels`
+    stays `{name, instance}` so a later label change does not require a
+    destroy/recreate."""
     docs = _render(*_NATS_ON)
 
-    deployment = _find(docs, "Deployment", _NATS_DEPLOYMENT)
-    assert deployment is not None
-    pod_labels = deployment["spec"]["template"]["metadata"]["labels"]
+    statefulset = _find(docs, "StatefulSet", _NATS_NAME)
+    assert statefulset is not None
+    pod_labels = statefulset["spec"]["template"]["metadata"]["labels"]
     assert pod_labels.get("app.kubernetes.io/component") == _NATS_SERVER_COMPONENT
-    assert deployment["spec"]["selector"] == {
+    assert statefulset["spec"]["selector"] == {
         "matchLabels": {
-            "app.kubernetes.io/name": _NATS_DEPLOYMENT,
+            "app.kubernetes.io/name": _NATS_NAME,
             "app.kubernetes.io/instance": _RELEASE,
         }
     }
@@ -109,7 +110,7 @@ def test_nats_pod_monitor_selects_server_and_excludes_nats_box() -> None:
     assert match_labels.get("app.kubernetes.io/component") == _NATS_SERVER_COMPONENT
     assert "matchExpressions" not in selector
 
-    server = _find(docs, "Deployment", _NATS_DEPLOYMENT)
+    server = _find(docs, "StatefulSet", _NATS_NAME)
     assert server is not None
     server_labels = server["spec"]["template"]["metadata"]["labels"]
     assert _selects(match_labels, server_labels)

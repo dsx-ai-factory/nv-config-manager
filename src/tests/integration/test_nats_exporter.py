@@ -58,7 +58,7 @@ pytestmark = [
 PODMONITOR_RESOURCE = "podmonitors.monitoring.coreos.com"
 
 # Set by templates/monitoring.yaml on the NATS PodMonitor and by the
-# nautobot-nats labels helper on the NATS deployment.
+# nautobot-nats labels helper on the NATS server workload.
 NATS_COMPONENT_SELECTOR = "app.kubernetes.io/component=nats"
 
 # Contract asserted below — must match templates/nautobot.yaml (sidecar) and
@@ -185,27 +185,39 @@ def test_nats_podmonitor_selects_server_not_nats_box(nats_podmonitor: dict) -> N
 
 
 @pytest.fixture(scope="module")
-def nats_deployment(config_manager_namespace: str, nats_podmonitor: dict) -> dict:
-    """Return the nautobot NATS server Deployment.
+def nats_server_workload(config_manager_namespace: str) -> dict:
+    """Return the nautobot NATS server StatefulSet.
 
-    The chart names the PodMonitor and the NATS server Deployment identically
-    (both ``$natsName``), so we resolve the Deployment by the PodMonitor's name
-    rather than reconstructing a label selector — this pins the assertion to the
-    server Deployment and sidesteps the nats-box pod sharing the name label.
+    Resolve by label selector rather than by name: the StatefulSet's name is
+    capped at 52 characters while the client Service and PodMonitor keep the
+    full ``$natsName`` (up to 63), so on long release names the two diverge
+    and a name-based lookup would silently miss the StatefulSet.
+    ``component=nats`` filters out the nats-box pod, which shares the chart's
+    name label but has ``component=<fullname>-box``; the name label is not
+    part of the filter because ``nameOverride`` can change its value.
     """
-    name = nats_podmonitor.get("metadata", {}).get("name")
-    assert name, "NATS PodMonitor has no metadata.name"
-    data = _kubectl_get_json("deployment", name, "-n", config_manager_namespace)
+    data = _kubectl_get_json(
+        "statefulset",
+        "-l",
+        "app.kubernetes.io/component=nats",
+        "-n",
+        config_manager_namespace,
+    )
     assert data is not None, (
-        f"NATS server Deployment '{name}' not found in '{config_manager_namespace}' "
+        f"NATS server StatefulSet not found in '{config_manager_namespace}' "
         f"though {OBSERVABILITY_ENV}=true"
     )
-    return data
+    items = data.get("items", [])
+    assert len(items) == 1, (
+        f"expected exactly one NATS server StatefulSet in '{config_manager_namespace}', "
+        f"got {len(items)}"
+    )
+    return items[0]
 
 
-def _exporter_container(deployment: dict) -> dict | None:
+def _exporter_container(workload: dict) -> dict | None:
     containers = (
-        deployment.get("spec", {}).get("template", {}).get("spec", {}).get("containers", [])
+        workload.get("spec", {}).get("template", {}).get("spec", {}).get("containers", [])
     )
     for container in containers:
         if container.get("name") == EXPORTER_CONTAINER:
@@ -213,8 +225,8 @@ def _exporter_container(deployment: dict) -> dict | None:
     return None
 
 
-def test_nats_deployment_has_exporter_sidecar(nats_deployment: dict) -> None:
-    """The NATS server Deployment must carry the fully-configured exporter sidecar.
+def test_nats_server_has_exporter_sidecar(nats_server_workload: dict) -> None:
+    """The NATS server workload must carry the fully-configured exporter sidecar.
 
     Asserts the container exists, runs the prometheus-nats-exporter image (any
     registry, so an air-gapped mirror is accepted), exposes the ``prom-metrics``
@@ -222,8 +234,8 @@ def test_nats_deployment_has_exporter_sidecar(nats_deployment: dict) -> None:
     ``-varz``, ``-jsz=all`` (JetStream ``nats_consumer_num_pending`` for KEDA),
     and ``-prefix=nats`` (so metrics are named ``nats_*``).
     """
-    name = nats_deployment.get("metadata", {}).get("name", "<unknown>")
-    container = _exporter_container(nats_deployment)
+    name = nats_server_workload.get("metadata", {}).get("name", "<unknown>")
+    container = _exporter_container(nats_server_workload)
     assert container is not None, f"{name}: missing '{EXPORTER_CONTAINER}' sidecar container"
 
     problems: list[str] = []
