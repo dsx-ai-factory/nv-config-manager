@@ -822,6 +822,29 @@ interface {{ intf.name }}
 {% endfor %}
 ```
 
+### Static Management Address
+
+Render the management address and gateway to give a device a static management
+address after ZTP. The bundled Cumulus Linux template does this for `eth0`:
+
+**Template**: `cumulus-linux/role_common/include/interface.j2`
+
+```jinja
+{% set intf = device_data|interface_by_name("eth0") %}
+      eth0:
+        ip:
+          address:
+            {{ intf.primary_ipv4 }}: {}
+          gateway:
+            {{ intf.primary_ipv4|gateway }}: {}
+          vrf: mgmt
+        type: eth
+```
+
+Before making an address static, confirm DHCP cannot lease it to another
+client. Refer to
+[Static management addresses after ZTP](../dhcp/nautobot-modeling.mdx#static-management-addresses-after-ztp).
+
 ### BGP Configuration with Peer Groups
 
 **Template**: `my-platform/my-role/include/bgp.j2`
