@@ -26,12 +26,14 @@ from nv_config_manager_workflows.activities.lock.models import (
     ReleaseWorkflowLockInput,
     RenewWorkflowLockInput,
 )
+from nv_config_manager_workflows.activity_outcomes import ActivityDependency, activity_dependency
 from nv_config_manager_workflows.runtime import get_lock_backend
 
 log = logging.getLogger(__name__)
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.INTERNAL)
 async def acquire_workflow_lock(input: AcquireWorkflowLockInput) -> None:
     """Acquire the per-resource lock, waiting or failing on contention."""
     acquired = await get_lock_backend().acquire(
@@ -52,6 +54,7 @@ async def acquire_workflow_lock(input: AcquireWorkflowLockInput) -> None:
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.INTERNAL)
 async def renew_workflow_lock(input: RenewWorkflowLockInput) -> None:
     """Extend the lock's TTL; fail loudly if this run no longer owns it."""
     if await get_lock_backend().renew(input.key, input.token, timeout=input.ttl_seconds):
@@ -64,6 +67,7 @@ async def renew_workflow_lock(input: RenewWorkflowLockInput) -> None:
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.INTERNAL)
 async def release_workflow_lock(input: ReleaseWorkflowLockInput) -> None:
     """Release the lock. Best effort: an already-lost lock is not an error."""
     if await get_lock_backend().release(input.key, input.token):
