@@ -40,6 +40,8 @@ from nv_config_manager_installer.schema import (
     ExternalServicesConfig,
     ExternalTemporalConfig,
     GatewayType,
+    BundledNATSConfig,
+    BundledNATSPersistenceConfig,
     GitTokenEntry,
     ImageOverride,
     ImagePullSecret,
@@ -300,6 +302,59 @@ class TestGenerateHelmValues:
         assert values["nautobotNats"]["enabled"] is True
         assert values["nautobotNats"]["jetstream"]["enabled"] is True
         assert values["nautobotNats"]["natsReady"]["useNatsCli"] is True
+
+    def test_nautobot_nats_persistence_omitted_by_default(self):
+        """A default installer config renders no `nautobotNats.persistence`
+        block, so the chart's own default (`persistence.enabled: false`,
+        emptyDir) applies. Keeps `helm install` free of StorageClass
+        provisioning on the common path."""
+        values = _gen(_make_config())
+        assert "persistence" not in values["nautobotNats"]
+
+    def test_nautobot_nats_persistence_propagates_when_enabled(self):
+        """With bundled NATS persistence on, the installer emits a
+        `nautobotNats.persistence` block carrying every configured knob under
+        chart-expected camelCase keys. `storageClass` carries only when set
+        (empty string omits the key so the cluster default binds the PVC)."""
+        config = _make_config(
+            infrastructure=InfrastructureConfig(
+                bundled_nats=BundledNATSConfig(
+                    persistence=BundledNATSPersistenceConfig(
+                        enabled=True,
+                        storage_class="gp3",
+                        access_mode="ReadWriteOncePod",
+                        size="40Gi",
+                    ),
+                ),
+            ),
+        )
+        values = _gen(config)
+        persistence = values["nautobotNats"]["persistence"]
+        assert persistence == {
+            "enabled": True,
+            "accessMode": "ReadWriteOncePod",
+            "size": "40Gi",
+            "storageClass": "gp3",
+        }
+
+    def test_nautobot_nats_persistence_without_storage_class_omits_the_key(self):
+        """An empty `storage_class` (the default) must omit `storageClass` from
+        the emitted block — the chart's own template then skips
+        `spec.storageClassName`, which lets the cluster's default StorageClass
+        bind the claim."""
+        config = _make_config(
+            infrastructure=InfrastructureConfig(
+                bundled_nats=BundledNATSConfig(
+                    persistence=BundledNATSPersistenceConfig(enabled=True),
+                ),
+            ),
+        )
+        values = _gen(config)
+        persistence = values["nautobotNats"]["persistence"]
+        assert "storageClass" not in persistence
+        assert persistence["enabled"] is True
+        assert persistence["accessMode"] == "ReadWriteOnce"
+        assert persistence["size"] == "20Gi"
 
     def test_neither_secrets_method_overrides_stream_names(self):
         """Both paths leave stream naming to the chart.

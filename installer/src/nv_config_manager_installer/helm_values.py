@@ -1107,11 +1107,22 @@ def build_values(
     }
     values["nautobot"] = _build_nautobot(config)
 
-    values["nautobotNats"] = {
+    nautobot_nats: dict[str, Any] = {
         "enabled": not config.external_services.nats.enabled,
         "jetstream": {"enabled": True},
         "natsReady": {"enabled": True, "useNatsCli": True},
     }
+    bundled_nats_persistence = config.infrastructure.bundled_nats.persistence
+    if bundled_nats_persistence.enabled:
+        persistence_values: dict[str, Any] = {
+            "enabled": True,
+            "accessMode": bundled_nats_persistence.access_mode,
+            "size": bundled_nats_persistence.size,
+        }
+        if bundled_nats_persistence.storage_class:
+            persistence_values["storageClass"] = bundled_nats_persistence.storage_class
+        nautobot_nats["persistence"] = persistence_values
+    values["nautobotNats"] = nautobot_nats
 
     values["cnpg"] = _build_cnpg(config)
 
