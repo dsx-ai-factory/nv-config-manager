@@ -285,6 +285,15 @@ The promotion workflow extracts GitHub release notes from that commit.
 - DHCPv6 item lookups accept Kea's flat single-lease response as well as the
   wrapped `leases` response, avoiding false 404s for active IPv6 leases.
 
+- InfiniBand PKey workflows reject a UFM summary that omits the requested
+  `guids` list. This prevents Member Add from overwriting existing members
+  and Member Delete from reporting a populated partition as empty. GUIDs are
+  compared and sent as lowercase values without surrounding whitespace or
+  an optional `0x` prefix. Conflicting memberships for the same GUID in a
+  request or UFM detail response stop a merge before it writes to UFM.
+  Member Update also rejects conflicting memberships for the same interface
+  or GUID before changing DCIM assignments.
+
 - Installer aborts a deployment when Helm cannot establish the current release
   state. A cluster connection or authorization error no longer selects the
   fresh-install path.

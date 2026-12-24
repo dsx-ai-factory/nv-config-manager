@@ -14,7 +14,7 @@
 # limitations under the License.
 """InfiniBand PKey Member Update (Reconcile) Workflow."""
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import timedelta
 from typing import Annotated, ClassVar
 
@@ -49,6 +49,7 @@ with workflow.unsafe.imports_passed_through():
         sync_pkey_assignments,
         verify_pkey_members,
     )
+    from nv_config_manager_workflows.activities.ib_pkey.resolution import normalize_ib_guid
     from nv_config_manager_workflows.activities.lock import LOCK_ACTIVITIES
     from nv_config_manager_workflows.decorators import run_nv_config_manager_workflow
     from nv_config_manager_workflows.metadata import WorkflowLockSpec, WorkflowMetadataMixin
@@ -84,6 +85,7 @@ __all__ = [
 
 
 DCIM_STAGE_IDENTIFIERS_PATCH = "dcim-stage-identifiers-v1"
+GUID_COMPARISON_PATCH = "ib-pkey-update-guid-comparison-v1"
 
 
 def _format_diff_lines(
@@ -129,11 +131,13 @@ def _format_diff_lines(
 
 
 def _unresolved_guid_values(
-    requested_guids: list[str], resolved_interfaces: list[ResolvedInterface]
+    requested_guids: list[str],
+    resolved_interfaces: list[ResolvedInterface],
+    normalize: Callable[[str], str] = normalize_ib_guid,
 ) -> list[str]:
     """Return requested GUIDs that are missing from a reverse-resolution result."""
-    resolved_guids = {resolved.guid.lower() for resolved in resolved_interfaces}
-    return [guid for guid in requested_guids if guid.lower() not in resolved_guids]
+    resolved_guids = {normalize(resolved.guid) for resolved in resolved_interfaces}
+    return [guid for guid in requested_guids if normalize(guid) not in resolved_guids]
 
 
 class IBPKeyMemberUpdateInput(BaseModel):
@@ -488,6 +492,8 @@ class IBPKeyMemberUpdateWorkflow(UFMHostLockMixin, WorkflowMetadataMixin, StageM
             for i in unchanged_iface_ids
         )
 
+        # Replaying an existing approval must make the original removal decision.
+        normalize = normalize_ib_guid if workflow.patched(GUID_COMPARISON_PATCH) else str.lower
         ifaces_to_remove: list[ResolvedInterface] = []
         if guids_to_remove:
             remove_resolution: ResolveGuidsToInterfacesOutput = await workflow.execute_activity(
@@ -497,7 +503,7 @@ class IBPKeyMemberUpdateWorkflow(UFMHostLockMixin, WorkflowMetadataMixin, StageM
                 retry_policy=DEFAULT_ACTIVITY_RETRY_POLICY,
             )
             ifaces_to_remove = remove_resolution.resolved
-            unresolved_guids = _unresolved_guid_values(guids_to_remove, ifaces_to_remove)
+            unresolved_guids = _unresolved_guid_values(guids_to_remove, ifaces_to_remove, normalize)
             if unresolved_guids:
                 raise ApplicationError(
                     f"Unable to resolve removal GUID(s) to DCIM interfaces: {unresolved_guids}",
@@ -514,8 +520,8 @@ class IBPKeyMemberUpdateWorkflow(UFMHostLockMixin, WorkflowMetadataMixin, StageM
             start_to_close_timeout=timedelta(minutes=2),
             retry_policy=DEFAULT_ACTIVITY_RETRY_POLICY,
         )
-        desired_guid_set = {r.guid.lower() for r in stage_input.resolved}
-        tracked_removals = {g.lower() for g in guids_to_remove}
+        desired_guid_set = {normalize(r.guid) for r in stage_input.resolved}
+        tracked_removals = {normalize(g) for g in guids_to_remove}
         ufm_only_removals = sorted(set(ufm_state.guids) - desired_guid_set - tracked_removals)
 
         display = _format_diff_lines(

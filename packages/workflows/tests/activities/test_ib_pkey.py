@@ -14,7 +14,7 @@
 # limitations under the License.
 """Unit tests for reusable InfiniBand PKey activities."""
 
-from typing import cast
+from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock, call
 
 import pytest
@@ -214,6 +214,27 @@ async def test_add_guids_merges_case_insensitively_and_preserves_current_ip_sett
     ]
 
 
+async def test_add_guids_updates_a_padded_guid_without_adding_a_second_member() -> None:
+    client = _ufm_client()
+    client.request.side_effect = [
+        {"guids": [{"guid": " \tGUID-1\n", "membership": "limited"}]},
+        None,
+    ]
+
+    await add_guids_to_pkey(
+        AddGuidsInput(host=HOST, pkey=PKEY, guids=["guid-1"], memberships=["full"])
+    )
+
+    assert client.request.await_args_list == [
+        call("GET", f"/resources/pkeys/{PKEY}", params={"guids_data": "true"}),
+        call(
+            "PUT",
+            "/resources/pkeys/",
+            json={"pkey": PKEY, "guids": ["guid-1"], "memberships": ["full"], "ip_over_ib": True},
+        ),
+    ]
+
+
 async def test_add_guids_rejects_misaligned_memberships_without_opening_client() -> None:
     client = _ufm_client()
 
@@ -224,6 +245,53 @@ async def test_add_guids_rejects_misaligned_memberships_without_opening_client()
 
     assert exc_info.value.non_retryable is True
     client.__aenter__.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        {"partition": "ib-pkey-0x0005", "ip_over_ib": False},
+        {},
+        {"guids": {}},
+        {"guids": [{"guid": None, "membership": "full"}]},
+        {"guids": [{"guid": " \t\n", "membership": "full"}]},
+        {"guids": [{"guid": "guid-1", "membership": None}]},
+    ],
+)
+async def test_add_guids_never_replaces_members_after_incomplete_read(
+    response: dict[str, Any],
+) -> None:
+    client = _ufm_client()
+    client.request.return_value = response
+
+    with pytest.raises(ApplicationError) as exc_info:
+        await add_guids_to_pkey(
+            AddGuidsInput(host=HOST, pkey=PKEY, guids=["guid-2"], memberships=["limited"])
+        )
+
+    assert exc_info.value.non_retryable is True
+    client.request.assert_awaited_once_with(
+        "GET", f"/resources/pkeys/{PKEY}", params={"guids_data": "true"}
+    )
+
+
+async def test_fetch_members_rejects_a_summary_without_guids() -> None:
+    client = _ufm_client()
+    client.request.return_value = {"partition": "ib-pkey-0x0005"}
+
+    with pytest.raises(ApplicationError, match="guids"):
+        await fetch_pkey_members(FetchPKeyMembersInput(host=HOST, pkey=PKEY))
+
+
+@pytest.mark.parametrize("guids", [[], None])
+async def test_fetch_members_accepts_explicitly_empty_guids(guids: list[Any] | None) -> None:
+    client = _ufm_client()
+    client.request.return_value = {"guids": guids}
+
+    output = await fetch_pkey_members(FetchPKeyMembersInput(host=HOST, pkey=PKEY))
+
+    assert output.exists is True
+    assert output.guids == output.memberships == []
 
 
 async def test_fetch_members_preserves_order_memberships_and_ip_setting() -> None:
@@ -305,9 +373,12 @@ async def test_set_members_preserves_exact_payload_and_omits_index0() -> None:
     )
 
 
-async def test_verify_members_is_case_insensitive_and_checks_membership() -> None:
+@pytest.mark.parametrize("reported_guid", ["GUID-1", " \tGUID-1\n"])
+async def test_verify_members_normalizes_guid_for_presence_and_membership(
+    reported_guid: str,
+) -> None:
     client = _ufm_client()
-    client.request.return_value = {"guids": [{"guid": "GUID-1", "membership": "FULL"}]}
+    client.request.return_value = {"guids": [{"guid": reported_guid, "membership": "FULL"}]}
 
     output = await verify_pkey_members(
         VerifyPKeyMembersInput(
@@ -331,6 +402,62 @@ async def test_verify_members_missing_failure_remains_retryable() -> None:
     with pytest.raises(ApplicationError) as exc_info:
         await verify_pkey_members(
             VerifyPKeyMembersInput(host=HOST, pkey=PKEY, expected_guids=["guid-1"])
+        )
+
+    assert exc_info.value.non_retryable is False
+
+
+async def test_verify_members_rejects_a_summary_before_comparing_guids() -> None:
+    client = _ufm_client()
+    client.request.return_value = {"partition": "ib-pkey-0x0005"}
+
+    with pytest.raises(ApplicationError, match="guids") as exc_info:
+        await verify_pkey_members(
+            VerifyPKeyMembersInput(host=HOST, pkey=PKEY, expected_guids=["guid-1"])
+        )
+
+    assert exc_info.value.non_retryable is True
+
+
+@pytest.mark.parametrize("response", [{}, {"guids": None}, {"guids": [None]}])
+async def test_verify_members_absent_requires_a_complete_list(response: dict[str, Any]) -> None:
+    client = _ufm_client()
+    client.request.return_value = response
+
+    with pytest.raises(ApplicationError) as exc_info:
+        await verify_pkey_members_absent(
+            VerifyPKeyMembersAbsentInput(host=HOST, pkey=PKEY, forbidden_guids=["guid-1"])
+        )
+
+    assert exc_info.value.non_retryable is True
+
+
+@pytest.mark.parametrize("guids", [[], ["GUID-2"]])
+async def test_verify_members_absent_accepts_a_guid_list(guids: list[str]) -> None:
+    client = _ufm_client()
+    client.request.return_value = {"guids": guids}
+
+    output = await verify_pkey_members_absent(
+        VerifyPKeyMembersAbsentInput(host=HOST, pkey=PKEY, forbidden_guids=["guid-1"])
+    )
+
+    assert output.partition_exists is True
+    assert output.remaining_member_count == len(guids)
+
+
+@pytest.mark.parametrize(
+    "entry",
+    ["GUID-1", " \tGUID-1\n", {"guid": " \tGUID-1\n", "membership": "full"}],
+)
+async def test_verify_members_absent_detects_same_guid_with_padding(
+    entry: str | dict[str, str],
+) -> None:
+    client = _ufm_client()
+    client.request.return_value = {"guids": [entry]}
+
+    with pytest.raises(ApplicationError, match=r"still present on UFM: \['guid-1'\]") as exc_info:
+        await verify_pkey_members_absent(
+            VerifyPKeyMembersAbsentInput(host=HOST, pkey=PKEY, forbidden_guids=["guid-1"])
         )
 
     assert exc_info.value.non_retryable is False
@@ -361,3 +488,105 @@ async def test_verify_members_absent_reports_remaining_unrelated_members() -> No
     assert output.partition_exists is True
     assert output.remaining_member_count == 1
     assert output.still_present_guids == []
+
+
+@pytest.mark.parametrize(
+    ("requested", "returned"),
+    [
+        (" 946dae0300598000", " 946dae0300598000"),
+        (" 0X946DAE0300598000 ", "946dae0300598000"),
+        ("946dae0300598000", "0x946DAE0300598000"),
+    ],
+)
+async def test_verify_uses_same_guid_for_membership_and_absence(
+    requested: str, returned: str
+) -> None:
+    client = _ufm_client()
+    client.request.return_value = {"guids": [{"guid": returned, "membership": "FULL"}]}
+    output = await verify_pkey_members(
+        VerifyPKeyMembersInput(
+            host=HOST, pkey=PKEY, expected_guids=[requested], expected_memberships=["full"]
+        )
+    )
+    assert output.present_guids == ["946dae0300598000"]
+    with pytest.raises(ApplicationError, match="still present") as exc_info:
+        await verify_pkey_members_absent(
+            VerifyPKeyMembersAbsentInput(host=HOST, pkey=PKEY, forbidden_guids=[requested])
+        )
+    assert not exc_info.value.non_retryable
+
+
+@pytest.mark.parametrize("memberships", [["full", "limited"], ["limited", "full"]])
+async def test_conflicting_ufm_memberships_stop_merge_and_verification(
+    memberships: list[str],
+) -> None:
+    client = _ufm_client()
+    client.request.return_value = {
+        "guids": [
+            {"guid": " AABB ", "membership": memberships[0]},
+            {"guid": "0xaabb", "membership": memberships[1]},
+        ]
+    }
+    with pytest.raises(ApplicationError, match="conflicting memberships") as exc_info:
+        await add_guids_to_pkey(
+            AddGuidsInput(host=HOST, pkey=PKEY, guids=["ccdd"], memberships=["limited"])
+        )
+    assert exc_info.value.non_retryable
+    client.request.assert_awaited_once_with(
+        "GET", f"/resources/pkeys/{PKEY}", params={"guids_data": "true"}
+    )
+    with pytest.raises(ApplicationError, match="conflicting memberships"):
+        await verify_pkey_members(
+            VerifyPKeyMembersInput(
+                host=HOST, pkey=PKEY, expected_guids=["aabb"], expected_memberships=["full"]
+            )
+        )
+
+
+async def test_add_distinguishes_duplicate_input_from_a_membership_change() -> None:
+    client = _ufm_client()
+    client.request.return_value = {
+        "guids": [
+            {"guid": "aabb", "membership": "full"},
+            {"guid": " 0XAABB ", "membership": "FULL"},
+            {"guid": "ccdd", "membership": "full"},
+        ]
+    }
+    await add_guids_to_pkey(
+        AddGuidsInput(host=HOST, pkey=PKEY, guids=[" 0xaabb "], memberships=["limited"])
+    )
+    payload = client.request.await_args.kwargs["json"]
+    assert payload["guids"] == ["aabb", "ccdd"]
+    assert payload["memberships"] == ["limited", "full"]
+
+
+async def test_conflicting_requested_memberships_never_reach_ufm() -> None:
+    client = _ufm_client()
+    params: dict[str, Any] = {
+        "host": HOST,
+        "pkey": PKEY,
+        "guids": ["aabb", " 0xAABB"],
+        "memberships": ["full", "limited"],
+    }
+    with pytest.raises(ApplicationError, match="conflicting memberships"):
+        await add_guids_to_pkey(AddGuidsInput(**params))
+    with pytest.raises(ApplicationError, match="conflicting memberships"):
+        await set_pkey_members(SetGuidsInput(**params))
+    client.request.assert_not_awaited()
+
+
+async def test_replace_and_remove_send_canonical_guids() -> None:
+    client = _ufm_client()
+    await set_pkey_members(
+        SetGuidsInput(
+            host=HOST,
+            pkey=PKEY,
+            guids=[" 0xAABB ", "aabb", "CCDD"],
+            memberships=["FULL", "full", "limited"],
+        )
+    )
+    payload = client.request.await_args.kwargs["json"]
+    assert payload["guids"] == ["aabb", "ccdd"]
+    assert payload["memberships"] == ["full", "limited"]
+    await remove_guids_from_pkey(RemoveGuidsInput(host=HOST, pkey=PKEY, guids=[" 0xAABB ", "CCDD"]))
+    client.request.assert_awaited_with("DELETE", f"/resources/pkeys/{PKEY}/guids/aabb,ccdd")
