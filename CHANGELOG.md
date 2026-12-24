@@ -255,6 +255,13 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ### Fixed
 
+- The bundled Temporal server now sets `history.cacheNonUserContextLockTimeout`
+  to 5 seconds (Temporal's default is 500 ms). Workflows that schedule an
+  activity or child workflow per device, such as multi-device deploys, hand
+  hundreds of tasks to Temporal at once under the workflow's lock; with the
+  short timeout most were rejected with `BusyWorkflow` and retried, so
+  activities waited seconds to start while workers sat idle. They now wait for
+  the lock instead. The upgrade rolls the Temporal server pods once.
 - The Nautobot `celery` and `celery-beat` Deployments no longer render a
   duplicate `app.kubernetes.io/component` label. Strict YAML parsers used
   in CI, policy checks, or documentation generation now accept the chart
