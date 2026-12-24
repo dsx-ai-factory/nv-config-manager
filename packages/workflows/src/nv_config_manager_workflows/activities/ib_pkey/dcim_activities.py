@@ -209,6 +209,10 @@ async def resolve_guids_to_interfaces(
         for guid, membership in zip(input.guids, input.guid_memberships, strict=True):
             key = normalize_ib_guid(guid)
             if key:
+                if key in membership_by_guid and membership_by_guid[key] != membership:
+                    raise ApplicationError(
+                        f"Conflicting memberships for GUID {key}", non_retryable=True
+                    )
                 membership_by_guid[key] = membership
 
     async with dcim_client_session() as client:

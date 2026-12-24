@@ -506,6 +506,12 @@ async def test_reverse_guid_resolution_normalizes_deduplicates_and_preserves_mem
             ResolveGuidsToInterfacesInput(guids=["guid-1"], guid_memberships=[]),
             "guid_memberships length (0) must match guids length (1)",
         ),
+        (
+            ResolveGuidsToInterfacesInput(
+                guids=[" 0xAABB ", "aabb"], guid_memberships=["limited", "full"]
+            ),
+            "Conflicting memberships for GUID aabb",
+        ),
     ],
 )
 async def test_reverse_guid_resolution_rejects_invalid_inputs(

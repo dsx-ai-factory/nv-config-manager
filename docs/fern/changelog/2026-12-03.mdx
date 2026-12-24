@@ -186,9 +186,10 @@ tags: ["deployment", "dcim", "rendering", "dhcp", "provisioning", "networking", 
 
 - InfiniBand PKey workflows reject a UFM summary that omits the requested
   `guids` list. This prevents Member Add from overwriting existing members
-  and Member Delete from reporting a populated partition as empty. Membership
-  merging and verification ignore surrounding whitespace in GUIDs returned by
-  UFM.
+  and Member Delete from reporting a populated partition as empty. GUIDs are
+  compared and sent as lowercase values without surrounding whitespace or
+  an optional `0x` prefix. Conflicting memberships for the same GUID in a
+  request or UFM detail response stop a merge before it writes to UFM.
 
 - `pvc-updater` reapplies the previous source on rollback after an interrupted
   update to jobs, templates or ZTP images. An outdated checksum could make

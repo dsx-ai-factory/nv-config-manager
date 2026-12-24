@@ -287,9 +287,10 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 - InfiniBand PKey workflows reject a UFM summary that omits the requested
   `guids` list. This prevents Member Add from overwriting existing members
-  and Member Delete from reporting a populated partition as empty. Membership
-  merging and verification ignore surrounding whitespace in GUIDs returned by
-  UFM.
+  and Member Delete from reporting a populated partition as empty. GUIDs are
+  compared and sent as lowercase values without surrounding whitespace or
+  an optional `0x` prefix. Conflicting memberships for the same GUID in a
+  request or UFM detail response stop a merge before it writes to UFM.
 
 - Installer aborts a deployment when Helm cannot establish the current release
   state. A cluster connection or authorization error no longer selects the

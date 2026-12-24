@@ -29,7 +29,7 @@ from nv_config_manager_workflows.activities.ib_pkey.helpers import (
     member_guid,
     parse_pkey_int,
     pkey_guid_entries,
-    validate_memberships_aligned,
+    requested_memberships,
     verify_memberships,
 )
 from nv_config_manager_workflows.activities.ib_pkey.models import (
@@ -173,7 +173,7 @@ async def add_guids_to_pkey(input: AddGuidsInput) -> AddGuidsOutput:
             display=f"No GUIDs to add to PKey {input.pkey}",
         )
 
-    validate_memberships_aligned(input.pkey, input.guids, input.memberships)
+    requested = requested_memberships(input.pkey, input.guids, input.memberships)
 
     async with get_ufm_client(input.host, input.site) as client:
         exists, current_members, current_ip_over_ib = await get_pkey_state(client, input.pkey)
@@ -186,9 +186,7 @@ async def add_guids_to_pkey(input: AddGuidsInput) -> AddGuidsOutput:
                 non_retryable=True,
             )
 
-        merged = dict(current_members)
-        for guid, membership in zip(input.guids, input.memberships, strict=True):
-            merged[guid.lower()] = membership.lower()
+        merged = current_members | requested
 
         payload: dict[str, Any] = {
             "pkey": input.pkey,
@@ -270,7 +268,7 @@ async def remove_guids_from_pkey(input: RemoveGuidsInput) -> RemoveGuidsOutput:
             display=f"No GUIDs to remove from PKey {input.pkey}",
         )
 
-    guids_csv = ",".join(input.guids)
+    guids_csv = ",".join(member_guid(input.pkey, guid) for guid in input.guids)
     path = f"/resources/pkeys/{input.pkey}/guids/{guids_csv}"
 
     log.info(
@@ -301,12 +299,14 @@ async def set_pkey_members(input: SetGuidsInput) -> SetGuidsOutput:
             non_retryable=True,
         )
 
-    validate_memberships_aligned(input.pkey, input.guids, input.memberships)
+    requested = requested_memberships(input.pkey, input.guids, input.memberships)
 
+    guids = list(requested)
+    memberships = list(requested.values())
     payload: dict[str, Any] = {
         "pkey": input.pkey,
-        "guids": input.guids,
-        "memberships": input.memberships,
+        "guids": guids,
+        "memberships": memberships,
         "ip_over_ib": input.ip_over_ib,
     }
 
@@ -314,9 +314,9 @@ async def set_pkey_members(input: SetGuidsInput) -> SetGuidsOutput:
         "Setting PKey %s membership on UFM at %s to %d GUID(s): %s (memberships=%s)",
         input.pkey,
         input.host,
-        len(input.guids),
-        input.guids,
-        input.memberships,
+        len(guids),
+        guids,
+        memberships,
     )
 
     async with get_ufm_client(input.host, input.site) as client:
@@ -324,9 +324,9 @@ async def set_pkey_members(input: SetGuidsInput) -> SetGuidsOutput:
 
     return SetGuidsOutput(
         pkey=input.pkey,
-        guids_set=input.guids,
-        memberships_set=input.memberships,
-        display=f"Set PKey {input.pkey} membership to {len(input.guids)} GUID(s)",
+        guids_set=guids,
+        memberships_set=memberships,
+        display=f"Set PKey {input.pkey} membership to {len(guids)} GUID(s)",
     )
 
 
@@ -357,7 +357,7 @@ async def verify_pkey_members(input: VerifyPKeyMembersInput) -> VerifyPKeyMember
 
     raw_guids = pkey_guid_entries(input.pkey, pkey_data)
     present_set = {member_guid(input.pkey, entry) for entry in raw_guids}
-    expected_set = {g.lower() for g in input.expected_guids}
+    expected_set = {member_guid(input.pkey, g) for g in input.expected_guids}
     missing = sorted(expected_set - present_set)
 
     if missing:
@@ -436,7 +436,7 @@ async def verify_pkey_members_absent(
 
     raw_guids = pkey_guid_entries(input.pkey, pkey_data)
     present_set = {member_guid(input.pkey, entry) for entry in raw_guids}
-    forbidden_set = {g.lower() for g in input.forbidden_guids}
+    forbidden_set = {member_guid(input.pkey, g) for g in input.forbidden_guids}
     still_present = sorted(forbidden_set & present_set)
 
     if still_present:

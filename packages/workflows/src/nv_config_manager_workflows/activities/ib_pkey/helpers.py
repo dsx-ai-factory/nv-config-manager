@@ -19,6 +19,7 @@ from typing import Any
 from temporalio.exceptions import ApplicationError
 
 from nv_config_manager_workflows.activities.ib_pkey.models import PKEY_RESERVED
+from nv_config_manager_workflows.activities.ib_pkey.resolution import normalize_ib_guid
 from nv_config_manager_workflows.clients.ufm import UFMClient, UFMClientError
 
 
@@ -55,13 +56,35 @@ def pkey_guid_entries(
 def member_guid(pkey: str, entry: Any) -> str:
     """Normalize a member's GUID, also accepting bare GUIDs during verification."""
     raw_guid = entry.get("guid") if isinstance(entry, dict) else entry
-    guid = raw_guid.strip() if isinstance(raw_guid, str) else ""
+    guid = normalize_ib_guid(raw_guid) if isinstance(raw_guid, str) else ""
     if not guid:
         raise ApplicationError(
-            f"PKey {pkey}: UFM returned a member with no guid",
+            f"PKey {pkey}: member with no guid",
             non_retryable=True,
         )
-    return guid.lower()
+    return guid
+
+
+def record_membership(pkey: str, members: dict[str, str], guid: str, membership: str) -> None:
+    """Collapse identical entries but never let response order choose a membership."""
+    value = membership.strip().lower()
+    if guid in members and members[guid] != value:
+        raise ApplicationError(
+            f"PKey {pkey}: conflicting memberships for GUID {guid}",
+            non_retryable=True,
+        )
+    members[guid] = value
+
+
+def requested_memberships(pkey: str, guids: list[str], memberships: list[str]) -> dict[str, str]:
+    """Validate one request separately so it can change a current membership."""
+    validate_memberships_aligned(pkey, guids, memberships)
+    members: dict[str, str] = {}
+    for guid, membership in zip(guids, memberships, strict=True):
+        if not membership.strip():
+            raise ApplicationError(f"PKey {pkey}: empty membership", non_retryable=True)
+        record_membership(pkey, members, member_guid(pkey, guid), membership)
+    return members
 
 
 async def get_pkey_state(client: UFMClient, pkey: str) -> tuple[bool, dict[str, str], bool | None]:
@@ -84,7 +107,7 @@ async def get_pkey_state(client: UFMClient, pkey: str) -> tuple[bool, dict[str, 
         )
 
     members: dict[str, str] = {}
-    # State reads historically accept an explicit null for an empty partition.
+    # State reads allow an explicit null. Verification requires a list.
     for entry in pkey_guid_entries(pkey, pkey_data, allow_null=True):
         membership = entry.get("membership") if isinstance(entry, dict) else None
         if not isinstance(membership, str) or not membership.strip():
@@ -92,7 +115,7 @@ async def get_pkey_state(client: UFMClient, pkey: str) -> tuple[bool, dict[str, 
                 f"PKey {pkey}: UFM returned a member with no guid or membership: {entry!r}",
                 non_retryable=True,
             )
-        members[member_guid(pkey, entry)] = membership.lower()
+        record_membership(pkey, members, member_guid(pkey, entry), membership)
 
     ip_over_ib = pkey_data.get("ip_over_ib")
     return True, members, ip_over_ib if isinstance(ip_over_ib, bool) else None
@@ -148,12 +171,13 @@ def verify_memberships(
     for entry in raw_guids:
         if isinstance(entry, dict):
             guid = member_guid(pkey, entry)
-            membership_by_guid[guid] = str(entry.get("membership", "")).lower()
+            record_membership(pkey, membership_by_guid, guid, str(entry.get("membership", "")))
 
+    desired = requested_memberships(pkey, expected_guids, expected_memberships)
     mismatches = {
-        guid.lower(): (membership_by_guid.get(guid.lower()), expected.lower())
-        for guid, expected in zip(expected_guids, expected_memberships, strict=True)
-        if membership_by_guid.get(guid.lower()) != expected.lower()
+        guid: (membership_by_guid.get(guid), expected)
+        for guid, expected in desired.items()
+        if membership_by_guid.get(guid) != expected
     }
     if mismatches:
         raise ApplicationError(
