@@ -160,6 +160,21 @@ async def test_verify_pkey_created_preserves_response() -> None:
     client.request.assert_awaited_once_with("GET", f"/resources/pkeys/{PKEY}")
 
 
+async def test_add_guids_stops_before_put_if_partition_is_missing() -> None:
+    client = _ufm_client()
+    client.request.side_effect = [UFMClientError("not found", status_code=404), None]
+
+    with pytest.raises(ApplicationError, match=f"PKey {PKEY} not found") as exc_info:
+        await add_guids_to_pkey(
+            AddGuidsInput(host=HOST, pkey=PKEY, guids=["guid-1"], memberships=["limited"])
+        )
+
+    assert exc_info.value.non_retryable is True
+    client.request.assert_awaited_once_with(
+        "GET", f"/resources/pkeys/{PKEY}", params={"guids_data": "true"}
+    )
+
+
 async def test_add_guids_merges_case_insensitively_and_preserves_current_ip_setting() -> None:
     client = _ufm_client()
     client.request.side_effect = [

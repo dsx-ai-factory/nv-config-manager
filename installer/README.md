@@ -173,7 +173,7 @@ nvcm-installer deploy nv-config-manager-install.yaml \
 | `--recreate-secrets` | `false` | Force-recreate Kubernetes secrets |
 | `--vault-token-file` | unset | File containing a provisioning token when ESO/Vault is selected |
 | `--populate-vault` / `--skip-vault-population` | populate | Populate missing ESO values, or use pre-provisioned Vault paths |
-| `--dry-run` | `false` | Generate values but skip Helm install |
+| `--dry-run` | `false` | Generate Helm values locally without deploying or changing the cluster |
 
 Prerequisite operator versions are read from `deploy/operator-versions.env` in
 a source checkout or from an operator manifest alongside the chart. The
@@ -330,6 +330,16 @@ The default PVC names are `nautobot-custom-jobs`,
 `render-service-template-plugins`, and `ztp-os-images`; each can be overridden
 with `--pvc-name`. The updater calculates a content checksum, so unchanged
 sources leave the PVC and workloads untouched.
+
+Before replacing files under its Lease, the updater clears the previous
+`nv-config-manager.nvidia.com/content-sha256` value. It records the new
+checksum after the update and any required workload rollouts succeed. If
+the update stops partway through, rerun the same command with the desired
+source, including when reverting to the previous version. The retry may
+repeat an upload even if the files did not change.
+
+If an older updater was interrupted, verify the affected PVC first. Remove
+its checksum annotation before retrying if it no longer matches the files.
 
 ---
 

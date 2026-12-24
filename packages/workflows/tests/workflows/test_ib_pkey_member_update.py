@@ -114,6 +114,20 @@ async def test_additions_only_are_auto_approved(env: Any, pkey_runtime: PKeyRunt
 
 
 @pytest.mark.asyncio
+async def test_update_still_reconciles_missing_ufm_partition(
+    env: Any, pkey_runtime: PKeyRuntime
+) -> None:
+    """Update can set the entire desired partition, including its IPoIB flag."""
+    del pkey_runtime.ufm.pkeys[PKEY]
+
+    result = await _execute(env, _update_input(ip_over_ib=False))
+
+    assert result.verified is True
+    assert pkey_runtime.ufm.pkeys[PKEY].members == {GUID_1: "full"}
+    assert pkey_runtime.ufm.pkeys[PKEY].ip_over_ib is False
+
+
+@pytest.mark.asyncio
 async def test_membership_only_change_is_sent_to_ufm(env: Any, pkey_runtime: PKeyRuntime) -> None:
     assignment_id = pkey_runtime.dcim.seed_assignment(INTERFACE_ID_1, GUID_1, "full")
     pkey_runtime.ufm.set_pkey(PKEY, members={GUID_1: "full"})

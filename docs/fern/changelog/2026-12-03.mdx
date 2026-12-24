@@ -110,6 +110,12 @@ tags: ["deployment", "dcim", "rendering", "dhcp", "provisioning", "networking", 
   chart values; manually managed DNS remains supported. Backend security-group
   rule management remains an explicit per-ingress choice.
 
+- If a PVC lookup fails, deployment and `pvc-updater` now report the
+  Kubernetes error before replacing content. The updater releases its
+  Lease if the claim disappears after preflight. Check API availability,
+  permissions and the expected claim before retrying. A new deployment
+  can still create a missing PVC or populate one without a content hash.
+
 - The built-in Air trial and SuperPOD demos now include IPv6 management IPAM
   data, primary IPv6 assignments, and MAC reservations through their normal topology
   job. Both presets enable IPv6 services by default, including management gateways,
@@ -183,6 +189,13 @@ tags: ["deployment", "dcim", "rendering", "dhcp", "provisioning", "networking", 
   and Member Delete from reporting a populated partition as empty. Membership
   merging and verification ignore surrounding whitespace in GUIDs returned by
   UFM.
+
+- `pvc-updater` reapplies the previous source on rollback after an interrupted
+  update to jobs, templates or ZTP images. An outdated checksum could make
+  the updater skip the upload and leave the new files in place.
+- InfiniBand PKey Member Add stops when UFM reports that the partition
+  does not exist. Create the partition before adding members. Member Update
+  can still reconcile a missing partition from a full set of desired members.
 - Retrying a failed workflow stage clears its previous output and traceback.
   The next successful attempt publishes its result normally.
 - Config Store API pods now apply schema migrations in a `migrate` init

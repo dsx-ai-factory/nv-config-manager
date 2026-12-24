@@ -323,6 +323,13 @@ interval from the INI; omitting it keeps one-shot CLI behavior. The healthcheck
 listener is selected by `--healthcheck`. Explicit CLI host/port options remain
 available for diagnostic runs; the chart supplies listener settings via INI.
 
+The DHCP API and health check watch only `cors_origins`, `listen_host`,
+`api_port`, and `healthcheck_port` in the `[dhcp]` section. A change to any
+of these settings restarts both processes. The refresh and sync commands
+watch all INI settings when running with `--watch`.
+See [When a Configuration Change Restarts a Service](../install/index.mdx#when-a-configuration-change-restarts-a-service)
+for timing and troubleshooting.
+
 Changing `dhcp6_enabled` requires redeploying with the matching Helm setting so
 Kea processes, sync containers, Service ports, and probes agree. Direct INI
 changes alone do not add Kubernetes resources. Existing 1.x deployments can upgrade the container without updating their chart:
