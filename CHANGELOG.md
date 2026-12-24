@@ -20,9 +20,22 @@ The promotion workflow extracts GitHub release notes from that commit.
   `emptyDir`. The block is only consulted when
   `external_services.nats.enabled` is false; on the default disabled
   path no `nautobotNats.persistence` key is emitted, so the chart's own
-  default (`enabled: false`) applies. See the chart's own entries in
-  this release for the migration, strategy-swap, and pre-gap replay
-  caveats that apply when flipping `enabled` on an existing release.
+  default (`enabled: false`) applies. `access_mode` is restricted to
+  `ReadWriteOnce` or `ReadWriteOncePod` (NATS JetStream requires POSIX
+  fsync semantics that network filesystems do not guarantee), `size`
+  must be a Kubernetes quantity in `Gi`/`Ti`, and a top-level validator
+  rejects `persistence.enabled=true` paired with
+  `external_services.nats.enabled=true` since the chart would silently
+  skip the persistence block in that combination. If the StatefulSet
+  chart option (#708) lands, these four knobs must be chosen at install
+  time — Kubernetes forbids changing `spec.volumeClaimTemplates` on an
+  existing StatefulSet, so changing `storage_class`, `access_mode`,
+  `size`, or flipping `enabled` on an installer-driven release that
+  already created the StatefulSet requires the `kubectl delete sts
+  --cascade=orphan` recipe in the chart's own CHANGELOG. See the chart's
+  own entries in this release for the migration, strategy-swap, and
+  pre-gap replay caveats that apply when flipping `enabled` on an
+  existing release.
 
 - Air trial and SuperPOD demos use MAC reservations and a persistent server
   relay for the OOB leaf's `swp1`, preserving the client's native DUID. The guide

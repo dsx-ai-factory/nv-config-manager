@@ -30,6 +30,8 @@ from nv_config_manager_installer.helm_values import (
 )
 from nv_config_manager_installer.schema import (
     NV_CONFIG_MANAGER_IMAGE_KEYS,
+    BundledNATSConfig,
+    BundledNATSPersistenceConfig,
     ClusterConfig,
     ContentConfig,
     DCIMConfig,
@@ -40,8 +42,6 @@ from nv_config_manager_installer.schema import (
     ExternalServicesConfig,
     ExternalTemporalConfig,
     GatewayType,
-    BundledNATSConfig,
-    BundledNATSPersistenceConfig,
     GitTokenEntry,
     ImageOverride,
     ImagePullSecret,
@@ -355,6 +355,46 @@ class TestGenerateHelmValues:
         assert persistence["enabled"] is True
         assert persistence["accessMode"] == "ReadWriteOnce"
         assert persistence["size"] == "20Gi"
+
+    def test_nautobot_nats_persistence_access_mode_rejects_rwx(self):
+        """NATS JetStream requires POSIX fsync semantics that network
+        filesystems (RWX/NFS) do not guarantee, so the chart documents only
+        ReadWriteOnce and ReadWriteOncePod as supported. Pydantic's Literal
+        catches the typo before the config leaves the installer."""
+        import pydantic
+
+        with pytest.raises(pydantic.ValidationError):
+            BundledNATSPersistenceConfig(enabled=True, access_mode="ReadWriteMany")
+
+    def test_nautobot_nats_persistence_size_rejects_non_quantity(self):
+        """`size` is a Kubernetes quantity in Gi/Ti — a bare number, a decimal,
+        or a suffix the chart doesn't take (Mi, G) should fail validation at
+        the installer so operators don't ship a values file the PVC API will
+        reject later."""
+        import pydantic
+
+        for bad in ("20", "1.5Gi", "500Mi", "20G", "20gi"):
+            with pytest.raises(pydantic.ValidationError, match="size"):
+                BundledNATSPersistenceConfig(enabled=True, size=bad)
+
+    def test_nautobot_nats_persistence_rejects_combination_with_external_nats(self):
+        """Pairing bundled persistence with external NATS silently does nothing
+        at the chart level because the chart skips the bundled workload entirely
+        when external NATS is on. A top-level validator fails the config at
+        install time so operators notice at the terminal, not in production."""
+        import pydantic
+
+        with pytest.raises(pydantic.ValidationError, match="bundled_nats.persistence.enabled"):
+            _make_config(
+                external_services=ExternalServicesConfig(
+                    nats=ExternalNATSConfig(enabled=True, server="nats://ext.example:4222"),
+                ),
+                infrastructure=InfrastructureConfig(
+                    bundled_nats=BundledNATSConfig(
+                        persistence=BundledNATSPersistenceConfig(enabled=True),
+                    ),
+                ),
+            )
 
     def test_neither_secrets_method_overrides_stream_names(self):
         """Both paths leave stream naming to the chart.

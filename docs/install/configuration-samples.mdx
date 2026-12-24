@@ -181,6 +181,39 @@ services:
   nautobot: true
 ```
 
+## Bundled NATS with persistent JetStream storage
+
+Enables a PersistentVolumeClaim for the bundled NATS server so JetStream
+streams, consumers, and pending messages survive pod replaces and chart
+upgrades. The knobs map one-to-one onto the chart's `nautobotNats.persistence`
+surface; `access_mode` is restricted to `ReadWriteOnce` or `ReadWriteOncePod`
+and `size` must be a Kubernetes quantity in `Gi`/`Ti` sized above the
+JetStream file-store limit. See the chart's `CHANGELOG` for the migration
+and strategy-swap caveats that apply when flipping `enabled` on an existing
+release.
+
+```yaml
+version: "1"
+cluster:
+  hostname: nv-config-manager.local
+  environment: local
+  namespace: nv-config-manager
+  size: small
+infrastructure:
+  bundled_nats:
+    persistence:
+      enabled: true
+      storage_class: gp3
+      access_mode: ReadWriteOnce
+      size: 20Gi
+secrets:
+  method: kubernetes
+sites:
+  - name: dc01
+services:
+  nautobot: true
+```
+
 ## AWS with Keycloak SSO and ESO
 
 ```yaml

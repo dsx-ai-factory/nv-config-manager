@@ -26,7 +26,7 @@ import os
 import re
 from enum import StrEnum
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import yaml
 from pydantic import (
@@ -889,14 +889,14 @@ class BundledNATSPersistenceConfig(BaseModel):
 
     enabled: bool = False
     storage_class: str = ""
-    access_mode: str = "ReadWriteOnce"
-    size: str = "20Gi"
+    access_mode: Literal["ReadWriteOnce", "ReadWriteOncePod"] = "ReadWriteOnce"
+    size: str = Field(default="20Gi", pattern=r"^[1-9][0-9]*(Gi|Ti)$")
 
-    @field_validator("storage_class", "access_mode", "size")
+    @field_validator("storage_class")
     @classmethod
     def reject_unsafe_strings(cls, value: str) -> str:
         if any(character in value for character in "\r\n\x00"):
-            raise ValueError("bundled NATS persistence values must not contain control characters")
+            raise ValueError("bundled NATS storage_class must not contain control characters")
         return value
 
 
@@ -1273,6 +1273,27 @@ class NVConfigManagerInstallConfig(BaseModel):
             )
             raise ValueError(msg)
 
+        return self
+
+    @model_validator(mode="after")
+    def validate_bundled_nats_persistence(self) -> NVConfigManagerInstallConfig:
+        """Reject bundled-NATS persistence on top of external NATS.
+
+        The chart only emits a bundled NATS workload when
+        `external_services.nats.enabled` is false; a persistence block paired
+        with external NATS silently does nothing. Fail loud so operators
+        notice at config-validation time rather than discovering the no-op
+        in production.
+        """
+        bundled_persistence_on = self.infrastructure.bundled_nats.persistence.enabled
+        external_nats_on = self.external_services.nats.enabled
+        if bundled_persistence_on and external_nats_on:
+            raise ValueError(
+                "infrastructure.bundled_nats.persistence.enabled requires bundled NATS "
+                "(external_services.nats.enabled=false); the chart does not render a "
+                "bundled NATS workload under external NATS, so the persistence block "
+                "would have no effect"
+            )
         return self
 
     @model_validator(mode="after")
