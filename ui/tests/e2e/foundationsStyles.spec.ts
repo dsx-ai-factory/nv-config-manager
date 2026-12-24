@@ -85,9 +85,14 @@ for (const theme of ["light", "dark"] as const) {
     }, theme);
     await page.goto("/");
     await expect(page.locator("html")).toHaveClass(new RegExp(`nv-${theme}`));
-    const dashboard = page.getByRole("link", { name: /^DHCP Dashboard/ });
-    await expect(dashboard).toBeVisible();
-    const dashboardCard = dashboard.locator(".nv-card-root");
+    const activeTab = page.getByRole("navigation", { name: "Main navigation" })
+      .locator('a[aria-current="page"]');
+    await expect.poll(() => activeTab.evaluate((tab) =>
+      getComputedStyle(tab, "::after").borderBottomColor,
+    )).toBe("rgb(118, 185, 0)");
+    const dashboardCard = page.getByRole("main").getByRole("link", { name: /Inspect DHCP/ });
+    await expect(dashboardCard).toBeVisible();
+    await expect(dashboardCard).toHaveClass(/nv-card-root--interactive/);
     await expect(dashboardCard).toHaveCSS(
       "background-color", theme === "light" ? "rgb(255, 255, 255)" : "rgb(25, 29, 23)",
     );

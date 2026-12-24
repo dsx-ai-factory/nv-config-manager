@@ -52,6 +52,27 @@ test.describe("Config File Page", () => {
   });
 });
 
+test("opening Resources keeps the loaded file without refetching runtime configuration", async ({ page }) => {
+  await page.clock.install();
+  await page.goto(filePath);
+  const content = page.getByRole("heading", { name: "File Content" });
+  await expect(content).toBeVisible();
+
+  let refetches = 0;
+  await page.route("**/api/config", (route) => {
+    refetches++;
+    return route.fulfill({ status: 503, json: { message: "Service unavailable" } });
+  });
+  // Expire SWR's deduplication window, then allow any mount revalidation to run.
+  await page.clock.fastForward(61_000);
+  await page.getByRole("button", { name: "Resources" }).click();
+  await page.clock.runFor(50);
+
+  expect(refetches).toBe(0);
+  await expect(page.getByRole("link", { name: "Workflow API" })).toBeVisible();
+  await expect(content).toBeVisible();
+});
+
 for (const { path, loadingText, emptyText, errorTitle, readyText } of [
   {
     path: `${devicePath}?file_type=intended`,
@@ -118,7 +139,7 @@ for (const { path, title, panelTitle } of [
     const panel = main.locator(".nv-card-root").filter({
       has: page.getByRole("heading", { name: panelTitle, exact: true }),
     });
-    const brand = page.getByRole("banner").getByRole("link", { name: "NVIDIA Config Manager", exact: true });
+    const navigation = page.getByRole("navigation", { name: "Main navigation" });
     await expect(heading).toBeVisible();
     await expect(panel).toBeVisible();
     await expect(heading).toHaveCSS("font-size", "36px");
@@ -130,7 +151,7 @@ for (const { path, title, panelTitle } of [
         // One fluid frame: no maximum width, so content spans the viewport between the gutters.
         const contentWidth = viewportWidth - gutter * 2;
         await expect.poll(async () => (await heading.boundingBox())?.x).toBeCloseTo(gutter, 1);
-        expect((await brand.boundingBox())?.x).toBeCloseTo(gutter, 1);
+        expect((await navigation.boundingBox())?.x).toBeCloseTo(gutter, 1);
         expect((await panel.boundingBox())?.x).toBeCloseTo(gutter, 1);
         expect((await panel.boundingBox())?.width).toBeCloseTo(contentWidth, 1);
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(viewportWidth);
@@ -146,10 +167,10 @@ test.describe("Configs navigation", () => {
     "/device/device-uuid-1/running-config.txt?file_type=intended",
     "/device/device-uuid-1/running-config.txt/history?file_type=intended",
   ]) {
-    test(`marks Configs as the current navigation item on ${path}`, async ({ page }) => {
+    test(`marks Configurations as the current navigation item on ${path}`, async ({ page }) => {
       await page.goto(path);
       const nav = page.getByRole("banner");
-      await expect(nav.getByRole("link", { name: "Configs", exact: true })).toHaveAttribute("aria-current", "page", {
+      await expect(nav.getByRole("link", { name: "Configurations", exact: true })).toHaveAttribute("aria-current", "page", {
         timeout: TEST_TIMEOUT,
       });
       await expect(nav.getByRole("link", { name: "DHCP", exact: true })).not.toHaveAttribute("aria-current", "page");

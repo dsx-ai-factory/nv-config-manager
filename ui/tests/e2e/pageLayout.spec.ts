@@ -19,7 +19,7 @@ import { expect, type Locator, type Page } from "@playwright/test";
 import { DISCLOSURE_WORKFLOW_ID, mockDisclosureWorkflow } from "./shared/disclosureFixtures";
 import { test } from "./shared/utils";
 
-// Every page shares one fluid frame: header brand, page title and footer start at the same
+// Every page shares one fluid frame: header navigation, page title and footer start at the same
 // responsive gutter, and the frame spans the viewport with no maximum width or centering.
 // Gutters follow the compiled Foundations breakpoints: md is 48rem (768px) and lg is 62rem (992px).
 const gutterFor = (width: number) => (width < 768 ? 16 : width < 992 ? 24 : 32);
@@ -27,12 +27,12 @@ const gutterFor = (width: number) => (width < 768 ? 16 : width < 992 ? 24 : 32);
 async function expectPageAlignment(page: Page, title: Locator, width: number) {
   const gutter = gutterFor(width);
   const viewportWidth = await page.evaluate(() => document.documentElement.clientWidth);
-  const brand = page.getByRole("banner").getByRole("link", { name: "NVIDIA Config Manager", exact: true });
+  const navigation = page.getByRole("navigation", { name: "Main navigation" });
   const footer = page.getByRole("contentinfo").getByText("NVIDIA Config Manager", { exact: true });
   await expect.poll(async () => (await title.boundingBox())?.x).toBeCloseTo(gutter, 1);
   const banner = await page.getByRole("banner").boundingBox();
   expect((await title.boundingBox())?.y).toBeCloseTo(banner!.y + banner!.height + gutter, 1);
-  expect((await brand.boundingBox())?.x).toBeCloseTo(gutter, 1);
+  expect((await navigation.boundingBox())?.x).toBeCloseTo(gutter, 1);
   expect((await footer.boundingBox())?.x).toBeCloseTo(gutter, 1);
   const main = await page.getByRole("main").boundingBox();
   expect(main?.x).toBeCloseTo(0, 1);

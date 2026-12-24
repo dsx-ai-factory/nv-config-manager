@@ -123,19 +123,24 @@ describe("Foundations composed Card adapters", () => {
     expect(screen.getByLabelText("Device name").getAttribute("value")).toBe("leaf-01");
   });
 
-  it("preserves surrounding navigation and inline action event propagation", () => {
+  it("renders an interactive card as a single link and keeps inline actions independent", () => {
     const navigate = vi.fn((event: React.MouseEvent) => event.preventDefault());
     const action = vi.fn((event: React.MouseEvent) => event.stopPropagation());
     const rootClick = vi.fn();
     render(<>
-      <a href="/configs" onClick={navigate}><Card><CardContent>Browse configurations</CardContent></Card></a>
+      <Card asChild interactive>
+        <a href="/configs" onClick={navigate}>
+          <CardContent>Browse configurations</CardContent>
+        </a>
+      </Card>
       <Card onClick={rootClick}><CardContent>
         <button type="button" onClick={action}>Copy configuration</button>
       </CardContent></Card>
     </>);
     const link = screen.getByRole("link", { name: "Browse configurations" });
+    expect(link.classList.contains("nv-card-root--interactive")).toBe(true);
     expect(link.getAttribute("href")).toBe("/configs");
-    fireEvent.click(link);
+    fireEvent.click(screen.getByText("Browse configurations"));
     expect(navigate).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole("button", { name: "Copy configuration" }));
     expect(action).toHaveBeenCalledTimes(1);

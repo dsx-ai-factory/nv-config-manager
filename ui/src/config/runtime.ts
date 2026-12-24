@@ -30,10 +30,13 @@ export interface RuntimeConfig {
   grafanaUrl?: string;
 }
 
-const fetcher = (url: string) =>
-  fetch(url, {
-    credentials: "include",
-  }).then((res) => res.json());
+async function fetcher(url: string): Promise<RuntimeConfig> {
+  const response = await fetch(url, { credentials: "include" });
+  if (!response.ok) {
+    throw new Error(`Could not load runtime configuration (HTTP ${response.status}).`);
+  }
+  return response.json();
+}
 
 export function useRuntimeConfig() {
   const { data, error, isLoading } = useSWR<RuntimeConfig>(
