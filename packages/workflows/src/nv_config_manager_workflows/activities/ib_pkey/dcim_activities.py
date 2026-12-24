@@ -374,17 +374,34 @@ async def sync_pkey_assignments(
 ) -> SyncPKeyAssignmentsOutput:
     """Reconcile DCIM OverlayAssignment records to match the desired member list."""
 
+    # DCIM reconciles by interface ID, UFM by normalized GUID. Reject conflicts
+    # in either identity before the provider can apply a partial update.
+    by_interface: dict[str, str] = {}
+    by_guid: dict[str, str] = {}
+    assignments = []
+    for resolved in input.desired:
+        membership = normalize_membership_type(resolved.membership or input.membership_type)
+        guid = normalize_ib_guid(resolved.guid)
+        if not guid:
+            raise ApplicationError(
+                f"Interface {resolved.interface_id} has no IB GUID", non_retryable=True
+            )
+        if by_interface.setdefault(resolved.interface_id, membership) != membership:
+            raise ApplicationError(
+                f"Overlay {input.overlay_id}: conflicting memberships for interface "
+                f"{resolved.interface_id}",
+                non_retryable=True,
+            )
+        if by_guid.setdefault(guid, membership) != membership:
+            raise ApplicationError(
+                f"Overlay {input.overlay_id}: conflicting memberships for GUID {guid}",
+                non_retryable=True,
+            )
+        assignments.append((resolved.interface_id, resolved.guid, membership))
+
     async with dcim_client_session() as client:
         added, removed, unchanged = await client.sync_ib_pkey_assignments(
-            input.overlay_id,
-            [
-                (
-                    resolved.interface_id,
-                    resolved.guid,
-                    normalize_membership_type(resolved.membership or input.membership_type),
-                )
-                for resolved in input.desired
-            ],
+            input.overlay_id, assignments
         )
 
     log.info(

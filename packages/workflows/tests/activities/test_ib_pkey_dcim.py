@@ -536,6 +536,42 @@ async def test_reverse_guid_resolution_reports_missing_provider_match() -> None:
     assert exc_info.value.non_retryable is True
 
 
+@pytest.mark.parametrize(
+    ("interface_id", "guid", "error"),
+    [
+        ("interface-1", "0002c903000e0b73", "conflicting memberships for interface"),
+        ("interface-2", " 0X0002C903000E0B72 ", "conflicting memberships for GUID"),
+        ("interface-2", " 0X ", "no IB GUID"),
+    ],
+)
+async def test_sync_rejects_invalid_members_before_provider_write(
+    interface_id: str, guid: str, error: str
+) -> None:
+    client = _mock_client()
+    client.sync_ib_pkey_assignments = AsyncMock(return_value=([], [], []))
+    desired = [_resolved(), _resolved(interface_id, guid, "limited")]
+
+    with pytest.raises(ApplicationError, match=error) as exc_info:
+        await sync_pkey_assignments(
+            SyncPKeyAssignmentsInput(overlay_id="overlay-1", desired=desired)
+        )
+
+    assert exc_info.value.non_retryable
+    client.sync_ib_pkey_assignments.assert_not_awaited()
+
+
+async def test_sync_accepts_equivalent_memberships_and_preserves_provider_guids() -> None:
+    client = _mock_client()
+    client.sync_ib_pkey_assignments = AsyncMock(return_value=([], [], []))
+    desired = [_resolved(), _resolved(guid=" 0X0002C903000E0B72 ", membership="FULL")]
+
+    await sync_pkey_assignments(SyncPKeyAssignmentsInput(overlay_id="overlay-1", desired=desired))
+
+    client.sync_ib_pkey_assignments.assert_awaited_once_with(
+        "overlay-1", [(item.interface_id, item.guid, "full") for item in desired]
+    )
+
+
 async def test_assignment_activities_preserve_provider_arguments_and_results() -> None:
     client = _mock_client()
     client.ensure_ib_pkey_assignments = AsyncMock(return_value=["assignment-1"])
