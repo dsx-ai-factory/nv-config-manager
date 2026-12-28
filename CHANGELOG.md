@@ -58,15 +58,21 @@ The promotion workflow extracts GitHub release notes from that commit.
   GET, and localhost SFTP checks remain enabled before device provisioning.
 
 - The Configurations page keeps matching devices visible while the server
-  responds. The filters, Refresh, and Download all have matching borders.
-  Focused filters use a thin green outline that matches the active tab.
-  The tab underline matches the thickness of the navigation underline.
-  Hover over a shortened device name, author,
-  or change message to read it in full.
+  responds. The filters and the Download all button have matching borders.
+  Focused filters use a thin green outline. The device status menu
+  highlights one option at a time. The highlight is gray in light mode
+  and green in dark mode. An outline marks keyboard focus. The active tab
+  underline matches the color and thickness of the navigation underline.
+  Long device names wrap on narrow screens. Hover over a shortened
+  device name, author, or change message to read it in full.
   Switching device status filters keeps the table columns aligned.
-  Download configurations for selected devices as a ZIP. Select All devices
-  to see dimmed rows for inactive devices, with an Inactive badge
-  and a delete action on the right.
+  Download all saves a ZIP of the displayed devices’ configurations.
+  While the ZIP is being prepared, Download all stays disabled across
+  both tabs. Select All devices
+  to see inactive devices with a gray row background, an outlined Inactive
+  badge, and a red delete icon on the right. If runtime configuration
+  fails to refresh, the page uses the last known Config Store URL for
+  browsing, search, and downloads. Deletion stays disabled until recovery.
 
 - The bundled NATS server pod template now carries
   `app.kubernetes.io/component: nats-server`, and the chart's NATS
@@ -146,7 +152,8 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 - Migrated shared UI components to NVIDIA Foundations (Kaizen), including
   navigation, form controls, tables, and dialogs. The UI uses a green-tinted
-  palette in both light and dark modes.
+  palette in both light and dark modes. In dark mode, table rows have a
+  more visible highlight on hover.
 
 - Air simulations preserve native DHCP retries without signaling DHCP clients
   or resetting switches/ZTP after deployment. This avoids terminating management

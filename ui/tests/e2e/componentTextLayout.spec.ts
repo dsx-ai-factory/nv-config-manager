@@ -98,26 +98,33 @@ test("showing inactive devices keeps columns and row chevrons aligned", async ({
   await expect(page).toHaveURL(/\/device\/device-uuid-1\?file_type=intended/);
 });
 
-test("long device names, authors and changes use a single line with an ellipsis", async ({ page }) => {
+test("long device names wrap on mobile while authors and changes stay on one line", async ({ page }) => {
   const device = {
     ...CONFIG_STORE_DEVICES[0],
-    name: "spine-001-" + "long-device-name-".repeat(6),
+    name: "spine-" + "a".repeat(96) + "-001",
     latest_author: "template-updater@" + "long-subdomain.".repeat(6) + "example.com",
   };
   await page.route("**/v1/admin/devices/search*", (route) => route.fulfill({ json: [device] }));
   await page.goto("/configs");
+  const name = page.getByRole("link", { name: device.name });
   const fields = [
-    page.getByRole("link", { name: device.name }),
     page.getByText(device.latest_author, { exact: true }),
     page.getByText(device.latest_message, { exact: true }),
   ];
-  for (const field of fields) {
+  for (const field of [name, ...fields]) {
     await expect(field).toBeVisible();
     await expect(field).toHaveAttribute("title", await field.innerText());
   }
-  for (const width of [1440, 768, 390, 320]) {
+  for (const width of [1440, 768, 767, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
-    for (const field of fields) {
+    if (width < 768) {
+      await expect(name).toHaveCSS("white-space", "normal");
+      expect(await name.evaluate((el) =>
+        el.clientHeight > parseFloat(getComputedStyle(el).lineHeight) &&
+        el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight,
+      )).toBe(true);
+    }
+    for (const field of width < 768 ? fields : [name, ...fields]) {
       await expect(field).toHaveCSS("text-overflow", "ellipsis");
       await expect(field).toHaveCSS("white-space", "nowrap");
       expect(await field.evaluate((el) => el.scrollWidth > el.clientWidth && el.clientWidth > 0)).toBe(true);

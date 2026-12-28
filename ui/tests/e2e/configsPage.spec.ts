@@ -15,6 +15,7 @@
  * limitations under the License.
  */
 import { expect } from "@playwright/test";
+import { CONFIG_STORE_DEVICES } from "@/mocks/data/configStoreData";
 import { test, TEST_TIMEOUT } from "./shared/utils";
 
 test.describe("Device configurations Page", () => {
@@ -132,25 +133,25 @@ test.describe("Device configurations Page", () => {
     const deviceRow = page.locator("tbody tr").filter({ hasText: "spine-001" });
     await expect(deviceRow).toBeVisible({ timeout: TEST_TIMEOUT });
 
-    await deviceRow.locator("td").nth(3).click();
+    await deviceRow.locator('td[data-label="Last updated"]').click();
 
     await page.waitForURL("**/device/**");
     await expect(page).toHaveURL(/\/device\/device-uuid-1\?file_type=intended/);
   });
 
-  test("keeps the backup file type when clicking elsewhere in the row", async ({ page }) => {
+  test("opens Backup when clicking the padding of the first device cell", async ({ page }) => {
     await page.getByRole("tab", { name: "Backup" }).click();
     const deviceRow = page.locator("tbody tr").filter({ hasText: "spine-001" });
     await expect(deviceRow).toBeVisible({ timeout: TEST_TIMEOUT });
 
-    await deviceRow.locator("td").nth(3).click();
+    await deviceRow.locator("td").first().click({ position: { x: 5, y: 5 } });
 
     await page.waitForURL("**/device/**");
     await expect(page).toHaveURL(/\/device\/device-uuid-1\?file_type=backup/);
   });
 
   test("stays on the configs page when selecting text in a row", async ({ page }) => {
-    const authorCell = page.locator("tbody tr").filter({ hasText: "spine-001" }).locator("td").nth(3);
+    const authorCell = page.locator("tbody tr").filter({ hasText: "spine-001" }).locator('td[data-label="Author"]');
     await expect(authorCell).toBeVisible({ timeout: TEST_TIMEOUT });
     const box = await authorCell.boundingBox();
     const y = (box?.y ?? 0) + (box?.height ?? 0) / 2;
@@ -205,11 +206,10 @@ test.describe("Device configurations Page", () => {
     expect(deletes).toEqual([]);
   });
 
-  test("confirming deletion removes the inactive device from the table and selection", async ({ page }) => {
+  test("confirming deletion removes the inactive device and updates the download count", async ({ page }) => {
     await page.getByRole("combobox", { name: "Device status" }).click();
     await page.getByRole("option", { name: "All devices", exact: true }).click();
-    await page.getByLabel("Select decomm-001").check();
-    await page.getByLabel("Select spine-001").check();
+    await expect(page.getByRole("button", { name: "Download all (4)" })).toBeEnabled();
     await page.getByRole("button", { name: "Delete configurations for decomm-001" }).click();
     const request = page.waitForRequest((req) => req.method() === "DELETE");
     await page.getByRole("button", { name: "Delete Permanently" }).click();
@@ -218,53 +218,129 @@ test.describe("Device configurations Page", () => {
     await expect(page.getByRole("dialog")).toBeHidden();
     await expect(page.locator("tbody tr")).toHaveCount(3);
     await expect(page.getByRole("link", { name: "decomm-001" })).toHaveCount(0);
-    await expect(page.getByLabel("Select spine-001")).toBeChecked();
-    await expect(page.getByRole("button", { name: "Download selected (1)" })).toBeEnabled();
+    await expect(page.getByRole("button", { name: "Download all (3)" })).toBeEnabled();
   });
 
-  test("a failed deletion shows an error and keeps the inactive device selected", async ({ page }) => {
+  test("a late Backup search cannot restore a device deleted on Intended", async ({ page }) => {
+    await page.getByRole("combobox", { name: "Device status" }).click();
+    await page.getByRole("option", { name: "All devices", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Download all (4)" })).toBeEnabled();
+
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const searches: (string | null)[] = [];
+    const remaining = CONFIG_STORE_DEVICES.filter((device) => device.uuid !== "device-uuid-4");
+    await page.route("**/v1/admin/devices/search*", async (route) => {
+      const params = new URL(route.request().url()).searchParams;
+      const type = params.get("file_type");
+      searches.push(type);
+      if (type !== "backup" || params.get("include_inactive") !== "true") return route.fallback();
+      if (searches.length === 1) {
+        await gate;
+        return route.fulfill({ json: CONFIG_STORE_DEVICES });
+      }
+      return route.fulfill({ json: remaining });
+    });
+
+    const backup = page.getByRole("tab", { name: "Backup" });
+    const names = page.locator("tbody a");
+    const expectedNames = remaining.map((device) => device.name);
+    const firstSearch = page.waitForRequest("**/v1/admin/devices/search*");
+    try {
+      await backup.click();
+      await expect.poll(() => searches).toEqual(["backup"]);
+      await page.getByRole("tab", { name: "Intended" }).click();
+      await page.getByRole("button", { name: "Delete configurations for decomm-001" }).click();
+      const beforeDelete = searches.length;
+      await page.getByRole("button", { name: "Delete Permanently" }).click();
+      await expect(page.getByRole("dialog")).toBeHidden();
+      await expect(names).toHaveText(expectedNames);
+      expect(searches).toHaveLength(beforeDelete);
+
+      await backup.click();
+      await expect.poll(() => searches.slice(beforeDelete)).toEqual(["backup"]);
+      await expect(names.first()).toHaveAttribute("href", /file_type=backup/);
+      await expect(names).toHaveText(expectedNames);
+    } finally {
+      release();
+    }
+    // A superseded request may have been aborted instead of completing.
+    const stale = await (await firstSearch).response();
+    await stale?.finished();
+    await page.evaluate(() => new Promise<void>((resolve) => {
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+    }));
+    await expect(names).toHaveText(expectedNames);
+    await expect(page.getByRole("button", { name: "Download all (3)" })).toBeEnabled();
+  });
+
+  test("a failed deletion shows an error and keeps the inactive device in the table", async ({ page }) => {
     await page.route("**/v1/admin/devices/device-uuid-4", (route) => route.fulfill({ status: 500 }));
     await page.setViewportSize({ width: 390, height: 844 });
     await page.getByRole("combobox", { name: "Device status" }).click();
     await page.getByRole("option", { name: "All devices", exact: true }).click();
-    await page.getByLabel("Select decomm-001").check();
     await page.getByRole("button", { name: "Delete configurations for decomm-001" }).click();
     await page.getByRole("button", { name: "Delete Permanently" }).click();
     await expect(page.getByText("Delete failed", { exact: true })).toBeVisible();
     await expect(page.getByText("Delete device error: 500", { exact: true })).toBeVisible();
     await expect(page.getByRole("dialog")).toBeHidden();
-    await expect(page.getByLabel("Select decomm-001")).toBeChecked();
-  });
-
-  test("reports hidden selections and downloads only selected devices", async ({ page }) => {
-    const requests: string[] = [];
-    page.on("request", (req) => {
-      if (req.url().includes("/v1/config/device/"))
-        requests.push(req.method() + " " + new URL(req.url()).pathname);
-    });
-    await page.getByRole("combobox", { name: "Device status" }).click();
-    await page.getByRole("option", { name: "All devices", exact: true }).click();
-    await expect(page.locator("tbody tr")).toHaveCount(4);
-    await page.getByLabel("Select spine-001").check();
-    await expect(page.getByRole("button", { name: "Download selected (1)" })).toBeEnabled();
-    await expect(page.getByText("1 selected", { exact: true })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Clear selection" })).toHaveCount(0);
-    await page.getByLabel("Select decomm-001").check();
-    await page.getByRole("searchbox").fill("leaf");
-    const downloadButton = page.getByRole("button", { name: "Download selected (2)" });
-    await expect(downloadButton).toHaveAccessibleDescription("2 hidden by filters");
-    await expect(page.getByRole("button", { name: "Clear selection" })).toHaveCount(0);
-    const download = page.waitForEvent("download");
-    await downloadButton.click();
-    expect((await download).suggestedFilename()).toBe("nv-config-manager-configs.zip");
-    expect(requests).toEqual(["GET /v1/config/device/device-uuid-1", "GET /v1/config/device/device-uuid-4"]);
-    await page.getByRole("searchbox").clear();
-    await page.getByLabel("Select spine-001").uncheck();
-    await page.getByLabel("Select decomm-001").uncheck();
+    await expect(page.getByRole("link", { name: "decomm-001" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Download all (4)" })).toBeEnabled();
   });
 
-  test("shows all columns, refreshes and downloads all loaded configs", async ({ page }) => {
+  test("Download all includes only devices matching the current filters and tab", async ({ page }) => {
+    const requests: string[] = [];
+    page.on("request", (req) => {
+      const url = new URL(req.url());
+      if (url.pathname.startsWith("/v1/config/device/")) requests.push(url.pathname + url.search);
+    });
+    await page.getByRole("tab", { name: "Backup" }).click();
+    await page.getByRole("combobox", { name: "Device status" }).click();
+    await page.getByRole("option", { name: "All devices", exact: true }).click();
+    await expect(page.locator("tbody tr")).toHaveCount(4);
+    await page.getByRole("searchbox").fill("decomm");
+    const download = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Download all (1)" }).click();
+    expect((await download).suggestedFilename()).toBe("nv-config-manager-configs.zip");
+    expect(requests).toEqual(["/v1/config/device/device-uuid-4?file_type=backup"]);
+    await page.getByRole("searchbox").clear();
+    await expect(page.getByRole("button", { name: "Download all (4)" })).toBeEnabled();
+  });
+
+  test("keeps downloads disabled across tabs while preparing a ZIP", async ({ page }) => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const requests: string[] = [];
+    await page.route("**/v1/config/device/*?*", async (route) => {
+      const url = new URL(route.request().url());
+      requests.push(url.pathname + url.search);
+      await gate;
+      await route.fallback();
+    });
+
+    const preparing = page.getByRole("button", { name: "Preparing…" });
+    const download = page.waitForEvent("download");
+    try {
+      await page.getByRole("button", { name: "Download all (3)" }).click();
+      await expect.poll(() => requests.length).toBe(1);
+      await expect(preparing).toBeDisabled();
+      await page.getByRole("tab", { name: "Backup" }).click();
+      await expect(page.getByRole("link", { name: "spine-001" })).toHaveAttribute("href", /file_type=backup/);
+      await expect(page.getByRole("table")).toHaveAttribute("aria-busy", "false");
+      await expect(preparing).toBeDisabled();
+    } finally {
+      release();
+    }
+    await download;
+    await expect(page.getByRole("button", { name: "Download all (3)" })).toBeEnabled();
+    expect(requests).toEqual([
+      "/v1/config/device/device-uuid-1?file_type=intended",
+      "/v1/config/device/device-uuid-2?file_type=intended",
+      "/v1/config/device/device-uuid-3?file_type=intended",
+    ]);
+  });
+
+  test("shows all columns and downloads all loaded configs", async ({ page }) => {
     await expect(page.locator("thead th[scope=col]")).toHaveText([
       "Device",
       "Site",
@@ -274,14 +350,58 @@ test.describe("Device configurations Page", () => {
       "Actions",
     ]);
     await expect(page.locator("tbody td:last-child")).toHaveText(["", "", ""]);
+    await expect(page.getByRole("table").getByRole("checkbox")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Table columns" })).toHaveCount(0);
-    const refreshed = page.waitForResponse("**/v1/admin/devices/search*");
-    await page.getByLabel("Refresh devices").click();
-    await refreshed;
     const download = page.waitForEvent("download");
     await page.getByRole("button", { name: "Download all (3)" }).click();
     expect((await download).suggestedFilename()).toMatch(/\.zip$/);
   });
+});
+
+test("disables downloads when runtime configuration is unavailable", async ({ page }) => {
+  await page.route("**/api/config", (route) => route.fulfill({ status: 503 }));
+  await page.goto("/configs");
+  await expect(page.getByText(/Could not load runtime configuration/).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "Download all (0)" })).toBeDisabled();
+});
+
+test("cached runtime configuration allows search and download but blocks deletion until recovery", async ({ page }) => {
+  await page.clock.install();
+  await page.goto("/");
+  await expect(page.getByRole("main").getByRole("link", { name: /Config Store API/ })).toBeVisible();
+
+  // Navigate without reloading after the runtime configuration deduplication window.
+  await page.clock.fastForward(61_000);
+  let unavailable = true;
+  await page.route("**/api/config", (route) => unavailable ? route.fulfill({ status: 503 }) : route.fallback());
+  const refresh = page.waitForResponse("**/api/config");
+  await page.getByRole("link", { name: /Browse Configurations/ }).click();
+  expect((await refresh).status()).toBe(503);
+  const notice = page.getByText(/Using the last known Config Store URL/);
+  await expect(notice).toBeVisible();
+  await expect(page.getByRole("link", { name: "spine-001" })).toBeVisible();
+  await page.getByRole("combobox", { name: "Device status" }).click();
+  await page.getByRole("option", { name: "All devices" }).click();
+  await page.getByRole("searchbox").fill("decomm");
+  const remove = page.getByRole("button", { name: "Delete configurations for decomm-001" });
+  const download = page.getByRole("button", { name: "Download all (1)" });
+  await expect(download).toBeEnabled();
+  await expect(remove).toBeDisabled();
+  const zip = page.waitForEvent("download");
+  await download.click();
+  expect((await zip).suggestedFilename()).toBe("nv-config-manager-configs.zip");
+
+  unavailable = false;
+  await page.clock.fastForward(60_000);
+  await expect(remove).toBeEnabled();
+  await expect(notice).toBeHidden();
+});
+
+test("a device search error blocks downloads", async ({ page }) => {
+  await page.route("**/v1/admin/devices/search*", (route) => route.fulfill({ status: 502 }));
+  await page.goto("/configs");
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("Device search error: 502");
+  await expect(page.getByRole("button", { name: "Download all (0)" })).toBeDisabled();
 });
 
 test("previews local matches immediately and delays the spinner until the request is slow", async ({ page }) => {
@@ -309,9 +429,11 @@ test("previews local matches immediately and delays the spinner until the reques
       }],
     });
   });
-  const spinner = page.getByLabel("Refresh devices").locator("svg.animate-spin");
+  const table = page.getByRole("table", { name: "Devices" });
+  const spinner = page.getByRole("status").filter({ hasText: "Loading devices..." }).locator("svg.animate-spin");
   try {
     await page.getByRole("searchbox").fill("spine");
+    await expect(table).toHaveAttribute("aria-busy", "true");
     await expect(names).toHaveText(["spine-001"]);
     await expect(page.getByRole("button", { name: "Download all (1)" })).toBeDisabled();
     await page.clock.runFor(299);
@@ -322,11 +444,13 @@ test("previews local matches immediately and delays the spinner until the reques
     await expect(spinner).toHaveCount(0);
     await page.clock.runFor(1);
     await expect(spinner).toBeVisible();
+    await expect(table).toHaveAttribute("aria-busy", "true");
     await expect(names).toHaveText(["spine-001"]);
   } finally {
     release();
   }
   await expect(names).toHaveText(["spine-102"]);
+  await expect(table).toHaveAttribute("aria-busy", "false");
   await expect(spinner).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Download all (1)" })).toBeEnabled();
 });
@@ -337,7 +461,7 @@ test("waits for a fast empty response without flashing a loading indicator", asy
   await expect(page.locator("tbody tr")).toHaveCount(3);
   await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
   const empty = page.getByText(/No matching devices/);
-  const spinner = page.getByLabel("Refresh devices").locator("svg.animate-spin");
+  const spinner = page.getByRole("status").filter({ hasText: "Loading devices..." });
   await page.getByRole("searchbox").fill("unknown");
   await expect(page.locator("tbody tr")).toHaveCount(0);
   await expect(empty).toHaveCount(0);
@@ -393,15 +517,11 @@ test("shows all 100 loaded devices without a pagination footer", async ({ page }
   await expect(page.getByRole("combobox", { name: "Rows per page" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /^(Next|Previous) page$/ })).toHaveCount(0);
   await expect(page.getByText(/Page \d+ of \d+/)).toHaveCount(0);
-  const selectAll = page.getByLabel("Select all displayed devices");
-  await selectAll.check();
-  await expect(page.getByRole("button", { name: "Download selected (100)" })).toBeEnabled();
-  await expect(page.getByLabel("Select device-99")).toBeChecked();
-  await expect(page.getByText("100 selected", { exact: true })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Clear selection" })).toHaveCount(0);
-  await selectAll.uncheck();
+  const lastDevice = page.getByRole("link", { name: "device-99", exact: true });
+  await expect(lastDevice).toBeVisible();
   await expect(page.getByRole("button", { name: "Download all (100)" })).toBeEnabled();
-  await expect(page.getByLabel("Select device-99")).not.toBeChecked();
+  await lastDevice.scrollIntoViewIfNeeded();
+  await expect(page.getByRole("searchbox", { name: "Search devices" })).not.toBeInViewport();
   expect(searches).toHaveLength(1);
   expect(Object.fromEntries(searches[0].searchParams)).toEqual({ limit: "100", file_type: "intended" });
 });
