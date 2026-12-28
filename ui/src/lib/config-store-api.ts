@@ -95,6 +95,7 @@ export async function searchDevices(
   limit: number = 100,
   fileType: 'intended' | 'backup' = 'intended',
   includeInactive: boolean = false,
+  signal?: AbortSignal,
 ) {
   const params = new URLSearchParams({ limit: limit.toString(), file_type: fileType });
   if (query) {
@@ -105,6 +106,7 @@ export async function searchDevices(
   }
   const response = await fetch(`${apiUrl}/v1/admin/devices/search?${params}`, {
     credentials: 'include',
+    signal,
   });
   if (!response.ok) throw new Error(`Device search error: ${response.status}`);
   return response.json() as Promise<DeviceWithLatestConfig[]>;

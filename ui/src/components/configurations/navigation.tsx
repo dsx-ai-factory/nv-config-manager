@@ -47,7 +47,7 @@ export function ConfigTabs({ type, children }: { type: FileType; children: React
         <TabsList
           kind="primary"
           aria-label="Configuration type"
-          className="[--border-color-interaction-selected:var(--app-link)]"
+          className="[--border-color-interaction-selected:var(--color-brand)]"
         >
           <TabsTrigger className={triggerClassName} value="intended">
             Intended
@@ -67,10 +67,8 @@ export function ConfigTabs({ type, children }: { type: FileType; children: React
 // Leave native link gestures and text selection alone.
 export function openRow(event: MouseEvent<HTMLTableRowElement>) {
   const target = event.target as Element;
-  if (target.closest("a, button, label, input") || window.getSelection()?.toString()) return;
-  const cell = target.closest("td");
-  if (cell?.cellIndex === 0) cell.querySelector("input")?.click();
-  else event.currentTarget.querySelector("a")?.click();
+  if (target.closest("a, button") || window.getSelection()?.toString()) return;
+  event.currentTarget.querySelector("a")?.click();
 }
 
 export function Timestamp({ value }: { value: string }) {
