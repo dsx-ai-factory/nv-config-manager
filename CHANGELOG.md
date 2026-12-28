@@ -255,6 +255,10 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ### Fixed
 
+- The installer checks Helm ownership of the configured Envoy GatewayClass
+  before deciding whether to create it. The presence of an unrelated
+  `envoy-gateway` class no longer changes this decision.
+
 - The Nautobot `celery` and `celery-beat` Deployments no longer render a
   duplicate `app.kubernetes.io/component` label. Strict YAML parsers used
   in CI, policy checks, or documentation generation now accept the chart

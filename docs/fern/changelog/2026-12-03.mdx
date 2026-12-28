@@ -173,6 +173,11 @@ tags: ["deployment", "dcim", "rendering", "dhcp", "provisioning", "networking", 
 
 ### Fixed
 
+- When GatewayClass creation is enabled, the installer now checks Helm
+  ownership of the Envoy class selected by `infrastructure.gateway_class_name`.
+  It reuses the class if another release owns it and creates it if absent.
+  Leave the field empty to keep the `envoy-gateway` default.
+
 - Air DHCPv6 relay setup reports command failures and timeouts without logging
   SSH credentials from subprocess arguments.
 

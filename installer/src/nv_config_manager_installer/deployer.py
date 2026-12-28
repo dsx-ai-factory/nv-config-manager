@@ -80,7 +80,6 @@ from nv_config_manager_installer.schema import (
 )
 from nv_config_manager_installer.secrets import generate_secrets
 
-_DEFAULT_GATEWAY_CLASS_NAME = "envoy-gateway"
 _HELM_RELEASE_NAME_ANNOTATION = "meta.helm.sh/release-name"
 _HELM_RELEASE_NAMESPACE_ANNOTATION = "meta.helm.sh/release-namespace"
 
@@ -330,7 +329,7 @@ def _run(
     )
 
 
-def _gateway_class_helm_owner(name: str = _DEFAULT_GATEWAY_CLASS_NAME) -> tuple[str, str] | None:
+def _gateway_class_helm_owner(name: str) -> tuple[str, str] | None:
     """Return the Helm release owner for an existing GatewayClass, if one exists."""
     result = _run(["kubectl", "get", "gatewayclass", name, "-o", "json"], check=False)
     if result.returncode != 0:
@@ -3061,7 +3060,8 @@ class Deployer:
         ):
             return False
 
-        owner = _gateway_class_helm_owner()
+        class_name = self.config.infrastructure.effective_gateway_class_name
+        owner = _gateway_class_helm_owner(class_name)
         if owner is None:
             return False
 
@@ -3072,7 +3072,7 @@ class Deployer:
 
         self.callback.on_log(
             "GatewayClass "
-            f"{_DEFAULT_GATEWAY_CLASS_NAME!r} already exists"
+            f"{class_name!r} already exists"
             f" and is owned by Helm release {release_name or '<unowned>'!r}"
             f" in namespace {release_namespace or '<unowned>'!r};"
             " reusing it by setting gateway.createGatewayClass=false"
