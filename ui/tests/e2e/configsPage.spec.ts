@@ -14,7 +14,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { readFile } from "node:fs/promises";
 import { expect } from "@playwright/test";
+import JSZip from "jszip";
 import { CONFIG_STORE_DEVICES } from "@/mocks/data/configStoreData";
 import { test, TEST_TIMEOUT } from "./shared/utils";
 
@@ -356,6 +358,39 @@ test.describe("Device configurations Page", () => {
     await page.getByRole("button", { name: "Download all (3)" }).click();
     expect((await download).suggestedFilename()).toMatch(/\.zip$/);
   });
+});
+
+test("Download all keeps ZIP folders distinct and stable across device filters", async ({ page }) => {
+  const devices = [
+    { ...CONFIG_STORE_DEVICES[0], name: "leaf", uuid: "1" },
+    { ...CONFIG_STORE_DEVICES[0], name: "leaf-1", uuid: "2" },
+    { ...CONFIG_STORE_DEVICES[0], name: "leaf", uuid: "3", active: false },
+  ];
+  await page.route("**/v1/admin/devices/search*", (route) => {
+    const all = new URL(route.request().url()).searchParams.has("include_inactive");
+    return route.fulfill({ json: all ? devices : devices.filter((device) => device.active) });
+  });
+  await page.route("**/v1/config/device/*?*", (route) => {
+    const uuid = new URL(route.request().url()).pathname.split("/").pop();
+    return route.fulfill({ json: [{ filename: "config.txt", content: `device ${uuid}` }] });
+  });
+  async function downloadZip(count: number) {
+    const download = page.waitForEvent("download");
+    await page.getByRole("button", { name: `Download all (${count})` }).click();
+    const zipPath = await (await download).path();
+    return JSZip.loadAsync(await readFile(zipPath));
+  }
+
+  await page.goto("/configs");
+  const active = await downloadZip(2);
+  expect(await active.file("leaf-1/config.txt")?.async("string")).toBe("device 1");
+
+  await page.getByRole("combobox", { name: "Device status" }).click();
+  await page.getByRole("option", { name: "All devices" }).click();
+  const all = await downloadZip(3);
+  expect(await all.file("leaf-1/config.txt")?.async("string")).toBe("device 1");
+  expect(await all.file("leaf-1-2/config.txt")?.async("string")).toBe("device 2");
+  expect(await all.file("leaf-3/config.txt")?.async("string")).toBe("device 3");
 });
 
 test("disables downloads when runtime configuration is unavailable", async ({ page }) => {
