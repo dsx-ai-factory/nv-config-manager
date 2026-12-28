@@ -255,6 +255,10 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ### Fixed
 
+- Installer reruns compare template plugins with the same file exclusions
+  used for the upload. Plugins containing a `tests/` directory no longer
+  trigger unnecessary uploads and Render Service restarts.
+
 - The Nautobot `celery` and `celery-beat` Deployments no longer render a
   duplicate `app.kubernetes.io/component` label. Strict YAML parsers used
   in CI, policy checks, or documentation generation now accept the chart

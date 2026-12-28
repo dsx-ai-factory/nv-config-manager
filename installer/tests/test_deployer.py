@@ -1870,6 +1870,43 @@ class TestContentRolloutRetry:
 class TestPvcContentUpload:
     """Verify PVC content uploads replace prior extracted content."""
 
+    def test_template_rerun_compares_only_uploaded_files(self, tmp_path: Path) -> None:
+        plugin = tmp_path / "network_templates"
+        (plugin / "tests").mkdir(parents=True)
+        (plugin / "switch.j2").write_text("initial template")
+        (plugin / "tests" / "test_switch.py").write_text("# excluded from upload")
+
+        config = _make_config()
+        config.content = ContentConfig(template_plugins=[TemplatePath(path=str(plugin))])
+        deployer = Deployer(config, DeployOptions())
+        k8s = _mock_k8s()
+        deployer._k8s = k8s
+        digest = deployer._setup_templates_pvc()
+        assert digest
+
+        # The caller publishes the digest after the consumers have rolled out.
+        k8s.get_pvc_annotation.return_value = digest
+        k8s.ensure_pvc.return_value = False
+        k8s.list_deployment_names.return_value = ["nv-config-manager-render-api"]
+        with patch(
+            "nv_config_manager_installer.deployer._run", return_value=SimpleNamespace(returncode=0)
+        ):
+            (plugin / "tests" / "test_switch.py").write_text("# changed test")
+            deployer._detect_existing_state()
+            deployer._setup_templates_pvc()
+            deployer._restart_render_service()
+            k8s.copy_to_pod.assert_called_once()
+            k8s.wait_for_rollout.assert_not_called()
+            assert deployer._get_step("restart-render").status == StepStatus.SKIPPED
+
+            (plugin / "switch.j2").write_text("updated template")
+            deployer._detect_existing_state()
+            deployer._setup_templates_pvc()
+            deployer._restart_render_service()
+            assert k8s.copy_to_pod.call_count == 2
+            k8s.wait_for_rollout.assert_called_once()
+            assert deployer._get_step("restart-render").status == StepStatus.SUCCESS
+
     def test_jobs_upload_clears_existing_content(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ):
