@@ -177,7 +177,7 @@ spec:
         - -c
         - |
           echo "Waiting for config-store postgres..."
-          until nc -z {{ tpl .Values.externalServices.postgres.configStore.host . }} {{ .Values.externalServices.postgres.port }}; do
+          until nc -z -w 5 {{ tpl .Values.externalServices.postgres.configStore.host . }} {{ .Values.externalServices.postgres.port }}; do
             echo "waiting for postgres at {{ tpl .Values.externalServices.postgres.configStore.host . }}:{{ .Values.externalServices.postgres.port }}"
             sleep 2
           done
