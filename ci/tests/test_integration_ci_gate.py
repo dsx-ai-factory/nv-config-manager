@@ -82,7 +82,7 @@ def gated_suite(tmp_path: Path) -> Path:
         "from __future__ import annotations\nimport os\nimport pytest\n"
         + ast.unparse(hooks)
         + '\n@pytest.fixture(scope="session", autouse=True)\n'
-        "def block_live_setup():\n"
+        "def block_live_setup() -> None:\n"
         '    pytest.fail("CI gate reached setup; live fixtures are blocked")\n'
     )
     (tmp_path / "pytest.ini").write_text("[pytest]\n")

@@ -249,6 +249,10 @@ pytest suite directly, pass `--ci` to opt into these checks; the existing `CI`
 environment setting in that test process also enables them. Enabling them on
 the installer host does not forward those settings into the test pod.
 
+The deployed ZTP image must contain these `ci_only` markers before relying on
+the default skips. Updating only the standalone installer does not change the
+test selection in an existing image.
+
 With SSO enabled and no token file, the runner reads the selected OIDC Secret,
 `oidc-client-secret` by default. It uses the Secret's nonempty `client_id`, if
 present; otherwise, it uses `--oidc-client-id` or `sso.client_id`. The secret
