@@ -241,6 +241,18 @@ is required. The caller needs permission to list pods, read `nautobot-admin`,
 and exec into the ZTP pod. Exit status is zero only when pytest succeeds;
 setup, collection, execution, and test failures return nonzero.
 
+Render checks, inventory checks, ZTP configuration GETs, and localhost SFTP
+configuration fetches run before physical devices finish provisioning.
+Diagnostics, device backups, the ZTP provisioned-status mutation, and SMN DHCP
+pool checks are `ci_only` and skipped by default. When invoking the in-pod
+pytest suite directly, pass `--ci` to opt into these checks; the existing `CI`
+environment setting in that test process also enables them. Enabling them on
+the installer host does not forward those settings into the test pod.
+
+The deployed ZTP image must contain these `ci_only` markers before relying on
+the default skips. Updating only the standalone installer does not change the
+test selection in an existing image.
+
 With SSO enabled and no token file, the runner reads the selected OIDC Secret,
 `oidc-client-secret` by default. It uses the Secret's nonempty `client_id`, if
 present; otherwise, it uses `--oidc-client-id` or `sso.client_id`. The secret
