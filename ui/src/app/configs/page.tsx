@@ -149,15 +149,11 @@ export default function ConfigsPage() {
     setDownloading(true);
     try {
       const files: ConfigForDownload[] = [];
-      for (const device of devices) {
-        const configs = await fetchDeviceConfigs(api, device.uuid, type);
-        const duplicate = devices.some((other) => other.name === device.name && other.uuid !== device.uuid);
-        for (const file of configs)
-          files.push({
-            filename: file.filename,
-            content: file.content,
-            deviceName: duplicate ? `${device.name}-${device.uuid}` : device.name,
-          });
+      for (const { name, uuid } of devices) {
+        const configs = await fetchDeviceConfigs(api, uuid, type);
+        for (const { filename, content } of configs) {
+          files.push({ filename, content, deviceName: `${name}-${uuid}` });
+        }
       }
       if (!files.length) throw new Error("No configuration files found for the displayed devices.");
       await downloadConfigsAsZip(files);

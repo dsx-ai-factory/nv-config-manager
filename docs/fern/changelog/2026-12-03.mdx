@@ -66,6 +66,10 @@ tags: ["deployment", "dcim", "rendering", "dhcp", "provisioning", "networking", 
   results. Matching rows stay visible during slower searches.
   Once the search finishes, **Download all** saves a ZIP containing
   configurations for the devices shown on the current tab.
+  Each device has a folder named `name-UUID`, even when its name is
+  unique. The folder name stays the same when you change filters.
+  If your scripts use device names as folder paths, update them to
+  include the UUID.
   You can switch between **Intended** and
   **Backup** while the ZIP is being prepared. Both tabs show **Preparing…**
   until you can start another download. Under **All devices**, inactive devices

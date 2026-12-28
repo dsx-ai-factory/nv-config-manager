@@ -67,6 +67,8 @@ The promotion workflow extracts GitHub release notes from that commit.
   device name, author, or change message to read it in full.
   Switching device status filters keeps the table columns aligned.
   Download all saves a ZIP of the displayed devices’ configurations.
+  Each ZIP folder now uses `name-UUID` to keep devices with the same
+  name separate. Update scripts that rely on device names alone.
   While the ZIP is being prepared, Download all stays disabled across
   both tabs. Select All devices
   to see inactive devices with a gray row background, an outlined Inactive
