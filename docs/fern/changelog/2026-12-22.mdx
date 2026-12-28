@@ -23,6 +23,14 @@ upgrading.
   30 seconds to exit after the shutdown signal. ZTP SFTP has 40 seconds,
   including up to 30 seconds shared by all open sessions.
 
+### Changed
+
+- Installation integration tests skip diagnostics, device backups, the ZTP
+  provisioned-status mutation, and SMN DHCP pool checks by default. These
+  `ci_only` checks require `--ci` or `CI` in the in-pod pytest process. Render,
+  inventory, ZTP configuration GET, and localhost SFTP checks remain enabled
+  before devices finish provisioning.
+
 ### Fixed
 
 - Raised the memory limit of the worker's `temporal-setup` and the scheduler's
