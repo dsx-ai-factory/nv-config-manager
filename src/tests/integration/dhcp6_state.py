@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any
 
 PREFIX = "NVCM_DHCP6_STATE:"
+SERVICE_ACCOUNT_NAMESPACE = Path("/var/run/secrets/kubernetes.io/serviceaccount/namespace")
 PROBE = """
 import asyncio
 import json
@@ -102,8 +103,10 @@ def read_state(namespace: str) -> dict[str, Any]:
     env = os.environ.copy()
     ini = env.get("NV_CONFIG_MANAGER_INI")
     if env.get("KUBERNETES_SERVICE_HOST") and ini and Path(ini).is_file():
-        namespace_file = Path("/var/run/secrets/kubernetes.io/serviceaccount/namespace")
-        if namespace_file.is_file() and namespace_file.read_text().strip() != namespace:
+        if (
+            SERVICE_ACCOUNT_NAMESPACE.is_file()
+            and SERVICE_ACCOUNT_NAMESPACE.read_text().strip() != namespace
+        ):
             raise RuntimeError("The local pod does not belong to the requested namespace")
         env["PYTHONPATH"] = (
             str(Path(__file__).resolve().parents[2]) + os.pathsep + env.get("PYTHONPATH", "")

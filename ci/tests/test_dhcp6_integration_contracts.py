@@ -230,18 +230,27 @@ def test_reads_target_release_and_explicit_disabled_state(
     assert "PYTHONPATH=/code/nv-config-manager/src" not in run.call_args_list[1].args[0]
 
 
-def test_in_pod_probe_preserves_provider_path(
-    modules: tuple, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+@pytest.mark.parametrize("pod_namespace", ["site", "other"])
+def test_in_pod_probe_checks_namespace_and_preserves_provider_path(
+    modules: tuple, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, pod_namespace: str
 ) -> None:
     helper, _tests = modules
     ini = tmp_path / "config.ini"
     ini.write_text("[dhcp.kea]\ndhcp6_enabled=false\n")
+    namespace_file = tmp_path / "namespace"
+    namespace_file.write_text(pod_namespace + "\n")
+    monkeypatch.setattr(helper, "SERVICE_ACCOUNT_NAMESPACE", namespace_file)
     monkeypatch.setenv("KUBERNETES_SERVICE_HOST", "kubernetes.example")
     monkeypatch.setenv("NV_CONFIG_MANAGER_INI", str(ini))
     monkeypatch.setenv("PYTHONPATH", "/plugins/provider")
     state = {"enabled": False, "desired": None}
     run = Mock(return_value=subprocess.CompletedProcess([], 0, helper.PREFIX + json.dumps(state)))
     monkeypatch.setattr(helper.subprocess, "run", run)
+    if pod_namespace != "site":
+        with pytest.raises(RuntimeError, match="does not belong to the requested namespace"):
+            helper.read_state("site")
+        run.assert_not_called()
+        return
     assert helper.read_state("site") == state
     run.assert_called_once()
     assert run.call_args.args[0] == [sys.executable, "-c", helper.PROBE]
