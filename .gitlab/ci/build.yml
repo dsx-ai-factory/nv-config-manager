@@ -47,7 +47,7 @@
     DOCKER_TLS_CERTDIR: ""
     DOCKER_DRIVER: overlay2
   before_script:
-    - apk add -q make bash git coreutils jq python3 skopeo
+    - apk add -q make bash git coreutils jq python3
     - echo "Testing Docker connectivity..."
     - docker info
     - docker version
@@ -60,6 +60,7 @@
       eval "$image_target_exports"
     - image_token="$(printenv "$NVCM_IMAGE_TOKEN_VAR" || true)"
     - test -n "$image_token" || (echo "Image target ${NVCM_IMAGE_TARGET_NAME} references ${NVCM_IMAGE_TOKEN_VAR}, but it is empty or unset" && exit 1)
+    - printf '%s' "$image_token" | docker login -u "$NVCM_IMAGE_USERNAME" --password-stdin "$NVCM_IMAGE_REGISTRY"
     - git fetch --tags --force
     - |
       latest_release_tag="$(git tag --list | grep -E '^[v]?[0-9]+\.[0-9]+\.[0-9]+(-rc\.?[0-9]+)?$' | sort -V | tail -n 1)"
@@ -72,28 +73,6 @@
       template_engine_base="${template_engine_base/-rc/rc}"
       export TEMPLATE_ENGINE_VERSION="${template_engine_base}+g${CI_COMMIT_SHORT_SHA}"
       echo "Template engine version: ${TEMPLATE_ENGINE_VERSION}"
-  script:
-    - echo "Building all images natively on $NVCM_BUILD_ARCH (default branch/tag)..."
-    # A scoped NGC publisher can push to its own org but can be denied access
-    # to public base images on the same registry host. Build without login.
-    - build_dir="$(mktemp -d)"
-    - trap 'rm -rf "$build_dir"' EXIT
-    - export DOCKER_CONFIG="$build_dir/docker-config"
-    - mkdir "$DOCKER_CONFIG"
-    - make docker-buildx-setup-native
-    - >-
-      make docker-build-all
-      PLATFORM="linux/$NVCM_BUILD_ARCH"
-      VERSION="$CI_COMMIT_SHORT_SHA-$NVCM_BUILD_ARCH"
-      REGISTRY="$NVCM_IMAGE_REPOSITORY"
-      TEMPLATE_ENGINE_VERSION="$TEMPLATE_ENGINE_VERSION"
-      NAUTOBOT_APP_OVERLAYS_VERSION="${CI_COMMIT_TAG:-$TEMPLATE_ENGINE_VERSION}"
-      NAUTOBOT_NV_CONFIG_MANAGER_VERSION="${CI_COMMIT_TAG:-$TEMPLATE_ENGINE_VERSION}"
-      DOCKER_OCI_OUTPUT_DIR="$build_dir"
-    - printf '%s' "$image_token" | docker login -u "$NVCM_IMAGE_USERNAME" --password-stdin "$NVCM_IMAGE_REGISTRY"
-    - bash .gitlab/ci/scripts/image_trust_gate.sh publish "$NVCM_BUILD_ARCH" "$build_dir"
-    - bash .gitlab/ci/scripts/image_trust_gate.sh main "$NVCM_BUILD_ARCH"
-    - echo "All $NVCM_BUILD_ARCH image digests audited"
   artifacts:
     paths:
       - audited-images/
@@ -102,8 +81,6 @@
 # Build all images natively on amd64 runner (default branch and release tags)
 docker-build-main-amd64:
   extends: .docker-build-native-template
-  variables:
-    NVCM_BUILD_ARCH: amd64
   tags:
     - dca
     - linux/amd64
@@ -124,12 +101,16 @@ docker-build-main-amd64:
       changes: *artifact-paths
       when: always
     - when: never
+  script:
+    - echo "Building all images natively on amd64 (default branch/tag)..."
+    - make docker-buildx-setup-native
+    - make docker-build-all PLATFORM=linux/amd64 VERSION=$CI_COMMIT_SHORT_SHA-amd64 REGISTRY=${NVCM_IMAGE_REPOSITORY} TEMPLATE_ENGINE_VERSION=$TEMPLATE_ENGINE_VERSION NAUTOBOT_APP_OVERLAYS_VERSION=${CI_COMMIT_TAG:-$TEMPLATE_ENGINE_VERSION} NAUTOBOT_NV_CONFIG_MANAGER_VERSION=${CI_COMMIT_TAG:-$TEMPLATE_ENGINE_VERSION}
+    - bash .gitlab/ci/scripts/image_trust_gate.sh main amd64
+    - echo "All amd64 image digests audited"
 
 # Build all images natively on arm64 runner (default branch and release tags)
 docker-build-main-arm64:
   extends: .docker-build-native-template
-  variables:
-    NVCM_BUILD_ARCH: arm64
   tags:
     - dca
     - linux/arm64
@@ -148,6 +129,12 @@ docker-build-main-arm64:
       changes: *artifact-paths
       when: always
     - when: never
+  script:
+    - echo "Building all images natively on arm64 (default branch/tag)..."
+    - make docker-buildx-setup-native
+    - make docker-build-all PLATFORM=linux/arm64 VERSION=$CI_COMMIT_SHORT_SHA-arm64 REGISTRY=${NVCM_IMAGE_REPOSITORY} TEMPLATE_ENGINE_VERSION=$TEMPLATE_ENGINE_VERSION NAUTOBOT_APP_OVERLAYS_VERSION=${CI_COMMIT_TAG:-$TEMPLATE_ENGINE_VERSION} NAUTOBOT_NV_CONFIG_MANAGER_VERSION=${CI_COMMIT_TAG:-$TEMPLATE_ENGINE_VERSION}
+    - bash .gitlab/ci/scripts/image_trust_gate.sh main arm64
+    - echo "All arm64 image digests audited"
 
 # Create multi-arch manifests from arch-specific images (default branch and release tags)
 docker-manifest-main:
