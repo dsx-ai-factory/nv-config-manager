@@ -21,6 +21,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
+from nv_config_manager_installer.helm_values import chart_component_name
 from nv_config_manager_installer.k8s import K8sClient, ServiceProxy
 
 
@@ -42,7 +43,10 @@ class NautobotJobRunner:
     ) -> None:
         self._k8s = k8s
         self._namespace = namespace
-        self._release_name = release_name
+        self._service_name = chart_component_name(release_name, "nautobot")
+        self._pod_selector = (
+            f"app.kubernetes.io/name={self._service_name},app.kubernetes.io/instance={release_name}"
+        )
         self._on_log = on_log or (lambda _message: None)
         self._poll_interval = poll_interval
 
@@ -53,7 +57,7 @@ class NautobotJobRunner:
         if not token:
             raise RuntimeError("Could not retrieve Nautobot API token from the cluster secret")
 
-        proxy = ServiceProxy(self._k8s, f"{self._release_name}-nautobot", self._namespace)
+        proxy = ServiceProxy(self._k8s, self._service_name, self._namespace)
         try:
             proxy.start()
             self._on_log("Nautobot port-forward established")
@@ -116,10 +120,7 @@ class NautobotJobRunner:
         """Reload JOBS_ROOT in Nautobot so freshly mounted custom jobs are registered."""
         pods = self._k8s.v1.list_namespaced_pod(
             self._namespace,
-            label_selector=(
-                f"app.kubernetes.io/name={self._release_name}-nautobot,"
-                f"app.kubernetes.io/instance={self._release_name}"
-            ),
+            label_selector=self._pod_selector,
         )
         pod_name = self._running_pod_name(pods, "reload custom jobs")
         self._on_log("Reloading Nautobot job registry...")
@@ -205,10 +206,7 @@ class NautobotJobRunner:
             self._on_log("API PATCH failed, enabling through nautobot-server shell...")
             pods = self._k8s.v1.list_namespaced_pod(
                 self._namespace,
-                label_selector=(
-                    f"app.kubernetes.io/name={self._release_name}-nautobot,"
-                    f"app.kubernetes.io/instance={self._release_name}"
-                ),
+                label_selector=self._pod_selector,
             )
             pod_name = self._running_pod_name(pods, "enable the job")
             self._k8s.exec_command(

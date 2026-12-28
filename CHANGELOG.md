@@ -255,6 +255,10 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ### Fixed
 
+- Post-deploy jobs and `pvc-updater jobs --run-job` use the Nautobot Service
+  and server pod labels from the bundled chart for custom Helm release names.
+  For example, the release `site` uses `site-nv-config-manager-nautobot`.
+
 - The Nautobot `celery` and `celery-beat` Deployments no longer render a
   duplicate `app.kubernetes.io/component` label. Strict YAML parsers used
   in CI, policy checks, or documentation generation now accept the chart

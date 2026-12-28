@@ -173,6 +173,10 @@ tags: ["deployment", "dcim", "rendering", "dhcp", "provisioning", "networking", 
 
 ### Fixed
 
+- Post-deploy jobs and `pvc-updater jobs --run-job` use the Nautobot Service
+  and server pod labels from the bundled chart for custom Helm release names.
+  For example, the release `site` uses `site-nv-config-manager-nautobot`.
+
 - Air DHCPv6 relay setup reports command failures and timeouts without logging
   SSH credentials from subprocess arguments.
 
