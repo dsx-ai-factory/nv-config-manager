@@ -553,6 +553,10 @@ EXTRA_TAGS ?=
 # (requires docker login). Credential-less builds override with e.g.
 # DOCKER_BUILD_OUTPUT="--output type=docker,dest=/path/image.tar"
 DOCKER_BUILD_OUTPUT ?= --push
+# Export one OCI archive per image so CI can authenticate only for publishing.
+DOCKER_OCI_OUTPUT_DIR ?=
+docker_oci_output = --output "type=oci,dest=$(DOCKER_OCI_OUTPUT_DIR)/$(1).tar"
+docker_build_output = $(if $(DOCKER_OCI_OUTPUT_DIR),$(call docker_oci_output,$(1)),$(DOCKER_BUILD_OUTPUT))
 # Set PUSH_LATEST=true to also push :latest tags (only for main branch releases)
 PUSH_LATEST ?=
 LATEST_TAG_nv_config_manager = $(if $(PUSH_LATEST),-t $(REGISTRY)/nv-config-manager:latest,)
@@ -613,7 +617,7 @@ docker-build-all: ## Builds and pushes all images for PLATFORM in parallel. Call
 		echo "❌ One or more builds failed"; \
 		exit 1; \
 	fi
-	@echo "✅ All $(PLATFORM) images built and pushed successfully"
+	@echo "✅ All $(PLATFORM) images built and exported successfully"
 
 .PHONY: docker-build-single-nv-config-manager
 docker-build-single-nv-config-manager: ## Builds and pushes NVIDIA Config Manager image for PLATFORM.
@@ -626,7 +630,7 @@ docker-build-single-nv-config-manager: ## Builds and pushes NVIDIA Config Manage
 		$(TEMPLATE_ENGINE_VERSION_ARG) \
 		$(NVCM_NUMPY_BUILD_ARGS) \
 		-f build/nv-config-manager.Dockerfile \
-		$(DOCKER_BUILD_OUTPUT) \
+		$(call docker_build_output,nv-config-manager) \
 		.
 	@echo "✅ nv-config-manager:$(VERSION) built/exported ($(REGISTRY))"
 
@@ -639,7 +643,7 @@ docker-build-single-kea: ## Builds and pushes KEA image for PLATFORM.
 		$(EXTRA_TAGS) \
 		$(APT_MIRROR_ARGS) \
 		-f build/kea.Dockerfile \
-		$(DOCKER_BUILD_OUTPUT) \
+		$(call docker_build_output,nv-config-manager-kea) \
 		.
 	@echo "✅ nv-config-manager-kea:$(VERSION) built/exported ($(REGISTRY))"
 
@@ -652,7 +656,7 @@ docker-build-single-kea-admin: ## Builds and pushes KEA Admin image for PLATFORM
 		$(EXTRA_TAGS) \
 		$(APT_MIRROR_ARGS) \
 		-f build/kea-admin.Dockerfile \
-		$(DOCKER_BUILD_OUTPUT) \
+		$(call docker_build_output,nv-config-manager-kea-admin) \
 		.
 	@echo "✅ nv-config-manager-kea-admin:$(VERSION) built/exported ($(REGISTRY))"
 
@@ -664,7 +668,7 @@ docker-build-single-ui: ## Builds and pushes UI image for PLATFORM.
 		-t $(REGISTRY)/nv-config-manager-ui:$(VERSION) \
 		$(EXTRA_TAGS) \
 		-f build/ui.Dockerfile \
-		$(DOCKER_BUILD_OUTPUT) \
+		$(call docker_build_output,nv-config-manager-ui) \
 		ui/
 	@echo "✅ nv-config-manager-ui:$(VERSION) built/exported ($(REGISTRY))"
 
@@ -680,7 +684,7 @@ docker-build-single-nb: ## Builds and pushes Nautobot image for PLATFORM.
 		$(NAUTOBOT_APP_OVERLAYS_VERSION_ARG) \
 		$(NAUTOBOT_NV_CONFIG_MANAGER_VERSION_ARG) \
 		-f build/nautobot.Dockerfile \
-		$(DOCKER_BUILD_OUTPUT) \
+		$(call docker_build_output,nv-config-manager-nautobot) \
 		components/nautobot/
 	@echo "✅ nv-config-manager-nautobot:$(VERSION) built/exported ($(REGISTRY))"
 
@@ -693,7 +697,7 @@ docker-build-single-nats-ready: ## Builds and pushes NATS-ready image for PLATFO
 		$(EXTRA_TAGS) \
 		$(APT_MIRROR_ARGS) \
 		-f build/nats-ready.Dockerfile \
-		$(DOCKER_BUILD_OUTPUT) \
+		$(call docker_build_output,nv-config-manager-nats-ready) \
 		components/nats-ready/
 	@echo "✅ nv-config-manager-nats-ready:$(VERSION) built/exported ($(REGISTRY))"
 
@@ -708,21 +712,21 @@ docker-build-single-temporal: docker-build-single-temporal-server docker-build-s
 .PHONY: docker-build-single-temporal-server
 docker-build-single-temporal-server: ## Builds the distroless Temporal server image for PLATFORM.
 	@echo "🏗️  Building distroless Temporal server image for $(PLATFORM)..."
-	docker buildx build --platform $(PLATFORM) -t $(REGISTRY)/nv-config-manager-temporal:$(VERSION) $(LATEST_TAG_temporal) $(EXTRA_TAGS) $(TEMPORAL_BUILD_ARGS) --target server -f build/temporal.Dockerfile $(DOCKER_BUILD_OUTPUT) .
+	docker buildx build --platform $(PLATFORM) -t $(REGISTRY)/nv-config-manager-temporal:$(VERSION) $(LATEST_TAG_temporal) $(EXTRA_TAGS) $(TEMPORAL_BUILD_ARGS) --target server -f build/temporal.Dockerfile $(call docker_build_output,nv-config-manager-temporal) .
 
 .PHONY: docker-build-single-temporal-bootstrap
 docker-build-single-temporal-bootstrap: ## Builds the distroless Temporal bootstrap image for PLATFORM.
 	@echo "🏗️  Building distroless Temporal bootstrap image for $(PLATFORM)..."
-	docker buildx build --platform $(PLATFORM) -t $(REGISTRY)/nv-config-manager-temporal-bootstrap:$(VERSION) $(LATEST_TAG_temporal_bootstrap) $(EXTRA_TAGS) $(TEMPORAL_BUILD_ARGS) --target bootstrap -f build/temporal.Dockerfile $(DOCKER_BUILD_OUTPUT) .
+	docker buildx build --platform $(PLATFORM) -t $(REGISTRY)/nv-config-manager-temporal-bootstrap:$(VERSION) $(LATEST_TAG_temporal_bootstrap) $(EXTRA_TAGS) $(TEMPORAL_BUILD_ARGS) --target bootstrap -f build/temporal.Dockerfile $(call docker_build_output,nv-config-manager-temporal-bootstrap) .
 
 .PHONY: docker-build-single-temporal-ui
 docker-build-single-temporal-ui: ## Builds the distroless Temporal UI image for PLATFORM.
 	@echo "🏗️  Building distroless Temporal UI image for $(PLATFORM)..."
-	docker buildx build --platform $(PLATFORM) -t $(REGISTRY)/nv-config-manager-temporal-ui:$(VERSION) $(LATEST_TAG_temporal_ui) $(EXTRA_TAGS) $(TEMPORAL_BUILD_ARGS) --target ui -f build/temporal.Dockerfile $(DOCKER_BUILD_OUTPUT) .
+	docker buildx build --platform $(PLATFORM) -t $(REGISTRY)/nv-config-manager-temporal-ui:$(VERSION) $(LATEST_TAG_temporal_ui) $(EXTRA_TAGS) $(TEMPORAL_BUILD_ARGS) --target ui -f build/temporal.Dockerfile $(call docker_build_output,nv-config-manager-temporal-ui) .
 
 .PHONY: docker-build-single-oidc-proxy
 docker-build-single-oidc-proxy: ## Builds the OIDC proxy CA wrapper for PLATFORM.
-	docker buildx build --platform $(PLATFORM) -t $(REGISTRY)/nv-config-manager-oidc-proxy:$(VERSION) $(LATEST_TAG_oidc_proxy) $(EXTRA_TAGS) $(APT_MIRROR_DEBIAN_ARGS) -f build/oidc-proxy.Dockerfile $(DOCKER_BUILD_OUTPUT) .
+	docker buildx build --platform $(PLATFORM) -t $(REGISTRY)/nv-config-manager-oidc-proxy:$(VERSION) $(LATEST_TAG_oidc_proxy) $(EXTRA_TAGS) $(APT_MIRROR_DEBIAN_ARGS) -f build/oidc-proxy.Dockerfile $(call docker_build_output,nv-config-manager-oidc-proxy) .
 
 # =============================================================================
 # Manifest Merge Targets (for combining arch-specific images)

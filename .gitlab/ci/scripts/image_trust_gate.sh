@@ -32,6 +32,17 @@ attest() {
 }
 
 case "${1:-}" in
+    publish)
+        arch="${2:?Specify amd64 or arm64}"
+        archives="${3:?Specify the OCI archive directory}"
+        [[ "$arch" == amd64 || "$arch" == arm64 ]] || exit 2
+        for image in "${images[@]}"; do
+            tag="${NVCM_IMAGE_REPOSITORY:?}/$image:${CI_COMMIT_SHORT_SHA:?}-$arch"
+            skopeo copy --all --preserve-digests --retry-times 3 \
+                --dest-authfile "${DOCKER_CONFIG:?}/config.json" \
+                "oci-archive:$archives/$image.tar" "docker://$tag"
+        done
+        ;;
     main)
         arch="${2:?Specify amd64 or arm64}"
         [[ "$arch" == amd64 || "$arch" == arm64 ]] || exit 2
@@ -98,5 +109,5 @@ case "${1:-}" in
         [[ "$hash" =~ ^[0-9a-f]{64}$ ]] || { echo "Missing audit receipt for $image" >&2; exit 1; }
         printf '%s  %s\n' "$hash" "$archive" | sha256sum --check -
         ;;
-    *) echo "Usage: $0 main ARCH | manifests | promote | verify-archive IMAGE ARCHIVE" >&2; exit 2 ;;
+    *) echo "Usage: $0 publish ARCH OCI_DIR | main ARCH | manifests | promote | verify-archive IMAGE ARCHIVE" >&2; exit 2 ;;
 esac

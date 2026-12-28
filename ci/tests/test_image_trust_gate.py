@@ -48,6 +48,7 @@ def gate(tmp_path: Path) -> Gate:
     """Keep real audit scripts, replacing only Docker and artifact transport."""
     repo = tmp_path / "trusted"
     for name in (
+        "Makefile",
         ".gitlab/ci/scripts/image_trust_gate.sh",
         ".gitlab/ci/scripts/promote_push_images.sh",
         "build/check-image-trust.sh",
@@ -68,7 +69,12 @@ def gate(tmp_path: Path) -> Gate:
         'set -eu\nbase="$(dirname "$0")"\n'
         'printf "%s\\n" "$*" >> "$base/calls"\n'
         'case "$1" in\n'
-        '  buildx) if [[ "$3" == inspect ]]; then\n'
+        '  login) cat >/dev/null; touch "$DOCKER_CONFIG/config.json" ;;\n'
+        '  buildx) if [[ "$2" == build ]]; then\n'
+        '    [[ ! -e "$DOCKER_CONFIG/config.json" ]] || exit 97\n'
+        '    while [[ "$1" != --output ]]; do shift; done\n'
+        '    touch "${2#type=oci,dest=}"\n'
+        '  elif [[ "$3" == inspect ]]; then\n'
         '    digit=a; [[ "$4" != *-arm64 ]] || digit=b\n'
         '    printf \'{"digest":"sha256:%s"}\\n\' "$(printf %064d 0 | tr 0 "$digit")"\n'
         "  fi ;;\n"
@@ -110,7 +116,12 @@ def gate(tmp_path: Path) -> Gate:
         'while [[ "$1" != -o ]]; do shift; done\n'
         'cp "$base/artifacts.zip" "$2"\n'
     )
-    for name in ("docker", "uv", "curl"):
+    (binaries / "skopeo").write_text(
+        '#!/bin/bash\nset -eu\nbase="$(dirname "$0")"\n'
+        '[[ -f "$7" && -f "${8#oci-archive:}" ]]\n'
+        'printf "skopeo %s\\n" "$*" >> "$base/calls"\n'
+    )
+    for name in ("docker", "uv", "curl", "skopeo"):
         (binaries / name).chmod(0o755)
     with zipfile.ZipFile(binaries / "artifacts.zip", "w") as archive:
         for image in IMAGES:
@@ -145,6 +156,43 @@ def run_gate(gate: Gate, *args: str) -> subprocess.CompletedProcess[str]:
         text=True,
         check=False,
     )
+
+
+@pytest.mark.parametrize("arch", ["amd64", "arm64"])
+def test_native_builds_export_before_registry_login(gate: Gate, arch: str) -> None:
+    repo, binaries, env = gate
+    (binaries / "arch").write_text(arch)
+    config = yaml.safe_load((ROOT / ".gitlab/ci/build.yml").read_text())
+    job = config[f"docker-build-main-{arch}"]
+    script = config[job["extends"]]["script"]
+    result = subprocess.run(
+        ["bash", "-ec", "image_token=fixture-token\n" + "\n".join(script)],
+        cwd=repo,
+        env={
+            **env,
+            **job["variables"],
+            "NVCM_IMAGE_REGISTRY": "registry.example",
+            "NVCM_IMAGE_USERNAME": "fixture-user",
+            "TEMPLATE_ENGINE_VERSION": "1.4.5rc2",
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    calls = (binaries / "calls").read_text().splitlines()
+    login = next(index for index, call in enumerate(calls) if call.startswith("login "))
+    builds = [call for call in calls[:login] if call.startswith("buildx build ")]
+    pushes = [call for call in calls[login + 1 :] if call.startswith("skopeo copy ")]
+    assert len(builds) == len(pushes) == len(IMAGES)
+    for image in IMAGES:
+        ref = f"registry.example/nvcm/{image}:12345678-{arch}"
+        assert any(f"-t {ref} " in call and f"/{image}.tar " in call for call in builds)
+        assert any(
+            f"/{image}.tar docker://{ref}" in call and "--all --preserve-digests" in call
+            for call in pushes
+        )
+    assert len((repo / f"audited-images/{arch}.txt").read_text().splitlines()) == len(IMAGES)
 
 
 def test_release_manifests_use_both_audited_digests(gate: Gate) -> None:
