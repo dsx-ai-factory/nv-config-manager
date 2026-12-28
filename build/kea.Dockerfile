@@ -37,6 +37,12 @@ RUN set -eux; \
         isc-kea-ctrl-agent \
         isc-kea-dhcp4 \
         isc-kea-hooks && \
+    for package in libc6 libc-bin; do \
+        dpkg --compare-versions "$(dpkg-query -W -f='${Version}' "$package")" ge 2.39-0ubuntu8.14 || \
+            { echo "$package < 2.39-0ubuntu8.14" >&2; exit 1; }; \
+    done && \
+    { dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libexpat1)" ge 2.6.1-2ubuntu0.10 || \
+        { echo "libexpat1 < 2.6.1-2ubuntu0.10" >&2; exit 1; }; } && \
     apt-get clean && \
     rm -rf /var/lib/apt/lists/* && \
     # Create the kea group and user if they don't exist

@@ -40,6 +40,10 @@ RUN set -eux; \
     # Install only the admin tools (not the full DHCP server)
     apt-get update && \
     apt-get install -y --no-install-recommends isc-kea-admin && \
+    for package in libc6 libc-bin; do \
+        dpkg --compare-versions "$(dpkg-query -W -f='${Version}' "$package")" ge 2.39-0ubuntu8.14 || \
+            { echo "$package < 2.39-0ubuntu8.14" >&2; exit 1; }; \
+    done && \
     # Cleanup
     apt-get clean && \
     rm -rf /var/lib/apt/lists/*

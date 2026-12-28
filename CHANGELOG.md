@@ -71,6 +71,10 @@ before upgrading.
   `connected-device` endpoint now returns only the device's `id`, `object_type`,
   `url`, and `display` fields. Check integrations that rely on other fields.
 - Updated the Nautobot image's urllib3 to 2.8.1 and netutils to 1.19.3.
+- Updated the Nautobot image's sqlparse to 0.6.1 for CVE-2026-112307.
+- Updated glibc in the Kea and Kea admin images for CVE-2026-146837,
+  CVE-2026-146838, and CVE-2026-148716. The Kea image also includes the
+  Expat update for CVE-2026-154165.
 - Updated the Stork agent in the Kea image to 2.6.2, which includes
   `golang.org/x/net` 0.65.0 and `go-jose` 4.1.9.
 - Updated the bundled Temporal server, bootstrap, and admin tools from 1.31.6
