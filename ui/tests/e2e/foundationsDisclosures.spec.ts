@@ -90,8 +90,8 @@ test("config tabs activate on focus and retain filters with one request per chan
   await expectPanelLink(intended, page.getByRole("tabpanel"));
   await expect(search).toHaveValue("spine");
   await expect(page.getByRole("link",{name:"spine-001"})).toHaveAttribute("href",/file_type=intended/);
-  // SWR can reuse the recently fetched Intended results.
-  expect(searches.length).toBeLessThanOrEqual(5);
+  await expect.poll(() => searches.length).toBe(5);
+  expect(searches[4].searchParams.get("file_type")).toBe("intended");
 });
 
 test("DHCP keyboard tabs preserve the shared filter and expected collection requests", async ({ page }) => {

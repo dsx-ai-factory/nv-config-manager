@@ -71,22 +71,11 @@ test("configuration search stays bounded, with status beside search and download
   const search = page.getByPlaceholder("Search devices");
   const inactive = page.getByRole("combobox", {name:"Device status"});
   const download = page.getByRole("button", { name: "Download all (3)", exact: true });
-  const downloadSelected = page.getByRole("button", { name: "Download selected (1)", exact: true });
-  const refresh = page.getByRole("button", { name: "Refresh devices" });
-  const device = page.getByLabel("Select spine-001");
   await expect(download).toHaveCSS("font-size", await search.evaluate((el) => getComputedStyle(el).fontSize));
   for (const width of [320, 390, 768, 1440, 2560, 4000]) {
     await page.setViewportSize({ width, height: 1200 });
     const inputBounds = await bounds(search);
     const downloadBounds = await bounds(download);
-    const refreshBounds = await bounds(refresh);
-    expect(downloadBounds.height).toBe(refreshBounds.height);
-    await device.check();
-    expect(await bounds(downloadSelected)).toEqual(downloadBounds);
-    expect(await bounds(refresh)).toEqual(refreshBounds);
-    await device.uncheck();
-    expect(await bounds(download)).toEqual(downloadBounds);
-    expect(await bounds(refresh)).toEqual(refreshBounds);
     expect(inputBounds.width).toBeLessThanOrEqual(576);
     if (width >= 1440) {
       const status = await bounds(inactive);

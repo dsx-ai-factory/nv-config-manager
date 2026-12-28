@@ -19,7 +19,41 @@ import { test } from "./shared/utils";
 import { WORKFLOW_FORM_FIXTURES } from "@/mocks/data/workflowForms";
 
 for (const theme of ["light", "dark"] as const) {
-  test(`configuration toolbar uses the active tab green for filters and Kaizen focus rings for buttons in ${theme} mode`, async ({ page }) => {
+  test(`${theme} device status menu distinguishes hover, keyboard focus and selection`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.addInitScript((value) => localStorage.setItem("theme", value), theme);
+    await page.goto("/configs");
+    await page.getByRole("combobox", { name: "Device status" }).click();
+    const active = page.getByRole("option", { name: "Active devices" });
+    const all = page.getByRole("option", { name: "All devices" });
+    await expect(active).toBeFocused();
+    const highlight = await active.evaluate((el) => getComputedStyle(el).backgroundColor);
+    if (theme === "light") expect(highlight).toBe("rgb(230, 233, 227)");
+    expect(highlight).not.toBe("rgba(0, 0, 0, 0)");
+    await expect(all).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await all.hover();
+    await expect(all).toHaveCSS("background-color", highlight);
+    await expect(active).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await expect(active).toHaveAttribute("aria-selected", "true");
+    await page.mouse.move(0, 0);
+    await expect(active).toHaveCSS("background-color", highlight);
+    await expect(all).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await page.keyboard.press("End");
+    await expect(all).toBeFocused();
+    await expect(all).toHaveCSS("outline-width", "2px");
+    await expect(all).toHaveCSS("outline-style", "solid");
+    await expect(all).toHaveCSS("outline-color", theme === "light" ? "rgb(51, 82, 10)" : "rgb(154, 208, 74)");
+    await expect(active).toHaveAttribute("aria-selected", "true");
+    await expect(active).toHaveCSS("background-color", highlight);
+    await expect(all).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await page.keyboard.press("Enter");
+    await page.getByRole("combobox", { name: "Device status" }).click();
+    await expect(all).toHaveAttribute("aria-selected", "true");
+    await expect(all).toHaveCSS("background-color", highlight);
+    await expect(active).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  });
+
+  test(`configuration tabs match navigation and toolbar controls show focus in ${theme} mode`, async ({ page }) => {
     await page.addInitScript((value) => localStorage.setItem("theme", value), theme);
     await page.goto("/configs");
     await expect(page.locator("html")).toHaveClass(new RegExp(`nv-${theme}`));
@@ -27,12 +61,13 @@ for (const theme of ["light", "dark"] as const) {
     const field = page.locator(".nv-input-shell").filter({ has: search });
     const status = page.getByRole("combobox", { name: "Device status" });
     const dropdown = page.locator(".nv-input-shell").filter({ has: status });
-    const refresh = page.getByRole("button", { name: "Refresh devices" });
     const download = page.getByRole("button", { name: /Download all/ });
     const idle = theme === "light" ? "rgb(108, 113, 104)" : "rgb(131, 138, 125)";
     const hover = theme === "light" ? "rgb(82, 82, 82)" : "rgb(168, 175, 162)";
     await expect(download).toBeEnabled();
-    for (const control of [field, dropdown, refresh, download]) {
+    await expect(download).toHaveCSS("font-weight", "700");
+    await expect(download.locator("svg")).toHaveCSS("stroke-width", "2px");
+    for (const control of [field, dropdown, download]) {
       await expect(control).toHaveCSS("border-top", `1px solid ${idle}`);
       await control.hover();
       await expect(control).toHaveCSS("border-top", `1px solid ${hover}`);
@@ -54,21 +89,13 @@ for (const theme of ["light", "dark"] as const) {
     await expect(search).toBeFocused();
     await expectFilterRing(field);
     await page.keyboard.press("Tab");
-    for (const button of [refresh, download]) {
-      await page.keyboard.press("Tab");
-      await expect(button).toHaveCSS("outline-color", "rgb(90, 143, 0)");
-      await expect(button).toHaveCSS("outline-style", "solid");
-      await expect(button).toHaveCSS("outline-width", "2px");
-      await expect(button).toHaveCSS("outline-offset", "-2px");
-    }
-    await page.getByLabel("Select spine-001").check();
-    await refresh.focus();
+    await expect(status).toBeFocused();
     await page.keyboard.press("Tab");
-    const selected = page.getByRole("button", { name: /Download selected/ });
-    await expect(selected).toHaveCSS("outline-color", "rgb(17, 24, 17)");
-    await expect(selected).toHaveCSS("outline-style", "solid");
-    await expect(selected).toHaveCSS("outline-width", "2px");
-    await expect(selected).toHaveCSS("outline-offset", "-4px");
+    await expect(download).toBeFocused();
+    await expect(download).toHaveCSS("outline-color", "rgb(90, 143, 0)");
+    await expect(download).toHaveCSS("outline-style", "solid");
+    await expect(download).toHaveCSS("outline-width", "2px");
+    await expect(download).toHaveCSS("outline-offset", "-2px");
     await status.click();
     await expect(status).toHaveAttribute("aria-expanded", "true");
     await expectFilterRing(dropdown);
@@ -77,22 +104,39 @@ for (const theme of ["light", "dark"] as const) {
     await expect(status).toHaveAttribute("aria-expanded", "false");
     await expectFilterRing(dropdown);
     const inactive = page.getByRole("row").filter({ hasText: "decomm-001" });
-    await expect(inactive).toHaveCSS("opacity", "0.6");
-    const activeName = page.getByRole("link", { name: "spine-001" });
-    const nameColor = await activeName.evaluate((el) => getComputedStyle(el).color);
-    await expect(inactive.getByRole("link")).toHaveCSS("color", nameColor);
-    await expect(inactive.locator(".nv-badge")).toHaveText(["Inactive"]);
+    const secondary = theme === "light" ? "rgb(82, 82, 82)" : "rgb(168, 175, 162)";
+    const danger = theme === "light" ? "rgb(180, 35, 24)" : "rgb(255, 155, 143)";
+    await expect(inactive).toHaveCSS("opacity", "1");
+    await expect(inactive.getByRole("link")).toHaveCSS("color", secondary);
+    await expect(inactive.locator('td[data-label="Latest change"]')).toHaveCSS("color", secondary);
+    const activeRow = page.getByRole("row").filter({ hasText: "leaf-001" });
+    const activeBackground = await activeRow.evaluate((row) => getComputedStyle(row).backgroundColor);
+    await expect(inactive).not.toHaveCSS("background-color", activeBackground);
+    const badge = inactive.locator(".nv-badge");
+    await expect(badge).toHaveText("Inactive");
+    await expect(badge).toHaveCSS("font-weight", "400");
+    await expect(badge).toContainClass("nv-badge--color-gray");
+    const badgeBorder = theme === "light" ? "rgb(75, 75, 75)" : "rgb(167, 167, 167)";
+    await expect(badge).toHaveCSS("border-top", `1px solid ${badgeBorder}`);
+    await expect(badge).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await expect(badge).toHaveCSS("color", theme === "light" ? "rgb(13, 13, 13)" : "rgb(244, 246, 241)");
     await expect(inactive.locator('td[data-label="Site"]')).toHaveText("PDX01");
     const updated = inactive.locator("time");
     await expect(updated).toHaveText(/\d+\/\d+\/\d{4} \d{2}:\d{2} [AP]M/);
     await expect(updated).toHaveAttribute("title", /\S/);
-    await inactive.getByRole("link").focus();
-    await expect(inactive).toHaveCSS("opacity", "1");
+    const remove = inactive.getByRole("button", { name: "Delete configurations for decomm-001" });
+    await expect(remove.locator("svg")).toHaveCSS("color", danger);
+    await remove.hover();
+    await expect(remove).toHaveCSS("background-color", theme === "light" ? "rgb(255, 215, 215)" : "rgb(75, 4, 4)");
+    await expect(remove.locator("svg")).toHaveCSS("color", danger);
     await status.click();
     await page.keyboard.press("Escape");
     await expect(status).toHaveAttribute("aria-expanded", "false");
     await search.click();
     await expect(dropdown).toHaveCSS("outline-color", "rgba(0, 0, 0, 0)");
+    const navigation = page.getByRole("navigation", { name: "Main navigation" })
+      .getByRole("link", { name: "Configurations" });
+    const brand = await navigation.evaluate((el) => getComputedStyle(el, "::before").borderBottomColor);
     for (const name of ["Intended", "Backup"]) {
       const tab = page.getByRole("tab", { name });
       await tab.click();
@@ -104,7 +148,7 @@ for (const theme of ["light", "dark"] as const) {
           width: line.borderBottomWidth,
           inset: parseFloat(line.bottom) + parseFloat(getComputedStyle(el).borderBottomWidth),
         };
-      })).toEqual({ color: green, width: "2px", inset: 0 });
+      })).toEqual({ color: brand, width: "2px", inset: 0 });
     }
   });
 
@@ -251,7 +295,7 @@ for (const theme of ["light", "dark"] as const) {
         const row = table.locator("tbody").getByRole("row").first();
         await row.hover();
         await expect(row).toHaveCSS(
-          "background-color", theme === "light" ? "rgb(244, 245, 243)" : "rgb(23, 27, 21)",
+          "background-color", theme === "light" ? "rgb(244, 245, 243)" : "rgb(32, 37, 29)",
         );
 
         if (path === "/configs") {
