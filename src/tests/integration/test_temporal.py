@@ -446,6 +446,7 @@ class TestTemporalAPI:
         print("✅ Workflow list endpoint accessible")
 
     @pytest.mark.timeout(420)
+    @pytest.mark.ci_only
     def test_backup_workflow_has_no_failed_stages_and_backup_configs_exist(
         self,
         temporal_api_url: str,
