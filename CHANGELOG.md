@@ -47,6 +47,11 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ### Changed
 
+- DHCPv6 integration checks follow the target INI setting and compare running
+  address data with DCIM intent. Empty sites and lease lists are valid before
+  provisioning; seeded IPv6 data is required only by `ci_only` coverage. IPv4
+  defaults and invalid-input checks remain enabled in all environments.
+
 - Installation integration tests skip diagnostics, device backups, the ZTP
   provisioned-status mutation, and SMN DHCP pool checks unless the in-pod
   pytest run opts into `ci_only` tests. Render, inventory, ZTP configuration

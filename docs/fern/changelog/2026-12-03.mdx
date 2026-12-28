@@ -36,6 +36,15 @@ tags: ["deployment", "dcim", "rendering", "dhcp", "provisioning", "networking", 
 
 ### Changed
 
+- DHCPv6 integration checks use the target's `dhcp.kea.dhcp6_enabled` INI
+  setting. When enabled, running subnet, pool, and reservation data must match
+  DCIM intent, including genuinely empty sites. Lease checks allow an empty
+  list before clients acquire addresses, and the native DUID lookup skips
+  when no DUID address reservation is configured. CI retains a `ci_only`
+  assertion that its seeded IPv6 subnet and DUID reservation exist. IPv4
+  defaults and invalid-input checks always run; no device interactions or
+  client DHCP traffic are required.
+
 - DCIM event processing resolves the render-enabled, in-scope subset of affected
   devices before publishing any render requests. Events affecting up to two
   distinct devices use individual status checks, avoiding full-inventory queries
