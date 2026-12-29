@@ -105,8 +105,9 @@ def environment_name(job: dict[str, Any]) -> str | None:
 def required_target_pattern(condition: str) -> str | None:
     """Return the target regex only if every successful branch requires it.
 
-    Splits on top-level ``&&`` outside parentheses and regex literals, so
-    ``(a || b) && target`` qualifies but ``a || (b && target)`` does not.
+    Splits on top-level ``&&`` outside parentheses, regex literals and quoted
+    strings, so ``(a || b) && target`` qualifies but ``a || (b && target)``
+    does not.
     """
     patterns: list[str] = []
 
@@ -115,6 +116,7 @@ def required_target_pattern(condition: str) -> str | None:
         return f"=~ __regex{len(patterns) - 1}__"
 
     masked = re.sub(r"=~ /([^/]+)/", stash, condition)
+    masked = re.sub(r'"(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\'', "__string__", masked)
     conjuncts, depth, start = [], 0, 0
     for index, char in enumerate(masked):
         depth += {"(": 1, ")": -1}.get(char, 0)
@@ -139,6 +141,9 @@ def required_target_pattern(condition: str) -> str | None:
         ('($S == "web") || ($S == "api" && $NVCM_PROMOTE_ENV =~ /^[a-z0-9-]*$/)', False),
         ('$S == "web" && ($X || $NVCM_PROMOTE_ENV =~ /^[a-z]+$/)', False),
         ('$S == "web" && $NVCM_PROMOTE_ENV', False),
+        ('$S == "api" && $NVCM_PROMOTE_ENV =~ /^[a-z]+$/ && $X == "(" || $S == "web"', False),
+        ("$S == 'api' && $NVCM_PROMOTE_ENV =~ /^[a-z]+$/ && $X == ')' || $S == 'web'", False),
+        ('$X == "a || b" && $NVCM_PROMOTE_ENV =~ /^[a-z]+$/', True),
     ],
 )
 def test_required_target_pattern(condition: str, required: bool) -> None:
