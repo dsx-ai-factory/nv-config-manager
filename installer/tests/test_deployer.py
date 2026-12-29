@@ -2124,6 +2124,30 @@ class TestPvcContentUpload:
         assert uploaded["from_archive/main.py"] == "archive"
 
     @pytest.mark.parametrize("kind", ["jobs", "templates"])
+    def test_read_only_directories_are_uploaded(self, tmp_path: Path, kind: str) -> None:
+        """Overlapping sources need only read access; the last one wins."""
+        sources = [tmp_path / name / "plugin" for name in ("base", "site")]
+        for source in sources:
+            source.mkdir(parents=True)
+            (source / "main.py").write_text(source.parent.name)
+            (source / f"{source.parent.name}.py").write_text("")
+            source.chmod(0o555)
+        try:
+            uploaded, digest, _ = self._upload(kind, *sources)
+        finally:
+            for source in sources:
+                source.chmod(0o755)
+
+        uploaded.pop("__init__.py", None)
+        assert uploaded == {"plugin/main.py": "site", "plugin/base.py": "", "plugin/site.py": ""}
+        assert digest
+
+    def test_archive_package_init_replaces_the_jobs_marker(self, tmp_path: Path) -> None:
+        archive = _write_archive(tmp_path / "jobs.tgz", {"__init__.py": "from .a import A"})
+        uploaded, _, _ = self._upload("jobs", archive)
+        assert uploaded == {"__init__.py": "from .a import A"}
+
+    @pytest.mark.parametrize("kind", ["jobs", "templates"])
     def test_hash_describes_the_uploaded_files(self, tmp_path: Path, kind: str) -> None:
         """An edit made during the upload must not be recorded as applied."""
         source = tmp_path / "plugin"

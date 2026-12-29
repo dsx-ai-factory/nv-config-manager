@@ -324,16 +324,17 @@ def _build_content_archive(
     with tempfile.TemporaryDirectory() as tmpdir:
         roots = _stage_content(paths, Path(tmpdir) / "sources", ignore_patterns)
         content_hash = _hash_staged_content(paths, roots)
-        merged = Path(tmpdir) / "merged"
-        merged.mkdir()
+        entries: dict[str, Path] = {}
         if package_marker:
-            (merged / "__init__.py").write_text(package_marker)
+            marker = Path(tmpdir) / "__init__.py"
+            marker.write_text(package_marker)
+            entries[marker.name] = marker
+        # When sources overlap, the last one wins.
         for root in roots:
-            # Move the files so large content is not held on disk twice.
-            shutil.copytree(root, merged, dirs_exist_ok=True, copy_function=os.replace)
+            entries.update((str(item.relative_to(root)), item) for item in root.rglob("*"))
         with tarfile.open(tarball, "w:gz") as tf:
-            for item in merged.iterdir():
-                tf.add(item, arcname=item.name)
+            for name in sorted(entries):
+                tf.add(entries[name], arcname=name, recursive=False)
         return content_hash
 
 
