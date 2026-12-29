@@ -162,12 +162,15 @@ def test_storage_class_name_is_quoted() -> None:
 
 
 def test_rejects_unsupported_access_mode() -> None:
-    """ReadWriteMany/ReadOnlyMany access modes do not provide the POSIX fsync
-    semantics JetStream needs, and concurrent writers on the same store
-    corrupt it. The chart `fail`s at render time rather than letting the
-    operator discover the problem under production load. (Note: this only
-    catches the access mode — an NFS-backed StorageClass with
-    ReadWriteOnce is still unsupported but passes the template check.)"""
+    """ReadWriteMany/ReadOnlyMany make concurrent multi-pod attach possible,
+    and concurrent writers on the same JetStream store corrupt it. The chart
+    `fail`s at render time rather than letting the operator discover the
+    problem under production load. This check is scoped to the access-mode
+    string only — a StorageClass whose backend is unsafe for JetStream (NFS,
+    other network filesystems that don't provide single-node POSIX fsync
+    durability) still passes the check when the access mode is
+    `ReadWriteOnce`; operators are responsible for picking a CSI backend
+    whose fsync semantics match what JetStream needs."""
     _skip_if_helm_unavailable()
     for bad in ("ReadWriteMany", "ReadOnlyMany"):
         result = subprocess.run(

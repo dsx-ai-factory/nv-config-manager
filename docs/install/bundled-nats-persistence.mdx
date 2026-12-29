@@ -99,10 +99,25 @@ to let two pods mount the claim simultaneously, closing both windows. On
 non-CSI storage, `ReadWriteOnce` is the default and the trade-off is the
 narrow pod-replace window above. Operators who need single-writer guarantees
 on older storage classes can scale the Deployment to 0 before any manual pod
-delete or node drain — only after Kubernetes has evicted the old pod is it
-safe to recreate it. Quiescing producers before the drain only avoids losing
-in-flight *messages* (consumers keep writing offsets, KV values, and other
-JetStream state), so quiesce in addition to scaling to 0, not instead of it.
+delete or node drain, then wait for the old pod to actually be gone before
+restoring replicas:
+
+```sh
+kubectl -n <namespace> scale deployment/<workload> --replicas=0
+kubectl -n <namespace> wait --for=delete pod -l app.kubernetes.io/instance=<release>,app.kubernetes.io/component=nats --timeout=5m
+# ...do the drain / node work...
+kubectl -n <namespace> scale deployment/<workload> --replicas=1
+```
+
+An eviction or drain only *starts* graceful termination — the Kubernetes
+object lifecycle moves on before the old NATS process has stopped, and
+a replacement pod can mount the same `ReadWriteOnce` claim in parallel.
+On an unreachable node, use `kubectl drain --delete-emptydir-data` with
+node-level fencing (e.g. shutting the node down, or confirming the
+kubelet is unreachable) before the new pod starts. Quiescing producers
+before the drain only avoids losing in-flight *messages* (consumers keep
+writing offsets, KV values, and other JetStream state), so quiesce in
+addition to the scale-to-0 + wait, not instead of it.
 
 `ReadWriteMany` and `ReadOnlyMany` access modes are rejected at chart render
 time because NATS JetStream requires POSIX fsync semantics those modes do

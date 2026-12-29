@@ -21,8 +21,11 @@ The promotion workflow extracts GitHub release notes from that commit.
   a chart uninstall and an Argo CD sync prune. `accessMode` is restricted
   to `ReadWriteOnce` (default, widely supported) or `ReadWriteOncePod`
   (CSI-only, closes the pod-replace multi-writer window); the chart
-  rejects `ReadWriteMany`/`ReadOnlyMany`/NFS at render time because NATS
-  JetStream requires POSIX fsync semantics those backends do not provide.
+  rejects the `ReadWriteMany`/`ReadOnlyMany` access modes at render time
+  because NATS JetStream requires POSIX fsync semantics those modes do
+  not guarantee. NFS and other network-filesystem backends bound to a
+  `ReadWriteOnce` claim are also unsupported for the same reason but the
+  chart only checks the access-mode string, not the StorageClass backend.
   `Recreate` does not fully guarantee at-most-one writer — pod deletes,
   evictions, and node drains can still start the replacement while the
   old pod is terminating. Pairs with installer support in #711 (ships in
