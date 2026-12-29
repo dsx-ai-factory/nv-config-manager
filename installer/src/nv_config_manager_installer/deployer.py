@@ -257,10 +257,17 @@ def _stage_content(
 ) -> list[Path]:
     """Stage each source under its own root and return the roots in the given order."""
     roots = []
+    is_directory: dict[Path, bool] = {}
     for index, src in enumerate(paths):
         root = destination / str(index)
         root.mkdir(parents=True)
         stage_content_source(src, root, ignore_patterns=ignore_patterns)
+        for staged in root.rglob("*"):
+            name = staged.relative_to(root)
+            if is_directory.setdefault(name, staged.is_dir()) != staged.is_dir():
+                raise ValueError(
+                    f"Content sources contain {name} as both a file and a directory: {src}"
+                )
         roots.append(root)
     return roots
 
@@ -316,16 +323,18 @@ def _build_content_archive(
     """
     with tempfile.TemporaryDirectory() as tmpdir:
         roots = _stage_content(paths, Path(tmpdir) / "sources", ignore_patterns)
+        content_hash = _hash_staged_content(paths, roots)
         merged = Path(tmpdir) / "merged"
         merged.mkdir()
         if package_marker:
             (merged / "__init__.py").write_text(package_marker)
         for root in roots:
-            shutil.copytree(root, merged, dirs_exist_ok=True)
+            # Move the files so large content is not held on disk twice.
+            shutil.copytree(root, merged, dirs_exist_ok=True, copy_function=os.replace)
         with tarfile.open(tarball, "w:gz") as tf:
             for item in merged.iterdir():
                 tf.add(item, arcname=item.name)
-        return _hash_staged_content(paths, roots)
+        return content_hash
 
 
 def _get_image_digest_tag(image: str) -> str:

@@ -289,14 +289,14 @@ The promotion workflow extracts GitHub release notes from that commit.
   and `content.template_plugins`. Previously it skipped them, cleared the PVC,
   and recorded a checksum, so later runs could report the missing content as
   unchanged. If you use archive sources, rerun `deploy` to restore the content.
-  A missing path, an unsupported file type, or an unsafe or empty archive now
-  stops the deployment before the PVC is changed; these sources were ignored
-  before, so correct or remove them before upgrading. Checksums for directory
-  sources are unchanged.
+  A missing path, an unsupported file type, or an unsafe, damaged, or empty
+  archive now stops the deployment before the PVC is changed; these sources
+  were ignored before, so correct or remove them before upgrading. Checksums
+  for directory sources are unchanged.
 - `pvc-updater jobs` and `pvc-updater templates` leave the same files out of
   archives as out of directories, such as `.git`, `.venv`, and `tests`, and
-  reject an archive with no files to upload. An archive that contains excluded
-  files is uploaded once more on the next run.
+  reject damaged archives and archives with no files to upload. An archive that
+  contains excluded files is uploaded once more on the next run.
 
 - Installer aborts a deployment when Helm cannot establish the current release
   state. A cluster connection or authorization error no longer selects the

@@ -152,9 +152,10 @@ Custom and post-deploy jobs require local Nautobot (`services.nautobot: true`). 
 Custom job and template plugin sources follow the same rules:
 
 - A directory is uploaded under its own name. An archive is extracted at the root of the PVC, so put each job package or plugin in a top-level directory inside the archive, for example `tar -czf my_jobs.tar.gz my_jobs/`.
-- `.git`, `.venv`, and `__pycache__` are left out of both. `tests` directories are also left out of template plugins.
-- An archive can contain only regular files and directories. Archives with absolute paths, `..` components, links, or no files to upload are rejected.
-- A missing path or any other file type stops the deployment before the PVC is changed.
+- `.git`, `.venv`, and `__pycache__` are left out of both. `tests` directories are also left out of template plugins. The `._*` metadata files that macOS adds to archives are left out too.
+- Apart from entries that are left out, an archive can contain only regular files and directories. Damaged archives and archives with links, absolute paths, `..` components, or no files to upload are rejected.
+- The same path cannot be a file in one source and a directory in another.
+- A missing path or a file that is not a tar archive stops the deployment before the PVC is changed.
 
 For a concrete Design Builder example, see [Design Builder Data Loading](../nautobot/design-builder-data-loading.mdx).
 

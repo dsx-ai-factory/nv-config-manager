@@ -631,11 +631,13 @@ Custom job and template plugin sources follow the same rules:
   inside the archive, for example `tar -czf my_jobs.tar.gz my_jobs/`.
 - `.git`, `.venv`, and `__pycache__` are left out of both. `tests` directories
   are left out of template plugins, and `pvc-updater` also leaves them out of
-  jobs.
-- An archive can contain only regular files and directories. Archives with
-  absolute paths, `..` components, links, or no files to upload are rejected.
-- A missing path or any other file type stops the command before the PVC
-  is changed.
+  jobs. The `._*` metadata files that macOS adds to archives are left out too.
+- Apart from entries that are left out, an archive can contain only regular
+  files and directories. Damaged archives and archives with links, absolute
+  paths, `..` components, or no files to upload are rejected.
+- The same path cannot be a file in one source and a directory in another.
+- A missing path or a file that is not a tar archive stops the command before
+  the PVC is changed.
 
 #### 7. Template Plugins
 

@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import lzma
 import shutil
 import tarfile
 import tempfile
@@ -83,15 +84,31 @@ def _pvc_update_lease_name(pvc_name: str) -> str:
     return f"nvcm-pvc-update-{digest}"
 
 
+def _require_complete_archive(archive: tarfile.TarFile, tarball: Path) -> None:
+    """Reject an archive that is damaged after the last member that was read.
+
+    tarfile treats a damaged header after the first member as the end of the
+    archive, so the members after it would be dropped without an error.
+    """
+    assert archive.fileobj is not None
+    archive.fileobj.seek(archive.offset)
+    if archive.fileobj.read(tarfile.BLOCKSIZE).strip(tarfile.NUL):
+        raise ValueError(f"Cannot extract archive {tarball}: damaged member header")
+    # Reading to the end makes the decompressor verify its checksum.
+    while archive.fileobj.read(1024 * 1024):
+        pass
+
+
 def _safe_extract(
     tarball: Path, destination: Path, *, ignore_patterns: tuple[str, ...] = ()
 ) -> None:
     """Extract a regular-file-only archive without allowing path traversal.
 
     Entries under a name matching ``ignore_patterns`` are left out, as they are
-    when a directory source is copied.
+    when a directory source is copied. So are the ``._*`` metadata entries that
+    macOS tar adds, which are not files in the packaged directory.
     """
-    ignored_names = shutil.ignore_patterns(*ignore_patterns)
+    ignored_names = shutil.ignore_patterns(*ignore_patterns, "._*")
     try:
         with tarfile.open(tarball) as archive:
             members = []
@@ -104,10 +121,11 @@ def _safe_extract(
                 if not (member.isdir() or member.isfile()):
                     raise ValueError(f"Archive {tarball} contains unsupported entry: {member.name}")
                 members.append(member)
+            _require_complete_archive(archive, tarball)
             if not any(member.isfile() for member in members):
                 raise ValueError(f"Archive {tarball} contains no files to upload")
             archive.extractall(destination, members=members, filter="data")
-    except (tarfile.TarError, EOFError, zlib.error) as exc:
+    except (tarfile.TarError, EOFError, OSError, lzma.LZMAError, zlib.error) as exc:
         raise ValueError(f"Cannot extract archive {tarball}: {exc}") from exc
 
 
@@ -115,7 +133,7 @@ def _is_archive(source: Path) -> bool:
     """Return whether a file opens as a tar archive, including a truncated one."""
     try:
         return tarfile.is_tarfile(source)
-    except (EOFError, zlib.error):
+    except (EOFError, lzma.LZMAError, zlib.error):
         return True
 
 

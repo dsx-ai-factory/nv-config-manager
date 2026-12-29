@@ -1547,7 +1547,12 @@ class TestContentHashing:
         (job_dir / "main.py").write_text("print('hello')")
         archive = _write_archive(
             tmp_path / "release.tgz",
-            {"my_job/main.py": "print('hello')", "my_job/__pycache__/main.pyc": "ignored"},
+            {
+                "._my_job": "macOS metadata",
+                "my_job/._main.py": "macOS metadata",
+                "my_job/main.py": "print('hello')",
+                "my_job/__pycache__/main.pyc": "ignored",
+            },
         )
 
         assert _hash_content_dir([archive]) == _hash_content_dir([job_dir])
@@ -1957,6 +1962,23 @@ class TestContentRolloutRetry:
         assert self._deploy(kind)
         self.k8s.copy_to_pod.assert_not_called()
 
+    def test_conflicting_template_sources_fail_before_jobs_are_replaced(self) -> None:
+        """A path cannot be a file in one source and a directory in another."""
+        archive = _write_archive(self.source.parent / "conflict.tgz", {self.source.name: "a file"})
+        self.config.content = ContentConfig(
+            jobs=[JobPath(path=str(self.source))],
+            template_plugins=[TemplatePath(path=str(p)) for p in (self.source, archive)],
+        )
+        callback = RecordingCallback()
+        deployer = Deployer(self.config, DeployOptions(), callback)
+        deployer._k8s = self.k8s
+
+        assert not deployer.run()
+        assert any("both a file and a directory" in line for line in callback.logs)
+        self.k8s.ensure_pvc.assert_not_called()
+        self.k8s.annotate_pvc.assert_not_called()
+        self.k8s.exec_command.assert_not_called()
+
     def test_template_archive_preflight_uses_the_upload_exclusions(self) -> None:
         """Excluded tests must not fail the preflight or make a rerun look changed."""
         self.source = self.source.parent / "plugin.tar.gz"
@@ -1967,8 +1989,16 @@ class TestContentRolloutRetry:
             link.type = tarfile.SYMTYPE
             link.linkname = "../main.py"
             archive.addfile(link)
+        uploaded: list[str] = []
+
+        def capture(tarball: str, *_args: object) -> None:
+            with tarfile.open(tarball) as archive:
+                uploaded.extend(m.name for m in archive.getmembers() if m.isfile())
+
+        self.k8s.copy_to_pod.side_effect = capture
 
         assert self._deploy("templates")
+        assert uploaded == ["plugin/main.py"]
         self.k8s.copy_to_pod.assert_called_once()
         self.k8s.reset_mock()
         assert self._deploy("templates")
@@ -2167,6 +2197,28 @@ class TestPvcContentUpload:
         """An archive with nothing to stage would otherwise empty the PVC."""
         archive = _write_archive(tmp_path / "content.tgz", files)
         with pytest.raises(ValueError, match="no files to upload"):
+            self._upload(kind, archive)
+
+    @pytest.mark.parametrize("damage", ["later-header", "checksum", "trailer"])
+    @pytest.mark.parametrize("kind", ["jobs", "templates"])
+    def test_damaged_archive_is_rejected(self, tmp_path: Path, kind: str, damage: str) -> None:
+        """tarfile alone reads these as complete, which would upload partial content."""
+        archive = _write_archive(
+            tmp_path / "content.tgz", {"plugin/first.py": "x = 1", "plugin/second.py": "x = 2"}
+        )
+        data = bytearray(gzip.decompress(archive.read_bytes()))
+        if damage == "later-header":
+            # Each member takes one header block and one data block.
+            data[1024] ^= 0xFF
+            archive.write_bytes(gzip.compress(bytes(data)))
+        else:
+            compressed = bytearray(archive.read_bytes())
+            if damage == "checksum":
+                compressed[-8] ^= 0xFF
+            else:
+                del compressed[-4:]
+            archive.write_bytes(compressed)
+        with pytest.raises(ValueError, match=r"archive .*content\.tgz"):
             self._upload(kind, archive)
 
     @pytest.mark.parametrize("kind", ["jobs", "templates"])

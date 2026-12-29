@@ -191,16 +191,16 @@ tags: ["deployment", "dcim", "rendering", "dhcp", "provisioning", "networking", 
   - **Restore content:** if you use archive sources, rerun `deploy` with this
     release. The old checksum no longer matches, so the content is uploaded.
   - **Check source paths:** a missing path, an unsupported file type, or an
-    unsafe or empty archive now stops the deployment before the PVC is changed.
-    These sources were ignored before, so correct or remove them before
-    upgrading. See the
+    unsafe, damaged, or empty archive now stops the deployment before the PVC
+    is changed. These sources were ignored before, so correct or remove them
+    before upgrading. See the
     [content source rules](../../install/tui-wizard-reference.mdx#content-sources).
   - **Directory sources:** checksums are unchanged, so unchanged directories
     are not uploaded again.
 - `pvc-updater jobs` and `pvc-updater templates` leave the same files out of
   archives as out of directories, such as `.git`, `.venv`, and `tests`, and
-  reject an archive with no files to upload. An archive that contains excluded
-  files is uploaded once more on the next run.
+  reject damaged archives and archives with no files to upload. An archive that
+  contains excluded files is uploaded once more on the next run.
 - `pvc-updater` reapplies the previous source on rollback after an interrupted
   update to jobs, templates or ZTP images. An outdated checksum could make
   the updater skip the upload and leave the new files in place.
