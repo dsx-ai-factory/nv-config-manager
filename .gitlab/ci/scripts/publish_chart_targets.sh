@@ -19,6 +19,20 @@ case "${4:-}" in
     ;;
   *) echo "Unsupported chart publishing mode." >&2; exit 1 ;;
 esac
+scope="${NVCM_CHART_PUBLISH_SCOPE:-all}"
+promotion_repo="${NVCM_CHART_REPO:-}"
+promotion_targets=0
+case "$scope" in
+  all) ;;
+  promotion|secondary)
+    if [[ "$promotion_repo" != https://helm.ngc.nvidia.com/* ]]; then
+      echo "Set NVCM_CHART_REPO to the NGC Helm repository used for promotion." >&2
+      exit 1
+    fi
+    promotion_repo="${promotion_repo%/}"
+    ;;
+  *) echo "Unsupported chart publishing scope." >&2; exit 1 ;;
+esac
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 chart_workspace=""
 trap 'if [[ -n "$chart_workspace" ]]; then rm -rf "$chart_workspace"; fi' EXIT
@@ -86,6 +100,19 @@ publish_target() {
   if [[ -z "$target_type" || -z "$repository" || -z "$token_var" ]]; then
     echo "Invalid chart publish target. Expected type|repository|token_var|options." >&2
     exit 1
+  fi
+
+  if [[ "$scope" != all ]]; then
+    if [[ "$target_type" == ngc && "https://helm.ngc.nvidia.com/${repository%/}" == "$promotion_repo" ]]; then
+      [[ "$scope" == promotion ]] || return 0
+      promotion_targets=$((promotion_targets + 1))
+      if ((promotion_targets != 1)); then
+        echo "Multiple chart publish targets match NVCM_CHART_REPO." >&2
+        exit 1
+      fi
+    elif [[ "$scope" == promotion ]]; then
+      return 0
+    fi
   fi
 
   parse_options "$options" org registry username label image_target
@@ -280,4 +307,9 @@ if [[ -n "${NVCM_CHART_TARGETS:-}" ]]; then
   publish_records
 else
   publish_legacy_lists
+fi
+
+if [[ "$scope" == promotion && "$promotion_targets" != 1 ]]; then
+  echo "No NGC chart publish target matches NVCM_CHART_REPO." >&2
+  exit 1
 fi

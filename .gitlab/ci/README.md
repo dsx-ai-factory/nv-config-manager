@@ -96,8 +96,12 @@ the lock: only the newest stable release updates `latest`, and only the newest
 stable patch in each minor updates its alias (for example, `1.3-latest`).
 Maintenance releases can advance their minor alias while `latest` stays on a
 newer minor. Older retries cannot move either alias backward. RCs update neither
-alias. Chart publishing waits for image copies and, for stable releases, the
-latest-tag phase to succeed.
+alias. Stable chart publishing waits for image copies and the latest-tag phase.
+For an RC, the chart at `NVCM_CHART_REPO` publishes after the release images
+are tagged in the promotion registry. The RC deploy buttons wait for that
+chart. Secondary image copies and their charts run separately and report a
+warning on failure. Secondary charts publish only after the secondary image
+copy job succeeds.
 Adding a chart destination alone does not configure an image destination: add
 its image target and `image_target` mapping together. Use masked, protected
 service-key variables for CI publishing.

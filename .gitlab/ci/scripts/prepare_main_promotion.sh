@@ -43,7 +43,7 @@ if [[ -n "${NVCM_PROMOTE_SOURCE_TAG:-}" ]]; then
     kind=rc
     version="$ref"
     manifest_job=update-version
-    chart_job=helm-publish-release
+    chart_job=helm-publish-rc-promotion
 else
     [[ "$ref" == "$branch" ]] || fail 'source must be main'
     protected="$(get "${api}/repository/branches/${branch}")"

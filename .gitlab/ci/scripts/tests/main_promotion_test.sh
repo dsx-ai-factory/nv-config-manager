@@ -76,7 +76,7 @@ export MOCK_ARTIFACT_SHA=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb; reject artifa
 export MOCK_REPO=registry.example/other; reject repository; export MOCK_REPO=registry.example/nvcm
 export MOCK_DIGEST=false; reject invalid-digest
 # Reuse the same fixtures to check RC artifacts and the tag authorization boundary.
-export NVCM_PROMOTE_SOURCE_TAG=1.4.0-rc.4 MOCK_REF=1.4.0-rc.4 MOCK_KIND=rc MOCK_MANIFEST=update-version MOCK_CHART=helm-publish-release MOCK_IMAGE_TAG=1.4.0-rc.4 MOCK_DIGEST=true
+export NVCM_PROMOTE_SOURCE_TAG=1.4.0-rc.4 MOCK_REF=1.4.0-rc.4 MOCK_KIND=rc MOCK_MANIFEST=update-version MOCK_CHART=helm-publish-rc-promotion MOCK_IMAGE_TAG=1.4.0-rc.4 MOCK_DIGEST=true
 for env in test test01 kiwi-qa demo01; do
     export NVCM_PROMOTE_ENV="$env" MOCK_TARGET="$env"
     bash "$validator" > /dev/null

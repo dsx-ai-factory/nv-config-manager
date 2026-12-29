@@ -438,7 +438,12 @@ test-promote-chart:
       # root, so publish from there.
       cp "$chart_file" "${CI_PROJECT_DIR}/${CHART_NAME}-${PROMOTE_VERSION}.tgz"
       cd "${CI_PROJECT_DIR}"
-      bash .gitlab/ci/scripts/publish_chart_targets.sh "${CHART_NAME}-${PROMOTE_VERSION}.tgz" "$PROMOTE_VERSION" "$CHART_NAME"
+      chart_scope=all
+      if grep -qx 'SOURCE_KIND=rc' "${CI_PROJECT_DIR}/promote.env"; then
+        chart_scope=promotion
+      fi
+      NVCM_CHART_PUBLISH_SCOPE="$chart_scope" \
+        bash .gitlab/ci/scripts/publish_chart_targets.sh "${CHART_NAME}-${PROMOTE_VERSION}.tgz" "$PROMOTE_VERSION" "$CHART_NAME"
 
       # The publisher treats "already exists" as success, and PROMOTE_VERSION is
       # a pure function of PR+SHA - so a concurrent or earlier run could already
