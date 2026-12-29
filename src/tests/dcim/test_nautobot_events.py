@@ -467,15 +467,67 @@ async def test_module_without_a_module_bay_is_invalid_data():
 
 
 @pytest.mark.asyncio
-async def test_module_bay_without_a_parent_device_is_invalid_data():
-    """A nested module bay has no parent device and is reported as invalid data."""
+async def test_nested_module_bay_resolves_to_the_root_device():
+    """A bay inside an installed module resolves through parent_module to the root device."""
     client = _client()
     client.get = AsyncMock(
         side_effect=[
             {"id": "module-1", "parent_module_bay": {"id": "bay-1"}},
-            {"id": "bay-1", "parent_device": None},
+            {"id": "bay-1", "parent_device": None, "parent_module": {"id": "module-2"}},
+            {"id": "module-2", "parent_module_bay": {"id": "bay-2"}},
+            {"id": "bay-2", "parent_device": {"id": "router-1"}},
+        ]
+    )
+
+    assert await client.get_module_parent_device_id("module-1") == "router-1"
+    assert [call.args[0] for call in client.get.await_args_list] == [
+        "dcim/modules/module-1/",
+        "dcim/module-bays/bay-1/",
+        "dcim/modules/module-2/",
+        "dcim/module-bays/bay-2/",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_module_bay_without_a_parent_device_or_module_is_invalid_data():
+    """A module bay with neither parent is reported as invalid data."""
+    client = _client()
+    client.get = AsyncMock(
+        side_effect=[
+            {"id": "module-1", "parent_module_bay": {"id": "bay-1"}},
+            {"id": "bay-1", "parent_device": None, "parent_module": None},
         ]
     )
 
     with pytest.raises(DCIMInvalidDataError, match="incomplete module bay data"):
         await client.get_module_parent_device_id("module-1")
+
+
+@pytest.mark.asyncio
+async def test_nested_module_bay_with_an_uninstalled_parent_module_is_invalid_data():
+    """An uninstalled parent module cannot lead to a device."""
+    client = _client()
+    client.get = AsyncMock(
+        side_effect=[
+            {"id": "bay-1", "parent_device": None, "parent_module": {"id": "module-2"}},
+            {"id": "module-2", "parent_module_bay": None},
+        ]
+    )
+
+    with pytest.raises(DCIMInvalidDataError, match="module-2 is not installed"):
+        await client.get_module_bay_parent_device_id("bay-1")
+
+
+@pytest.mark.asyncio
+async def test_module_bay_reference_cycle_is_invalid_data():
+    """A module bay that leads back to itself is rejected instead of looping."""
+    client = _client()
+    client.get = AsyncMock(
+        side_effect=[
+            {"id": "bay-1", "parent_device": None, "parent_module": {"id": "module-1"}},
+            {"id": "module-1", "parent_module_bay": {"id": "bay-1"}},
+        ]
+    )
+
+    with pytest.raises(DCIMInvalidDataError, match="reference cycle"):
+        await client.get_module_bay_parent_device_id("bay-1")
