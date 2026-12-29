@@ -129,7 +129,7 @@ deploy-main-to-demo01:
     - job: helm-publish-rc-promotion
       artifacts: false
   rules: &rc-promote-button-rules
-    - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_TAG =~ /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-rc\.(0|[1-9][0-9]*)$/ && $CI_COMMIT_REF_PROTECTED == "true"
+    - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_TAG =~ /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-rc\.(0|[1-9][0-9]*)$/ && $CI_COMMIT_REF_PROTECTED == "true" && $NVCM_CHART_REPO =~ /^https:\/\/helm\.ngc\.nvidia\.com\/[^ ]+$/
       when: manual
       allow_failure: true
     - when: never

@@ -97,11 +97,13 @@ stable patch in each minor updates its alias (for example, `1.3-latest`).
 Maintenance releases can advance their minor alias while `latest` stays on a
 newer minor. Older retries cannot move either alias backward. RCs update neither
 alias. Stable chart publishing waits for image copies and the latest-tag phase.
-For an RC, the chart at `NVCM_CHART_REPO` publishes after the release images
+For an RC with an NGC Helm URL in `NVCM_CHART_REPO`, the promotion chart publishes after the release images
 are tagged in the promotion registry. The RC deploy buttons wait for that
 chart. Secondary image copies and their charts run separately and report a
 warning on failure. Secondary charts publish only after the secondary image
-copy job succeeds.
+copy job succeeds. RC publishing uses the standard release order when no NGC
+promotion repository is configured.
+
 Adding a chart destination alone does not configure an image destination: add
 its image target and `image_target` mapping together. Use masked, protected
 service-key variables for CI publishing.
@@ -363,9 +365,10 @@ buttons. Documentation-only commits continue to skip artifact builds.
 
 ### Deploy an RC tag
 
-A protected RC tag such as `1.4.0-rc.4` offers `deploy-rc-to-test`,
+With an NGC Helm repository configured in `NVCM_CHART_REPO`, a protected RC
+tag such as `1.4.0-rc.4` offers `deploy-rc-to-test`,
 `deploy-rc-to-test01`, `deploy-rc-to-kiwi-qa`, and `deploy-rc-to-demo01` after
-`update-version` and `helm-publish-release` succeed. These buttons use the tag's
+`update-version` and `helm-publish-rc-promotion` succeed. These buttons use the tag's
 published chart version and recorded release-image digests. They preserve the
 same values overrides and use the same render and ArgoCD convergence gates as
 main promotion. Demo retains its setup readiness gate for RCs too.

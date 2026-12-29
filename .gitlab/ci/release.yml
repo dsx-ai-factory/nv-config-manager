@@ -129,7 +129,7 @@ helm-publish-release: &helm-publish-release
       echo "Chart package retained for promotion"
       echo "🎉 Chart published as version ${NEW_VERSION}!"
   rules:
-    - if: '$CI_COMMIT_TAG =~ /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-rc\.(0|[1-9][0-9]*)$/'
+    - if: '$CI_COMMIT_TAG =~ /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-rc\.(0|[1-9][0-9]*)$/ && $NVCM_CHART_REPO =~ /^https:\/\/helm\.ngc\.nvidia\.com\/[^ ]+$/'
       when: on_success
       allow_failure: true
       variables:
@@ -154,7 +154,7 @@ helm-publish-rc-promotion:
   variables:
     NVCM_RC_CHART_SCOPE: promotion
   rules:
-    - if: '$CI_COMMIT_TAG =~ /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-rc\.(0|[1-9][0-9]*)$/'
+    - if: '$CI_COMMIT_TAG =~ /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-rc\.(0|[1-9][0-9]*)$/ && $NVCM_CHART_REPO =~ /^https:\/\/helm\.ngc\.nvidia\.com\/[^ ]+$/'
       when: on_success
     - when: never
   needs:
@@ -246,7 +246,7 @@ publish-images-release:
     - docker
   image: $NVCM_CI_IMAGE_ALPINE
   rules:
-    - if: '$CI_COMMIT_TAG =~ /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-rc\.(0|[1-9][0-9]*)$/'
+    - if: '$CI_COMMIT_TAG =~ /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-rc\.(0|[1-9][0-9]*)$/ && $NVCM_CHART_REPO =~ /^https:\/\/helm\.ngc\.nvidia\.com\/[^ ]+$/'
       when: on_success
       allow_failure: true
     - if: $CI_COMMIT_TAG

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
 """Verify RC chart promotion stays independent of secondary destinations."""
 
 import os
@@ -22,6 +25,9 @@ def test_promotion_chart_waits_for_rc_images_only() -> None:
         "update-version",
         "helm-publish-rc-promotion",
     }
+    for name in ["helm-publish-rc-promotion", "publish-images-release", "helm-publish-release"]:
+        assert "$NVCM_CHART_REPO =~ " in release[name]["rules"][0]["if"]
+    assert "$NVCM_CHART_REPO =~ " in jobs[".rc-promote-button"]["rules"][0]["if"]
     for name in ["publish-images-release", "helm-publish-release"]:
         assert release[name]["rules"][0]["allow_failure"] is True
         assert "allow_failure" not in release[name]["rules"][1]
@@ -68,8 +74,8 @@ def test_chart_publish_scope(tmp_path: Path, scope: str, repo: str, targets: lis
             "NVCM_CHART_PUBLISH_SCOPE": scope,
             "NVCM_CHART_REPO": f"https://helm.ngc.nvidia.com/{repo}",
             "NVCM_CHART_TARGETS": "ngc|other/team|SECONDARY_KEY\nngc|org/team|PROMOTION_KEY",
-            "SECONDARY_KEY": "fake-secondary",
-            "PROMOTION_KEY": "fake-promotion",
+            "SECONDARY_KEY": "" if scope == "promotion" else "fake-secondary",
+            "PROMOTION_KEY": "" if scope == "secondary" else "fake-promotion",
         },
         capture_output=True,
         text=True,
