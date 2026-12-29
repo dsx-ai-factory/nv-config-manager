@@ -1,0 +1,137 @@
+---
+title: Bundled NATS JetStream persistence
+description: Enabling, upgrading, and recovering durable storage for the bundled NATS JetStream data directory.
+---
+
+The bundled NATS server mounts `/data` from an `emptyDir` by default, so every
+pod replace — chart upgrades, node drains, container crashes — discards
+in-flight JetStream state. Setting `nautobotNats.persistence.enabled: true`
+backs the data directory with a PersistentVolumeClaim so streams, consumers,
+and pending messages survive pod replaces.
+
+## Enabling persistence
+
+### Fresh install
+
+Set the knobs in your chart values and run `helm install` as usual:
+
+```yaml
+nautobotNats:
+  persistence:
+    enabled: true
+    storageClass: gp3            # omit to use the cluster default
+    accessMode: ReadWriteOncePod # ReadWriteOnce for non-CSI storage
+    size: 20Gi                   # above jetstream.maxFile (default 10G)
+```
+
+Installer users: see the equivalent `infrastructure.bundled_nats.persistence`
+block on the [Configuration Samples](./configuration-samples.mdx) page, and
+read the [installer-pairing note](#installer-pairing) below.
+
+### Upgrading an existing release
+
+The upgrade that flips persistence from off to on writes to an **empty** PVC —
+the pod replace discards the old `emptyDir`. Quiesce producers and let
+consumers drain before this upgrade; the migration itself preserves nothing.
+
+On Helm 4 with server-side apply (the default for a release first installed
+server-side), the in-place strategy swap from `RollingUpdate` to `Recreate`
+fails validation because the admission check forbids `spec.strategy.rollingUpdate`
+when `type: Recreate`. A failed upgrade leaves the old pod running and the new
+PVC in `Pending`. Resolve with either:
+
+**Option A — upgrade with client-side apply once**:
+
+```sh
+helm upgrade <release> ./deploy/helm --server-side=false ...
+```
+
+Helm's client-side strategic-merge patch uses `retainKeys` and drops the
+`rollingUpdate` subfield when `type` switches to `Recreate`. Subsequent
+upgrades can return to server-side apply.
+
+**Option B — patch the Deployment before the upgrade**:
+
+Discover the rendered workload name (Helm's fullname collapses to
+`<release>-nats` when the release name contains `nv-config-manager`):
+
+```sh
+WORKLOAD=$(kubectl -n <namespace> get deploy \
+    -l app.kubernetes.io/instance=<release>,app.kubernetes.io/component=nats \
+    -o jsonpath='{.items[0].metadata.name}')
+```
+
+Then patch both `strategy` fields in one step so the admission check sees a
+consistent object — removing only the `rollingUpdate` subfield leaves
+`type: RollingUpdate` behind and Kubernetes repopulates the defaults on the
+next update:
+
+```sh
+kubectl -n <namespace> patch deployment "$WORKLOAD" --type=json -p='[
+  {"op":"remove","path":"/spec/strategy/rollingUpdate"},
+  {"op":"replace","path":"/spec/strategy/type","value":"Recreate"}
+]'
+helm upgrade <release> ./deploy/helm ...
+```
+
+Releases installed client-side from the start upgrade without either workaround.
+
+## The two-writer window
+
+`strategy: Recreate` terminates the old pod before the rolling-upgrade
+controller schedules the new one. It does **not** guarantee at-most-one writer
+at all times:
+
+- **Pod delete / eviction / node drain** — the ReplicaSet controller can start
+  the replacement while the old pod is still terminating.
+- **Same-node co-scheduling under `ReadWriteOnce`** — a CSI StorageClass that
+  honours `ReadWriteOncePod` will still let two pods on the same node mount a
+  plain `ReadWriteOnce` claim together.
+
+On CSI storage, set `accessMode: ReadWriteOncePod` — Kubernetes then refuses
+to let two pods mount the claim simultaneously, closing both windows. On
+non-CSI storage, `ReadWriteOnce` is the default and the trade-off is the
+narrow pod-replace window above. Operators who need single-writer guarantees
+on older storage classes should quiesce producers before any manual pod delete
+or node drain.
+
+Network filesystems (`ReadWriteMany`/`ReadOnlyMany`/NFS) are rejected at
+chart render time: NATS JetStream requires POSIX fsync semantics those
+backends do not guarantee, and concurrent writers on the same store will
+corrupt it.
+
+## Installer pairing
+
+The companion installer change (dsx-ai-factory/nv-config-manager#711) carries
+the four knobs through every installer-driven `helm upgrade --install`. **Both
+PRs ship in the same release.** Operators who enabled persistence by hand
+before #711 must add
+`infrastructure.bundled_nats.persistence.enabled: true` to their installer
+config before their next installer redeploy — the installer's prerequisite
+phase checks the live NATS workload and refuses to run when the live `data`
+volume is PVC-backed but the config does not set `enabled` either way. An
+explicit `enabled: false` is still accepted (deliberate move back to
+`emptyDir`, data loss accepted); the drift check only catches the silent case.
+
+## Disabling persistence after a gap
+
+When persistence is turned off and later back on, NATS remounts the kept PVC
+on its pre-gap contents regardless of what happened in between:
+
+- Messages pending before the gap are delivered late.
+- Anything written during the `emptyDir` interval (streams, consumer offsets,
+  KV values, any new messages consumers processed) is lost when the mount
+  switches back — the `emptyDir` contents are discarded with the old pod.
+
+The PVC survives the gap because of its `helm.sh/resource-policy: keep` and
+`argocd.argoproj.io/sync-options: Prune=false` annotations. Before
+re-enabling, quiesce producers and let consumers drain; also delete the PVC
+if the pre-gap state should not come back.
+
+## Broken rollout
+
+If a new revision fails its readiness probe, the Deployment's `Recreate`
+strategy will not auto-roll-back. `kubectl rollout undo deployment "$WORKLOAD"`
+restores the previous template; delete the failed pod only if it does not
+recover on its own after the rollback (deleting it without the rollout undo
+just recreates it from the same broken template).

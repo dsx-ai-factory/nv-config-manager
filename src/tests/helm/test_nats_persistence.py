@@ -97,8 +97,12 @@ def test_default_keeps_emptydir_and_emits_no_pvc() -> None:
 def test_opt_in_swaps_volume_adds_pvc_and_forces_recreate_strategy() -> None:
     """With `persistence.enabled=true` the NATS Deployment mounts `data` from a
     PersistentVolumeClaim, the chart emits the matching PVC with the configured
-    storage class and size, and the Deployment switches to `strategy: Recreate`
-    so a RollingUpdate with a ReadWriteOnce PVC cannot deadlock on upgrade."""
+    storage class and size, and the Deployment switches to `strategy: Recreate`.
+    Two failure modes a RollingUpdate would hit are both real on this chart:
+    (a) different-node scheduling — the new pod hangs on a multi-attach error
+    while the single-replica rollout never removes the old pod, so the upgrade
+    stalls; (b) same-node co-scheduling under `ReadWriteOnce` — two NATS
+    servers write to `/data/jetstream` concurrently and corrupt the store."""
     docs = _render(
         *_NATS_BASE,
         "nautobotNats.persistence.enabled=true",
@@ -119,8 +123,11 @@ def test_opt_in_swaps_volume_adds_pvc_and_forces_recreate_strategy() -> None:
     assert pvc["spec"]["accessModes"] == ["ReadWriteOnce"]
     assert pvc["spec"]["storageClassName"] == "gp3"
     assert pvc["spec"]["resources"]["requests"]["storage"] == "30Gi"
-    # Pins PVC retention across uninstall or a redeploy that omits persistence.
+    # Both retention annotations: `resource-policy: keep` covers Helm
+    # uninstall and redeploy-without-persistence; `sync-options: Prune=false`
+    # covers an Argo CD sync-prune that `resource-policy` does not block.
     assert pvc["metadata"]["annotations"]["helm.sh/resource-policy"] == "keep"
+    assert pvc["metadata"]["annotations"]["argocd.argoproj.io/sync-options"] == "Prune=false"
 
 
 def test_opt_in_without_storage_class_leaves_cluster_default() -> None:
@@ -132,6 +139,59 @@ def test_opt_in_without_storage_class_leaves_cluster_default() -> None:
     assert "storageClassName" not in pvc["spec"]
     # Default size is 20Gi — above jetstream.maxFile (10G) for WAL headroom.
     assert pvc["spec"]["resources"]["requests"]["storage"] == "20Gi"
+
+
+def test_storage_class_name_is_quoted() -> None:
+    """A `storageClass` value that YAML would read as another type (e.g. the
+    string `"true"`) must render as a quoted string, or the PVC API rejects
+    the claim template."""
+    docs = _render(
+        *_NATS_BASE,
+        "nautobotNats.persistence.enabled=true",
+        "nautobotNats.persistence.storageClass=true",
+    )
+    pvc = _find(docs, "PersistentVolumeClaim", _NATS_PVC)
+    assert pvc is not None
+    class_name = pvc["spec"]["storageClassName"]
+    assert class_name == "true"
+    assert isinstance(class_name, str)
+
+
+def test_rejects_unsupported_access_mode() -> None:
+    """ReadWriteMany/ReadOnlyMany backends do not provide the POSIX fsync
+    semantics JetStream needs, and concurrent writers on the same store
+    corrupt it. The chart `fail`s at render time rather than letting the
+    operator discover the problem under production load."""
+    import subprocess as _sp
+
+    for bad in ("ReadWriteMany", "ReadOnlyMany"):
+        result = _sp.run(
+            [
+                "helm",
+                "template",
+                _RELEASE,
+                str(_CHART_DIR),
+                "--values",
+                str(_CHART_DIR / "values-ci.yaml"),
+                "--show-only",
+                "templates/nautobot.yaml",
+                "--set",
+                "nautobotNats.enabled=true",
+                "--set",
+                "externalServices.nats.authMethod=password",
+                "--set",
+                "nautobot.enabled=false",
+                "--set",
+                "nautobotNats.persistence.enabled=true",
+                "--set",
+                f"nautobotNats.persistence.accessMode={bad}",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert result.returncode != 0, f"render unexpectedly succeeded for {bad!r}"
+        assert "ReadWriteOnce or ReadWriteOncePod" in result.stderr, result.stderr
 
 
 def test_missing_persistence_key_renders_default_off_path() -> None:

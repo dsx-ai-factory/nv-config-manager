@@ -3366,16 +3366,26 @@ nautobotNats:
   # provisioning, matching the chart's lightweight-eval posture. Turn on in
   # environments where NATS restarts or chart upgrades must preserve
   # JetStream stream and consumer state. When enabled, the NATS Deployment
-  # switches to `strategy: Recreate` so a rolling update does not start a
-  # second NATS server on the same store before the first stops — a single
-  # ReadWriteOnce claim can be mounted by two pods co-scheduled on the same
-  # node, and concurrent writers to /data/jetstream corrupt the store.
+  # switches to `strategy: Recreate` so a rolling upgrade terminates the old
+  # pod before scheduling the new one. `Recreate` only covers rolling
+  # upgrades: pod deletes, evictions, and node drains can still start the
+  # replacement while the old pod terminates, and two pods co-scheduled on
+  # the same node can mount the same `ReadWriteOnce` claim. Set
+  # `accessMode: ReadWriteOncePod` on CSI storage for at-most-one-writer
+  # semantics. See the bundled-NATS persistence doc for the full migration
+  # and strategy-swap procedures.
   persistence:
     enabled: false
     # Empty string selects the cluster default StorageClass.
     storageClass: ""
-    # Supported: ReadWriteOnce (recommended) or ReadWriteOncePod. Network
-    # filesystems (ReadWriteMany/NFS) are not supported for JetStream.
+    # ReadWriteOnce is the default because it is the most widely supported
+    # mode. ReadWriteOncePod is the stronger guarantee — on CSI storage that
+    # honours it, Kubernetes refuses to let two pods mount the claim
+    # simultaneously, closing the pod-replace multi-writer window. Set it
+    # explicitly on CSI StorageClasses. Network filesystems (ReadWriteMany /
+    # ReadOnlyMany) are rejected at render time: NATS JetStream requires
+    # POSIX fsync semantics that NFS and other RWX backends do not provide,
+    # and concurrent writers on the same store corrupt it.
     accessMode: ReadWriteOnce
     # Sized above jetstream.maxFile (10G default) so JetStream has WAL and
     # index headroom. Raise alongside jetstream.maxFile.

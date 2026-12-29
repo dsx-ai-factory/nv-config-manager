@@ -384,6 +384,10 @@ spec:
 {{- end }}
 
 {{- if (.Values.nautobotNats.persistence).enabled }}
+{{- $natsAccessMode := .Values.nautobotNats.persistence.accessMode | default "ReadWriteOnce" }}
+{{- if not (has $natsAccessMode (list "ReadWriteOnce" "ReadWriteOncePod")) }}
+{{- fail (printf "nautobotNats.persistence.accessMode must be ReadWriteOnce or ReadWriteOncePod for JetStream (got %q); multi-attach modes like ReadWriteMany corrupt the stream" $natsAccessMode) }}
+{{- end }}
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -391,14 +395,18 @@ metadata:
   name: {{ $natsName }}-data
   namespace: {{ .Values.global.namespace }}
   annotations:
+    # Both annotations are required: `resource-policy: keep` protects the PVC
+    # on Helm uninstall; `sync-options: Prune=false` protects it on an Argo CD
+    # sync-prune, which `resource-policy` alone does NOT cover.
     helm.sh/resource-policy: keep
+    argocd.argoproj.io/sync-options: Prune=false
   labels:
     {{- include "nv-config-manager.nautobot-nats.labels" . | nindent 4 }}
 spec:
   accessModes:
-    - {{ .Values.nautobotNats.persistence.accessMode | default "ReadWriteOnce" }}
+    - {{ $natsAccessMode }}
   {{- if .Values.nautobotNats.persistence.storageClass }}
-  storageClassName: {{ .Values.nautobotNats.persistence.storageClass }}
+  storageClassName: {{ .Values.nautobotNats.persistence.storageClass | quote }}
   {{- end }}
   resources:
     requests:
