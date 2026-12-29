@@ -1552,10 +1552,18 @@ class Deployer:
 
         step.output.append(f"inotify limits OK (instances={instances}, watches={watches})")
 
-    def _check_content_diff(self, paths: list[Path], pvc_name: str, ns: str, label: str) -> bool:
+    def _check_content_diff(
+        self,
+        paths: list[Path],
+        pvc_name: str,
+        ns: str,
+        label: str,
+        *,
+        ignore_patterns: tuple[str, ...] = _IGNORE_COMMON,
+    ) -> bool:
         """Compare local content hash with the PVC annotation. Returns True if changed."""
         assert self._k8s is not None
-        local_hash = _hash_content_dir(paths)
+        local_hash = _hash_content_dir(paths, ignore_patterns=ignore_patterns)
         remote_hash = self._k8s.get_pvc_annotation(pvc_name, ns, _CONTENT_HASH_ANNOTATION)
         changed = local_hash != remote_hash
         if self._rerun.is_rerun:
@@ -1598,7 +1606,11 @@ class Deployer:
         if self.config.content.template_plugins:
             tpl_paths = [Path(t.path) for t in self.config.content.template_plugins]
             self._rerun.templates_changed = self._check_content_diff(
-                tpl_paths, TEMPLATES_PVC_NAME, ns, "Template plugins"
+                tpl_paths,
+                TEMPLATES_PVC_NAME,
+                ns,
+                "Template plugins",
+                ignore_patterns=_IGNORE_TEMPLATES,
             )
 
     def _build_images(self) -> None:

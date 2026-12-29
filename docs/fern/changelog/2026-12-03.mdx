@@ -182,6 +182,10 @@ tags: ["deployment", "dcim", "rendering", "dhcp", "provisioning", "networking", 
 
 ### Fixed
 
+- When you rerun the installer, changes to excluded template plugin files
+  such as those under `tests/` no longer trigger a PVC upload or a Render
+  Service restart. Existing content hashes remain valid.
+
 - Air DHCPv6 relay setup reports command failures and timeouts without logging
   SSH credentials from subprocess arguments.
 
