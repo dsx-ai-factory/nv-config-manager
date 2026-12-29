@@ -112,12 +112,22 @@ kubectl -n <namespace> scale deployment/<workload> --replicas=1
 An eviction or drain only *starts* graceful termination — the Kubernetes
 object lifecycle moves on before the old NATS process has stopped, and
 a replacement pod can mount the same `ReadWriteOnce` claim in parallel.
-On an unreachable node, use `kubectl drain --delete-emptydir-data` with
-node-level fencing (e.g. shutting the node down, or confirming the
-kubelet is unreachable) before the new pod starts. Quiescing producers
-before the drain only avoids losing in-flight *messages* (consumers keep
-writing offsets, KV values, and other JetStream state), so quiesce in
-addition to the scale-to-0 + wait, not instead of it.
+On an unreachable node, confirm the node is actually powered off (an
+unreachable kubelet does not mean NATS has stopped — the node may be
+partitioned from the control plane while still writing to the volume),
+then apply Kubernetes' non-graceful-shutdown taint so the controller
+force-deletes the old pod and detaches its volume before the new pod
+starts:
+
+```sh
+# After confirming the node is powered off, not merely unreachable:
+kubectl taint node <node> node.kubernetes.io/out-of-service=nodeshutdown:NoExecute
+```
+
+Quiescing producers before the drain only avoids losing in-flight
+*messages* (consumers keep writing offsets, KV values, and other
+JetStream state), so quiesce in addition to the scale-to-0 + wait, not
+instead of it.
 
 `ReadWriteMany` and `ReadOnlyMany` access modes are rejected at chart render
 time because NATS JetStream requires POSIX fsync semantics those modes do
