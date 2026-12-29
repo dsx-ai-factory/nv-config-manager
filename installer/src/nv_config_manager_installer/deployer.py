@@ -330,6 +330,54 @@ def _run(
     )
 
 
+def _bundled_nats_data_volume_uses_pvc(namespace: str, release_name: str) -> bool | None:
+    """Return True if the live bundled NATS workload's `data` volume is PVC-backed.
+
+    Returns False if the live `data` volume is `emptyDir`, and None if the workload
+    does not exist on the cluster (first install, or external NATS). The label
+    selector uses `instance=<release>` + `component=nats` so it survives
+    `nameOverride` and discovers whichever workload kind the chart renders today
+    (#707: Deployment; #708: StatefulSet).
+    """
+    result = _run(
+        [
+            "kubectl",
+            "get",
+            "deploy,sts",
+            "-n",
+            namespace,
+            "-l",
+            f"app.kubernetes.io/instance={release_name},app.kubernetes.io/component=nats",
+            "-o",
+            "json",
+        ],
+        check=False,
+    )
+    if result.returncode != 0:
+        return None
+    try:
+        data = json.loads(result.stdout or "{}")
+    except json.JSONDecodeError:
+        return None
+    items = data.get("items", [])
+    if not items:
+        return None
+    for item in items:
+        volumes = (
+            item.get("spec", {}).get("template", {}).get("spec", {}).get("volumes", []) or []
+        )
+        for volume in volumes:
+            if volume.get("name") == "data" and "persistentVolumeClaim" in volume:
+                return True
+        # StatefulSet with volumeClaimTemplates renders `data` via the controller,
+        # not as an inline pod volume.
+        if item.get("kind") == "StatefulSet":
+            for template in item.get("spec", {}).get("volumeClaimTemplates", []) or []:
+                if template.get("metadata", {}).get("name") == "data":
+                    return True
+    return False
+
+
 def _gateway_class_helm_owner(name: str = _DEFAULT_GATEWAY_CLASS_NAME) -> tuple[str, str] | None:
     """Return the Helm release owner for an existing GatewayClass, if one exists."""
     result = _run(["kubectl", "get", "gatewayclass", name, "-o", "json"], check=False)
@@ -1426,6 +1474,8 @@ class Deployer:
 
         if sys.platform == "linux":
             self._check_inotify_limits(step)
+
+        self._check_bundled_nats_persistence_drift()
 
         self._finish_step(step)
 
@@ -3051,6 +3101,45 @@ class Deployer:
         else:
             _run_logged(helm_args, step, self.callback, timeout=1200)
         self._finish_step(step)
+
+    def _check_bundled_nats_persistence_drift(self) -> None:
+        """Fail loud when the live NATS workload is PVC-backed but the installer
+        config does not set `infrastructure.bundled_nats.persistence.enabled`.
+
+        Scenario the check catches: operator enabled persistence by hand (direct
+        `helm upgrade`, per the chart's pre-installer guidance), then runs the
+        installer whose config says nothing about persistence. `build_values`
+        omits the `nautobotNats.persistence` key, the chart's own default
+        `enabled: false` applies, and Helm rolls the Deployment's `volumes[data]`
+        back to `emptyDir` — Helm reports success while any JetStream state
+        written since persistence was enabled is silently lost. The tri-state
+        `enabled: bool | None = None` sentinel lets this check tell an unset
+        value (None) apart from an explicit `enabled: false`, so an operator
+        who deliberately wants to move back to `emptyDir` can still do so by
+        naming it.
+        """
+        if self.config.external_services.nats.enabled:
+            return
+        persistence = self.config.infrastructure.bundled_nats.persistence
+        if persistence.enabled is not None:
+            return
+        live_uses_pvc = _bundled_nats_data_volume_uses_pvc(
+            namespace=self.config.cluster.namespace,
+            release_name=self.config.cluster.release_name,
+        )
+        if live_uses_pvc is not True:
+            return
+        raise RuntimeError(
+            "The live bundled NATS workload in namespace "
+            f"{self.config.cluster.namespace!r} mounts its `data` volume from a "
+            "PersistentVolumeClaim, but the installer config does not set "
+            "`infrastructure.bundled_nats.persistence.enabled`. Proceeding would "
+            "revert NATS to `emptyDir` and silently lose any JetStream state "
+            "written since persistence was enabled. Set "
+            "`infrastructure.bundled_nats.persistence.enabled` explicitly in the "
+            "installer config — `true` to keep persistence, `false` to "
+            "deliberately move to `emptyDir` — and re-run."
+        )
 
     def _should_reuse_existing_gateway_class(self) -> bool:
         """Return True when an existing GatewayClass is owned by another Helm release."""

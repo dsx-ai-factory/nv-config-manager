@@ -53,9 +53,13 @@ from nv_config_manager_installer.deployer import (
 from nv_config_manager_installer.k8s import LOADER_POD_IMAGE, PodExecError, RolloutTarget
 from nv_config_manager_installer.nautobot_jobs import NautobotJobRunner
 from nv_config_manager_installer.schema import (
+    BundledNATSConfig,
+    BundledNATSPersistenceConfig,
     ClusterConfig,
     ContentConfig,
     DCIMConfig,
+    ExternalNATSConfig,
+    ExternalServicesConfig,
     GatewayType,
     GitTokenEntry,
     ImagePullSecret,
@@ -326,6 +330,99 @@ class TestGatewayClassReuse:
         assert deployer._should_reuse_existing_gateway_class() is False
         assert callback.logs == []
         mock_owner.assert_not_called()
+
+
+class TestBundledNATSPersistenceDrift:
+    """`_check_bundled_nats_persistence_drift` catches the scenario Ryan flagged
+    on #711: operator enables persistence by hand, then runs an installer whose
+    config says nothing about persistence — Helm would silently roll NATS back
+    to `emptyDir` and the kept PVC would sit unmounted until a later re-enable."""
+
+    @patch(
+        "nv_config_manager_installer.deployer._bundled_nats_data_volume_uses_pvc",
+        return_value=True,
+    )
+    def test_raises_when_live_is_pvc_backed_and_config_is_unset(self, mock_live):
+        """Default config (persistence key absent) against a live PVC-backed
+        workload must fail loud rather than silently revert to emptyDir."""
+        config = _make_config()
+        deployer = Deployer(config, DeployOptions(), RecordingCallback())
+        with pytest.raises(RuntimeError, match="bundled_nats.persistence.enabled"):
+            deployer._check_bundled_nats_persistence_drift()
+        mock_live.assert_called_once()
+
+    @patch(
+        "nv_config_manager_installer.deployer._bundled_nats_data_volume_uses_pvc",
+        return_value=True,
+    )
+    def test_passes_when_live_is_pvc_backed_and_config_explicitly_disables(self, mock_live):
+        """An operator who explicitly sets `enabled: false` is deliberately
+        moving back to emptyDir and accepting the data loss; the drift check
+        must let that through. The tri-state `enabled: bool | None` sentinel
+        distinguishes an explicit `False` from the unset default (None)."""
+        config = _make_config()
+        config.infrastructure = InfrastructureConfig(
+            bundled_nats=BundledNATSConfig(
+                persistence=BundledNATSPersistenceConfig(enabled=False),
+            ),
+        )
+        deployer = Deployer(config, DeployOptions(), RecordingCallback())
+        deployer._check_bundled_nats_persistence_drift()
+        mock_live.assert_not_called()
+
+    @patch(
+        "nv_config_manager_installer.deployer._bundled_nats_data_volume_uses_pvc",
+        return_value=True,
+    )
+    def test_passes_when_live_is_pvc_backed_and_config_explicitly_enables(self, mock_live):
+        """Explicit `enabled: true` matches the live state — drift check is
+        a no-op."""
+        config = _make_config()
+        config.infrastructure = InfrastructureConfig(
+            bundled_nats=BundledNATSConfig(
+                persistence=BundledNATSPersistenceConfig(enabled=True),
+            ),
+        )
+        deployer = Deployer(config, DeployOptions(), RecordingCallback())
+        deployer._check_bundled_nats_persistence_drift()
+        mock_live.assert_not_called()
+
+    @patch(
+        "nv_config_manager_installer.deployer._bundled_nats_data_volume_uses_pvc",
+        return_value=False,
+    )
+    def test_passes_when_live_is_emptydir(self, mock_live):
+        """Live workload exists but mounts emptyDir — no drift to report."""
+        config = _make_config()
+        deployer = Deployer(config, DeployOptions(), RecordingCallback())
+        deployer._check_bundled_nats_persistence_drift()
+        mock_live.assert_called_once()
+
+    @patch(
+        "nv_config_manager_installer.deployer._bundled_nats_data_volume_uses_pvc",
+        return_value=None,
+    )
+    def test_passes_on_first_install(self, mock_live):
+        """No live workload (first install) — nothing to drift from."""
+        config = _make_config()
+        deployer = Deployer(config, DeployOptions(), RecordingCallback())
+        deployer._check_bundled_nats_persistence_drift()
+        mock_live.assert_called_once()
+
+    @patch(
+        "nv_config_manager_installer.deployer._bundled_nats_data_volume_uses_pvc",
+        return_value=True,
+    )
+    def test_skips_entirely_when_external_nats_configured(self, mock_live):
+        """External NATS means the chart emits no bundled workload at all —
+        the drift check doesn't apply and should not even hit the cluster."""
+        config = _make_config()
+        config.external_services = ExternalServicesConfig(
+            nats=ExternalNATSConfig(enabled=True, server="nats://ext.example:4222"),
+        )
+        deployer = Deployer(config, DeployOptions(), RecordingCallback())
+        deployer._check_bundled_nats_persistence_drift()
+        mock_live.assert_not_called()
 
 
 class TestStepSequencing:

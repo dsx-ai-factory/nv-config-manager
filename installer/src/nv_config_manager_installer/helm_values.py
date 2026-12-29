@@ -1113,7 +1113,7 @@ def build_values(
         "natsReady": {"enabled": True, "useNatsCli": True},
     }
     bundled_nats_persistence = config.infrastructure.bundled_nats.persistence
-    if bundled_nats_persistence.enabled:
+    if bundled_nats_persistence.enabled is True:
         persistence_values: dict[str, Any] = {
             "enabled": True,
             "accessMode": bundled_nats_persistence.access_mode,

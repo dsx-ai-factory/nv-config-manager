@@ -887,7 +887,13 @@ class BundledNATSPersistenceConfig(BaseModel):
     release.
     """
 
-    enabled: bool = False
+    # `enabled` is a tri-state so the deployer's drift check can tell an
+    # unset config apart from an explicit `enabled: false`. `Deployer.__init__`
+    # round-trips the config through `.model_dump()` -> `.model_validate()`,
+    # which marks every default-valued field as "set", so `model_fields_set` is
+    # unusable here. `None` is the unset sentinel; `None` is falsy in the
+    # helm-values emitter so the chart's own default (disabled) still applies.
+    enabled: bool | None = None
     storage_class: str = ""
     access_mode: Literal["ReadWriteOnce", "ReadWriteOncePod"] = "ReadWriteOnce"
     size: str = Field(default="20Gi", pattern=r"^[1-9][0-9]*(Gi|Ti)$")
@@ -1285,7 +1291,7 @@ class NVConfigManagerInstallConfig(BaseModel):
         notice at config-validation time rather than discovering the no-op
         in production.
         """
-        bundled_persistence_on = self.infrastructure.bundled_nats.persistence.enabled
+        bundled_persistence_on = self.infrastructure.bundled_nats.persistence.enabled is True
         external_nats_on = self.external_services.nats.enabled
         if bundled_persistence_on and external_nats_on:
             raise ValueError(
