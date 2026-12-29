@@ -972,6 +972,13 @@ class InfrastructureConfig(BaseModel):
     load_balancer: LoadBalancerConfig = Field(default_factory=LoadBalancerConfig)
     ztp_storage: ZTPStorageConfig = Field(default_factory=ZTPStorageConfig)
 
+    @property
+    def effective_gateway_class_name(self) -> str:
+        """Return the configured GatewayClass name or the controller default."""
+        if self.gateway_class_name:
+            return self.gateway_class_name
+        return "kgateway" if self.gateway == GatewayType.KGATEWAY else "envoy-gateway"
+
     @model_validator(mode="after")
     def validate_kgateway_nlb(self) -> InfrastructureConfig:
         """Reject Gateway NLB settings that kgateway cannot render."""

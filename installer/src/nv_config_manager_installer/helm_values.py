@@ -474,14 +474,13 @@ def _build_gateway(config: NVConfigManagerInstallConfig) -> dict[str, Any]:
     """Build the Gateway API controller and ``gateway`` Helm values sections."""
     lb = config.infrastructure.load_balancer
     gateway_type = config.infrastructure.gateway.value
-    default_class_name = "kgateway" if gateway_type == "kgateway" else "envoy-gateway"
     gateway: dict[str, Any] = {
         "enabled": True,
         "create": config.infrastructure.create_gateway,
         "name": config.infrastructure.gateway_name,
         "namespace": config.infrastructure.gateway_namespace,
         "sectionName": config.infrastructure.gateway_listener,
-        "className": config.infrastructure.gateway_class_name or default_class_name,
+        "className": config.infrastructure.effective_gateway_class_name,
         "baseHostname": config.cluster.hostname,
         "createGatewayClass": (
             config.infrastructure.create_gateway_class and gateway_type == "envoyGateway"

@@ -277,6 +277,26 @@ class TestDeployerInit:
 
 
 class TestGatewayClassReuse:
+    @pytest.mark.parametrize(
+        ("existing_class", "reuse"), [("site-envoy", True), ("envoy-gateway", False)]
+    )
+    def test_checks_ownership_of_the_selected_class(self, existing_class: str, reuse: bool) -> None:
+        config = _make_config()
+        config.infrastructure.gateway_class_name = "site-envoy"
+        callback = RecordingCallback()
+        deployer = Deployer(config, DeployOptions(), callback)
+
+        def owner(name: str = "envoy-gateway") -> tuple[str, str] | None:
+            return ("platform", "shared") if name == existing_class else None
+
+        with patch("nv_config_manager_installer.deployer._gateway_class_helm_owner", owner):
+            assert deployer._should_reuse_existing_gateway_class() is reuse
+
+        if reuse:
+            assert any("GatewayClass 'site-envoy'" in line for line in callback.logs)
+        else:
+            assert callback.logs == []
+
     @patch(
         "nv_config_manager_installer.deployer._gateway_class_helm_owner",
         return_value=("kiwi-platform", "kiwi"),
@@ -288,7 +308,7 @@ class TestGatewayClassReuse:
 
         assert deployer._should_reuse_existing_gateway_class() is True
         assert any("gateway.createGatewayClass=false" in line for line in callback.logs)
-        mock_owner.assert_called_once_with()
+        mock_owner.assert_called_once_with("envoy-gateway")
 
     @patch(
         "nv_config_manager_installer.deployer._gateway_class_helm_owner",
@@ -301,7 +321,7 @@ class TestGatewayClassReuse:
 
         assert deployer._should_reuse_existing_gateway_class() is False
         assert callback.logs == []
-        mock_owner.assert_called_once_with()
+        mock_owner.assert_called_once_with("envoy-gateway")
 
     @patch("nv_config_manager_installer.deployer._gateway_class_helm_owner", return_value=None)
     def test_keeps_gateway_class_when_absent(self, mock_owner):
@@ -311,7 +331,7 @@ class TestGatewayClassReuse:
 
         assert deployer._should_reuse_existing_gateway_class() is False
         assert callback.logs == []
-        mock_owner.assert_called_once_with()
+        mock_owner.assert_called_once_with("envoy-gateway")
 
     @patch(
         "nv_config_manager_installer.deployer._gateway_class_helm_owner",
