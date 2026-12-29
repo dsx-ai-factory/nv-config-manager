@@ -332,6 +332,8 @@ def _build_content_archive(
         # When sources overlap, the last one wins.
         for root in roots:
             entries.update((str(item.relative_to(root)), item) for item in root.rglob("*"))
+        if package_marker and entries["__init__.py"].is_dir():
+            raise ValueError("Content sources must not contain a directory named __init__.py")
         with tarfile.open(tarball, "w:gz") as tf:
             for name in sorted(entries):
                 tf.add(entries[name], arcname=name, recursive=False)
