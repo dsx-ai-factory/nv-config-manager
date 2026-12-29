@@ -29,7 +29,7 @@ SERVICE_ACCOUNT_NAMESPACE = Path("/var/run/secrets/kubernetes.io/serviceaccount/
 PROBE = """
 import asyncio
 import json
-from nv_config_manager.common.config import load_config
+from nv_config_manager.common.config.loader import load_config
 from nv_config_manager.dcim.registry import dcim_client_session
 from nv_config_manager.dhcp.kea_dhcp_confgen import generate_config
 from tests.integration.dhcp6_state import PREFIX, contract_config
