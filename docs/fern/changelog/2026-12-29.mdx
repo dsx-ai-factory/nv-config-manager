@@ -7,12 +7,13 @@ SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All 
 SPDX-License-Identifier: Apache-2.0
 */}
 
-## Config Manager 1.4.5 (Unreleased)
+## Config Manager 1.4.5
 
 Fixes slow Temporal startup on fresh installs, shortens delays in startup checks,
-and updates bundled components with security fixes. Changes since 1.4.4. Review the
-[upgrade checks](../../install/index.mdx#preparing-to-upgrade-to-145) before
-upgrading.
+and updates bundled components with security fixes. Changes since 1.4.4. View the
+[GitHub release](https://github.com/dsx-ai-factory/nv-config-manager/releases/tag/1.4.5).
+Review the [upgrade checks](../../install/index.mdx#preparing-to-upgrade-to-145)
+before upgrading.
 
 ### Configuration restart clarification
 
@@ -68,6 +69,13 @@ upgrading.
   `connected-device` endpoint now returns only the device's `id`, `object_type`,
   `url`, and `display` fields. Check integrations that rely on other fields.
 - Updated urllib3 to 2.8.1 and netutils to 1.19.3 in the Nautobot image.
+- Updated sqlparse to 0.6.1 in the Nautobot image for
+  [CVE-2026-112307](https://github.com/advisories/GHSA-xmww-55xg-h3vc).
+- The Kea and Kea admin images include glibc 2.39-0ubuntu8.14 or later for
+  CVE-2026-146837, CVE-2026-146838, and CVE-2026-148716. The Kea image also
+  includes Expat 2.6.1-2ubuntu0.10 or later for CVE-2026-154165.
+  [Ubuntu glibc advisory](https://ubuntu.com/security/notices/USN-9923-1) ·
+  [Ubuntu Expat advisory](https://ubuntu.com/security/notices/USN-9925-1)
 - Updated the Stork agent in the Kea image to 2.6.2, which includes
   `golang.org/x/net` 0.65.0 and `go-jose` 4.1.9.
 - Updated the bundled Temporal server, bootstrap, and admin tools from 1.31.6
