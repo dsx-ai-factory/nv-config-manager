@@ -41,12 +41,16 @@ _NATS_BASE = (
 )
 
 
-def _render(*set_args: str) -> list[dict[str, Any]]:
-    """Render `templates/nautobot.yaml` and parse it in strict mode."""
+def _skip_if_helm_unavailable() -> None:
     if shutil.which("helm") is None:
         pytest.skip("helm binary not available")
     if not (_CHART_DIR / "charts").is_dir():
         pytest.skip("helm chart dependencies not vendored (run `helm dependency build`)")
+
+
+def _render(*set_args: str) -> list[dict[str, Any]]:
+    """Render `templates/nautobot.yaml` and parse it in strict mode."""
+    _skip_if_helm_unavailable()
 
     command = [
         "helm",
@@ -158,14 +162,15 @@ def test_storage_class_name_is_quoted() -> None:
 
 
 def test_rejects_unsupported_access_mode() -> None:
-    """ReadWriteMany/ReadOnlyMany backends do not provide the POSIX fsync
+    """ReadWriteMany/ReadOnlyMany access modes do not provide the POSIX fsync
     semantics JetStream needs, and concurrent writers on the same store
     corrupt it. The chart `fail`s at render time rather than letting the
-    operator discover the problem under production load."""
-    import subprocess as _sp
-
+    operator discover the problem under production load. (Note: this only
+    catches the access mode — an NFS-backed StorageClass with
+    ReadWriteOnce is still unsupported but passes the template check.)"""
+    _skip_if_helm_unavailable()
     for bad in ("ReadWriteMany", "ReadOnlyMany"):
-        result = _sp.run(
+        result = subprocess.run(
             [
                 "helm",
                 "template",

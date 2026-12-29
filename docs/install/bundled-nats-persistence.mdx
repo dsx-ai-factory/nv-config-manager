@@ -4,10 +4,12 @@ description: Enabling, upgrading, and recovering durable storage for the bundled
 ---
 
 The bundled NATS server mounts `/data` from an `emptyDir` by default, so every
-pod replace — chart upgrades, node drains, container crashes — discards
-in-flight JetStream state. Setting `nautobotNats.persistence.enabled: true`
-backs the data directory with a PersistentVolumeClaim so streams, consumers,
-and pending messages survive pod replaces.
+pod replace — chart upgrades, node drains, pod evictions — discards in-flight
+JetStream state. (A container crash that restarts in-place keeps the
+`emptyDir`; only replacing the pod loses it.) Setting
+`nautobotNats.persistence.enabled: true` backs the data directory with a
+PersistentVolumeClaim so streams, consumers, and pending messages survive
+pod replaces.
 
 ## Enabling persistence
 
@@ -24,9 +26,11 @@ nautobotNats:
     size: 20Gi                   # above jetstream.maxFile (default 10G)
 ```
 
-Installer users: see the equivalent `infrastructure.bundled_nats.persistence`
-block on the [Configuration Samples](./configuration-samples.mdx) page, and
-read the [installer-pairing note](#installer-pairing) below.
+Installer users: the equivalent `infrastructure.bundled_nats.persistence`
+block, and a sample under
+[Configuration Samples](./configuration-samples.mdx), both arrive in the
+installer-companion PR (#711) that ships in the same release — see the
+[installer-pairing note](#installer-pairing) below.
 
 ### Upgrading an existing release
 
@@ -93,13 +97,18 @@ On CSI storage, set `accessMode: ReadWriteOncePod` — Kubernetes then refuses
 to let two pods mount the claim simultaneously, closing both windows. On
 non-CSI storage, `ReadWriteOnce` is the default and the trade-off is the
 narrow pod-replace window above. Operators who need single-writer guarantees
-on older storage classes should quiesce producers before any manual pod delete
-or node drain.
+on older storage classes can scale the Deployment to 0 before any manual pod
+delete or node drain — only after Kubernetes has evicted the old pod is it
+safe to recreate it. Quiescing producers before the drain only avoids losing
+in-flight *messages* (consumers keep writing offsets, KV values, and other
+JetStream state), so quiesce in addition to scaling to 0, not instead of it.
 
-Network filesystems (`ReadWriteMany`/`ReadOnlyMany`/NFS) are rejected at
-chart render time: NATS JetStream requires POSIX fsync semantics those
-backends do not guarantee, and concurrent writers on the same store will
-corrupt it.
+`ReadWriteMany` and `ReadOnlyMany` access modes are rejected at chart render
+time because NATS JetStream requires POSIX fsync semantics those modes do
+not guarantee. NFS and other network filesystems bound to a `ReadWriteOnce`
+claim are also unsupported for the same reason, but the chart only checks the
+access mode string, not the StorageClass backend — pick a CSI StorageClass
+whose backend provides fsync durability on a single node.
 
 ## Installer pairing
 

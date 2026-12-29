@@ -3382,10 +3382,12 @@ nautobotNats:
     # mode. ReadWriteOncePod is the stronger guarantee — on CSI storage that
     # honours it, Kubernetes refuses to let two pods mount the claim
     # simultaneously, closing the pod-replace multi-writer window. Set it
-    # explicitly on CSI StorageClasses. Network filesystems (ReadWriteMany /
-    # ReadOnlyMany) are rejected at render time: NATS JetStream requires
-    # POSIX fsync semantics that NFS and other RWX backends do not provide,
-    # and concurrent writers on the same store corrupt it.
+    # explicitly on CSI StorageClasses. `ReadWriteMany` and `ReadOnlyMany`
+    # are rejected at render time, but the chart only checks the access mode
+    # string — NFS and other network filesystems bound to a ReadWriteOnce
+    # claim are unsupported for the same POSIX-fsync reason and will not be
+    # detected. Pick a CSI (block or filesystem) StorageClass whose backend
+    # provides fsync durability on a single node.
     accessMode: ReadWriteOnce
     # Sized above jetstream.maxFile (10G default) so JetStream has WAL and
     # index headroom. Raise alongside jetstream.maxFile.
