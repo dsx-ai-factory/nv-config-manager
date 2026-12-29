@@ -9,13 +9,6 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ## Unreleased
 
-### Changed
-
-- Installation integration tests skip diagnostics, device backups, the ZTP
-  provisioned-status mutation, and SMN DHCP pool checks unless the in-pod
-  pytest run opts into `ci_only` tests. Render, inventory, ZTP configuration
-  GET, and localhost SFTP checks remain enabled before device provisioning.
-
 ## 1.4.5
 
 Changes since 1.4.4. This maintenance release contains the changes below.
@@ -30,6 +23,13 @@ before upgrading.
   and jobs that read the file again can still fail. Most processes have
   30 seconds to exit after the shutdown signal. ZTP SFTP has 40 seconds,
   including up to 30 seconds shared by all open sessions.
+
+### Changed
+
+- Installation integration tests skip diagnostics, device backups, the ZTP
+  provisioned-status mutation, and SMN DHCP pool checks unless the in-pod
+  pytest run opts into `ci_only` tests. Render, inventory, ZTP configuration
+  GET, and localhost SFTP checks remain enabled before device provisioning.
 
 ### Fixed
 
