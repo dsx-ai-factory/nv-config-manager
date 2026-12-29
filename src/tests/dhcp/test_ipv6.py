@@ -63,6 +63,7 @@ async def test_ipv6_generated_reservation_uses_kea6_schema():
     assert "ip-address" not in config["reservations"][0]
     assert "routers" not in {opt["name"] for opt in config["subnet6"][0]["option-data"]}
     assert config["control-socket"]["socket-name"].endswith("socket_6")
+    assert config["reservations"][0]["hw-address"] == "44:38:39:00:00:02"
     provider.get_dhcp_auto_subnets.assert_awaited_once_with(family=6, is_aggregate_managed=False)
 
 

@@ -76,8 +76,12 @@ All workflows in Config Manager Temporal follow a consistent architecture:
 - **Input validation**: Structured input models with type checking
 - **Stage-based execution**: Multi-stage workflows with approval gates
 - **Error handling**: Comprehensive error management and retry policies
-- **Result archiving**: Persistent storage of workflow results
+- **Result archiving**: Workflows can publish result events to NATS for the archive service to store.
 - **Observability**: Full execution history and monitoring
+
+A completed workflow can be missing from the archive. If you can't find a
+result, [check the workflow status](../../overview/workflows.mdx#workflow-management)
+before you rerun it. See [how NATS publication and archive retries work](../../render/render-service.mdx#workflow-result-delivery).
 
 ## Common Input Patterns
 

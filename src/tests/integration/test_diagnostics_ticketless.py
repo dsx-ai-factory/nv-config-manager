@@ -26,11 +26,11 @@ Requirements:
 
 Run example (from OOB management server):
   uv run pytest src/tests/integration/test_diagnostics_ticketless.py \\
-      -v
+      -v --ci
 
   # With tech-support collection (slow — ~5 min per device):
   uv run pytest src/tests/integration/test_diagnostics_ticketless.py \\
-      -v -k tech_support
+      -v --ci -k tech_support
 """
 
 from __future__ import annotations
@@ -41,7 +41,7 @@ from typing import Any
 import pytest
 import requests
 
-pytestmark = pytest.mark.integration
+pytestmark = [pytest.mark.integration, pytest.mark.ci_only]
 
 DIAGNOSTICS_ENDPOINT = "/v1/workflow/ngc/diagnostics"
 WORKFLOW_DETAIL_ENDPOINT = "/v1/workflow/{workflow_id}"

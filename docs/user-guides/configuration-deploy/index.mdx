@@ -87,6 +87,8 @@ If the applied config introduced a problem:
 
 The device's running configuration changed between when the diff was computed and when the apply ran — another deploy workflow, a manual change, or an out-of-band agent. The exception is non-retryable; re-run the workflow so a fresh diff is captured.
 
+On Arista, if the message says the device already matches the intended configuration, do not re-run straight away. An earlier attempt of the same apply may have committed the change on a timer that rolls it back unless confirmed, or confirmed it without saving it to startup-config. Wait for the commit timer to expire, then run Config Diff. If the diff is empty, check that startup-config holds the change; otherwise run Deploy again.
+
 **`ConfigSyntaxException` at apply.**
 
 The rendered intended configuration is malformed for this device. Do not retry — fix the upstream template or Nautobot data, re-render via the [Render Service](../../render/index.mdx), and re-run the workflow.

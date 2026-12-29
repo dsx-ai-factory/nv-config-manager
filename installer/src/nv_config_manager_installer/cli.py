@@ -225,7 +225,11 @@ def generate_values(
     default=True,
     help="Populate missing ESO values, or use already provisioned Vault paths.",
 )
-@click.option("--dry-run", is_flag=True, help="Generate values only, skip helm install.")
+@click.option(
+    "--dry-run",
+    is_flag=True,
+    help="Generate Helm values locally without deploying or changing the cluster.",
+)
 def deploy(
     config_path: Path,
     project_root: Path | None,
@@ -272,7 +276,7 @@ def deploy(
         dry_run=dry_run,
     )
 
-    _run_deployer(config, options, operation="Deployment")
+    _run_deployer(config, options, operation="Values generation" if dry_run else "Deployment")
 
 
 @main.command("test")

@@ -10,7 +10,7 @@ dependencies = [
     # Remove compromised emSign CA trust (GHSA-6q48-6c7w-9gw2).
     "certifi>=2026.10.23",
     # Stay on Nautobot 2.x with patched GitPython, Pillow, and REST Framework dependencies.
-    "nautobot==2.4.45",
+    "nautobot==2.4.49",
     "nautobot-fsus>=3.0.1",
     "nautobot-broker-nats",
     "nautobot-firewall-models>=2.2.0",
@@ -43,7 +43,7 @@ dependencies = [
     # Security: Fix DoS via unbounded recursion (GHSA-jr27-m4p2-rc6r, GHSA-63vm-454h-vhhq)
     "pyasn1>=0.6.5",
     "soupsieve>=4.0",
-    "sqlparse>=0.6.0",
+    "sqlparse>=0.6.1",
     # Multi-provider JWT validation (external IdPs, Azure AD, SPIFFE JWT-SVIDs)
     # cryptography is already a transitive dep of nautobot but pin for JWKS key support
     "PyJWT[crypto]>=2.14.0",

@@ -347,7 +347,9 @@ class NautobotClient:
         ) as rsp:
             if rsp.status == 400:
                 data = await rsp.json()
-                raise NautobotException(f"GraphQL error: {data.get('errors', data)}")
+                raise NautobotException(
+                    f"GraphQL error: {data.get('errors', data)}", status_code=400
+                )
             rsp.raise_for_status()
             result = await rsp.json()
 

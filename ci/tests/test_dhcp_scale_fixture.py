@@ -45,7 +45,9 @@ adapter_module = _load_module(
 with patch.dict(sys.modules, {"tests.integration.dcim_adapter": adapter_module}):
     scale = _load_module("nvcm_scale_fixture", ROOT / "src/tests/integration/test_dhcp.py")
 NautobotIntegrationAdapter = adapter_module.NautobotIntegrationAdapter
-ipv6 = _load_module("nvcm_ipv6_fixture", ROOT / "src/tests/integration/test_dhcp_ipv6.py")
+dhcp6_state = _load_module("nvcm_dhcp6_state", ROOT / "src/tests/integration/dhcp6_state.py")
+with patch.dict(sys.modules, {"tests.integration.dhcp6_state": dhcp6_state}):
+    ipv6 = _load_module("nvcm_ipv6_fixture", ROOT / "src/tests/integration/test_dhcp_ipv6.py")
 
 
 @pytest.mark.parametrize("reverse", [False, True])
@@ -313,12 +315,13 @@ def test_ipv6_fixture_waits_for_running_subnets(
     monkeypatch.setattr(ipv6.time, "monotonic", lambda: 0)
     sleep = MagicMock()
     monkeypatch.setattr(ipv6.time, "sleep", sleep)
-    assert ipv6._wait_for_dhcp6_config(MagicMock(), "http://dhcp") == config
+    desired = dhcp6_state.contract_config(config)
+    assert ipv6._wait_for_dhcp6_config(MagicMock(), "http://dhcp", desired) == config
     assert get.call_count == 2
     sleep.assert_called_once_with(1)
 
 
-def test_ipv6_fixture_timeout_reports_last_observed_payload(
+def test_ipv6_fixture_timeout_rejects_missing_configured_subnets(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     times = iter([0, 0, 61])
@@ -326,8 +329,9 @@ def test_ipv6_fixture_timeout_reports_last_observed_payload(
     monkeypatch.setattr(ipv6.time, "sleep", lambda _: None)
     payload = [{"result": 0, "arguments": {"Dhcp6": {"subnet6": []}}}]
     monkeypatch.setattr(ipv6, "_get", lambda *args, **kwargs: payload)
-    with pytest.raises(pytest.fail.Exception, match="did not converge.*subnet6"):
-        ipv6._wait_for_dhcp6_config(MagicMock(), "http://dhcp")
+    desired = dhcp6_state.contract_config({"subnet6": [{"subnet": "fd00::/64"}]})
+    with pytest.raises(pytest.fail.Exception, match="did not converge.*DCIM intent"):
+        ipv6._wait_for_dhcp6_config(MagicMock(), "http://dhcp", desired)
 
 
 def test_ipv6_fixture_fails_fast_on_authorization_errors(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -337,5 +341,21 @@ def test_ipv6_fixture_fails_fast_on_authorization_errors(monkeypatch: pytest.Mon
     sleep = MagicMock()
     monkeypatch.setattr(ipv6.time, "sleep", sleep)
     with pytest.raises(requests.HTTPError):
-        ipv6._wait_for_dhcp6_config(MagicMock(), "http://dhcp")
+        ipv6._wait_for_dhcp6_config(MagicMock(), "http://dhcp", dhcp6_state.contract_config({}))
     sleep.assert_not_called()
+
+
+def test_ipv6_fixture_accepts_an_enabled_empty_site(monkeypatch: pytest.MonkeyPatch) -> None:
+    payload = [{"result": 0, "arguments": {"Dhcp6": {"subnet6": []}}}]
+    get = MagicMock(return_value=payload)
+    monkeypatch.setattr(ipv6, "_get", get)
+    desired = dhcp6_state.contract_config({})
+    assert ipv6._wait_for_dhcp6_config(MagicMock(), "http://dhcp", desired) == {"subnet6": []}
+    get.assert_called_once()
+
+
+def test_ipv6_fixture_skips_only_when_disabled() -> None:
+    client = MagicMock()
+    with pytest.raises(pytest.skip.Exception, match="disabled"):
+        ipv6.dhcp6_config.__wrapped__(client, "http://dhcp", {"enabled": False, "desired": None})
+    client.get.assert_not_called()

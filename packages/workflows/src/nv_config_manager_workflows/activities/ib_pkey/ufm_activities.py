@@ -174,7 +174,15 @@ async def add_guids_to_pkey(input: AddGuidsInput) -> AddGuidsOutput:
     validate_memberships_aligned(input.pkey, input.guids, input.memberships)
 
     async with get_ufm_client(input.host, input.site) as client:
-        _, current_members, current_ip_over_ib = await get_pkey_state(client, input.pkey)
+        exists, current_members, current_ip_over_ib = await get_pkey_state(client, input.pkey)
+        # UFM's PUT can create a missing partition. Only Update reconciles
+        # the complete desired state needed to do that.
+        if not exists:
+            raise ApplicationError(
+                f"PKey {input.pkey} not found on UFM at {input.host}. "
+                "Create the partition before adding members.",
+                non_retryable=True,
+            )
 
         merged = dict(current_members)
         for guid, membership in zip(input.guids, input.memberships, strict=True):

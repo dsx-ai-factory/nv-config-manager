@@ -167,22 +167,20 @@ def test_nats_podmonitor_selects_nats_pod(nats_podmonitor: dict) -> None:
     )
 
 
-def test_nats_podmonitor_excludes_nats_box(nats_podmonitor: dict) -> None:
-    """The selector must exclude the nats-box pod, which shares the name label.
+def test_nats_podmonitor_selects_server_not_nats_box(nats_podmonitor: dict) -> None:
+    """The selector must positively select the NATS server, not nats-box.
 
-    nats-box carries an ``app.kubernetes.io/component`` label the nats server
-    pod does not; without a ``DoesNotExist`` exclusion the PodMonitor would also
-    select nats-box (which has no ``prom-metrics`` port).
+    Both nats-box and the NATS server pods share the ``app.kubernetes.io/name``
+    label. The PodMonitor used to exclude nats-box via a ``DoesNotExist`` clause
+    on ``app.kubernetes.io/component``; as of this chart release, the server pod
+    template carries ``component: nats-server`` and the PodMonitor keys on that
+    positively — a matchLabels-only selector that both includes the server and
+    excludes nats-box (which carries a different component value).
     """
-    expressions = nats_podmonitor.get("spec", {}).get("selector", {}).get("matchExpressions", [])
-    excludes_component = any(
-        e.get("key") == "app.kubernetes.io/component" and e.get("operator") == "DoesNotExist"
-        for e in expressions
-    )
-    assert excludes_component, (
-        "NATS PodMonitor selector should exclude pods carrying "
-        "app.kubernetes.io/component (to skip nats-box); matchExpressions="
-        f"{expressions}"
+    labels = _match_labels(nats_podmonitor)
+    assert labels.get("app.kubernetes.io/component") == "nats-server", (
+        "NATS PodMonitor selector.matchLabels app.kubernetes.io/component should "
+        f"equal 'nats-server'; matchLabels={labels}"
     )
 
 

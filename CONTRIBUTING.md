@@ -157,11 +157,25 @@ individual trust anchors with `build/check-image-trust.sh IMAGE`. Add `--node`
 to also check Node's bundled roots. The GitLab PR image builds run this audit
 before uploading each image artifact.
 
+For the unified image, PR builds and the native amd64 and arm64 main/tag jobs
+also run the packaged Config Store client against local TLS 1.3 peers. They
+check hybrid X25519MLKEM768, classical X25519, a peer offering both groups, and
+rejection of an untrusted certificate. Each single-group fixture must accept a
+matching independent client and refuse the opposite group. A mixed peer can
+negotiate either group according to the two endpoints' policies. To repeat the
+check, set `IMAGE` to the built
+reference or digest and run from the repository root.
+
+```bash
+build/check-image-trust.sh "$IMAGE" --check-config-store-tls
+```
+
 Protected promotion independently audits
 the archives with trusted main-branch scripts and verifies their hashes before
 pushing. Main/tag builds audit both architectures and create manifests from
-the verified digests. The audit process receives no CI or registry credentials;
-Node runs without network access or host mounts.
+the verified digests. The audit process receives no CI or registry credentials.
+The Node and Config Store processes use isolated networking and read-only root
+filesystems.
 
 This works with distroless images and
 requires Docker, Python 3, and uv on the host. CI image pins
@@ -289,6 +303,29 @@ entry-point, Pydantic model, event, render-data, and test contract.
    - References any related issues
    - Has all commits signed off
    - Passes CI checks
+
+### Automated Review
+
+CodeRabbit reviews each pull request when it opens and again after each push.
+The reviewer is not deterministic, so a later pass can raise findings that an
+earlier pass did not.
+
+Control it with pull request comments. The pause and resume commands work only
+when the command is the whole comment, so post each one as a separate comment
+with no other text:
+
+- `@coderabbitai pause` stops automatic reviews. Use it before you rebase or
+  restack a stacked pull request.
+- `@coderabbitai resume` restarts automatic reviews and reviews the commits
+  pushed while reviews were paused. Use it when the restack is complete.
+
+The review commands can share a comment with other text, but each must be
+alone on its line:
+
+- `@coderabbitai review` reviews the commits pushed since the last review.
+- `@coderabbitai full review` reviews the pull request again from scratch. It
+  covers every changed file that the path filters in `.coderabbit.yaml` do not
+  exclude. Use it when you want one complete pass.
 
 ## Coding Standards
 

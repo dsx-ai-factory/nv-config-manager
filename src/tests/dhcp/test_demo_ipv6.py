@@ -74,17 +74,34 @@ def demo_provider(blueprint: str) -> Mock:
 
 
 @pytest.mark.parametrize("blueprint", ["air_trial", "air_superpod", "superpod"])
-async def test_demo_data_produces_native_duid_reservations(blueprint: str) -> None:
+async def test_demo_data_produces_reservations_for_unmodified_clients(blueprint: str) -> None:
     config = (await generate_config(demo_provider(blueprint), version=6))["Dhcp6"]
     assert config["subnet6"]
-    expected = {
-        device["config_context"]["dhcp"]["options"]["ipv6"]["client_id_template"]
-        for path in (ROOT / blueprint / "devices").glob("*.json")
-        if (device := json.loads(path.read_text()).get("data", {}).get("device") or {})
-        and "Cumulus" in (device.get("platform") or {}).get("name", "")
-    }
-    assert {r["duid"] for r in config["reservations"]} == expected
-    assert all(r.get("duid") and "hw-address" not in r for r in config["reservations"])
+    expected = {}
+    for path in (ROOT / blueprint / "devices").glob("*.json"):
+        device = json.loads(path.read_text()).get("data", {}).get("device") or {}
+        if not device.get("primary_ip6_interface"):
+            continue
+        interface = next(
+            i for i in device["interfaces"] if i["name"] == device["primary_ip6_interface"]
+        )
+        address = next(
+            a["address"].split("/")[0]
+            for a in interface["ip_addresses"]
+            if a.get("ip_version") == 6
+        )
+        options = device["config_context"]["dhcp"]["options"]["ipv6"]
+        expected[address] = (
+            {"duid": options["client_id_template"]}
+            if "client_id_template" in options
+            else {"hw-address": interface["mac_address"]}
+        )
+    assert {r["ip-addresses"][0] for r in config["reservations"]} == set(expected)
+    for reservation in config["reservations"]:
+        identifier = expected[reservation["ip-addresses"][0]]
+        key, value = next(iter(identifier.items()))
+        assert reservation[key] == value
+        assert ("hw-address" if key == "duid" else "duid") not in reservation
     assert all(
         ipaddress.ip_address(a).version == 6
         for r in config["reservations"]

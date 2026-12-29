@@ -38,6 +38,7 @@ from nv_config_manager.common.auth import install_identity_probe
 from nv_config_manager.common.config.loader import load_config
 from nv_config_manager.common.config_watch import (
     SERVICE_DRAIN_SECONDS,
+    SERVICE_KEEP_ALIVE_SECONDS,
     restart_on_config_change,
 )
 from nv_config_manager.common.log import configure_logging
@@ -47,7 +48,12 @@ from nv_config_manager.common.telemetry import (
     setup_tracing,
 )
 from nv_config_manager.dhcp.config_hash import read_expected_config_hash
-from nv_config_manager.dhcp.kea import IpVersion, KeaClient, KeaException
+from nv_config_manager.dhcp.kea import (
+    DEFAULT_TIMEOUT_SECONDS,
+    IpVersion,
+    KeaClient,
+    KeaException,
+)
 from nv_config_manager.dhcp.lease_dashboard import (
     DhcpSummaryResponse,
     LeasePageResponse,
@@ -369,6 +375,7 @@ def main() -> None:
         port=port,
         proxy_headers=True,
         log_config=None,
+        timeout_keep_alive=SERVICE_KEEP_ALIVE_SECONDS,
         loop="asyncio",
         timeout_graceful_shutdown=SERVICE_DRAIN_SECONDS,
     )
@@ -698,6 +705,17 @@ def _assert_desired_config_applied(
         )
 
 
+def _probe_kea_client() -> KeaClient:
+    """Return the co-located Kea client used by the liveness and readiness probes.
+
+    Probes keep the fixed default timeout rather than ``[dhcp.kea]
+    client_timeout_seconds``: that setting is sized for large config requests,
+    and a value below Kea's status latency would fail the probes and restart a
+    responsive Kea.
+    """
+    return KeaClient.from_config(attached=True, timeout_seconds=DEFAULT_TIMEOUT_SECONDS)
+
+
 @app.get("/livez")
 async def livez() -> str:
     """Liveness probe for the Kea container.
@@ -707,7 +725,7 @@ async def livez() -> str:
     liveness failures recycle the Kea container; config correctness is enforced
     separately by the readiness probe (``/healthcheck``).
     """
-    client = KeaClient.from_config(attached=True)
+    client = _probe_kea_client()
     try:
         for ip_version in _enabled_ip_versions():
             await _assert_kea_online(client, ip_version)
@@ -732,7 +750,7 @@ async def healthcheck() -> str:
     A config mismatch makes the pod UNREADY (triggering reconciliation) but does
     NOT restart a live Kea; the readiness path never recycles the Kea container.
     """
-    client = KeaClient.from_config(attached=True)
+    client = _probe_kea_client()
     try:
         for ip_version in _enabled_ip_versions():
             await _assert_kea_online(client, ip_version)

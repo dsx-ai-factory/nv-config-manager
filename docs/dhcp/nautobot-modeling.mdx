@@ -169,8 +169,9 @@ For IPv6 reservations identified by serial number, supply a
 in colon-separated hexadecimal bytes. The IPv4 serial encoding is not reused.
 An explicit IPv6 DUID template also takes precedence over a MAC identifier when
 both are present and the device has a serial number. Devices without a serial
-retain the MAC identifier fallback. This lets demo data carry deterministic DUIDs without changing
-its IPv4 MAC reservations. Static `Dhcp6` configuration data remains explicitly
+retain the MAC identifier fallback. For inventory MAC reservations, leave the
+DUID template absent and ensure the inventory MAC matches the MAC Kea acquires
+from the client or relay. Static `Dhcp6` configuration data remains explicitly
 scoped to IPv6.
 
 ### Interface Filtering
