@@ -1111,6 +1111,7 @@ class TestDHCPAPI:
             )
 
     @pytest.mark.timeout(120)
+    @pytest.mark.ci_only
     def test_smn_devices_have_dhcp_pools(
         self,
         dhcp_api_url: str,
