@@ -23,7 +23,7 @@ Requires:
 
 Run example:
   pytest src/tests/integration/test_diagnostics.py \\
-      --override-ini="addopts=" \\
+      --override-ini="addopts=" --ci \\
       --jira-issue-key GNI-1234
 
 Polling:
@@ -43,6 +43,7 @@ import requests
 
 pytestmark = [
     pytest.mark.integration,
+    pytest.mark.ci_only,
     # Jira is unreachable from CI — skip the entire module unless a Jira issue
     # key is explicitly provided via --jira-issue-key or JIRA_ISSUE_KEY env var.
     pytest.mark.skipif(
