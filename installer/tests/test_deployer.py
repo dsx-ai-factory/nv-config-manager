@@ -1957,6 +1957,24 @@ class TestContentRolloutRetry:
         assert self._deploy(kind)
         self.k8s.copy_to_pod.assert_not_called()
 
+    def test_template_archive_preflight_uses_the_upload_exclusions(self) -> None:
+        """Excluded tests must not fail the preflight or make a rerun look changed."""
+        self.source = self.source.parent / "plugin.tar.gz"
+        with tarfile.open(self.source, "w:gz") as archive:
+            for name in ("plugin/main.py", "plugin/tests/test_main.py"):
+                archive.addfile(tarfile.TarInfo(name))
+            link = tarfile.TarInfo("plugin/tests/fixture")
+            link.type = tarfile.SYMTYPE
+            link.linkname = "../main.py"
+            archive.addfile(link)
+
+        assert self._deploy("templates")
+        self.k8s.copy_to_pod.assert_called_once()
+        self.k8s.reset_mock()
+        assert self._deploy("templates")
+        self.k8s.copy_to_pod.assert_not_called()
+        self.k8s.restart_deployment_for_rollout.assert_not_called()
+
 
 class TestPvcContentUpload:
     """Verify PVC content uploads replace prior extracted content."""
@@ -2089,6 +2107,13 @@ class TestPvcContentUpload:
         config = _make_config()
         k8s = _mock_k8s()
         k8s.wait_for_pod_ready.side_effect = edit_source
+        uploaded: list[bytes] = []
+
+        def capture(tarball: str, *_args: object) -> None:
+            with tarfile.open(tarball) as archive:
+                uploaded.append(archive.extractfile("plugin/main.py").read())
+
+        k8s.copy_to_pod.side_effect = capture
         config.content = (
             ContentConfig(jobs=[JobPath(path=str(source))])
             if kind == "jobs"
@@ -2099,6 +2124,8 @@ class TestPvcContentUpload:
         setup = deployer._setup_jobs_pvc if kind == "jobs" else deployer._setup_templates_pvc
 
         assert setup() == before
+        assert (source / "main.py").read_text() == "VERSION = 2"
+        assert uploaded == [b"VERSION = 1"]
 
     @pytest.mark.parametrize("kind", ["jobs", "templates"])
     def test_missing_source_is_rejected(self, tmp_path: Path, kind: str) -> None:
