@@ -34,8 +34,9 @@ The upgrade that flips persistence from off to on writes to an **empty** PVC —
 the pod replace discards the old `emptyDir`. Quiesce producers and let
 consumers drain before this upgrade; the migration itself preserves nothing.
 
-On Helm 4 with server-side apply (the default for a release first installed
-server-side), the in-place strategy swap from `RollingUpdate` to `Recreate`
+On Helm 4 with server-side apply (the default for a release last applied
+server-side — Helm 4 reuses the apply method the release was last deployed
+with), the in-place strategy swap from `RollingUpdate` to `Recreate`
 fails validation because the admission check forbids `spec.strategy.rollingUpdate`
 when `type: Recreate`. A failed upgrade leaves the old pod running and the new
 PVC in `Pending`. Resolve with either:
