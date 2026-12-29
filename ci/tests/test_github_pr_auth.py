@@ -109,14 +109,26 @@ def required_target_pattern(condition: str) -> str | None:
     strings, so ``(a || b) && target`` qualifies but ``a || (b && target)``
     does not.
     """
+    # One left-to-right pass, so whichever literal starts first wins: a quoted
+    # "=~ /" stays a string, and a quote inside a regex stays part of it.
     patterns: list[str] = []
-
-    def stash(match: re.Match[str]) -> str:
-        patterns.append(match.group(1))
-        return f"=~ __regex{len(patterns) - 1}__"
-
-    masked = re.sub(r"=~ /([^/]+)/", stash, condition)
-    masked = re.sub(r'"(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\'', "__string__", masked)
+    literal = re.compile(r"""=~\s*/((?:[^/\\]|\\.)*)/|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'""")
+    pieces, index = [], 0
+    while index < len(condition):
+        match = literal.match(condition, index)
+        if match and match.group(1) is not None:
+            patterns.append(match.group(1))
+            pieces.append(f"=~ __regex{len(patterns) - 1}__")
+        elif match:
+            pieces.append("__string__")
+        elif condition[index] in "\"'":
+            return None
+        else:
+            pieces.append(condition[index])
+            index += 1
+            continue
+        index = match.end()
+    masked = "".join(pieces)
     conjuncts, depth, start = [], 0, 0
     for index, char in enumerate(masked):
         depth += {"(": 1, ")": -1}.get(char, 0)
@@ -144,6 +156,10 @@ def required_target_pattern(condition: str) -> str | None:
         ('$S == "api" && $NVCM_PROMOTE_ENV =~ /^[a-z]+$/ && $X == "(" || $S == "web"', False),
         ("$S == 'api' && $NVCM_PROMOTE_ENV =~ /^[a-z]+$/ && $X == ')' || $S == 'web'", False),
         ('$X == "a || b" && $NVCM_PROMOTE_ENV =~ /^[a-z]+$/', True),
+        ('$X == "=~ /" || $S == "web" && $NVCM_PROMOTE_ENV =~ /^[a-z]+$/', False),
+        ('$X == "=~ /x/" && $NVCM_PROMOTE_ENV =~ /^[a-z]+$/', True),
+        ('$S == "web" && $NVCM_PROMOTE_ENV =~ /^["a-z]+$/', True),
+        ('$S == "web && $NVCM_PROMOTE_ENV =~ /^[a-z]+$/', False),
     ],
 )
 def test_required_target_pattern(condition: str, required: bool) -> None:
