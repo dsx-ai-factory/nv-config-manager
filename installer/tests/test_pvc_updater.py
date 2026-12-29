@@ -629,6 +629,51 @@ def test_rejects_tar_archive_with_path_traversal(tmp_path: Path) -> None:
         _safe_extract(archive, tmp_path / "staging")
 
 
+@pytest.mark.parametrize("kind", ["jobs", "templates"])
+def test_archive_uses_the_same_exclusions_as_a_directory(tmp_path: Path, kind: str) -> None:
+    source = tmp_path / "plugin"
+    for name in ("main.py", "tests/test_main.py", "__pycache__/main.pyc", ".venv/config"):
+        target = source / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(name)
+    # Excluded entries are never extracted, so the links in a virtualenv are harmless.
+    (source / ".venv" / "python").symlink_to("/usr/bin/python3")
+    archive = tmp_path / "plugin.tar.gz"
+    with tarfile.open(archive, "w:gz") as contents:
+        contents.add(source, arcname="plugin")
+
+    staged: list[list[str]] = []
+
+    def capture(staging: Path, _tarball: Path) -> None:
+        staged.append(
+            sorted(p.relative_to(staging).as_posix() for p in staging.rglob("*") if p.is_file())
+        )
+
+    with patch("nv_config_manager_installer.pvc_updater._make_tarball", side_effect=capture):
+        for path in (source, archive):
+            k8s = MagicMock()
+            k8s.pvc_exists.return_value = True
+            k8s.get_pvc_annotation.return_value = "old-content"
+            k8s.list_deployment_names.return_value = ["consumer"]
+            getattr(_updater(k8s), f"update_{kind}")([path])
+
+    assert staged[0] == staged[1]
+    assert "plugin/main.py" in staged[1]
+    assert "plugin/tests/test_main.py" not in staged[1]
+
+
+def test_archive_without_content_does_not_touch_the_pvc(tmp_path: Path) -> None:
+    archive = tmp_path / "empty.tar.gz"
+    with tarfile.open(archive, "w:gz"):
+        pass
+    k8s = MagicMock()
+
+    with pytest.raises(ValueError, match="no files to upload"):
+        _updater(k8s).update_templates([archive])
+
+    assert k8s.mock_calls == []
+
+
 def test_pvc_content_replacement_stages_then_replaces_live_content(tmp_path: Path) -> None:
     live = tmp_path / "jobs"
     live.mkdir()

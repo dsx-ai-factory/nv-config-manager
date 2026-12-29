@@ -65,6 +65,7 @@ from nv_config_manager_installer.pvc_updater import (
     JOBS_PVC_NAME,
     TEMPLATES_PVC_NAME,
     normalize_ztp_platform,
+    stage_content_source,
     validate_ztp_path_component,
 )
 from nv_config_manager_installer.schema import (
@@ -251,44 +252,80 @@ def _build_job_paths(config: NVConfigManagerInstallConfig) -> list[Path]:
     return [Path(j.path) for j in config.content.jobs]
 
 
-def _hash_content_dir(
-    paths: list[Path],
-    ignore_patterns: tuple[str, ...] = _IGNORE_COMMON,
-) -> str:
-    """Produce a deterministic SHA-256 of the content that would be uploaded to a PVC.
+def _stage_content(
+    paths: list[Path], destination: Path, ignore_patterns: tuple[str, ...]
+) -> list[Path]:
+    """Stage each source under its own root and return the roots in the given order."""
+    roots = []
+    for index, src in enumerate(paths):
+        root = destination / str(index)
+        root.mkdir(parents=True)
+        stage_content_source(src, root, ignore_patterns=ignore_patterns)
+        roots.append(root)
+    return roots
+
+
+def _hash_staged_content(paths: list[Path], roots: list[Path]) -> str:
+    """Produce a deterministic SHA-256 of staged content.
 
     Uses sorted names and fixed file and gzip timestamps so the hash is
     reproducible across runs regardless of filesystem metadata or wall-clock time.
     """
-    h = hashlib.sha256()
+    staged = list(zip(paths, roots, strict=True))
+    # Existing PVC annotations for directory sources depend on this order. Archives
+    # can share top-level names, and the last one wins, so their order is content.
+    if all(src.is_dir() for src in paths):
+        staged.sort()
     buf = io.BytesIO()
     with (
         gzip.GzipFile(fileobj=buf, mode="wb", compresslevel=1, mtime=0) as compressed,
         tarfile.open(fileobj=compressed, mode="w") as tf,
     ):
-        for src in sorted(paths):
-            if not src.exists():
-                continue
-            if src.is_dir():
-                ignore = shutil.ignore_patterns(*ignore_patterns)
-                with tempfile.TemporaryDirectory() as tmp:
-                    staged = Path(tmp) / src.name
-                    shutil.copytree(src, staged, dirs_exist_ok=True, ignore=ignore)
-                    for f in sorted(staged.rglob("*")):
-                        if f.is_file():
-                            info = tarfile.TarInfo(name=str(f.relative_to(tmp)))
-                            info.size = f.stat().st_size
-                            info.mtime = 0
-                            with f.open("rb") as fh:
-                                tf.addfile(info, fh)
-            elif src.is_file():
-                info = tarfile.TarInfo(name=src.name)
-                info.size = src.stat().st_size
-                info.mtime = 0
-                with src.open("rb") as fh:
-                    tf.addfile(info, fh)
-    h.update(buf.getvalue())
-    return h.hexdigest()
+        for _src, root in staged:
+            for f in sorted(root.rglob("*")):
+                if f.is_file():
+                    info = tarfile.TarInfo(name=str(f.relative_to(root)))
+                    info.size = f.stat().st_size
+                    info.mtime = 0
+                    with f.open("rb") as fh:
+                        tf.addfile(info, fh)
+    return hashlib.sha256(buf.getvalue()).hexdigest()
+
+
+def _hash_content_dir(
+    paths: list[Path],
+    ignore_patterns: tuple[str, ...] = _IGNORE_COMMON,
+) -> str:
+    """Hash the content that would be uploaded to a PVC from these sources."""
+    with tempfile.TemporaryDirectory() as tmpdir:
+        return _hash_staged_content(paths, _stage_content(paths, Path(tmpdir), ignore_patterns))
+
+
+def _build_content_archive(
+    paths: list[Path],
+    tarball: Path,
+    ignore_patterns: tuple[str, ...],
+    *,
+    package_marker: str = "",
+) -> str:
+    """Write the upload archive and return the hash of the source files in it.
+
+    The archive and the hash come from one staged copy, so a source edited
+    during the upload is not recorded as applied. Every source is checked here,
+    so callers must finish this before they change the PVC.
+    """
+    with tempfile.TemporaryDirectory() as tmpdir:
+        roots = _stage_content(paths, Path(tmpdir) / "sources", ignore_patterns)
+        merged = Path(tmpdir) / "merged"
+        merged.mkdir()
+        if package_marker:
+            (merged / "__init__.py").write_text(package_marker)
+        for root in roots:
+            shutil.copytree(root, merged, dirs_exist_ok=True)
+        with tarfile.open(tarball, "w:gz") as tf:
+            for item in merged.iterdir():
+                tf.add(item, arcname=item.name)
+        return _hash_staged_content(paths, roots)
 
 
 def _get_image_digest_tag(image: str) -> str:
@@ -2623,42 +2660,31 @@ class Deployer:
             self._finish_step(step)
             return None
 
-        # Kill any leftover loader pod before touching the PVC so the
-        # pvc-protection finalizer is released and ensure_pvc can proceed.
-        pod_name = "nv-config-manager-jobs-loader"
-        self._k8s.delete_pod(pod_name, ns)
-        self._k8s.wait_for_pod_gone(pod_name, ns)
-
-        self._k8s.ensure_pvc(
-            pvc_name,
-            ns,
-            access_mode=jobs_config.access_mode or "ReadWriteOnce",
-            storage_class=jobs_config.storage_class or None,
-            allow_recreate=False,
-        )
-        step.output.append(f"PVC {pvc_name}: ready")
-
         with tempfile.TemporaryDirectory() as tmpdir:
-            staging = Path(tmpdir) / "jobs"
-            staging.mkdir()
+            tarball = Path(tmpdir) / "jobs.tar.gz"
             # The PVC is mounted as JOBS_ROOT/custom, which must be a package for
             # Nautobot's recursive module discovery to descend into it.
-            (staging / "__init__.py").write_text(CUSTOM_JOBS_PACKAGE_MARKER)
+            content_hash = _build_content_archive(
+                _build_job_paths(self.config),
+                tarball,
+                _IGNORE_COMMON,
+                package_marker=CUSTOM_JOBS_PACKAGE_MARKER,
+            )
 
-            for job_entry in self.config.content.jobs:
-                src = Path(job_entry.path)
-                if src.is_dir():
-                    shutil.copytree(
-                        src,
-                        staging / src.name,
-                        dirs_exist_ok=True,
-                        ignore=shutil.ignore_patterns(*_IGNORE_COMMON),
-                    )
+            # Kill any leftover loader pod before touching the PVC so the
+            # pvc-protection finalizer is released and ensure_pvc can proceed.
+            pod_name = "nv-config-manager-jobs-loader"
+            self._k8s.delete_pod(pod_name, ns)
+            self._k8s.wait_for_pod_gone(pod_name, ns)
 
-            tarball = Path(tmpdir) / "jobs.tar.gz"
-            with tarfile.open(tarball, "w:gz") as tf:
-                for item in staging.iterdir():
-                    tf.add(item, arcname=item.name)
+            self._k8s.ensure_pvc(
+                pvc_name,
+                ns,
+                access_mode=jobs_config.access_mode or "ReadWriteOnce",
+                storage_class=jobs_config.storage_class or None,
+                allow_recreate=False,
+            )
+            step.output.append(f"PVC {pvc_name}: ready")
 
             # A failed replacement must also allow a rollback to the previous source.
             self._k8s.annotate_pvc(pvc_name, ns, _CONTENT_HASH_ANNOTATION, "")
@@ -2687,7 +2713,6 @@ class Deployer:
             self._k8s.delete_pod(pod_name, ns)
             step.output.append("Jobs uploaded to PVC")
 
-        content_hash = _hash_content_dir(_build_job_paths(self.config))
         self._finish_step(step)
         return content_hash
 
@@ -2702,46 +2727,36 @@ class Deployer:
         pvc_name = TEMPLATES_PVC_NAME
         tpc = self.config.content.template_plugins_config
 
-        # Kill any leftover loader pod before touching the PVC.
-        pod_name = "nv-config-manager-tpl-loader"
-        self._k8s.delete_pod(pod_name, ns)
-        self._k8s.wait_for_pod_gone(pod_name, ns)
-
-        pvc_recreated = self._k8s.ensure_pvc(
-            pvc_name,
-            ns,
-            access_mode=tpc.access_mode or "ReadWriteOnce",
-            storage_class=tpc.storage_class or None,
-        )
-        if pvc_recreated and self._rerun.is_rerun:
-            self._rerun.templates_changed = True
-            step.output.append(
-                "PVC spec changed (storage class or access mode); re-uploading content"
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tarball = Path(tmpdir) / "plugins.tar.gz"
+            # ensure_pvc can recreate the claim, so reject bad sources before it runs.
+            content_hash = _build_content_archive(
+                [Path(t.path) for t in self.config.content.template_plugins],
+                tarball,
+                _IGNORE_TEMPLATES,
             )
 
-        if self._rerun.is_rerun and not self._rerun.templates_changed:
-            step.output.append("Content unchanged, skipping upload")
-            self._finish_step(step)
-            return None
+            # Kill any leftover loader pod before touching the PVC.
+            pod_name = "nv-config-manager-tpl-loader"
+            self._k8s.delete_pod(pod_name, ns)
+            self._k8s.wait_for_pod_gone(pod_name, ns)
 
-        with tempfile.TemporaryDirectory() as tmpdir:
-            staging = Path(tmpdir) / "plugins"
-            staging.mkdir()
+            pvc_recreated = self._k8s.ensure_pvc(
+                pvc_name,
+                ns,
+                access_mode=tpc.access_mode or "ReadWriteOnce",
+                storage_class=tpc.storage_class or None,
+            )
+            if pvc_recreated and self._rerun.is_rerun:
+                self._rerun.templates_changed = True
+                step.output.append(
+                    "PVC spec changed (storage class or access mode); re-uploading content"
+                )
 
-            for tpl in self.config.content.template_plugins:
-                src = Path(tpl.path)
-                if src.is_dir():
-                    shutil.copytree(
-                        src,
-                        staging / src.name,
-                        dirs_exist_ok=True,
-                        ignore=shutil.ignore_patterns(*_IGNORE_TEMPLATES),
-                    )
-
-            tarball = Path(tmpdir) / "plugins.tar.gz"
-            with tarfile.open(tarball, "w:gz") as tf:
-                for item in staging.iterdir():
-                    tf.add(item, arcname=item.name)
+            if self._rerun.is_rerun and not self._rerun.templates_changed:
+                step.output.append("Content unchanged, skipping upload")
+                self._finish_step(step)
+                return None
 
             # The previous digest no longer describes the claim once extraction starts.
             self._k8s.annotate_pvc(pvc_name, ns, _CONTENT_HASH_ANNOTATION, "")
@@ -2770,8 +2785,6 @@ class Deployer:
             self._k8s.delete_pod(pod_name, ns)
             step.output.append("Template plugins uploaded to PVC")
 
-        tpl_paths = [Path(t.path) for t in self.config.content.template_plugins]
-        content_hash = _hash_content_dir(tpl_paths, ignore_patterns=_IGNORE_TEMPLATES)
         self._finish_step(step)
         return content_hash
 
