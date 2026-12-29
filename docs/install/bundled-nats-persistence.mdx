@@ -122,7 +122,15 @@ starts:
 ```sh
 # After confirming the node is powered off, not merely unreachable:
 kubectl taint node <node> node.kubernetes.io/out-of-service=nodeshutdown:NoExecute
+
+# After the node is recovered (or replaced) and the NATS pod is running elsewhere:
+kubectl taint node <node> node.kubernetes.io/out-of-service=nodeshutdown:NoExecute-
 ```
+
+The `out-of-service` taint's effect — force-deleting pods and detaching
+their volumes — is generally available from Kubernetes 1.28 onward. On
+older clusters the operator has to delete the pod and force-detach the
+volume manually before the replacement can attach.
 
 Quiescing producers before the drain only avoids losing in-flight
 *messages* (consumers keep writing offsets, KV values, and other
