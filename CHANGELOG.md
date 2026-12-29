@@ -265,6 +265,10 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ### Fixed
 
+- Nautobot job reload and enablement now skip terminating pods and
+  select a server whose `nautobot` container is ready. When none
+  is eligible, the installer reports the condition before starting a shell.
+
 - The Nautobot `celery` and `celery-beat` Deployments no longer render a
   duplicate `app.kubernetes.io/component` label. Strict YAML parsers used
   in CI, policy checks, or documentation generation now accept the chart

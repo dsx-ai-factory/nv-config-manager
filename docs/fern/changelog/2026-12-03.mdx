@@ -182,6 +182,11 @@ tags: ["deployment", "dcim", "rendering", "dhcp", "provisioning", "networking", 
 
 ### Fixed
 
+- During a rollout, the installer and `pvc-updater jobs --run-job`
+  now skip terminating Nautobot pods and use a ready `nautobot`
+  container for job reload and enablement. A running sidecar alone no
+  longer qualifies a server. If none is ready, retry after the rollout.
+
 - Air DHCPv6 relay setup reports command failures and timeouts without logging
   SSH credentials from subprocess arguments.
 

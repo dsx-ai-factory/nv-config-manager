@@ -102,15 +102,19 @@ class NautobotJobRunner:
 
     @staticmethod
     def _running_pod_name(pods: Any, action: str) -> str:
-        """Return an eligible Nautobot pod name for a shell-based fallback."""
-        running_pods = [
-            pod
-            for pod in pods.items
-            if pod.status and pod.status.phase == "Running" and pod.metadata and pod.metadata.name
-        ]
-        if not running_pods:
-            raise RuntimeError(f"Could not find a running Nautobot pod to {action}")
-        return running_pods[0].metadata.name
+        """Select a server that can execute the requested Nautobot command."""
+        for pod in pods.items:
+            if not pod.metadata or not pod.metadata.name or pod.metadata.deletion_timestamp:
+                continue
+            if not pod.status or pod.status.phase != "Running":
+                continue
+            # A sidecar can keep the pod Running while the server is still starting.
+            if any(
+                container.name == "nautobot" and container.ready
+                for container in pod.status.container_statuses or []
+            ):
+                return str(pod.metadata.name)
+        raise RuntimeError(f"Could not find a ready Nautobot pod to {action}")
 
     def _reload_jobs(self) -> None:
         """Reload JOBS_ROOT in Nautobot so freshly mounted custom jobs are registered."""

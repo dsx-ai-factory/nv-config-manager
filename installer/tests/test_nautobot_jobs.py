@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -24,13 +25,55 @@ import pytest
 from nv_config_manager_installer.nautobot_jobs import NautobotJobRunner
 
 
+def _server_pod(name: str, *, ready: bool = True, deleting: bool = False) -> SimpleNamespace:
+    return SimpleNamespace(
+        metadata=SimpleNamespace(name=name, deletion_timestamp="now" if deleting else None),
+        status=SimpleNamespace(
+            phase="Running",
+            container_statuses=[
+                SimpleNamespace(name="nginx", ready=True),
+                SimpleNamespace(name="nautobot", ready=ready),
+            ],
+        ),
+    )
+
+
+@pytest.mark.parametrize("ready,deleting", [(True, True), (False, False)])
+def test_both_shell_paths_use_a_ready_nautobot_container(ready: bool, deleting: bool) -> None:
+    k8s = MagicMock()
+    k8s.v1.list_namespaced_pod.return_value.items = [
+        _server_pod("old", ready=ready, deleting=deleting),
+        _server_pod("healthy"),
+    ]
+    runner = NautobotJobRunner(k8s, "ns", "nv-config-manager")
+    proxy = MagicMock()
+    proxy.request.side_effect = RuntimeError("Use shell fallback")
+
+    runner._reload_jobs()
+    runner._enable_job(proxy, "job-id", {"enabled": False}, {})
+
+    assert [c.args[0] for c in k8s.exec_command.call_args_list] == ["healthy", "healthy"]
+
+
+def test_reload_does_not_exec_when_no_server_is_ready() -> None:
+    k8s = MagicMock()
+    k8s.v1.list_namespaced_pod.return_value.items = [
+        _server_pod("terminating", deleting=True),
+        _server_pod("starting", ready=False),
+    ]
+    runner = NautobotJobRunner(k8s, "ns", "nv-config-manager")
+
+    with pytest.raises(RuntimeError, match="ready Nautobot"):
+        runner._reload_jobs()
+
+    k8s.exec_command.assert_not_called()
+
+
 @patch("nv_config_manager_installer.nautobot_jobs.ServiceProxy")
 def test_runs_job_with_json_input_and_waits_for_completion(mock_proxy_class: MagicMock) -> None:
     k8s = MagicMock()
     k8s.read_secret_data.return_value = {"api_token": "api-token"}
-    pod = MagicMock()
-    pod.metadata.name = "nv-config-manager-nautobot-123"
-    pod.status.phase = "Running"
+    pod = _server_pod("nv-config-manager-nautobot-123")
     k8s.v1.list_namespaced_pod.return_value.items = [pod]
     proxy = mock_proxy_class.return_value
     proxy.request.side_effect = [
