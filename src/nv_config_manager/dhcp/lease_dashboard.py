@@ -473,7 +473,8 @@ def build_lease(
         allow_empty=True,
     )
     raw_leases = lease_arguments.get("leases", []) if ip_version == IpVersion.V6 else []
-    if ip_version == IpVersion.V4 and lease_arguments:
+    # Kea deployments return either one flat lease or a leases array for lease6-get.
+    if lease_arguments and (ip_version == IpVersion.V4 or "ip-address" in lease_arguments):
         raw_leases = [lease_arguments]
     records = _lease_records(raw_leases, _subnet_prefixes(dhcp_config, ip_version))
     return records[0] if records else None

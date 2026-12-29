@@ -62,6 +62,13 @@ Place new build, container, and CI tooling tests in `ci/tests/` and service test
 in `src/tests/`. Keep tooling tests independent of application fixtures and
 application coverage.
 
+## User Guides
+
+Describe the current setup, operation, and validation procedures. Do not narrate
+previous implementations, internal fixes, or historical test runs in user guides.
+Include behavior changes only when users need them to migrate production values;
+put other change history in release notes and validation evidence in PR descriptions.
+
 ## Release Notes
 
 For user-facing features, behavior or API changes, configuration changes, fixes,

@@ -699,3 +699,62 @@ def test_simulation_deletion_preserves_shared_cloud_init():
     manager.client.simulations.delete.assert_called_once_with("simulation")
     manager.client.user_configs.list.assert_not_called()
     manager.client.user_configs.delete.assert_not_called()
+
+
+@pytest.mark.parametrize("failure", [None, "missing-vip", "bad-route", "service-failed"])
+def test_native_dhcpv6_relay_setup_checks_failures_and_escapes_systemd(
+    monkeypatch: pytest.MonkeyPatch, failure: str | None
+) -> None:
+    manager = AirSimulationManager.__new__(AirSimulationManager)
+    monkeypatch.setattr(manager, "_ssh_cmd", lambda *_args: ["ssh", "worker.example"])
+    commands = []
+
+    def run(cmd: list[str], **kwargs: object) -> SimpleNamespace:
+        assert kwargs["check"] is True
+        command = cmd[-1]
+        commands.append(command)
+        if "kubectl get svc" in command:
+            assert " nv-config-manager-dhcp-service-v6 " in command
+            stdout = "" if failure == "missing-vip" else "fd00:6e76:636d:18::ff02"
+        elif "ip -6 route get" in command:
+            stdout = "unreachable" if failure == "bad-route" else "fd00::1 dev br-123 src fd00::2"
+        elif "systemctl restart" in command and failure == "service-failed":
+            raise subprocess.CalledProcessError(1, cmd)
+        else:
+            stdout = ""
+        return SimpleNamespace(stdout=stdout)
+
+    monkeypatch.setattr(sim_manager_module.subprocess, "run", run)
+    if failure:
+        with pytest.raises((ValueError, RuntimeError)):
+            manager.configure_dhcpv6_relay("worker.example", 22, "ens4")
+        assert not any("is-active" in cmd for cmd in commands)
+        return
+    manager.configure_dhcpv6_relay("worker.example", 22, "ens4")
+    unit = next(cmd for cmd in commands if "tee /etc/systemd" in cmd)
+    assert "-l fd00:6e76:636d:1::2%%ens4" in unit
+    assert "-u fd00:6e76:636d:18::ff02%%br-123" in unit
+    assert "Restart=on-failure" in unit
+    assert "is-active --quiet nvcm-dhcp6-relay.service" in commands[-1]
+    assert "-p NRestarts --value" in commands[-1]
+
+
+@pytest.mark.parametrize("failure", ["exit", "timeout"])
+def test_native_dhcpv6_relay_errors_do_not_expose_ssh_password(
+    monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    manager = AirSimulationManager.__new__(AirSimulationManager)
+    manager.ssh_password = "placeholder-ssh-password"
+
+    def run(cmd: list[str], **kwargs: object) -> None:
+        assert manager.ssh_password in cmd
+        if failure == "timeout":
+            raise subprocess.TimeoutExpired(cmd, kwargs["timeout"])
+        raise subprocess.CalledProcessError(1, cmd)
+
+    monkeypatch.setattr(sim_manager_module.subprocess, "run", run)
+    with pytest.raises(RuntimeError, match="DHCPv6 relay SSH command") as raised:
+        manager.configure_dhcpv6_relay("worker.example", 22, "ens4")
+    assert manager.ssh_password not in str(raised.value)
+    assert "sshpass" not in str(raised.value)
+    assert raised.value.__suppress_context__ is True

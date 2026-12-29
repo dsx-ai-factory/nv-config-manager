@@ -834,13 +834,7 @@ spec:
   selector:
     matchLabels:
       app.kubernetes.io/name: {{ $natsName }}
-    matchExpressions:
-      # The nats-box utility pod shares the app.kubernetes.io/name label but,
-      # unlike the nats server pod, carries an app.kubernetes.io/component label.
-      # Excluding pods that have that label isolates the server (the only pod
-      # exposing the prom-metrics port) so the PodMonitor targets only it.
-      - key: app.kubernetes.io/component
-        operator: DoesNotExist
+      app.kubernetes.io/component: nats-server
   podMetricsEndpoints:
     - port: prom-metrics
       path: /metrics

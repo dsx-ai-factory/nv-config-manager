@@ -16,30 +16,17 @@ Most Config Manager workflows that operate on the demo Ethernet Cumulus switches
 
 The free trial (`air_trial`) and SuperPOD (`air_superpod`) presets enable IPv6 by
 default. Their normal topology job creates IPv6 management addresses, primary
-IPv6 assignments, and deterministic DUID templates alongside the existing IPv4
-data. CI's full SuperPOD blueprint uses the same design path; there is no
-separate IPv6 fixture directory or post-deployment seed command.
+IPv6 assignments, and MAC-based reservations alongside the existing IPv4 data.
 
 The installer renders DHCPv6 and IPv6 ZTP settings into the shared INI and creates
 separate IPv6 device Services. The normal demo data also models IPv6 OOB links
 and management gateways; BGP exchanges the IPv6 service VIP routes, and cloud-init
 installs the Kind return routes. IPv4 remains the factory Cumulus ZTP path. Demo
-DUIDs describe the synthetic data; use a client's actual DUID when validating
-native DHCPv6 allocation with that client.
-
-Air preserves the image's native DHCP configuration and retry behavior. It does
-not signal DHCP clients, reset switches, or restart ZTP after deployment. This
-lets switches wait for DHCP while NVCM installs and preserves any provisioning
-already in progress. The legacy saved settings `no_aggressive_dhcp` and
-`no_reset_before_dhcp` are accepted as compatibility no-ops, deprecated for
-removal in 2.0.
-
-This behavior was validated with the demo's Cumulus VX 5.16.1 image: the native
-management DHCP client retried beyond five minutes, and all six trial switches
-provisioned automatically after an installation lasting more than 15 minutes.
-The old tuning sent `SIGHUP` to DHCP clients, which terminated the management
-client on that image. No replacement client or ZTP reset is needed for this
-validated image.
+clients use their native DUIDs without an identity override. MAC reservations
+match the MAC embedded in the Cumulus client's DUID through Kea6's default
+MAC acquisition behavior (`mac-sources: ["any"]`).
+See [Test native DHCPv6 allocation](#test-native-dhcpv6-allocation) for the client
+commands and expected results.
 
 ## Prerequisites
 
@@ -476,12 +463,147 @@ and `sftp` container logs if the switch stalls. The boot request appears in
 `http-lb`; the default rendered-configuration transfer appears in `sftp`. For
 the full production workflow details, see [Device Reprovision](../reprovision/index.mdx).
 
+## Test native DHCPv6 allocation
+
+Run this exercise after the switches finish provisioning. It tests the switch's
+native DHCPv6 client through the demo's server relay and Kea6. IPv4 ZTP and native
+DHCPv6 allocation are separate checks.
+
+| Preset | Client switch | Interface | Expected IPv6 address | Inventory MAC | IPv4 address to restore |
+| :----- | :------------ | :-------- | :-------------------- | :------------ | :--------------------- |
+| `air_trial` | `oob-mleaf-01` | `swp1` | `fd00:6e76:636d:1::1` | `44:38:39:02:00:02` | `10.120.0.1/31` |
+| `air_superpod` | `su01-oob-mleaf01` | `swp1` | `fd00:6e76:636d:1::1` | `44:38:39:02:00:10` | `10.100.0.1/31` |
+
+Both presets model the interface MAC in Air and inventory and create a MAC
+reservation. Leave the client's DUID configuration and lease file untouched;
+Cumulus generates its native DUID-LLT, including its timestamp. The management server
+runs `nvcm-dhcp6-relay.service`, forwarding the client's requests from the
+server-facing link to the IPv6 DHCP Service. No reservation edits or manual
+relay commands are needed.
+
+Use the switch's **Air console** for this exercise. The test temporarily replaces
+its server-facing static addresses with a DHCPv6 address. Cumulus rejects a
+DHCPv6 client alongside a static IPv4 address on the same interface, so the test
+removes both static families. Routing over that link is interrupted until cleanup. Do not run configuration deployment or reprovision
+workflows against this switch until cleanup is complete.
+
+1. On `oob-mgmt-server`, confirm the relay is running:
+
+   ```bash
+   sudo systemctl status nvcm-dhcp6-relay.service --no-pager
+   ```
+
+1. In the switch console, record the current configuration and confirm that the
+   expected address is initially static:
+
+   ```bash
+   nv show interface swp1
+   ip -4 address show dev swp1
+   ip -6 address show dev swp1
+   ```
+
+1. Replace the static addresses with the native client:
+
+   ```bash
+   nv unset interface swp1 ipv4 address
+   nv unset interface swp1 ipv6 address
+   nv set interface swp1 ipv4 dhcp-client state disabled
+   nv set interface swp1 ipv6 state enabled
+   nv set interface swp1 ipv6 dhcp-client state enabled
+   nv set interface swp1 ipv6 dhcp-client set-hostname disabled
+   nv config diff
+   nv config apply
+   ```
+
+1. Wait for acquisition, then inspect the client and installed address:
+
+   ```bash
+   nv show interface swp1 ipv6 dhcp-client
+   nv show interface swp1 ipv6 dhcp-client lease
+   ip -6 address show dev swp1
+   ```
+
+   Record the native DUID, server ID, and IA_NA lease. Confirm that the DUID's
+   embedded MAC matches the inventory MAC in the table; do not substitute a
+   hand-authored DUID. The expected
+   address must appear as **`scope global dynamic`**, normally with `/128`.
+   Merely seeing the address without `dynamic` does not demonstrate DHCPv6
+   allocation.
+
+1. In an SSH session on `oob-mgmt-server`, query the
+   [DHCP API](../../dhcp/index.mdx#manage-leases) through the existing gateway at
+   `https://dhcp.nvcm.air`. Save the demo gateway's public certificate so curl
+   can verify its self-signed certificate. The demo disables SSO, so these
+   requests do not require a token:
+
+   ```bash
+   kubectl get secret -n nv-config-manager nv-config-manager-gateway-tls \
+     -o jsonpath='{.data.tls\.crt}' | base64 --decode > /tmp/nvcm-air-gateway.crt
+   DHCP_API_URL=https://dhcp.nvcm.air
+   ```
+
+   ```bash
+   curl --cacert /tmp/nvcm-air-gateway.crt --fail-with-body \
+     "${DHCP_API_URL}/lease/fd00:6e76:636d:1::1?ip_version=6"
+   ```
+
+   Confirm the address and DUID match the switch's lease, with positive
+   `valid_lft`. Check that the reservation identifies the inventory MAC with
+   `identifier_type: "hw-address"`:
+
+   ```bash
+   curl --cacert /tmp/nvcm-air-gateway.crt --fail-with-body \
+     "${DHCP_API_URL}/reservation/fd00:6e76:636d:1::1?ip_version=6"
+   ```
+
+1. Repeat the disable/enable cycle and confirm acquisition still succeeds:
+
+   ```bash
+   nv set interface swp1 ipv6 dhcp-client state disabled
+   nv config apply
+   nv set interface swp1 ipv6 dhcp-client state enabled
+   nv config apply
+   nv show interface swp1 ipv6 dhcp-client lease
+   ip -6 address show dev swp1
+   ```
+
+1. Restore the demo's static configuration, including when an assertion fails:
+
+   ```bash
+   nv unset interface swp1 ipv6 dhcp-client
+   nv unset interface swp1 ipv6 state
+   nv unset interface swp1 ipv4 dhcp-client
+   nv set interface swp1 ipv4 address 10.120.0.1/31
+   nv set interface swp1 ipv6 address fd00:6e76:636d:1::1/64
+   nv config diff
+   nv config apply
+   ip -6 address show dev swp1
+   ```
+
+   The commands above restore the trial preset. For SuperPOD, use
+   `10.100.0.1/31` for the IPv4 address instead. Compare with the recorded initial
+   configuration and confirm both static addresses and routing have recovered. If the test lease remains, clear it through the API:
+
+   ```bash
+   curl --cacert /tmp/nvcm-air-gateway.crt --fail-with-body --request DELETE \
+     "${DHCP_API_URL}/lease/fd00:6e76:636d:1::1?ip_version=6"
+   ```
+
+   A successful delete returns `204`; `404` means the lease is already absent.
+   Do not delete the reservation. The relay remains enabled for future tests.
+   Deleting the simulation removes all test state.
+
+For troubleshooting, inspect `sudo journalctl -u nvcm-dhcp6-relay.service` on
+`oob-mgmt-server` and the DHCPv6 client state on the switch. Client commands are
+covered by NVIDIA's [Cumulus NVUE command reference](https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-515/Whats-New/New-and-Changed-NVUE-Commands/).
+
 ## Other Useful Exercises
 
 After Multi-Deploy and Reprovision, try these workflows:
 
 - **Configuration Backup** against one TAN leaf. Confirm the backup appears in Config Store.
 - **Configuration Deploy** against one TAN leaf after a small Nautobot config context change. Use this before Multi-Deploy if you want to inspect the single-device approval path.
+- **Native DHCPv6 allocation** using the [client exercise](#test-native-dhcpv6-allocation). Confirm a dynamic switch address, matching Kea6 lease, repeat acquisition, and cleanup.
 - **Cable Validation** for the DSX Air trial site. This checks LLDP-reported neighbors against the mock topology's Nautobot cabling.
 
 ## Cleanup

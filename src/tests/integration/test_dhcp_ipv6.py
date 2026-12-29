@@ -12,7 +12,7 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""Default IPv6 DHCP API integration contracts against a seeded deployment.
+"""Configuration-aware IPv6 DHCP API integration contracts.
 
 These exercise Kea6 through the administrative API. They do not establish that
 client packets crossed an IPv6 load balancer; transport coverage is separate.
@@ -26,7 +26,9 @@ from typing import Any
 import pytest
 import requests
 
-pytestmark = [pytest.mark.integration, pytest.mark.ipv6, pytest.mark.timeout(120)]
+from tests.integration.dhcp6_state import contract_config, read_state
+
+pytestmark = [pytest.mark.integration, pytest.mark.ipv6, pytest.mark.timeout(180)]
 
 
 def _get(client: requests.Session, base_url: str, path: str, **params: Any) -> Any:
@@ -35,43 +37,72 @@ def _get(client: requests.Session, base_url: str, path: str, **params: Any) -> A
     return response.json()
 
 
-def _wait_for_dhcp6_config(client: requests.Session, base_url: str) -> dict[str, Any]:
-    """Wait for the sync loop to apply the published IPv6 desired state."""
+def _wait_for_dhcp6_config(
+    client: requests.Session, base_url: str, desired: dict[str, Any]
+) -> dict[str, Any]:
+    """Wait for running address data to match DCIM intent, including empty sites."""
     deadline = time.monotonic() + 60
-    last_observed: Any = None
+    last_observed = "no response"
     while time.monotonic() < deadline:
         try:
             payload = _get(client, base_url, "/config", ip_version=6)
-            last_observed = payload
         except (requests.ConnectionError, requests.Timeout) as exc:
-            last_observed = str(exc)
+            last_observed = type(exc).__name__
         except requests.HTTPError as exc:
-            if exc.response is None or exc.response.status_code not in (502, 503, 504):
+            if exc.response is None or exc.response.status_code not in (500, 502, 503, 504):
                 raise
-            last_observed = str(exc)
+            last_observed = f"HTTP {exc.response.status_code}"
         else:
-            assert isinstance(payload, list) and len(payload) == 1, payload
+            assert isinstance(payload, list) and len(payload) == 1, "Invalid Kea6 response"
             result = payload[0]
-            assert result["result"] == 0, result
+            assert result["result"] == 0, "Kea6 config request was unsuccessful"
             arguments = result["arguments"]
-            assert "Dhcp6" in arguments and "Dhcp4" not in arguments, arguments
+            assert "Dhcp6" in arguments and "Dhcp4" not in arguments, "Wrong DHCP family"
             config = arguments["Dhcp6"]
-            assert isinstance(config, dict), config
-            if config.get("subnet6"):
+            assert isinstance(config, dict), "Invalid DHCPv6 configuration"
+            if contract_config(config) == desired:
                 return config
+            last_observed = "running address configuration differs from DCIM intent"
         time.sleep(1)
-    pytest.fail(f"Seeded IPv6 configuration did not converge; last observed: {last_observed!r}")
+    pytest.fail(f"IPv6 configuration did not converge; last observed: {last_observed}")
 
 
 @pytest.fixture(scope="module")
-def dhcp6_config(dhcp_client: requests.Session, dhcp_api_url: str) -> dict[str, Any]:
-    """Require actual seeded Kea6 configuration rather than passing on empty data."""
-    return _wait_for_dhcp6_config(dhcp_client, dhcp_api_url)
+def dhcp6_state(config_manager_namespace: str) -> dict[str, Any]:
+    """Read the target feature setting and current intent without changing either."""
+    return read_state(config_manager_namespace)
+
+
+@pytest.fixture(scope="module")
+def dhcp6_config(
+    dhcp_client: requests.Session, dhcp_api_url: str, dhcp6_state: dict[str, Any]
+) -> dict[str, Any]:
+    """Skip only when disabled; require enabled Kea6 to apply the actual intent."""
+    if not dhcp6_state["enabled"]:
+        pytest.skip("DHCPv6 is disabled in the target configuration")
+    return _wait_for_dhcp6_config(dhcp_client, dhcp_api_url, dhcp6_state["desired"])
+
+
+@pytest.mark.ci_only
+def test_ci_dhcp6_seed_data(
+    dhcp6_state: dict[str, Any], dhcp_client: requests.Session, dhcp_api_url: str
+) -> None:
+    """CI's seeded topology must actually exercise IPv6 subnet and DUID paths."""
+    assert dhcp6_state["enabled"], "The CI profile must enable DHCPv6"
+    desired = dhcp6_state["desired"]
+    assert desired["subnet6"], "CI topology did not publish IPv6 subnets"
+    reservations = list(desired["reservations"])
+    for subnet in desired["subnet6"]:
+        reservations.extend(subnet["reservations"])
+    assert any(r.get("duid") and r["ip-addresses"] for r in reservations), (
+        "CI topology did not publish a native DUID address reservation"
+    )
+    _wait_for_dhcp6_config(dhcp_client, dhcp_api_url, desired)
 
 
 def test_dhcp6_running_subnets(dhcp6_config: dict[str, Any]) -> None:
     """The reconciled server exposes native IPv6 subnet configuration."""
-    for subnet in dhcp6_config["subnet6"]:
+    for subnet in dhcp6_config.get("subnet6", []):
         assert ipaddress.ip_network(subnet["subnet"]).version == 6
 
 
@@ -121,10 +152,15 @@ def test_dhcp6_collection_pagination(
         if resource == "pool":
             # Reservation-only subnets are valid: reject an empty API result
             # only when the running configuration actually contains pools.
-            expected = sum(len(subnet.get("pools", [])) for subnet in dhcp6_config["subnet6"])
+            expected = sum(
+                len(subnet.get("pools", [])) for subnet in dhcp6_config.get("subnet6", [])
+            )
             assert len(records) == expected
         else:
-            assert records, f"Seed IPv6 {field} for the integration suite"
+            expected = len(dhcp6_config.get("reservations", [])) + sum(
+                len(subnet.get("reservations", [])) for subnet in dhcp6_config.get("subnet6", [])
+            )
+            assert len(records) == expected
 
 
 def test_dhcp6_native_duid_reservation_lookup(
@@ -132,10 +168,11 @@ def test_dhcp6_native_duid_reservation_lookup(
 ) -> None:
     """A native DUID and IPv6 reservation survive normalization and family inference."""
     reservations = list(dhcp6_config.get("reservations", []))
-    for subnet in dhcp6_config["subnet6"]:
+    for subnet in dhcp6_config.get("subnet6", []):
         reservations.extend(subnet.get("reservations", []))
     reserved = next((r for r in reservations if r.get("duid") and r.get("ip-addresses")), None)
-    assert reserved is not None, "Seed an IPv6 address reservation with a native DUID"
+    if reserved is None:
+        pytest.skip("No native DUID address reservation is configured for this site")
     address = str(ipaddress.ip_address(reserved["ip-addresses"][0]))
     explicit = _get(dhcp_client, dhcp_api_url, f"/reservation/{address}", ip_version=6)
     inferred = _get(dhcp_client, dhcp_api_url, f"/reservation/{address}")

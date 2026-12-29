@@ -129,8 +129,9 @@ async def test_graphql_query_does_not_retry_400(fast_graphql_retries: list[float
             payload={"errors": ["GraphQL syntax error"]},
         )
         async with NautobotClient("https://nautobot.example", token="token") as client:
-            with pytest.raises(NautobotException, match="GraphQL error"):
+            with pytest.raises(NautobotException, match="GraphQL error") as exc_info:
                 await client.graphql_query("bad query")
+            assert exc_info.value.status_code == 400
 
     assert fast_graphql_retries == []
 

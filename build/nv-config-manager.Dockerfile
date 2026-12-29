@@ -42,7 +42,10 @@ RUN set -eux; \
     cp /usr/bin/sftp /usr/bin/ssh /usr/bin/sshpass /sftp-bin/ && \
     for bin in /usr/bin/sftp /usr/bin/ssh /usr/bin/sshpass; do \
         ldd "$bin" | grep "=>" | awk '{print $3}' | xargs -I{} cp -n {} /sftp-lib/ 2>/dev/null || true; \
-    done
+    done && \
+    # Use the runtime's krb5 libraries instead of the builder's older copies.
+    rm -f /sftp-lib/libgssapi_krb5.so* /sftp-lib/libk5crypto.so* \
+        /sftp-lib/libkrb5.so* /sftp-lib/libkrb5support.so*
 
 WORKDIR /code/nv-config-manager
 ARG TEMPLATE_ENGINE_VERSION=""
@@ -93,7 +96,7 @@ RUN --mount=type=cache,id=nvcm-uv-cache,target=/root/.cache/uv \
 # =============================================================================
 # Runtime stage - NVIDIA distroless Python
 # =============================================================================
-FROM nvcr.io/nvidia/distroless/python:3.13-v4.2.1@sha256:794a5902c6b41c4e38088d6ad0c838e198c11f59497ca82b723a8f8f24ba5e4b
+FROM nvcr.io/nvidia/distroless/python:3.13-v4.2.6@sha256:3d0533a2f1dc9c985e6b4edad9d01a45e0b35fa54f8f6f2ffb624976616a280d
 
 # Replace the pinned runtime's trust store, including hashed certificate paths.
 # Copying only the bundle would leave distrusted roots reachable through capath.

@@ -20,8 +20,10 @@ import asyncio
 import inspect
 import json
 import logging
+import time
 from enum import Enum
 from typing import TYPE_CHECKING
+from uuid import uuid4
 
 import nats.js
 
@@ -38,12 +40,18 @@ from nv_config_manager.common.config.nats import (
 )
 from nv_config_manager.common.log import LogCategory, get_logger
 from nv_config_manager.dcim import DCIMClient, dcim_client_session
+from nv_config_manager.render.events import queue_claims
+from nv_config_manager.render.events.queue_claims import (
+    QueueClaimPendingError,
+    QueueState,
+    claim_in_flight,
+    confirm_queue_claim,
+    queue_state,
+    release_queue_claim,
+)
 
 if TYPE_CHECKING:
     from nv_config_manager.common.client.redis import RedisClient
-
-
-QUEUED_FLAG_TTL_SECONDS = 60
 
 
 class DeviceNotEnabledError(Exception):
@@ -77,8 +85,29 @@ async def _close_queue_redis_client(client: RedisClient | None) -> None:
         await result
 
 
+async def _settled_queue_state(
+    client: RedisClient, device_uuid: str, token: str = ""
+) -> QueueState:
+    """Inspect or claim a device, waiting out another producer's in-flight publish.
+
+    Two producers that reach a device together would otherwise fail the second
+    one's whole event over a claim that confirms milliseconds later. The wait
+    is bounded by the publish timeout; a claim still unsettled then is
+    uncertain, as is any claim that cannot confirm.
+    """
+    deadline = time.monotonic() + queue_claims.IN_FLIGHT_GRACE_SECONDS
+    while True:
+        state = await queue_state(client, device_uuid, token)
+        if state is not QueueState.UNCERTAIN or time.monotonic() >= deadline:
+            return state
+        if not await claim_in_flight(client, device_uuid):
+            # The claim may have settled between the two reads, so judge it afresh.
+            return await queue_state(client, device_uuid, token)
+        await asyncio.sleep(queue_claims.IN_FLIGHT_POLL_SECONDS)
+
+
 async def is_queued(device_uuid: str, client: RedisClient | None = None) -> bool:
-    """Return whether a device already has a pending render, without claiming it."""
+    """Return true only for confirmed publication; uncertain claims must retry."""
     owned_client = client is None
     client = client or _get_queue_redis_client()
     if client is None:
@@ -86,18 +115,17 @@ async def is_queued(device_uuid: str, client: RedisClient | None = None) -> bool
         return False
 
     try:
-        return bool(await client.redis.exists(f"{device_uuid}_queued"))
+        state = await _settled_queue_state(client, device_uuid)
+        if state is QueueState.UNCERTAIN:
+            raise QueueClaimPendingError(f"Publication for {device_uuid} is uncertain; retry")
+        return state is QueueState.CONFIRMED
     finally:
         if owned_client:
             await _close_queue_redis_client(client)
 
 
-async def claim_queued(device_uuid: str, client: RedisClient | None = None) -> bool:
-    """Mark a device as queued for rendering unless it already is.
-
-    Returns whether this caller set the flag. Checking and setting in one
-    command keeps two concurrent producers from both publishing a render.
-    """
+async def claim_queued(device_uuid: str, client: RedisClient | None = None, *, token: str) -> bool:
+    """Atomically create a pending claim, or suppress a confirmed duplicate."""
     owned_client = client is None
     client = client or _get_queue_redis_client()
     if client is None:
@@ -105,15 +133,19 @@ async def claim_queued(device_uuid: str, client: RedisClient | None = None) -> b
         return True
 
     try:
-        queue_key = f"{device_uuid}_queued"
-        return bool(await client.redis.set(queue_key, 1, nx=True, ex=QUEUED_FLAG_TTL_SECONDS))
+        state = await _settled_queue_state(client, device_uuid, token)
+        if state is QueueState.UNCERTAIN:
+            raise QueueClaimPendingError(f"Publication for {device_uuid} is uncertain; retry")
+        return state is QueueState.CLAIMED
     finally:
         if owned_client:
             await _close_queue_redis_client(client)
 
 
-async def clear_queued(device_uuid: str, client: RedisClient | None = None) -> None:
-    """Clear the queued flag for a device."""
+async def clear_queued(
+    device_uuid: str, client: RedisClient | None = None, *, token: str | None = None
+) -> None:
+    """Release this owner, or let legacy messages retire confirmed/legacy flags."""
     owned_client = client is None
     client = client or _get_queue_redis_client()
     if client is None:
@@ -121,8 +153,7 @@ async def clear_queued(device_uuid: str, client: RedisClient | None = None) -> N
         return
 
     try:
-        queue_key = f"{device_uuid}_queued"
-        await client.delete(queue_key)
+        await release_queue_claim(client, device_uuid, token)
     finally:
         if owned_client:
             await _close_queue_redis_client(client)
@@ -153,6 +184,7 @@ async def _process_single_device_enqueue(
     logger: logging.Logger | logging.LoggerAdapter,
     queue_client: RedisClient | None,
     dcim_client: DCIMClient,
+    eligible_device_ids: frozenset[str] | None = None,
 ) -> EnqueueResult | dict[str, str]:
     """
     Process a single device render operation.
@@ -169,6 +201,7 @@ async def _process_single_device_enqueue(
         The outcome if successful, dict with error details if failed
     """
     claimed = False
+    token = uuid4().hex
     try:
         # Skips known duplicates without a DCIM lookup. The claim below still
         # decides between producers that both pass this check.
@@ -178,13 +211,18 @@ async def _process_single_device_enqueue(
 
         # Checked before claiming: a claim that is then dropped would make a
         # concurrent request for a newly enabled device skip as a duplicate.
-        if not await should_run(device_uuid, dcim_client):
+        enabled = (
+            await should_run(device_uuid, dcim_client)
+            if eligible_device_ids is None
+            else device_uuid in eligible_device_ids
+        )
+        if not enabled:
             return {
                 "device_uuid": device_uuid,
                 "error": f"{device_uuid} is not enabled for configuration renders.",
             }
 
-        claimed = await claim_queued(device_uuid, queue_client)
+        claimed = await claim_queued(device_uuid, queue_client, token=token)
         if not claimed:
             _log_duplicate(logger, device_uuid)
             return EnqueueResult.ALREADY_QUEUED
@@ -195,6 +233,7 @@ async def _process_single_device_enqueue(
             "commit_message": commit_message,
             "user": user,
             "@timestamp": timestamp,
+            "queue_claim_token": token,
         }
 
         stream, subject = nats_render_change_config()
@@ -203,15 +242,33 @@ async def _process_single_device_enqueue(
             payload=json.dumps(message).encode("utf-8"),
             stream=stream,
         )
+        claimed = False  # Publication succeeded; do not run failed-publish cleanup.
+
+        # NATS has acknowledged publication. A Redis confirmation failure must
+        # not delete the claim or turn known publication into a failed enqueue.
+        if queue_client is not None:
+            try:
+                await confirm_queue_claim(queue_client, device_uuid, token)
+            except Exception:
+                logger.warning(
+                    "Published render for %s but could not confirm its Redis claim; "
+                    "other producers will retry until cleanup or expiry",
+                    device_uuid,
+                    exc_info=True,
+                )
 
         logger.debug(f"Successfully queued device {device_uuid}")
         return EnqueueResult.PUBLISHED
 
     except Exception as exc:
-        # Another producer's flag still stands for its own pending render.
-        if claimed:
-            await clear_queued(device_uuid, queue_client)
         error_msg = str(exc)
+        if claimed:
+            try:
+                await clear_queued(device_uuid, queue_client, token=token)
+            except Exception as cleanup_exc:
+                # Leave the durable pending claim uncertain across redelivery,
+                # including redelivery to another replica or after a restart.
+                error_msg += f"; queued-claim cleanup also failed: {cleanup_exc}"
         logger.warning(f"Failed to queue device {device_uuid}: {error_msg}")
         return {"device_uuid": device_uuid, "error": error_msg}
 
@@ -294,6 +351,8 @@ async def queue_render_batch(
     timestamp: str,
     max_concurrency: int = 20,
     dcim_client: DCIMClient | None = None,
+    *,
+    eligible_device_ids: frozenset[str] | None = None,
 ) -> tuple[int, list[dict[str, str]]]:
     """
     Queue renders for multiple devices in parallel with controlled concurrency.
@@ -304,6 +363,8 @@ async def queue_render_batch(
         user: User initiating the renders
         timestamp: Timestamp for all renders
         max_concurrency: Maximum number of concurrent operations
+        eligible_device_ids: Precomputed in-scope render-enabled IDs. When supplied,
+            use this snapshot instead of performing per-device DCIM status checks.
 
     Returns:
         Tuple of (queued_count, failed_devices)
@@ -313,6 +374,9 @@ async def queue_render_batch(
     logger.info(
         f"Starting batch queue operation for {len(device_uuids)} devices with max concurrency {max_concurrency}"
     )
+    # One batch must not race its own duplicate IDs against a pending claim.
+    # Expand results back to the original inputs to preserve API counts/errors.
+    distinct_device_uuids = list(dict.fromkeys(device_uuids))
 
     # Pre-establish connections for reuse
     nats_conn = None
@@ -349,6 +413,7 @@ async def queue_render_batch(
                     logger,
                     queue_client,
                     session_client,
+                    eligible_device_ids,
                 )
 
         try:
@@ -356,23 +421,26 @@ async def queue_render_batch(
                 async with dcim_client_session() as session_client:
                     tasks = [
                         process_single_device(device_uuid, session_client)
-                        for device_uuid in device_uuids
+                        for device_uuid in distinct_device_uuids
                     ]
                     results = await asyncio.gather(*tasks, return_exceptions=True)
             else:
                 tasks = [
-                    process_single_device(device_uuid, dcim_client) for device_uuid in device_uuids
+                    process_single_device(device_uuid, dcim_client)
+                    for device_uuid in distinct_device_uuids
                 ]
                 results = await asyncio.gather(*tasks, return_exceptions=True)
         finally:
             await _close_queue_redis_client(queue_client)
 
         failed_devices = []
+        results_by_device = dict(zip(distinct_device_uuids, results, strict=True))
 
-        for result in results:
+        for device_uuid in device_uuids:
+            result = results_by_device[device_uuid]
             if isinstance(result, Exception):
                 # This shouldn't happen due to our exception handling, but just in case
-                failed_devices.append({"device_uuid": "unknown", "error": str(result)})
+                failed_devices.append({"device_uuid": device_uuid, "error": str(result)})
             elif isinstance(result, dict):
                 # Failed device (result is dict[str, str])
                 failed_devices.append(result)

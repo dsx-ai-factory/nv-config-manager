@@ -52,7 +52,12 @@ from nv_config_manager.common.config_watch import (
     SERVICE_DRAIN_SECONDS,
     restart_on_config_change,
 )
-from nv_config_manager.common.log import LogCategory, configure_logging, get_logger
+from nv_config_manager.common.log import (
+    LogCategory,
+    configure_logging,
+    escape_log_newlines,
+    get_logger,
+)
 from nv_config_manager.common.nats_admin import (
     CONSUMER_ACK_WAIT_SECONDS,
     CONSUMER_MAX_DELIVER,
@@ -64,7 +69,7 @@ from nv_config_manager.common.nats_admin import (
 from nv_config_manager.dcim import normalize_dcim_event
 from nv_config_manager.render.dispatch import EventDispatcher
 from nv_config_manager.render.events.util import DeviceNotEnabledError, clear_queued
-from nv_config_manager.render.exceptions import RenderException
+from nv_config_manager.render.exceptions import RenderException, render_failure_class
 from nv_config_manager.render.lock import create_lock
 
 configure_logging(service="render")
@@ -715,7 +720,7 @@ class PullConsumer:
             # Don't bubble up since these are processing errors, not consumer errors
             try:
                 await self._retry_or_give_up(
-                    msg, f"message on consumer {self.queue}", "every delivery failed"
+                    msg, f"message on consumer {self.queue}", "every delivery failed", e
                 )
             except Exception as nak_error:
                 self.logger.error("Failed to nak message after handler error: %s", str(nak_error))
@@ -727,15 +732,34 @@ class PullConsumer:
             CONSUMER_LAST_PROGRESS.labels(*self._metric_labels).set_to_current_time()
             self._handler_started = None
 
-    async def _retry_or_give_up(self, msg: Msg, subject: str, reason: str) -> None:
+    async def _retry_or_give_up(
+        self,
+        msg: Msg,
+        subject: str,
+        reason: str,
+        error: BaseException | None = None,
+        device_id: str | None = None,
+    ) -> None:
         """Redeliver a failed message with backoff, or drop it on its last delivery."""
         if _is_last_delivery(msg, self.max_deliver):
-            await self._give_up(msg, subject, reason, GIVE_UP_FAILED)
+            await self._give_up(msg, subject, reason, GIVE_UP_FAILED, error, device_id)
         else:
             await self.nak(msg, delay=_retry_delay(msg))
 
-    async def _give_up(self, msg: Msg, subject: str, reason: str, metric_reason: str) -> None:
+    async def _give_up(
+        self,
+        msg: Msg,
+        subject: str,
+        reason: str,
+        metric_reason: str,
+        error: BaseException | None = None,
+        device_id: str | None = None,
+    ) -> None:
         """Drop a message JetStream will not redeliver.
+
+        ``error`` is the failure of the last delivery, when there was one. It
+        and ``device_id`` are logged as structured fields, so give-ups can be
+        broken down by cause and device without a metric label per cause.
 
         A failed termination is logged rather than raised: JetStream will not
         redeliver the message anyway, and raising would make the caller give up
@@ -749,6 +773,15 @@ class PullConsumer:
             subject,
             self.max_deliver,
             reason,
+            # Named like the give-up and failed-attempt metric labels, so a log
+            # query lines up with those counters.
+            extra={
+                "event_type": "consumer_message_given_up",
+                "consumer_name": self.queue,
+                "reason": metric_reason,
+                "exception_class": render_failure_class(error) if error is not None else None,
+                "device_id": escape_log_newlines(device_id) if device_id is not None else None,
+            },
         )
         try:
             terminated = await self.term(msg)
@@ -847,7 +880,7 @@ class PullDCIMConsumer(PullConsumer):
             await self.ack(msg)
         except Exception as e:
             self.logger.error("Error processing nautobot message", exc_info=e)
-            await self._retry_or_give_up(msg, "DCIM change event", "every delivery failed")
+            await self._retry_or_give_up(msg, "DCIM change event", "every delivery failed", e)
 
 
 class PullNautobotConsumer(PullConsumer):
@@ -875,7 +908,9 @@ class PullNautobotConsumer(PullConsumer):
             await self.ack(msg)
         except Exception as e:
             self.logger.error("Error processing legacy DCIM message", exc_info=e)
-            await self._retry_or_give_up(msg, "legacy DCIM change event", "every delivery failed")
+            await self._retry_or_give_up(
+                msg, "legacy DCIM change event", "every delivery failed", e
+            )
 
 
 class PullDeviceChangeConsumer(PullConsumer):
@@ -903,7 +938,11 @@ class PullDeviceChangeConsumer(PullConsumer):
         if not acquired:
             if _is_last_delivery(msg, self.max_deliver):
                 await self._give_up(
-                    msg, f"render for {device_id}", "it never won the device lock", GIVE_UP_LOCK
+                    msg,
+                    f"render for {device_id}",
+                    "it never won the device lock",
+                    GIVE_UP_LOCK,
+                    device_id=device_id,
                 )
                 return
             self.logger.info("Another process owns the lock for %s, nacking.", device_id)
@@ -911,7 +950,7 @@ class PullDeviceChangeConsumer(PullConsumer):
             return
         try:
             # Clear the queued flag only after successfully acquiring the lock
-            await clear_queued(device_id)
+            await clear_queued(device_id, token=data.get("queue_claim_token"))
             # Dispatch is now async, so we can await it directly
             await self.dispatcher.nautobot_change_dispatch(data)
             await self.ack(msg)
@@ -920,7 +959,9 @@ class PullDeviceChangeConsumer(PullConsumer):
             await self.ack(msg)
         except Exception as e:
             self.logger.error("Error processing device change message: %s", data, exc_info=e)
-            await self._retry_or_give_up(msg, f"render for {device_id}", "every delivery failed")
+            await self._retry_or_give_up(
+                msg, f"render for {device_id}", "every delivery failed", e, device_id
+            )
         finally:
             try:
                 await lock.release()

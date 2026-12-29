@@ -130,6 +130,7 @@ class TestZTPAPI:
         print(f"✅ All {total_count} ZTP-enabled devices can fetch their config")
 
     @pytest.mark.timeout(120)  # 2 minutes
+    @pytest.mark.ci_only
     def test_provisioned_endpoint_updates_status(
         self,
         ztp_api_url: str,

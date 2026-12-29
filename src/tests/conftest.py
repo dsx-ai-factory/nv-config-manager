@@ -301,3 +301,14 @@ def kea_ini(custom_ini: Callable[[str], None]) -> Callable[..., None]:
         custom_ini(_with_kea_options(**options))
 
     return _apply
+
+
+@pytest.fixture()
+def sync_ini(custom_ini: Callable[[str], None]) -> Callable[..., None]:
+    """Install the default test INI plus a [dhcp.sync] section with the given options."""
+
+    def _apply(**options: str) -> None:
+        extra = "".join(f"{key} = {value}\n" for key, value in options.items())
+        custom_ini(f"{DEFAULT_INI}\n[dhcp.sync]\n{extra}")
+
+    return _apply

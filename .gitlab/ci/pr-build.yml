@@ -118,6 +118,8 @@ pr-build-image:
     - |
       if [ "$NVCM_PR_TARGET" = ui ]; then
         build/check-image-trust.sh "pr-local/${NVCM_PR_IMAGE}:${CI_COMMIT_SHORT_SHA}" --node
+      elif [ "$NVCM_PR_TARGET" = nv-config-manager ]; then
+        build/check-image-trust.sh "pr-local/${NVCM_PR_IMAGE}:${CI_COMMIT_SHORT_SHA}" --check-config-store-tls
       else
         build/check-image-trust.sh "pr-local/${NVCM_PR_IMAGE}:${CI_COMMIT_SHORT_SHA}"
       fi

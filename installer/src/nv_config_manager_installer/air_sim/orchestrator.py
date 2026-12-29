@@ -443,6 +443,12 @@ class SimOrchestrator:
         self._run_provider_post_deploy(manager, host, port)
         manager.ensure_temporal_search_attributes(host, port)
 
+        if cfg.ipv6_enabled and any(
+            device.air_enabled and device.air_config.get("dhcpv6_client_interface")
+            for device in builder.devices.values()
+        ):
+            manager.configure_dhcpv6_relay(host, port, resolved_iface or "eth1")
+
     def _run_impl(self) -> tuple[str, int]:
         """Build, configure, and start the simulation before deploying Config Manager."""
         cfg = self._cfg

@@ -54,6 +54,7 @@ spec:
       labels:
         app.kubernetes.io/name: {{ $natsName }}
         app.kubernetes.io/instance: {{ .Release.Name }}
+        app.kubernetes.io/component: nats-server
       annotations:
         checksum/nats-config: {{ include "nv-config-manager.configmap.nats-config" . | sha256sum }}
     spec:
@@ -539,7 +540,7 @@ spec:
             - sh
             - -c
             - |
-              until nc -z {{ $redisName }}-master 6379; do
+              until nc -z -w 5 {{ $redisName }}-master 6379; do
                 echo "Waiting for Redis..."
                 sleep 2
               done
@@ -556,7 +557,7 @@ spec:
             - -c
             - |
               DB_HOST="{{ tpl .Values.nautobot.server.db.host . }}"
-              until nc -z $DB_HOST {{ .Values.nautobot.server.db.port }}; do
+              until nc -z -w 5 $DB_HOST {{ .Values.nautobot.server.db.port }}; do
                 echo "Waiting for PostgreSQL at $DB_HOST..."
                 sleep 2
               done
@@ -910,8 +911,7 @@ metadata:
   name: {{ $nautobotName }}-celery
   namespace: {{ .Values.global.namespace }}
   labels:
-    {{- include "nv-config-manager.nautobot.labels" . | nindent 4 }}
-    app.kubernetes.io/component: celery
+    {{- include "nv-config-manager.nautobot.labels" (dict "root" $ "component" "celery") | nindent 4 }}
 spec:
   replicas: {{ .Values.nautobot.celery.replicas }}
   progressDeadlineSeconds: 1800
@@ -952,7 +952,7 @@ spec:
             - sh
             - -c
             - |
-              until nc -z {{ $redisName }}-master 6379; do
+              until nc -z -w 5 {{ $redisName }}-master 6379; do
                 echo "Waiting for Redis..."
                 sleep 2
               done
@@ -1079,8 +1079,7 @@ metadata:
   name: {{ $nautobotName }}-celery-beat
   namespace: {{ .Values.global.namespace }}
   labels:
-    {{- include "nv-config-manager.nautobot.labels" . | nindent 4 }}
-    app.kubernetes.io/component: celery-beat
+    {{- include "nv-config-manager.nautobot.labels" (dict "root" $ "component" "celery-beat") | nindent 4 }}
 spec:
   replicas: 1  # Beat must be single instance
   progressDeadlineSeconds: 1800

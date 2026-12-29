@@ -35,7 +35,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from nv_config_manager_installer.k8s import K8sClient
+from nv_config_manager_installer.k8s import K8sClient, RolloutTarget
 from nv_config_manager_installer.nautobot_jobs import NautobotJobRunner
 
 CONTENT_HASH_ANNOTATION = "nv-config-manager.nvidia.com/content-sha256"
@@ -544,8 +544,9 @@ class PVCUpdater:
                 PVC_UPDATE_LEASE_DURATION_SECONDS,
             ) as lease_renewer:
                 content_hash = _hash_staged_content(staging)
+                # A claim that disappeared after preflight cannot be updated.
                 current_hash = self._k8s.get_pvc_annotation(
-                    pvc_name, self.namespace, CONTENT_HASH_ANNOTATION
+                    pvc_name, self.namespace, CONTENT_HASH_ANNOTATION, missing_ok=False
                 )
                 if current_hash == content_hash:
                     self._on_log(f"{kind}: content unchanged; PVC and workloads left untouched")
@@ -586,6 +587,12 @@ class PVCUpdater:
                             if publish_manifest_last
                             else _replace_pvc_content_command(mount_path, post_extract)
                         )
+                        # A lost exec response or failed rollout can leave new files live.
+                        # Clear even on an empty read, which can mask an older checksum.
+                        self._k8s.annotate_pvc(
+                            pvc_name, self.namespace, CONTENT_HASH_ANNOTATION, ""
+                        )
+                        lease_renewer.ensure_healthy()
                         self._k8s.exec_command(pod_name, self.namespace, ["sh", "-c", command])
                         lease_renewer.ensure_healthy()
                     finally:
@@ -637,18 +644,18 @@ class PVCUpdater:
         deployment_names: list[str],
         lease_renewer: _LeaseRenewer,
     ) -> None:
-        generations: dict[str, int] = {}
+        targets: dict[str, RolloutTarget] = {}
         for name in deployment_names:
             lease_renewer.ensure_healthy()
             self._on_log(f"{kind}: restarting deployment {name}")
-            generations[name] = self._k8s.restart_deployment(name, self.namespace)
-        for name, generation in generations.items():
+            targets[name] = self._k8s.restart_deployment_for_rollout(name, self.namespace)
+        for name, target in targets.items():
             self._k8s.wait_for_rollout(
                 name,
                 self.namespace,
                 timeout=self.rollout_timeout,
                 on_message=self._on_log,
-                min_generation=generation,
+                target=target,
             )
             lease_renewer.ensure_healthy()
 
