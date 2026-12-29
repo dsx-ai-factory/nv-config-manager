@@ -17,7 +17,7 @@
 from __future__ import annotations
 
 import json
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 
 import pytest
 
@@ -66,6 +66,46 @@ def test_runs_job_with_json_input_and_waits_for_completion(mock_proxy_class: Mag
         container="nautobot",
     )
     proxy.stop.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    "release,service",
+    [
+        ("nv-config-manager", "nv-config-manager-nautobot"),
+        ("site", "site-nv-config-manager-nautobot"),
+        ("site-nv-config-manager", "site-nv-config-manager-nautobot"),
+    ],
+)
+@patch("nv_config_manager_installer.nautobot_jobs.ServiceProxy")
+def test_service_and_both_shell_paths_follow_the_chart(
+    proxy_class: MagicMock, release: str, service: str
+) -> None:
+    k8s = MagicMock()
+    k8s.read_secret_data.return_value = {"api_token": "api-token"}
+    pod = MagicMock()
+    pod.metadata.name = f"{service}-123"
+    pod.metadata.deletion_timestamp = None
+    server = MagicMock()
+    server.name = "nautobot"
+    server.ready = True
+    pod.status.container_statuses = [server]
+    pod.status.phase = "Running"
+    k8s.v1.list_namespaced_pod.return_value.items = [pod]
+    proxy_class.return_value.request.side_effect = [
+        "{}",
+        json.dumps({"results": [{"id": "job-id", "enabled": False}]}),
+        RuntimeError("Fall back to the Nautobot shell"),
+        json.dumps({"id": "result-id"}),
+        json.dumps({"status": {"value": "completed"}}),
+        "[]",
+    ]
+
+    runner = NautobotJobRunner(k8s, "jobs", release, poll_interval=0)
+    assert runner.run("custom_jobs.bootstrap.SiteBootstrap", {}) is True
+
+    proxy_class.assert_called_once_with(k8s, service, "jobs")
+    selector = f"app.kubernetes.io/name={service},app.kubernetes.io/instance={release}"
+    assert k8s.v1.list_namespaced_pod.call_args_list == [call("jobs", label_selector=selector)] * 2
 
 
 def test_rejects_job_without_module_name() -> None:

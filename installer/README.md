@@ -343,6 +343,13 @@ previously installed job. Use `--job-timeout` to override the 1,800-second
 completion timeout. The PVC is mounted as the `custom` package to keep bundled
 bootstrap jobs available from the image, so job classes supplied by a source
 directory are named `custom.<source-package>...`.
+
+Pass the Helm release name as `--release-name`. For example, for release `site`
+the chart creates the Nautobot Service `site-nv-config-manager-nautobot`.
+The installer and `pvc-updater jobs --run-job` derive this name using the
+bundled chart's default naming rules. Custom `nameOverride` and
+`fullnameOverride` values are outside those rules.
+
 Every `pvc-updater` subcommand accepts `--kubeconfig PATH`. When the flag is
 omitted, the updater reads `KUBECONFIG` at runtime, including path-separated
 multi-file values, before falling back to the standard kubeconfig location.

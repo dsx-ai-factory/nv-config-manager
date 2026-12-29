@@ -47,6 +47,13 @@ from nv_config_manager_installer.secrets import build_eso_vault_config
 _ZTP_S3_CREDENTIALS_SECRET_NAME = "ztp-s3-credentials"
 
 
+def chart_component_name(release: str, component: str) -> str:
+    """Match the bundled chart's default fullname and componentName helpers."""
+    base = release if "nv-config-manager" in release else f"{release}-nv-config-manager"
+    base = base[:63].removesuffix("-")
+    return f"{base}-{component}"[:63].removesuffix("-")
+
+
 def _has_ztp_s3_k8s_credentials(config: NVConfigManagerInstallConfig) -> bool:
     """Return true when installer-managed Kubernetes S3 credentials are configured."""
     if config.secrets.method != SecretsMethod.KUBERNETES:

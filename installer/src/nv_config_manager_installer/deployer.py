@@ -48,7 +48,7 @@ import yaml
 from kubernetes.client.rest import ApiException
 
 from nv_config_manager_installer.accounts import build_config_secrets_ini
-from nv_config_manager_installer.helm_values import generate_helm_values
+from nv_config_manager_installer.helm_values import chart_component_name, generate_helm_values
 from nv_config_manager_installer.k8s import (
     LOADER_POD_IMAGE,
     K8sClient,
@@ -3374,11 +3374,7 @@ class Deployer:
             self._test_oidc_environment.clear()
 
     def _test_component_name(self, component: str) -> str:
-        """Match the bundled chart's default fullname/component naming."""
-        release = self.config.cluster.release_name
-        base = release if "nv-config-manager" in release else f"{release}-nv-config-manager"
-        base = base[:63].rstrip("-")
-        return f"{base}-{component}"[:63].rstrip("-")
+        return chart_component_name(self.config.cluster.release_name, component)
 
     def _find_ztp_pod(self, ns: str) -> str:
         """Locate a ZTP pod for running integration tests."""
