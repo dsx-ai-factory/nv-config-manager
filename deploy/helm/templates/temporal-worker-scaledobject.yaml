@@ -53,10 +53,11 @@
 {{- $scaleDownWindow := $windows.scaleDown }}
 {{- /* KEDA names the HPA keda-hpa-<ScaledObject name> and its webhook rejects names over 63
 characters. Keep that default while it fits, so an existing HPA is not replaced; otherwise
-shorten the name and add a hash of the full one to keep it unique. */}}
+shorten the name and add a hash of the full one to keep it unique. The kept prefix must not
+end in a dot or hyphen, or the part before the hash would not start with a letter or digit. */}}
 {{- $hpaName := printf "keda-hpa-%s" $workerName }}
 {{- if gt (len $hpaName) 63 }}
-{{- $hpaName = printf "keda-hpa-%s-%s" ($workerName | trunc 45 | trimSuffix "-") ($workerName | sha256sum | trunc 8) }}
+{{- $hpaName = printf "keda-hpa-%s-%s" ($workerName | trunc 45 | trimAll "-.") ($workerName | sha256sum | trunc 8) }}
 {{- end }}
 ---
 apiVersion: keda.sh/v1alpha1

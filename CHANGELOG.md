@@ -16,8 +16,9 @@ The promotion workflow extracts GitHub release notes from that commit.
   of its task queue using KEDA's native `temporal` scaler, which needs KEDA
   2.18 or later and no Prometheus. Client mTLS settings are reused, the bundled
   frontend is opened only to the KEDA operator pods, and `minReplicas` must be
-  at least 1. Scale-down waits for 10 minutes without a backlog, then removes
-  one worker every two minutes. When KEDA's default HPA name would exceed its
+  at least 1. Scale-down follows the highest replica recommendation from the
+  last 10 minutes, then removes at most one worker every two minutes; it can
+  remove workers while a small backlog is still queued. When KEDA's default HPA name would exceed its
   63-character limit, as with longer release names, the chart sets a shortened
   unique name.
 - Added `temporal.configManagerWorker.gracefulShutdownSeconds` (INI
@@ -25,10 +26,13 @@ The promotion workflow extracts GitHub release notes from that commit.
   lets running activities finish. The chart default is 750 seconds, up from the
   previous fixed 25, and the worker pod's `terminationGracePeriodSeconds` is
   set 15 seconds above it, so rollouts and scale-downs no longer cancel
-  long-running device activities after 25 seconds. A restart for a changed
-  configuration file still stops the worker after about 30 seconds, because
-  every worker restarts for the same change. That restart no longer cancels
-  running activities first: they skip their cleanup and are retried after a
+  long-running device activities after 25 seconds. An upgrade with
+  `--reuse-values` from a release without this setting keeps the 25-second
+  drain; set `temporal.configManagerWorker.gracefulShutdownSeconds: 750` to get
+  the longer one. A restart for a changed configuration file still stops the
+  worker after about 30 seconds, because every worker restarts for the same
+  change. With a drain longer than that, such as the 750-second default, that
+  restart no longer cancels running activities first: they skip their cleanup and are retried after a
   timeout instead of right away. Activities that heartbeat wait for their
   heartbeat timeout. Activities that do not heartbeat wait out their full
   start-to-close timeout: 5 minutes for most applies, 15 minutes for a BMC

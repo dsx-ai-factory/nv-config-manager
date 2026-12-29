@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import io
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -29,6 +30,7 @@ _CHART_DIR = Path(__file__).resolve().parents[3] / "deploy" / "helm"
 _WORKER = "test-nv-config-manager-temporal-nv-config-manager-worker"
 _ENABLED = "temporal.configManagerWorker.autoscaling.enabled=true"
 _SCALED_OBJECT_TEMPLATE = "templates/temporal-worker-scaledobject.yaml"
+_DNS_SUBDOMAIN = re.compile(r"[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*")
 _EXTERNAL_TEMPORAL = (
     "temporal.server.enabled=false",
     "temporal.client.address=temporal.example.com:7233",
@@ -157,10 +159,12 @@ def test_scales_worker_on_its_task_queue_backlog() -> None:
     assert peer["podSelector"] == {"matchLabels": {"app.kubernetes.io/name": "keda-operator"}}
 
 
-def _hpa_name(release: str) -> tuple[str, str]:
+def _hpa_name(release: str, *set_args: str) -> tuple[str, str]:
     """Return the worker ScaledObject's name and the HPA name it asks KEDA for."""
     [scaled_object] = [
-        doc for doc in _render(_ENABLED, release=release) if doc.get("kind") == "ScaledObject"
+        doc
+        for doc in _render(_ENABLED, *set_args, release=release)
+        if doc.get("kind") == "ScaledObject"
     ]
     return (
         scaled_object["metadata"]["name"],
@@ -194,6 +198,18 @@ def test_shortened_hpa_names_stay_unique() -> None:
     second = _hpa_name("kiwi-platform-shared-prefix-for-both-releases-b")[1]
 
     assert first != second
+
+
+def test_shortened_hpa_name_is_valid_when_the_cut_lands_on_a_dot() -> None:
+    """A worker name override with a dot at the cut must not leave '.-' before the hash."""
+    override = "legacy-temporal-worker-example-cluster-00001.east-region"
+    assert override[44] == "."
+
+    worker, hpa = _hpa_name("test", f"temporal.configManagerWorker.nameOverride={override}")
+
+    assert worker == override
+    assert len(hpa) <= 63
+    assert _DNS_SUBDOMAIN.fullmatch(hpa), hpa
 
 
 @pytest.mark.parametrize("min_replicas", [0, -1])

@@ -190,11 +190,13 @@ A worker that restarts itself because its mounted configuration file changed
 does not use this drain. Every worker restarts for the same change within about
 two minutes, and a draining worker takes no new tasks of any kind, so a long
 drain on all of them would stall every workflow. The worker is stopped about
-30 seconds after the restart begins, before its drain ends, so its running
-activities are not cancelled first. This is a change from before this setting
-existed: the 25-second drain used to cancel them, so they ran their cleanup and
-were retried right away. Now they skip cleanup, and Temporal retries them only
-after a timeout, within their retry policy. An activity that heartbeats is
+30 seconds after the restart begins. With a drain shorter than that, such
+as the 25 seconds used outside Helm or kept by a `--reuse-values` upgrade, the
+drain ends first: running activities are cancelled, run their cleanup and are
+retried right away, as before this setting existed. With a longer drain, such
+as the 750-second Helm default, the worker is stopped before its drain ends, so
+its running activities are not cancelled first. They skip cleanup, and Temporal
+retries them only after a timeout, within their retry policy. An activity that heartbeats is
 retried after its heartbeat timeout. One that does not heartbeat waits out its
 full start-to-close timeout: 5 minutes for most applies, 12 minutes for an
 IOS XR apply, 15 minutes for a BMC power-on or factory reset, and up to
