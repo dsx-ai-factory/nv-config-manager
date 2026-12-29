@@ -47,6 +47,16 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ### Changed
 
+- DHCPv6 integration checks follow the target INI setting and compare running
+  address data with DCIM intent. Empty sites and lease lists are valid before
+  provisioning; seeded IPv6 data is required only by `ci_only` coverage. IPv4
+  defaults and invalid-input checks remain enabled in all environments.
+
+- Installation integration tests skip diagnostics, device backups, the ZTP
+  provisioned-status mutation, and SMN DHCP pool checks unless the in-pod
+  pytest run opts into `ci_only` tests. Render, inventory, ZTP configuration
+  GET, and localhost SFTP checks remain enabled before device provisioning.
+
 - The bundled NATS server pod template now carries
   `app.kubernetes.io/component: nats-server`, and the chart's NATS
   `PodMonitor` selects it on the positive `app.kubernetes.io/name` +
@@ -105,6 +115,13 @@ The promotion workflow extracts GitHub release notes from that commit.
   locks, queue subjects, and autoscaling configuration are unchanged.
 - A configuration apply whose approved diff no longer matches the device now
   fails the stage on the first attempt instead of retrying twice more.
+- An Arista apply that finds the device already matching a non-empty approved
+  diff now fails with its own message instead of "Diff has changed since
+  approval". An earlier attempt may have left a timed commit that rolls back
+  unless confirmed, or a confirmed change that was never saved, so the message
+  says to wait for the commit timer to expire, run Config Diff, and check that
+  startup-config holds the change before running Deploy again. The stage still
+  fails without retrying.
 
 - Migrated shared UI components to NVIDIA Foundations (Kaizen), including
   navigation, form controls, tables, and dialogs. The UI uses a green-tinted
@@ -248,6 +265,17 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ### Fixed
 
+- The Nautobot `celery` and `celery-beat` Deployments no longer render a
+  duplicate `app.kubernetes.io/component` label. Strict YAML parsers used
+  in CI, policy checks, or documentation generation now accept the chart
+  output. Live objects are unchanged.
+
+- Init containers that wait for PostgreSQL, Redis, NATS, Nautobot, or the
+  Temporal frontend now use a 5-second TCP connection timeout, or a 10-second
+  connect and read timeout for HTTP health checks, and then retry. Previously,
+  one attempt to an address that dropped packets, such as a pod that had just
+  stopped, could delay a pod's startup by about 2 minutes. The containers still
+  wait until the service is ready.
 - The worker's `temporal-setup` init container and the scheduler's
   `wait-for-temporal-namespace` init container now have a 256Mi memory limit,
   up from 64Mi. Under the old limit the Temporal CLI could take minutes to
