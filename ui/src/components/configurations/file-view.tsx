@@ -178,7 +178,7 @@ function FilePanel({
             aria-label="Configuration files"
             className="flex flex-wrap gap-1 border-b border-base bg-surface-sunken p-2 text-body-regular-md md:flex-col md:flex-nowrap md:border-r md:border-b-0"
           >
-            <strong className="hidden p-2 md:block">Files</strong>
+            <strong className="hidden p-2 text-body-bold-sm text-secondary md:block">Files</strong>
             {files.data?.map((f) => (
               <Link
                 key={f.filename}
