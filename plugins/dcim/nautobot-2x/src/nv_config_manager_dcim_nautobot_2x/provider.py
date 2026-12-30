@@ -1180,14 +1180,43 @@ class NautobotDCIMClient(NautobotDHCPOperations, NautobotWorkflowClient):
         return device_ids[0] if device_ids else None
 
     async def get_module_bay_parent_device_id(self, module_bay_id: str) -> str:
-        """Return the parent device of a Nautobot module bay for a cable event."""
-        module_bay = await self.get(f"dcim/module-bays/{module_bay_id}/")
-        try:
-            return str(module_bay["parent_device"]["id"])
-        except (KeyError, TypeError) as exc:
+        """Return the root device of a Nautobot module bay, through nested modules."""
+        visited_bay_ids: set[str] = set()
+        current_bay_id = module_bay_id
+        while current_bay_id not in visited_bay_ids:
+            visited_bay_ids.add(current_bay_id)
+            module_bay = await self.get(f"dcim/module-bays/{current_bay_id}/")
+            if not isinstance(module_bay, Mapping):
+                raise DCIMInvalidDataError(
+                    f"Nautobot returned incomplete module bay data for {current_bay_id}"
+                )
+            parent_device = module_bay.get("parent_device")
+            if isinstance(parent_device, Mapping) and parent_device.get("id"):
+                return str(parent_device["id"])
+            parent_module = module_bay.get("parent_module")
+            if not isinstance(parent_module, Mapping) or not parent_module.get("id"):
+                raise DCIMInvalidDataError(
+                    f"Nautobot returned incomplete module bay data for {current_bay_id}"
+                )
+            current_bay_id = await self._get_installed_module_bay_id(str(parent_module["id"]))
+        raise DCIMInvalidDataError(
+            f"Nautobot module bay {module_bay_id} contains a reference cycle at {current_bay_id}"
+        )
+
+    async def _get_installed_module_bay_id(self, module_id: str) -> str:
+        """Return the id of the module bay a module is installed in."""
+        module = await self.get(f"dcim/modules/{module_id}/")
+        module_bay = module.get("parent_module_bay") if isinstance(module, Mapping) else None
+        if not isinstance(module_bay, Mapping) or not module_bay.get("id"):
             raise DCIMInvalidDataError(
-                f"Nautobot returned incomplete module bay data for {module_bay_id}"
-            ) from exc
+                f"Nautobot module {module_id} is not installed in a module bay"
+            )
+        return str(module_bay["id"])
+
+    async def get_module_parent_device_id(self, module_id: str) -> str:
+        """Return the device holding the module bay a module is installed in."""
+        module_bay_id = await self._get_installed_module_bay_id(module_id)
+        return await self.get_module_bay_parent_device_id(module_bay_id)
 
     async def get_cable_termination_device_id(self, termination: Mapping[str, Any]) -> str:
         """Resolve a Nautobot cable termination to its owning device.
