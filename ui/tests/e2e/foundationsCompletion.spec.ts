@@ -41,15 +41,25 @@ test("keeps the full brand, navigation and header actions inside narrow and wide
   await page.goto("/");
   await page.evaluate(() => document.fonts.ready);
   const header = page.getByRole("banner");
+  const routes = header.getByTestId("nv-horizontal-nav-root");
+  const brand = header.getByRole("link", { name: "NVIDIA Config Manager", exact: true });
+  await expect(brand).toHaveText("NVIDIA Config Manager");
+  await expect(brand).toHaveAttribute("href", "/");
   const targets = [
-    header.getByRole("link", { name: "NVIDIA Config Manager", exact: true }),
-    ...["Workflows", "Configs", "DHCP"].map((name) => header.getByRole("link", { name, exact: true })),
-    ...["New workflow", "User roles", "Toggle theme"].map((name) => header.getByRole("button", { name, exact: true })),
+    brand,
+    ...["Explore", "Workflows", "Configurations", "DHCP"].map((name) => routes.getByRole("link", { name, exact: true })),
+    ...["Resources", "New workflow", "User roles", "Toggle theme"].map((name) => header.getByRole("button", { name, exact: true })),
   ];
-  for (const width of [320, 390, 640, 1440]) {
+  const toggle = header.getByRole("button", { name: "Toggle navigation" });
+  for (const width of [320, 390, 640, 799, 800, 991, 992, 1440]) {
     await page.setViewportSize({ width, height: 900 });
+    if (width < 800) await toggle.click();
+    const brandLines = await brand.evaluate((link) =>
+      Math.round(link.getBoundingClientRect().height / parseFloat(getComputedStyle(link).lineHeight)),
+    );
+    expect(brandLines).toBeLessThanOrEqual(2);
     const boxes = [];
-    for (const target of targets) {
+    for (const target of width < 800 ? [...targets, toggle] : targets) {
       await expect(target).toBeVisible();
       const box = await target.boundingBox();
       expect(box).not.toBeNull();
@@ -57,6 +67,7 @@ test("keeps the full brand, navigation and header actions inside narrow and wide
       expect(box!.x + box!.width).toBeLessThanOrEqual(width + 1);
       boxes.push(box!);
     }
+    if (width < 800) await toggle.click();
     for (let first = 0; first < boxes.length; first++) {
       for (let second = first + 1; second < boxes.length; second++) {
         const a = boxes[first]; const b = boxes[second];

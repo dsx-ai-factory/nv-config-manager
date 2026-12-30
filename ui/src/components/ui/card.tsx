@@ -27,10 +27,9 @@ import { cn } from "@/lib/utils";
 
 const Card = React.forwardRef<
   HTMLDivElement,
-  React.HTMLAttributes<HTMLDivElement>
+  React.ComponentPropsWithoutRef<typeof FoundationsCardRoot>
 >(({ className, ...props }, ref) => (
   <FoundationsCardRoot
-    interactive={false}
     ref={ref}
     className={cn("h-auto overflow-visible border-base", className)}
     {...props}
@@ -52,10 +51,10 @@ CardHeader.displayName = "CardHeader";
 
 const CardTitle = React.forwardRef<
   HTMLHeadingElement,
-  React.HTMLAttributes<HTMLHeadingElement>
->(({ className, ...props }, ref) => (
+  React.HTMLAttributes<HTMLHeadingElement> & { as?: "h2" | "h3" }
+>(({ as: Heading = "h3", className, ...props }, ref) => (
   <Text asChild kind="title/md">
-    <h3 ref={ref} className={cn(className)} {...props} />
+    <Heading ref={ref} className={cn(className)} {...props} />
   </Text>
 ));
 CardTitle.displayName = "CardTitle";
