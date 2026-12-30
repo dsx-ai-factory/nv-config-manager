@@ -207,7 +207,7 @@ manifests from the exact audited digests, without resolving the tags again.
 
 | Variable | Purpose |
 | -------- | ------- |
-| `NV_CONFIG_MANAGER_VALUES_PUSH_TOKEN` | Token with write access to the downstream values repository; protected + masked |
+| `NV_CONFIG_MANAGER_VALUES_PUSH_TOKEN` | Token with write access to the downstream values repository; protected + masked. Its bot's GitLab display name must match the configured Git author name `NV_CONFIG_MANAGER_VALUES_PUSH_TOKEN` in promote, rollback and release jobs so author-name push rules accept their commits. Update those jobs if the token owner or display name changes |
 | `NVCM_VALUES_REPO_PATH` | Downstream values repository path |
 | `NV_CONFIG_MANAGER_VALUES_REPO_URL` | Optional full downstream values repo override |
 | `NVCM_MIRROR_API_TOKEN` | Project access token (Reporter, `read_api`) used to verify the source pipeline/job and artifact jobs; protected + masked |

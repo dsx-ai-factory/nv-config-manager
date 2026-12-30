@@ -522,7 +522,8 @@ test-promote-deploy-state:
   before_script:
     - apk add --no-cache bash git yq python3 py3-requests coreutils
     - git config --global user.email "${CI_PUSH_EMAIL:-ci@nv-config-manager}"
-    - git config --global user.name "NVIDIA Config Manager CI"
+    # Match the values-repository push-token bot's GitLab display name.
+    - git config --global user.name "NV_CONFIG_MANAGER_VALUES_PUSH_TOKEN"
   script:
     # Final stale-HEAD check before mutating the env branch.
     # Guard inputs come from the file artifact, not dotenv - an overriding
@@ -556,7 +557,8 @@ test-rollback-env:
   before_script:
     - apk add --no-cache bash git yq coreutils
     - git config --global user.email "${CI_PUSH_EMAIL:-ci@nv-config-manager}"
-    - git config --global user.name "NVIDIA Config Manager CI"
+    # Match the values-repository push-token bot's GitLab display name.
+    - git config --global user.name "NV_CONFIG_MANAGER_VALUES_PUSH_TOKEN"
   script:
     - |
       set -e
@@ -676,7 +678,8 @@ test-release-env:
     # yq: the baselineRevision restamp below rewrites the restored deploy-state.
     - apk add --no-cache bash git yq coreutils
     - git config --global user.email "${CI_PUSH_EMAIL:-ci@nv-config-manager}"
-    - git config --global user.name "NVIDIA Config Manager CI"
+    # Match the values-repository push-token bot's GitLab display name.
+    - git config --global user.name "NV_CONFIG_MANAGER_VALUES_PUSH_TOKEN"
   script:
     - |
       set -e
