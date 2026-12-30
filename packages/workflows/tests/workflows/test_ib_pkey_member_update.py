@@ -20,6 +20,7 @@ from collections.abc import Callable, Sequence
 from typing import Any, cast
 
 import pytest
+from temporalio.client import WorkflowFailureError
 from temporalio.worker import Worker
 
 from nv_config_manager_workflows.activities.ib_pkey import ResolvedInterface
@@ -94,6 +95,9 @@ def test_unresolved_guid_values_detects_missing_removal_resolution() -> None:
     ]
 
     assert _unresolved_guid_values([GUID_1, GUID_2], resolved) == [GUID_2]
+    padded = f" 0x{GUID_1} "
+    assert _unresolved_guid_values([padded], resolved) == []
+    assert _unresolved_guid_values([padded], resolved, str.lower) == [padded]
 
 
 @pytest.mark.asyncio
@@ -145,6 +149,46 @@ async def test_membership_only_change_is_sent_to_ufm(env: Any, pkey_runtime: PKe
     assert result.members_removed == 0
     assert result.assignment_ids_unchanged == [assignment_id]
     assert pkey_runtime.ufm.put_payloads[-1]["memberships"] == ["limited"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("first", "last"), [("full", "limited"), ("limited", "full")])
+async def test_conflicting_interfaces_leave_dcim_and_ufm_unchanged(
+    env: Any, pkey_runtime: PKeyRuntime, first: str, last: str
+) -> None:
+    pkey_runtime.dcim.seed_assignment(INTERFACE_ID_1, GUID_1, first)
+    pkey_runtime.ufm.set_pkey(PKEY, members={GUID_1: first})
+    request = _update_input(
+        membership_type=first,
+        interfaces=[
+            InterfaceRef(device="hca01", interface="mlx5_0"),
+            InterfaceRef(device="hca01", interface="mlx5_0", membership=last),
+        ],
+    )
+
+    with pytest.raises(WorkflowFailureError) as exc_info:
+        await asyncio.wait_for(_execute(env, request), timeout=15)
+
+    assert "conflicting memberships" in str(exc_info.value.cause)
+    assert pkey_runtime.dcim.assignments[INTERFACE_ID_1].membership_type == first
+    assert pkey_runtime.ufm.pkeys[PKEY].members == {GUID_1: first}
+    assert all(method == "GET" for method, _ in pkey_runtime.ufm.calls)
+
+
+@pytest.mark.asyncio
+async def test_padded_dcim_guid_does_not_request_removal_approval(
+    env: Any, pkey_runtime: PKeyRuntime
+) -> None:
+    key = ("hca01", "mlx5_0")
+    record = pkey_runtime.dcim.interfaces[key]
+    pkey_runtime.dcim.interfaces[key] = record.model_copy(update={"guid": f" 0X{GUID_1.upper()} "})
+    pkey_runtime.dcim.seed_assignment(INTERFACE_ID_1, GUID_1)
+    pkey_runtime.ufm.set_pkey(PKEY, members={GUID_1: "full"})
+    result = await asyncio.wait_for(_execute(env, _update_input()), timeout=15)
+    assert result.members_unchanged == 1
+    assert result.members_removed == 0
+    assert result.verified
+    assert pkey_runtime.ufm.put_payloads[-1]["guids"] == [GUID_1]
 
 
 @pytest.mark.asyncio
