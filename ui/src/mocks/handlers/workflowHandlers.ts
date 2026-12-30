@@ -344,9 +344,11 @@ export function createWorkflowFetchingHandlers() {
         DEVELOPMENT_WORKFLOWS.map((summary) => {
           const detail = reviewedWorkflows.get(summary.id);
           if (!detail) return summary;
-          const { stages, result, ...updatedSummary } = detail;
-          void stages;
-          void result;
+          const {
+            stages: _stages,
+            result: _result,
+            ...updatedSummary
+          } = detail;
           return updatedSummary;
         }),
         url,

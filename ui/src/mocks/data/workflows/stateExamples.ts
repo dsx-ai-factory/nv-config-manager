@@ -262,7 +262,7 @@ function summaryFor(example: StateExample, index: number): WorkflowSummary {
 }
 
 export const STATE_EXAMPLE_SUMMARIES: WorkflowSummary[] =
-  EXAMPLES.map(summaryFor);
+  EXAMPLES.map((example, index) => summaryFor(example, index));
 
 function detailFor(
   example: StateExample,

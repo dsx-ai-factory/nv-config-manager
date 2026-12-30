@@ -43,7 +43,7 @@ export function Toaster() {
 
   React.useLayoutEffect(() => {
     const host = document.createElement("div");
-    host.setAttribute("data-toast-portal", "");
+    host.dataset.toastPortal = "";
     const relocate = () => {
       const dialogs = document.querySelectorAll<HTMLDialogElement>(
         'dialog[open][aria-modal="true"]',
@@ -75,7 +75,7 @@ export function Toaster() {
       )
         .map(
           (element) =>
-            element.getAttribute("data-radix-toast-announce-alt") ??
+            element.dataset.radixToastAnnounceAlt ??
             element.textContent?.trim(),
         )
         .filter(Boolean)
