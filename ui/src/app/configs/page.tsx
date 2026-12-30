@@ -1,4 +1,3 @@
-"use client";
 /*
  * SPDX-FileCopyrightText: Copyright (c) 2024-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
  * SPDX-License-Identifier: Apache-2.0
@@ -15,25 +14,22 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+"use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect } from "react";
+import Link from "next/link";
+import { ChevronRight, Search, Trash2 } from "lucide-react";
+import { Banner } from "@nvidia/foundations-react-core/Banner";
+import { ConfigTable } from "@/components/configurations/config-table";
+import { ConfigTabs, fileUrl, Timestamp, useFileType } from "@/components/configurations/navigation";
 import { PageContainer } from "@/components/layout/page-container";
 import { PageHeader } from "@/components/layout/page-header";
 import { Input } from "@/components/ui/input";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { NativeSelect } from "@/components/ui/native-select";
 import { Badge } from "@/components/ui/badge";
-import {
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-  segmentedTabsListClassName,
-  segmentedTabTriggerClassName,
-} from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
-import { Switch } from "@/components/ui/switch";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   Dialog,
   DialogContent,
@@ -42,369 +38,288 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Search, Loader2, ChevronRight, Download, Trash2 } from "lucide-react";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useRuntimeConfig } from "@/config/runtime";
-import { searchDevices, fetchDeviceConfigs, deleteDevice } from "@/lib/config-store-api";
-import { downloadConfigsAsZip } from "@/lib/download-config";
 import { useToast } from "@/components/ui/use-toast";
-import { DeviceWithLatestConfig } from "@/types/config-store.types";
-import { formatRelativeTime } from "@/lib/utils";
+import { useRuntimeConfig } from "@/config/runtime";
+import { deleteDevice, searchDevices, fetchDeviceConfigs } from "@/lib/config-store-api";
+import { downloadConfigsAsZip, type ConfigForDownload } from "@/lib/download-config";
+import type { DeviceWithLatestConfig } from "@/types/config-store.types";
+
+const limit = 100;
+
+function TruncatedText({ text }: { text: string }) {
+  return (
+    <span className="block truncate" title={text}>
+      {text}
+    </span>
+  );
+}
 
 export default function ConfigsPage() {
-  const { config, isLoading: configLoading } = useRuntimeConfig();
+  const { config, isLoading: configLoading, isError: configError } = useRuntimeConfig();
   const { toast } = useToast();
-  const router = useRouter();
-  const [searchQuery, setSearchQuery] = useState("");
-  const [devices, setDevices] = useState<DeviceWithLatestConfig[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [fileType, setFileType] = useState<"intended" | "backup">("intended");
-  const [isDownloading, setIsDownloading] = useState(false);
-  const [showInactive, setShowInactive] = useState(false);
-
   const [deleteTarget, setDeleteTarget] = useState<DeviceWithLatestConfig | null>(null);
-  const [isDeleting, setIsDeleting] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+  const type = useFileType();
+  const [query, setQuery] = useState("");
+  const [results, setResults] = useState<{ fileType: typeof type; devices: DeviceWithLatestConfig[] }>({
+    fileType: type,
+    devices: [],
+  });
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<Error>();
+  const [slowRequest, setSlowRequest] = useState(false);
+  const [includeInactive, setIncludeInactive] = useState(false);
+  const api = config?.configStoreApiUrl;
+  const filter = query.trim();
+  const pending = configLoading || (!!api && loading);
 
-  const handleDownloadAll = async () => {
-    if (!config?.configStoreApiUrl || filteredDevices.length === 0) return;
-    setIsDownloading(true);
-    try {
-      const allConfigs: { filename: string; content: string; deviceName: string }[] = [];
-      for (const device of filteredDevices) {
-        const configs = await fetchDeviceConfigs(
-          config.configStoreApiUrl,
-          device.uuid,
-          fileType
-        );
-        for (const c of configs) {
-          allConfigs.push({
-            filename: c.filename,
-            content: c.content,
-            deviceName: device.name,
-          });
+  useEffect(() => {
+    if (!api) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    setLoading(true);
+    setError(undefined);
+    setSlowRequest(false);
+
+    let spinner: ReturnType<typeof setTimeout>;
+    const timer = setTimeout(async () => {
+      spinner = setTimeout(() => setSlowRequest(true), 300);
+      try {
+        const devices = await searchDevices(api, filter, limit, type, includeInactive, signal);
+        if (!signal.aborted) setResults({ fileType: type, devices });
+      } catch (err) {
+        if (!signal.aborted) {
+          setError(err instanceof Error ? err : new Error("Failed to load devices"));
+          setResults({ fileType: type, devices: [] });
         }
+      } finally {
+        clearTimeout(spinner);
+        if (!signal.aborted) setLoading(false);
       }
-      if (allConfigs.length > 0) {
-        await downloadConfigsAsZip(allConfigs);
-      } else {
-        toast({
-          title: "No configs to download",
-          description: "No configuration files found for the selected devices.",
-          variant: "destructive",
-        });
-      }
-    } catch (err) {
-      console.error("Download error:", err);
-      toast({
-        title: "Download failed",
-        description: err instanceof Error ? err.message : "Failed to download configs.",
-        variant: "destructive",
-      });
-    } finally {
-      setIsDownloading(false);
-    }
-  };
+    }, 300);
 
-  const handleDeleteConfirm = async () => {
-    if (!config?.configStoreApiUrl || !deleteTarget) return;
-    setIsDeleting(true);
+    return () => {
+      clearTimeout(timer);
+      clearTimeout(spinner);
+      controller.abort();
+    };
+  }, [api, filter, type, includeInactive]);
+
+  // Preview local matches while searching, but never reuse results from the other tab.
+  const loaded = results.fileType === type ? results.devices : [];
+  // Multiple files can share the latest timestamp for a device.
+  const devices = new Map(loaded.map((row) => [row.uuid, row]));
+  const needle = filter.toLowerCase();
+  const rows = [...devices.values()].filter((row) => {
+    // Without the name cache the API can fall back to an unfiltered list.
+    const matches = row.name.toLowerCase().includes(needle);
+    return matches && (includeInactive || row.active);
+  });
+
+  const canDelete =
+    !!deleteTarget &&
+    !pending &&
+    !error &&
+    !configError &&
+    devices.get(deleteTarget.uuid)?.active === false;
+
+  async function confirmDelete() {
+    if (!api || !deleteTarget || !canDelete || deleting) return;
+    setDeleting(true);
     try {
-      const result = await deleteDevice(config.configStoreApiUrl, deleteTarget.uuid);
-      toast({
-        title: "Device configs deleted",
-        description: result.message,
-      });
-      setDevices((prev) => prev.filter((d) => d.uuid !== deleteTarget.uuid));
+      const result = await deleteDevice(api, deleteTarget.uuid);
+      setResults((current) => ({
+        ...current,
+        devices: current.devices.filter((row) => row.uuid !== deleteTarget.uuid),
+      }));
+      toast({ title: "Device configs deleted", description: result.message });
     } catch (err) {
-      console.error("Delete error:", err);
       toast({
         title: "Delete failed",
         description: err instanceof Error ? err.message : "Failed to delete device configs.",
         variant: "destructive",
       });
     } finally {
-      setIsDeleting(false);
+      setDeleting(false);
       setDeleteTarget(null);
     }
-  };
+  }
 
-  // Debounced search effect
-  useEffect(() => {
-    if (!config?.configStoreApiUrl) return;
-
-    const timeoutId = setTimeout(async () => {
-      setIsLoading(true);
-      setError(null);
-
-      try {
-        const results = await searchDevices(
-          config.configStoreApiUrl,
-          searchQuery,
-          100,
-          fileType,
-          showInactive
-        );
-        setDevices(results);
-      } catch (err) {
-        console.error("Search error:", err);
-        setError(err instanceof Error ? err.message : "Failed to load devices");
-        setDevices([]);
-      } finally {
-        setIsLoading(false);
+  async function download(devices: DeviceWithLatestConfig[]) {
+    if (!api || downloading) return;
+    setDownloading(true);
+    try {
+      const files: ConfigForDownload[] = [];
+      for (const { name, uuid } of devices) {
+        const configs = await fetchDeviceConfigs(api, uuid, type);
+        for (const { filename, content } of configs) {
+          files.push({ filename, content, deviceName: `${name}-${uuid}` });
+        }
       }
-    }, 300);
-
-    return () => clearTimeout(timeoutId);
-  }, [searchQuery, fileType, showInactive, config?.configStoreApiUrl]);
-
-  // Client-side filtering for instant feedback as user types
-  const filteredDevices = useMemo(() => {
-    if (!searchQuery.trim()) return devices;
-    const query = searchQuery.toLowerCase();
-    return devices.filter(device => device.name.toLowerCase().includes(query));
-  }, [devices, searchQuery]);
-
-  if (configLoading) {
-    return (
-      <PageContainer as="main" className="flex flex-col gap-8">
-        <PageHeader
-          title="Device configurations"
-          description="Search and browse device configuration files"
-        />
-        <div className="flex items-center justify-center">
-          <Loader2 className="h-6 w-6 animate-spin" />
-          <p className="ml-2">Loading configuration...</p>
-        </div>
-      </PageContainer>
-    );
+      if (!files.length) throw new Error("No configuration files found for the displayed devices.");
+      await downloadConfigsAsZip(files);
+    } catch (err) {
+      toast({
+        title: "Download failed",
+        description: err instanceof Error ? err.message : "Could not download files.",
+        variant: "destructive",
+      });
+    } finally {
+      setDownloading(false);
+    }
   }
 
   return (
-    <PageContainer as="main">
-      <div className="flex flex-col gap-8">
-        <PageHeader
-          title="Device configurations"
-          description="Search and browse device configuration files"
-        />
-
-        {/* File Type Tabs */}
-        <Tabs value={fileType} onValueChange={(value) => setFileType(value as "intended" | "backup")}>
-          <TabsList className={`grid w-full max-w-md grid-cols-2 ${segmentedTabsListClassName}`}>
-            <TabsTrigger value="intended" className={segmentedTabTriggerClassName}>Intended Configs</TabsTrigger>
-            <TabsTrigger value="backup" className={segmentedTabTriggerClassName}>Backup Configs</TabsTrigger>
-          </TabsList>
-
-          <TabsContent value={fileType} className="mt-4 flex flex-col gap-8">
-            {/* Search Bar */}
-            <Card>
-              <CardHeader>
-                <div className="flex flex-wrap items-start justify-between gap-4">
-                  <div className="min-w-0">
-                    <CardTitle>Search Devices</CardTitle>
-                    <CardDescription>
-                      Search by device name for {fileType} configs
-                    </CardDescription>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Switch
-                      id="show-inactive"
-                      checked={showInactive}
-                      onCheckedChange={setShowInactive}
-                    />
-                    <Label htmlFor="show-inactive" className="text-label-regular-sm whitespace-nowrap cursor-pointer">
-                      Show inactive devices
-                    </Label>
-                  </div>
-                </div>
-              </CardHeader>
-              <CardContent>
-                <div className="relative w-full max-w-xl">
-                  <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-secondary" />
-                  <Input
-                    placeholder="Start typing to search devices..."
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    className="pl-10"
-                  />
-                </div>
-              </CardContent>
-            </Card>
-
-        {/* Error State */}
-        {error && (
-          <Card className="border-feedback-danger">
-            <CardHeader>
-              <CardTitle className="text-feedback-danger">Error</CardTitle>
-              <CardDescription>{error}</CardDescription>
-            </CardHeader>
-          </Card>
+    <PageContainer as="main" className="flex flex-col gap-4">
+      <PageHeader
+        title="Device configurations"
+        headingClassName="max-md:text-[22px]! max-md:leading-7!"
+        description="Browse the latest stored configurations by device."
+        descriptionClassName="hidden md:block"
+      />
+      <ConfigTabs type={type}>
+        {api && configError && (
+          <Banner kind="inline" status="warning" role="status" className="mb-4">
+            Using the last known Config Store URL. Deletion is disabled until runtime configuration refreshes.
+          </Banner>
         )}
-
-        {/* Devices Table */}
-        <Card>
-          <CardHeader>
-            <div className="flex flex-wrap items-start justify-between gap-4">
-              <div className="min-w-0">
-                <CardTitle>
-                  {searchQuery ? `Search Results (${filteredDevices.length})` : `All Devices (${devices.length})`}
-                </CardTitle>
-                <CardDescription>
-                  {searchQuery 
-                    ? `Devices matching "${searchQuery}" sorted by most recent update`
-                    : "Most recently updated devices"}
-                </CardDescription>
-              </div>
-              {filteredDevices.length > 0 && (
-                <Button
-                  variant="outline"
-                  onClick={handleDownloadAll}
-                  disabled={isDownloading}
-                >
-                  <Download className="mr-2 h-4 w-4" />
-                  {isDownloading ? "Preparing..." : "Download All Configs"}
-                </Button>
+        <ConfigTable<DeviceWithLatestConfig>
+          key={type}
+          items="devices"
+          rows={rows}
+          id={(d) => d.uuid}
+          loading={pending}
+          error={api ? error : configError}
+          downloading={downloading}
+          download={download}
+          isMuted={(d) => d.active === false}
+          renderActions={(d) => (
+            <div className="grid grid-cols-2 place-items-center gap-1 max-md:h-10 max-md:w-21">
+              <ChevronRight aria-hidden className="size-(--text-16) text-secondary" />
+              {d.active === false && (
+                <TooltipProvider>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="w-7 px-0 text-feedback-danger enabled:hover:bg-feedback-danger-subtle-hover max-md:size-10"
+                        aria-label={`Delete configurations for ${d.name}`}
+                        disabled={pending || deleting || !!configError}
+                        onClick={() => setDeleteTarget(d)}
+                      >
+                        <Trash2 className="size-(--text-16)" />
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent side="left">Delete device configurations</TooltipContent>
+                  </Tooltip>
+                </TooltipProvider>
               )}
             </div>
-          </CardHeader>
-          <CardContent>
-            {isLoading && (
-              <div className="flex items-center justify-center py-8">
-                <Loader2 className="h-6 w-6 animate-spin" />
-                <p className="ml-2">Loading devices...</p>
-              </div>
-            )}
-            {!isLoading && filteredDevices.length === 0 && (
-              <div className="text-center py-8 text-secondary">
-                {searchQuery 
-                  ? `No devices found matching "${searchQuery}"`
-                  : "No devices found"}
-              </div>
-            )}
-            {!isLoading && filteredDevices.length > 0 && (
-              <div className="rounded-md border border-base">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Device Name</TableHead>
-                      <TableHead>Site</TableHead>
-                      <TableHead>Last Updated</TableHead>
-                      <TableHead>Author</TableHead>
-                      <TableHead>Latest Change</TableHead>
-                      <TableHead className="w-[50px]">
-                        <span className="sr-only">Actions</span>
-                      </TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {filteredDevices.map((device) => (
-                      <TableRow
-                        key={device.uuid}
-                        className={`group cursor-pointer ${!device.active ? "opacity-60" : ""}`}
-                        onClick={(e) => {
-                          // The name and chevron links and the delete button handle their own clicks,
-                          // and a click that ends a text selection is left for copying.
-                          if (
-                            (e.target as Element).closest("a, button") ||
-                            globalThis.getSelection()?.toString()
-                          ) {
-                            return;
-                          }
-                          router.push(`/device/${device.uuid}?file_type=${fileType}`);
-                        }}
-                      >
-                        <TableCell>
-                          <div className="flex items-center gap-2">
-                            <Link 
-                              href={`/device/${device.uuid}?file_type=${fileType}`}
-                              className="text-body-regular-md text-[color:var(--app-link)] hover:underline"
-                            >
-                              {device.name}
-                            </Link>
-                            {!device.active && (
-                              <Badge variant="secondary" className="text-body-regular-sm">
-                                Inactive
-                              </Badge>
-                            )}
-                          </div>
-                        </TableCell>
-                        <TableCell>
-                          <Badge variant="outline">{device.site}</Badge>
-                        </TableCell>
-                        <TableCell className="text-body-regular-md text-secondary">
-                          {formatRelativeTime(device.latest_update)}
-                        </TableCell>
-                        <TableCell className="text-body-regular-md">
-                          {device.latest_author}
-                        </TableCell>
-                        <TableCell className="text-body-regular-md text-secondary max-w-md truncate">
-                          {device.latest_message}
-                        </TableCell>
-                        <TableCell>
-                          <div className="flex items-center gap-1">
-                            <Link href={`/device/${device.uuid}?file_type=${fileType}`} className="border-b-0!">
-                              <ChevronRight className="h-4 w-4 text-secondary group-hover:text-primary" />
-                            </Link>
-                            {!device.active && (
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                className="h-8 w-8 text-feedback-danger hover:text-feedback-danger"
-                                onClick={(e) => {
-                                  e.preventDefault();
-                                  setDeleteTarget(device);
-                                }}
-                              >
-                                <Trash2 className="h-4 w-4" />
-                              </Button>
-                            )}
-                          </div>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-          </TabsContent>
-        </Tabs>
-      </div>
-
-      {/* Delete Confirmation Dialog */}
-      <Dialog open={deleteTarget !== null} onOpenChange={(open) => { if (!open) setDeleteTarget(null); }}>
+          )}
+          controls={
+            <>
+              <Input
+                type="search"
+                aria-label="Search devices"
+                placeholder="Search devices"
+                className="min-w-0 md:w-[340px]"
+                slotStart={
+                  configLoading || (loading && slowRequest) ? (
+                    <span role="status" className="flex">
+                      <LoadingSpinner inline className="size-(--text-16)" />
+                      <span className="sr-only">Loading devices...</span>
+                    </span>
+                  ) : (
+                    <Search aria-hidden className="size-(--text-16) text-secondary" />
+                  )
+                }
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+              <NativeSelect
+                aria-label="Device status"
+                className="md:w-44"
+                sideOffset={8}
+                dismissible={false}
+                items={[
+                  { value: "active", children: "Active devices" },
+                  { value: "all", children: "All devices" },
+                ]}
+                value={includeInactive ? "all" : "active"}
+                onValueChange={(value) => setIncludeInactive(value === "all")}
+              />
+            </>
+          }
+          columns={[
+            {
+              label: "Device",
+              className: "md:w-1/5",
+              value: (d) => d.name,
+              render: (d) => (
+                <div className="flex flex-wrap items-center gap-2 xl:flex-nowrap">
+                  <Link
+                    className={d.active === false ? "min-w-0" : "min-w-0 md:truncate"}
+                    href={fileUrl(d.uuid, type)}
+                    title={d.name}
+                  >
+                    {d.name}
+                  </Link>
+                  {d.active === false && (
+                    <Badge variant="outline" className="border-accent-gray bg-transparent font-regular text-primary">
+                      Inactive
+                    </Badge>
+                  )}
+                </div>
+              ),
+            },
+            { label: "Site", className: "md:w-24 lg:w-[8%] lg:max-xl:px-1", value: (d) => d.site },
+            {
+              label: "Last updated",
+              className: "text-balance md:w-28 lg:w-[14%]",
+              value: (d) => d.latest_update,
+              render: (d) => <Timestamp value={d.latest_update} />,
+            },
+            {
+              label: "Author",
+              className: "min-w-0 md:w-1/6 lg:w-1/5",
+              render: (d) => <TruncatedText text={d.latest_author} />,
+            },
+            {
+              label: "Latest change",
+              className: "min-w-0 text-secondary",
+              render: (d) => <TruncatedText text={d.latest_message} />,
+            },
+          ]}
+        />
+        {!pending && !error && loaded.length >= limit && (
+          <p className="mt-2 text-body-regular-sm text-secondary">
+            Results are limited to {limit} devices. Narrow your search to find other devices.
+          </p>
+        )}
+      </ConfigTabs>
+      <Dialog
+        open={!!deleteTarget}
+        onOpenChange={(open) => {
+          if (!open && !deleting) setDeleteTarget(null);
+        }}
+      >
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Permanently Delete Device Configs?</DialogTitle>
-            <DialogDescription>
-              This will permanently delete all configuration files and version history for{" "}
-              <span className="text-body-semibold-md text-primary">{deleteTarget?.name}</span>.
-              This action cannot be undone.
+            <DialogDescription className="wrap-anywhere">
+              This will permanently delete all intended and backup configurations and their version history
+              for <strong>{deleteTarget?.name}</strong> ({deleteTarget?.uuid}). This action
+              cannot be undone.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button
-              variant="outline"
-              onClick={() => setDeleteTarget(null)}
-              disabled={isDeleting}
-            >
+            <Button variant="outline" disabled={deleting} onClick={() => setDeleteTarget(null)}>
               Cancel
             </Button>
-            <Button
-              variant="destructive"
-              onClick={handleDeleteConfirm}
-              disabled={isDeleting}
-            >
-              {isDeleting ? (
-                <>
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  Deleting...
-                </>
-              ) : (
-                "Delete Permanently"
-              )}
+            <Button variant="destructive" disabled={deleting || !canDelete} onClick={confirmDelete}>
+              {deleting ? "Deleting…" : "Delete Permanently"}
             </Button>
           </DialogFooter>
         </DialogContent>

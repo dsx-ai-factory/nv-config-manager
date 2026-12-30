@@ -16,6 +16,7 @@
  */
 import { expect, type Locator, type Page } from "@playwright/test";
 
+import { CONFIG_STORE_DEVICES } from "@/mocks/data/configStoreData";
 import type { ConfigFile } from "@/types/config-store.types";
 
 import { test } from "./shared/utils";
@@ -70,18 +71,79 @@ test("long page descriptions stay readable on ultrawide screens and wrap identif
   await expectNoDocumentOverflow(page);
 });
 
-test("card descriptions bound long search explanations inside full-width panels", async ({ page }) => {
-  const query = `${"deployment configuration ".repeat(10)}${"z".repeat(120)}`;
-  await page.setViewportSize({ width: 4000, height: 1100 });
+test("showing inactive devices keeps columns and row chevrons aligned", async ({ page }) => {
   await page.goto("/configs");
-  await page.getByPlaceholder("Start typing to search devices...").fill(query);
-  const description = page.locator("p").filter({ hasText: /^Devices matching / });
-  await expect(description).toContainText(query);
-  const panel = page.locator(".nv-card-root").filter({ has: description });
-  expect((await panel.boundingBox())!.x).toBeCloseTo(32, 1);
-  expect((await panel.boundingBox())!.width).toBeCloseTo(await page.evaluate(() => document.documentElement.clientWidth) - 64, 1);
-  await expectReadableProse(description);
-  await expectNoDocumentOverflow(page);
+  const status = page.getByRole("combobox", { name: "Device status" });
+  const chevrons = page.locator("tbody td:last-child > div > svg");
+  const columnWidths = () => page.locator("thead th").evaluateAll((headers) =>
+    headers.map((header) => header.getBoundingClientRect().width),
+  );
+  for (const width of [1440, 768, 390]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await expect(chevrons).toHaveCount(3);
+    const widths = await columnWidths();
+    const x = (await chevrons.first().boundingBox())!.x;
+    await status.click();
+    await page.getByRole("option", { name: "All devices" }).click();
+    await expect(chevrons).toHaveCount(4);
+    expect(await columnWidths()).toEqual(widths);
+    expect(await chevrons.evaluateAll((icons) => icons.map((icon) => icon.getBoundingClientRect().x)))
+      .toEqual([x, x, x, x]);
+    await status.click();
+    await page.getByRole("option", { name: "Active devices" }).click();
+    await expect(chevrons).toHaveCount(3);
+    expect(await columnWidths()).toEqual(widths);
+  }
+  await chevrons.first().click();
+  await expect(page).toHaveURL(/\/device\/device-uuid-1\?file_type=intended/);
+});
+
+test("long device names wrap on mobile while authors and changes stay on one line", async ({ page }) => {
+  const device = {
+    ...CONFIG_STORE_DEVICES[0],
+    name: "spine-" + "a".repeat(96) + "-001",
+    latest_author: "template-updater@" + "long-subdomain.".repeat(6) + "example.com",
+  };
+  await page.route("**/v1/admin/devices/search*", (route) => route.fulfill({ json: [device] }));
+  await page.goto("/configs");
+  const name = page.getByRole("link", { name: device.name });
+  const fields = [
+    page.getByText(device.latest_author, { exact: true }),
+    page.getByText(device.latest_message, { exact: true }),
+  ];
+  for (const field of [name, ...fields]) {
+    await expect(field).toBeVisible();
+    await expect(field).toHaveAttribute("title", await field.innerText());
+  }
+  for (const width of [1440, 768, 767, 390, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    if (width < 768) {
+      await expect(name).toHaveCSS("white-space", "normal");
+      expect(await name.evaluate((el) =>
+        el.clientHeight > parseFloat(getComputedStyle(el).lineHeight) &&
+        el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight,
+      )).toBe(true);
+    }
+    for (const field of width < 768 ? fields : [name, ...fields]) {
+      await expect(field).toHaveCSS("text-overflow", "ellipsis");
+      await expect(field).toHaveCSS("white-space", "nowrap");
+      expect(await field.evaluate((el) => el.scrollWidth > el.clientWidth && el.clientWidth > 0)).toBe(true);
+    }
+    await expectNoDocumentOverflow(page);
+  }
+});
+
+test("long searches stay within the full-width configuration panel", async ({ page }) => {
+  const query = "z".repeat(500);
+  await page.goto("/configs");
+  const input = page.getByRole("searchbox", { name: "Search devices" });
+  await input.fill(query);
+  await expect(page.getByText(/No matching devices/)).toBeVisible();
+  for (const width of [390, 4000]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(input).toHaveValue(query);
+    await expectNoDocumentOverflow(page);
+  }
 });
 
 test("structured device metadata can use the shared header width", async ({ page }) => {

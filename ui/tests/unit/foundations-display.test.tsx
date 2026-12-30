@@ -32,6 +32,15 @@ import { handleBadgeClassName } from "@/lib/utils";
 afterEach(cleanup);
 
 describe("Foundations display badges", () => {
+  it("uses gray instead of the default teal for the outline variant", () => {
+    render(<Badge variant="outline">Inactive</Badge>);
+    const badge = screen.getByText("Inactive");
+    // Foundations renders the default outline without a kind modifier.
+    expect(badge.classList.contains("nv-badge--kind-solid")).toBe(false);
+    expect(badge.classList.contains("nv-badge--color-gray")).toBe(true);
+    expect(badge.classList.contains("nv-badge--color-teal")).toBe(false);
+  });
+
   it.each([
     ["NOT_STARTED", "gray"], ["IN_PROGRESS", "blue"],
     ["PENDING_APPROVAL", "yellow"], ["COMPLETE", "green"],

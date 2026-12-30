@@ -33,7 +33,9 @@ import {
 
 import { usePopoverPosition } from "@/hooks/usePopoverPosition";
 
-export type NativeSelectProps = Extract<SelectProps, { multiple?: false }>;
+export type NativeSelectProps = Extract<SelectProps, { multiple?: false }> & {
+  sideOffset?: number;
+};
 
 /** Keeps native Select rendering, with fallback positioning and closed typeahead. */
 export const NativeSelect = forwardRef<HTMLButtonElement, NativeSelectProps>(
@@ -51,6 +53,7 @@ export const NativeSelect = forwardRef<HTMLButtonElement, NativeSelectProps>(
       onValueChange,
       onKeyDown,
       hideOnEscape,
+      sideOffset,
       ...props
     },
     ref,
@@ -71,6 +74,7 @@ export const NativeSelect = forwardRef<HTMLButtonElement, NativeSelectProps>(
       triggerRef,
       contentRef,
       align: "start",
+      sideOffset,
       constrainToViewport: true,
     });
     const suppliedTriggerRef = attributes?.SelectTrigger?.ref;

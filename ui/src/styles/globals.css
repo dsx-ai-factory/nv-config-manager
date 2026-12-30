@@ -51,7 +51,7 @@
 
 :root.nv-dark {
   --app-page: #080a07;
-  --app-table-hover: #171b15;
+  --app-table-hover: #20251d;
   --app-accent-subtle: rgb(118 185 0 / 16%);
   --app-link: #9ad04a;
   --app-border-strong: #434b3d;
@@ -188,6 +188,40 @@
   height: auto;
   min-height: var(--nv-input-height);
   padding-block: var(--spacing);
+}
+
+/* The dark warning background is maroon, which reads as an error. Inline banners have no kind class. */
+.nv-dark .nv-banner-root.nv-banner-root--status-warning:not([class*="nv-banner-root--kind"]) {
+  --bg-color: #4d3300;
+}
+
+/* Match filter borders while keeping Foundations button focus styles. */
+#style-root .app-toolbar .nv-button--kind-secondary.nv-button--color-neutral {
+  @apply enabled:border-interaction-base enabled:hover:border-interaction-hover;
+}
+
+/* Keep the filter highlighted when focus moves into the open menu. */
+.app-toolbar .nv-input-shell:is(:focus-within, [data-state="open"]) {
+  border-color: var(--app-link);
+  outline: 1px solid var(--app-link);
+  outline-offset: -1px;
+}
+
+.nv-dark .app-toolbar .nv-select-listbox {
+  --background-color-interaction-hover: color-mix(in srgb, var(--app-link) 35%, var(--background-color-surface-overlay));
+}
+
+/* Show focus with an outline so only the hovered or selected option gets a fill. */
+.app-toolbar .nv-select-listbox .nv-menu-item:focus:not(:hover) {
+  background-color: transparent;
+}
+
+.app-toolbar .nv-select-listbox:not(:has(.nv-menu-item:hover)) .nv-menu-item[aria-selected="true"] {
+  background-color: var(--background-color-interaction-hover);
+}
+
+.app-toolbar .nv-select-listbox .nv-menu-item:focus-visible {
+  outline: 2px solid var(--app-link);
 }
 
 #style-root .container {

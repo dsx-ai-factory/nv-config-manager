@@ -21,13 +21,14 @@ import { Spinner as FoundationsSpinner } from "@nvidia/foundations-react-core/Sp
 
 type LoadingSpinnerProps = {
   className?: string;
+  inline?: boolean;
 };
 
-export const LoadingSpinner: React.FC<LoadingSpinnerProps> = ({ className }) => {
+export const LoadingSpinner: React.FC<LoadingSpinnerProps> = ({ className, inline }) => {
   return (
     <FoundationsSpinner
       kind="ring"
-      size="large"
+      size={inline ? undefined : "large"}
       className={className}
       // The containing control or existing loading message owns the accessible name.
       aria-hidden="true"

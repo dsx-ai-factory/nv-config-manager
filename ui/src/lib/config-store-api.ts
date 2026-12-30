@@ -18,6 +18,8 @@ import useSWR from 'swr';
 import { useRuntimeConfig } from '@/config/runtime';
 import type {
   ConfigFile,
+  DeleteDeviceResponse,
+  DeviceWithLatestConfig,
   ConfigVersionsResponse,
   DiffResponse,
 } from '@/types/config-store.types';
@@ -80,7 +82,7 @@ export async function fetchDeviceConfigs(
   fileType: 'intended' | 'backup' = 'intended'
 ) {
   const response = await fetch(
-    `${apiUrl}/v1/config/device/${deviceUuid}?file_type=${fileType}`,
+    `${apiUrl}/v1/config/device/${encodeURIComponent(deviceUuid)}?file_type=${fileType}`,
     { credentials: 'include' }
   );
   if (!response.ok) throw new Error(`Failed to fetch configs: ${response.status}`);
@@ -93,6 +95,7 @@ export async function searchDevices(
   limit: number = 100,
   fileType: 'intended' | 'backup' = 'intended',
   includeInactive: boolean = false,
+  signal?: AbortSignal,
 ) {
   const params = new URLSearchParams({ limit: limit.toString(), file_type: fileType });
   if (query) {
@@ -103,13 +106,14 @@ export async function searchDevices(
   }
   const response = await fetch(`${apiUrl}/v1/admin/devices/search?${params}`, {
     credentials: 'include',
+    signal,
   });
   if (!response.ok) throw new Error(`Device search error: ${response.status}`);
-  return response.json();
+  return response.json() as Promise<DeviceWithLatestConfig[]>;
 }
 
-export async function deleteDevice(apiUrl: string, deviceUuid: string) {
-  const response = await fetch(`${apiUrl}/v1/admin/devices/${deviceUuid}`, {
+export async function deleteDevice(apiUrl: string, deviceUuid: string): Promise<DeleteDeviceResponse> {
+  const response = await fetch(`${apiUrl}/v1/admin/devices/${encodeURIComponent(deviceUuid)}`, {
     method: 'DELETE',
     credentials: 'include',
   });

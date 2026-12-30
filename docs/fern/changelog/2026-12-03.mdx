@@ -45,6 +45,48 @@ tags: ["deployment", "dcim", "rendering", "dhcp", "provisioning", "networking", 
   defaults and invalid-input checks always run; no device interactions or
   client DHCP traffic are required.
 
+- On **Configurations**, the active **Intended** or **Backup** tab uses
+  the same green underline as the main navigation. Choose
+  **Active devices** (the default) or **All devices** to include
+  inactive devices. The table shows all loaded devices together and keeps
+  columns aligned when you switch filters. Select the chevron at the right
+  of a row to open that device’s configurations. On narrow screens,
+  long device names wrap so you can read them in full. On wider screens,
+  long names of active devices end in an ellipsis. Hover over a shortened
+  **Device**, **Author**, or **Latest change** value to read the full text.
+  **Search devices**, the device status filter, and **Download all**
+  have matching borders and hover states. A thin green outline shows which
+  filter has focus and stays visible while the menu is open. The device
+  status menu highlights the selected option. The highlight is gray in
+  light mode and green in dark mode. It follows the pointer while you
+  hover over other options.
+  A checkmark shows the current selection and an outline shows keyboard
+  focus. As you type a device name,
+  the table immediately filters loaded devices and then shows the server
+  results. Matching rows stay visible during slower searches.
+  Once the search finishes, **Download all** saves a ZIP containing
+  configurations for the devices shown on the current tab.
+  Each device has a folder named `name-UUID`, even when its name is
+  unique. The folder name stays the same when you change filters.
+  If your scripts use device names as folder paths, update them to
+  include the UUID.
+  You can switch between **Intended** and
+  **Backup** while the ZIP is being prepared. Both tabs show **Preparing…**
+  until you can start another download. Under **All devices**, inactive devices
+  have a gray row background and an outlined **Inactive** badge.
+  The **Last updated** column shows
+  the date and time for all devices. Hovering over the red trash icon
+  highlights the button. Confirming deletion permanently removes the device’s
+  intended and backup configurations, including all version history.
+  If the page cannot refresh its runtime configuration, you can still
+  browse, search, and download using the last known Config Store URL.
+  Deletion becomes available again after a successful refresh.
+  A warning banner appears until then. If devices cannot be loaded,
+  the page asks you to refresh and try again.
+
+- In dark mode, table rows on **Configurations**, **DHCP**, and **Workflows**
+  show a brighter highlight when you hover over them.
+
 - **Explore** now groups links to Workflows, Configurations, and DHCP above
   **External services** and **Developer resources**. Each card has a green
   chevron and a single keyboard stop. Screen readers announce which links
