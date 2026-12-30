@@ -28,8 +28,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useConfigDiff } from "@/lib/config-store-api";
 import { cn, formatDate } from "@/lib/utils";
 import type { ConfigVersion, DiffResponse } from "@/types/config-store.types";
-import { ErrorCard } from "./error-card";
 import { fileUrl, type FileType } from "./navigation";
+import { ErrorCard, RetryButton } from "./status-panel";
 
 type VersionPair = {
   versions: ConfigVersion[];
@@ -168,17 +168,20 @@ export function Comparison({
       </Card>
       {failed &&
         (error?.status === 404 ? (
-          <ErrorCard title="One or both of these versions don’t exist.">
-            <Link href={fileUrl(uuid, type, filename, true)} className="text-[var(--app-link)] underline">
-              Choose from version history
-            </Link>
-          </ErrorCard>
+          <ErrorCard
+            title="One or both of these versions don’t exist"
+            action={
+              <Button asChild size="sm" variant="outline">
+                <Link href={fileUrl(uuid, type, filename, true)}>Choose from version history</Link>
+              </Button>
+            }
+          />
         ) : (
-          <ErrorCard title="Could not compare versions.">
-            <Button size="sm" variant="outline" onClick={() => void mutate()}>
-              Retry
-            </Button>
-          </ErrorCard>
+          <ErrorCard
+            title="We couldn’t compare these versions"
+            description="Try again in a moment."
+            action={<RetryButton retry={mutate} />}
+          />
         ))}
     </>
   );

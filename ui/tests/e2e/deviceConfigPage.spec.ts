@@ -56,7 +56,7 @@ test.describe("Config File Page", () => {
 test("opening Resources keeps the loaded file without refetching runtime configuration", async ({ page }) => {
   await page.clock.install();
   await page.goto(filePath);
-  const content = page.getByRole("link", { name: "File content" });
+  const content = page.getByRole("tab", { name: "File content" });
   await expect(content).toBeVisible();
 
   let refetches = 0;
@@ -79,14 +79,14 @@ for (const { path, loadingText, emptyText, errorTitle, readyText } of [
     path: `${devicePath}?file_type=intended`,
     loadingText: "Loading device configs...",
     emptyText: "No configuration files found for this device",
-    errorTitle: "Error Loading Configs",
+    errorTitle: "We couldn’t load this device’s files",
     readyText: "running-config.txt",
   },
   {
     path: filePath,
     loadingText: "Loading config file...",
     emptyText: "Config Not Found",
-    errorTitle: "Error Loading Config",
+    errorTitle: "We couldn’t load this file",
     readyText: "File content",
   },
 ]) {
@@ -114,14 +114,20 @@ for (const { path, loadingText, emptyText, errorTitle, readyText } of [
       await expect(page.getByText(emptyText, { exact: true })).toHaveCount(0);
     });
 
-    test("shows an error when runtime configuration fails to load", async ({ page }) => {
-      await page.route("**/api/config", (route) => route.fulfill({ status: 500 }));
+    test("shows an error when runtime configuration fails to load, and Retry recovers", async ({ page }) => {
+      let status = 500;
+      await page.route("**/api/config", (route) => (status === 500 ? route.fulfill({ status }) : route.fallback()));
 
       await page.goto(path);
       await expect(page.getByText(errorTitle, { exact: true })).toBeVisible({
         timeout: TEST_TIMEOUT,
       });
       await expect(page.getByText(emptyText, { exact: true })).toHaveCount(0);
+
+      status = 200;
+      await page.getByRole("button", { name: "Retry" }).click();
+      await expect(page.getByText(readyText, { exact: true }).first()).toBeVisible({ timeout: TEST_TIMEOUT });
+      await expect(page.getByText(errorTitle, { exact: true })).toHaveCount(0);
     });
   });
 }
@@ -228,7 +234,7 @@ test("device file downloads and links stay within one configuration type", async
     "href", devicePath + "/frr.conf/history?file_type=backup",
   );
   await page.getByRole("link", { name: "running-config.txt", exact: true }).click();
-  await expect(page.getByRole("link", { name: "Version history" })).toHaveAttribute(
+  await expect(page.getByRole("tab", { name: "Version history" })).toHaveAttribute(
     "href", devicePath + "/running-config.txt/history?file_type=backup",
   );
   await expect(page.getByRole("navigation", { name: "Configuration files" }).getByText("frr.conf"))
@@ -294,7 +300,7 @@ for (const filename of ["my config.txt", "a+b@c:1.cfg", "café.cfg", "50%.cfg"])
     // Saved files cannot have a colon in the name.
     expect((await download).suggestedFilename()).toContain(filename.replace(":", "_"));
 
-    await page.getByRole("link", { name: "Version history", exact: true }).click();
+    await page.getByRole("tab", { name: "Version history", exact: true }).click();
     await page.getByRole("checkbox", { name: "Select v1" }).check();
     await page.getByRole("checkbox", { name: "Select v2" }).check();
     await page.getByRole("button", { name: "Compare v1 → v2" }).click();
@@ -327,13 +333,50 @@ test("device, file, history and comparison pages accept a device ID with special
   await expect(page.getByRole("heading", { name: "dcim:42", level: 1 })).toBeVisible();
   await page.getByRole("link", { name: "frr.conf", exact: true }).click();
   await expect(page.locator("pre")).toContainText("router bgp 65001");
-  await page.getByRole("link", { name: "Version history", exact: true }).click();
+  await page.getByRole("tab", { name: "Version history", exact: true }).click();
   await page.getByRole("checkbox", { name: "Select v1" }).check();
   await page.getByRole("checkbox", { name: "Select v2" }).check();
   await page.getByRole("button", { name: "Compare v1 → v2" }).click();
   await expect(page.getByRole("region", { name: "Configuration comparison" })).toContainText("router bgp 65001");
   await page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", { name: "dcim:42" }).click();
   await expect(page.getByRole("link", { name: "History for frr.conf" })).toBeVisible();
+});
+
+test("a device without files and a file without versions show empty messages", async ({ page }) => {
+  await page.route("**/v1/config/device/device-uuid-1?*", (route) => route.fulfill({ json: [] }));
+  await page.route("**/running-config.txt/versions?*", (route) =>
+    route.fulfill({ json: { device_uuid: "device-uuid-1", filename: "running-config.txt", versions: [] } }));
+  await page.goto(devicePath);
+  await expect(page.getByRole("heading", { name: "No configuration files found for this device" })).toBeVisible();
+  await expect(page.getByRole("table")).toHaveCount(0);
+  await page.goto(HISTORY_URL);
+  await expect(page.getByRole("tabpanel", { name: "Version history" })
+    .getByRole("heading", { name: "No version history available" })).toBeVisible();
+  // Nothing failed, so nothing is announced as an error.
+  await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
+});
+
+test("failed requests offer Retry in plain language, while missing files link elsewhere", async ({ page }) => {
+  let status = 500;
+  await page.route("**/v1/config/device-uuid-1/running-config.txt?*", (route) =>
+    status === 200 ? route.fallback() : route.fulfill({ status, json: {} }));
+  const alert = page.getByRole("main").getByRole("alert");
+  await page.goto(filePath);
+  await expect(alert).toContainText("We couldn’t load this file");
+  await expect(alert).not.toContainText("500");
+  status = 200;
+  await alert.getByRole("button", { name: "Retry" }).click();
+  await expect(page.locator("pre")).toContainText("hostname spine-001");
+
+  status = 404;
+  await page.goto(`${filePath}&version=99`);
+  await expect(alert).toContainText("Version v99 doesn’t exist");
+  await expect(alert.getByRole("button", { name: "Retry" })).toHaveCount(0);
+  await expect(alert.getByRole("link", { name: "View latest version" })).toHaveAttribute("href", filePath);
+  await page.goto(filePath);
+  await expect(alert).toContainText("This file doesn’t exist");
+  await expect(alert.getByRole("link", { name: "View all files" }))
+    .toHaveAttribute("href", `${devicePath}?file_type=intended`);
 });
 
 test("file and history pages reuse the file list loaded by the device page", async ({ page }) => {
@@ -351,11 +394,11 @@ test("file and history pages reuse the file list loaded by the device page", asy
   await expect(page.locator("pre")).toContainText("hostname spine-001");
   // Pass SWR's deduplication window, so a repeat request would not be hidden.
   await page.clock.fastForward(5_000);
-  await page.getByRole("link", { name: "Version history", exact: true }).click();
+  await page.getByRole("tab", { name: "Version history", exact: true }).click();
   await expect(page.getByLabel("Select v3")).toBeVisible();
   await expect(files.getByRole("link")).toHaveCount(2);
   await page.clock.fastForward(5_000);
-  await page.getByRole("link", { name: "File content" }).click();
+  await page.getByRole("tab", { name: "File content" }).click();
   await expect(page.locator("pre")).toContainText("hostname spine-001");
   expect(requests.filter((path) => path === "device/device-uuid-1")).toHaveLength(1);
 

@@ -33,8 +33,8 @@ import type { ConfigFile } from "@/types/config-store.types";
 export default function DevicePage({ params }: { params: Promise<{ uuid: string }> }) {
   const uuid = decodeURIComponent(use(params).uuid);
   const type = useFileType();
-  const { config, isError } = useRuntimeConfig();
-  const { data, error, isLoading } = useDeviceConfigs(uuid, type);
+  const { config, isError, retry: retryConfig } = useRuntimeConfig();
+  const { data, error, isLoading, mutate } = useDeviceConfigs(uuid, type);
   const { toast } = useToast();
   const [downloading, setDownloading] = useState(false);
   const device = data?.[0]?.device;
@@ -73,6 +73,7 @@ export default function DevicePage({ params }: { params: Promise<{ uuid: string 
           id={(f) => f.filename}
           loading={isLoading || (!config && !isError)}
           error={isError || error}
+          retry={() => (isError ? retryConfig() : mutate())}
           downloading={downloading}
           download={download}
           controls={<h2 className="text-title-sm">Configuration files</h2>}

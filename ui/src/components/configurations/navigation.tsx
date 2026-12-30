@@ -32,8 +32,13 @@ export function fileUrl(uuid: string, type: FileType, filename?: string, history
   return `/device/${encodeURIComponent(uuid)}${path}${history ? "/history" : ""}?file_type=${type}`;
 }
 
+/** Primary tabs whose selected line sits on the border below the list. */
+export const primaryTabStyles = {
+  list: "[--border-color-interaction-selected:var(--color-brand)]",
+  trigger: "h-10 px-4 before:-bottom-px after:-bottom-px",
+};
+
 export function ConfigTabs({ type, children }: { type: FileType; children: ReactNode }) {
-  const triggerClassName = "h-10 px-4 before:-bottom-px after:-bottom-px";
   return (
     <Tabs
       value={type}
@@ -47,12 +52,12 @@ export function ConfigTabs({ type, children }: { type: FileType; children: React
         <TabsList
           kind="primary"
           aria-label="Configuration type"
-          className="[--border-color-interaction-selected:var(--color-brand)]"
+          className={primaryTabStyles.list}
         >
-          <TabsTrigger className={triggerClassName} value="intended">
+          <TabsTrigger className={primaryTabStyles.trigger} value="intended">
             Intended
           </TabsTrigger>
-          <TabsTrigger className={triggerClassName} value="backup">
+          <TabsTrigger className={primaryTabStyles.trigger} value="backup">
             Backup
           </TabsTrigger>
         </TabsList>

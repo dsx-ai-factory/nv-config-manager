@@ -14,14 +14,19 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+
 "use client";
 
+import { useState, type ReactNode } from "react";
 import { CircleAlert, FileX2, type LucideIcon } from "lucide-react";
 import { StatusMessage } from "@nvidia/foundations-react-core/StatusMessage";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 
 type StatusPanelProps = {
   title: string;
-  description?: string;
+  description?: ReactNode;
+  action?: ReactNode;
   error?: boolean;
   icon?: LucideIcon;
   headingAs?: "h2" | "h3";
@@ -31,6 +36,7 @@ type StatusPanelProps = {
 export function StatusPanel({
   title,
   description,
+  action,
   error,
   icon: Icon = error ? CircleAlert : FileX2,
   headingAs: Heading = "h3",
@@ -43,6 +49,32 @@ export function StatusPanel({
       slotMedia={<Icon aria-hidden className={error ? "size-8 text-feedback-danger" : "size-8 text-secondary"} />}
       slotHeading={<Heading>{title}</Heading>}
       slotSubheading={description}
+      slotFooter={action}
     />
+  );
+}
+
+export function RetryButton({ retry }: { retry: () => Promise<unknown> }) {
+  const [retrying, setRetrying] = useState(false);
+  return (
+    <Button
+      size="sm"
+      variant="outline"
+      disabled={retrying}
+      onClick={() => {
+        setRetrying(true);
+        void retry().finally(() => setRetrying(false));
+      }}
+    >
+      {retrying ? "Retrying…" : "Retry"}
+    </Button>
+  );
+}
+
+export function ErrorCard(props: Omit<StatusPanelProps, "error" | "headingAs">) {
+  return (
+    <Card className="overflow-hidden rounded-md border-feedback-danger shadow-none">
+      <StatusPanel error headingAs="h2" {...props} />
+    </Card>
   );
 }

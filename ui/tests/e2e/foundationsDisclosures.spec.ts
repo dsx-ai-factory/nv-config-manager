@@ -343,7 +343,7 @@ test("comparing a missing version links to history, while other failures offer R
   await page.route("**/running-config.txt/diff?*", (route) => route.fulfill({ status, json: {} }));
   const alert = page.getByRole("main").getByRole("alert");
   await page.goto(`${HISTORY_URL}&from_version=1&to_version=99`);
-  await expect(alert).toContainText("One or both of these versions don’t exist.");
+  await expect(alert).toContainText("One or both of these versions don’t exist");
   await expect(alert.getByRole("button", { name: "Retry" })).toHaveCount(0);
   await alert.getByRole("link", { name: "Choose from version history" }).click();
   await expect(page.getByRole("region", { name: "Stored versions" })).toBeVisible();
@@ -376,12 +376,12 @@ test("a loaded comparison stays visible when refreshing it fails", async ({ page
   await expect.poll(() => failures).toBeGreaterThan(0);
   await page.clock.runFor(100);
   await expect(comparison).toContainText("hostname spine-new");
-  await expect(page.getByText("Could not compare versions.")).toHaveCount(0);
+  await expect(page.getByText("We couldn’t compare these versions")).toHaveCount(0);
 
   // A different pair that fails to load must not show the previous comparison.
   await page.getByRole("combobox", { name: "Older version" }).click();
   await page.getByRole("option", { name: /^v1 · / }).click();
-  await expect(page.getByRole("main").getByRole("alert")).toContainText("Could not compare versions.");
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("We couldn’t compare these versions");
   await expect(comparison).not.toContainText("hostname");
   await expect(page.getByRole("group", { name: "Comparison summary" })).toHaveCount(0);
 
@@ -432,11 +432,11 @@ test("history waits for runtime configuration before mounting file navigation", 
   try {
     await page.goto(HISTORY_URL);
     await expect(page.getByText("Loading version history...", { exact: true })).toBeVisible();
-    await expect(page.getByRole("navigation",{name:"File view"})).toHaveCount(0);
+    await expect(page.getByRole("tablist",{name:"File view"})).toHaveCount(0);
     expect(counts.versions).toBe(0);
     releaseConfig();
-    const history = page.getByRole("link", {name:"Version history"});
-    await expect(history).toHaveAttribute("aria-current","page");
+    const history = page.getByRole("tab", {name:"Version history"});
+    await expect(history).toHaveAttribute("aria-selected","true");
     await history.focus();
     await expect(history).toBeFocused();
     await expect(page.getByRole("button",{name:"Compare"})).toBeDisabled();

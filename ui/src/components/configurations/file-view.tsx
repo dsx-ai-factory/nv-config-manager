@@ -19,7 +19,8 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Download, FileCode2, GitCompare, Info, TriangleAlert } from "lucide-react";
+import { Banner } from "@nvidia/foundations-react-core/Banner";
+import { Download, FileCode2, GitCompare, Info } from "lucide-react";
 import { PageContainer } from "@/components/layout/page-container";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -27,6 +28,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { CodeBlock } from "@/components/ui/code-block";
 import { Table, TableHead, TableHeader, TableBody, TableRow, TableCell } from "@/components/ui/table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useToast } from "@/components/ui/use-toast";
 import { useRuntimeConfig } from "@/config/runtime";
@@ -35,9 +37,9 @@ import { downloadConfigFile } from "@/lib/download-config";
 import { cn, formatDate } from "@/lib/utils";
 import type { ConfigFile, ConfigVersion } from "@/types/config-store.types";
 import { DeviceHeader } from "./device-header";
-import { fileUrl, openRow, useFileType } from "./navigation";
+import { fileUrl, openRow, primaryTabStyles, useFileType } from "./navigation";
 import { Comparison, ComparisonSkeleton } from "./comparison";
-import { ErrorCard } from "./error-card";
+import { ErrorCard, RetryButton, StatusPanel } from "./status-panel";
 import { configTableStyles } from "./config-table";
 
 // The shared configuration table plus a leading checkbox column.
@@ -86,7 +88,7 @@ function FilePanel({
 }: FileParams & { history?: boolean; type: ConfigFile["file_type"] }) {
   const params = useSearchParams();
   const version = history ? undefined : Number(params?.get("version")) || undefined;
-  const { config, isError } = useRuntimeConfig();
+  const { config, isError, retry: retryConfig } = useRuntimeConfig();
   const file = useConfigFile(history ? null : uuid, filename, type, version);
   const revisions = useConfigVersions(uuid, filename, type);
   // The URL holds the open comparison, so Back, refresh and shared links work.
@@ -102,8 +104,10 @@ function FilePanel({
   const url = fileUrl(uuid, type, filename);
   const historyUrl = fileUrl(uuid, type, filename, true);
   // The file page still works without its versions.
-  const { error: loadError, isLoading } = history ? revisions : file;
+  const { error: loadError, isLoading, mutate } = history ? revisions : file;
   const error = isError || loadError;
+  // Retrying cannot bring back a file or version that is not stored.
+  const missing = !isError && loadError?.status === 404;
   const pending = !config || isLoading;
   const pairLabel = ([from, to]: number[]) => `Compare v${from} → v${to}`;
   const comparisonUrl = (from: number, to: number) => `${historyUrl}&from_version=${from}&to_version=${to}`;
@@ -119,10 +123,10 @@ function FilePanel({
       // The history page has no contents loaded, so get the latest version.
       const { content } = file.data ?? (await fetchConfigFile(config.configStoreApiUrl, uuid, filename, type));
       downloadConfigFile(content, `${device?.name ?? uuid}_${filename}`);
-    } catch (err) {
+    } catch {
       toast({
         title: "Download failed",
-        description: err instanceof Error ? err.message : "Could not download the file.",
+        description: "We couldn’t download this file. Try again in a moment.",
         variant: "destructive",
       });
     } finally {
@@ -155,8 +159,24 @@ function FilePanel({
           </Tooltip>
         </TooltipProvider>
       )}
-      {error ? (
-        <ErrorCard title={history ? "Error Loading History" : "Error Loading Config"}>{error.message}</ErrorCard>
+      {missing ? (
+        <ErrorCard
+          title={version ? `Version v${version} doesn’t exist` : "This file doesn’t exist"}
+          description="It may have been removed, or the link may be incorrect."
+          action={
+            <Button asChild size="sm" variant="outline">
+              <Link href={version ? url : fileUrl(uuid, type)}>
+                {version ? "View latest version" : "View all files"}
+              </Link>
+            </Button>
+          }
+        />
+      ) : error ? (
+        <ErrorCard
+          title={history ? "We couldn’t load the version history" : "We couldn’t load this file"}
+          description="Try again in a moment."
+          action={<RetryButton retry={() => (isError ? retryConfig() : mutate())} />}
+        />
       ) : pending && compared ? (
         <ComparisonSkeleton />
       ) : pending ? (
@@ -209,32 +229,36 @@ function FilePanel({
                 Download
               </Button>
             </div>
-            <nav
-              aria-label="File view"
-              className="flex border-b border-base text-body-regular-md text-secondary [&_a]:px-4 [&_a]:py-3 [&_a[aria-current]]:border-b-2 [&_a[aria-current]]:border-[var(--color-brand)] [&_a[aria-current]]:font-bold [&_a[aria-current]]:text-primary"
-            >
-              <Link href={url} aria-current={!history ? "page" : undefined}>
-                File content
-              </Link>
-              <Link href={historyUrl} aria-current={history ? "page" : undefined}>
-                Version history
-              </Link>
-            </nav>
-            {history ? (
-              <VersionList
-                {...{ versions, selected, setSelected, url, pair }}
-                compare={() => router.push(comparisonUrl(selected[0], selected[1]))}
-              />
-            ) : file.data ? (
-              <FileContent
-                file={file.data}
-                filename={filename}
-                historic={!!version && version !== versions[0]?.version}
-                url={url}
-              />
-            ) : (
-              <p className="p-4">Config Not Found</p>
-            )}
+            {/* Each tab is its own page, so the triggers are links. */}
+            <Tabs value={history ? "history" : "content"} activationMode="manual">
+              <div className="border-b border-base">
+                <TabsList kind="primary" aria-label="File view" className={primaryTabStyles.list}>
+                  <TabsTrigger asChild className={primaryTabStyles.trigger} value="content">
+                    <Link href={url}>File content</Link>
+                  </TabsTrigger>
+                  <TabsTrigger asChild className={primaryTabStyles.trigger} value="history">
+                    <Link href={historyUrl}>Version history</Link>
+                  </TabsTrigger>
+                </TabsList>
+              </div>
+              <TabsContent className="mt-0" value={history ? "history" : "content"}>
+                {history ? (
+                  <VersionList
+                    {...{ versions, selected, setSelected, url, pair }}
+                    compare={() => router.push(comparisonUrl(selected[0], selected[1]))}
+                  />
+                ) : file.data ? (
+                  <FileContent
+                    file={file.data}
+                    filename={filename}
+                    historic={!!version && version !== versions[0]?.version}
+                    url={url}
+                  />
+                ) : (
+                  <StatusPanel title="Config Not Found" description="This file or version may have been removed." />
+                )}
+              </TabsContent>
+            </Tabs>
           </div>
         </Card>
       )}
@@ -256,14 +280,20 @@ function FileContent({
   return (
     <>
       {historic && (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-feedback-warning bg-feedback-warning px-4 py-2 text-primary">
-          <span className="flex items-center gap-2">
-            <TriangleAlert aria-hidden className="size-(--text-16) shrink-0 text-feedback-warning" />
+        <div className="border-b border-base px-4 py-3">
+          <Banner
+            kind="inline"
+            status="warning"
+            // The dark warning background is maroon, which reads as an error.
+            className="dark:[--bg-color:#4d3300]"
+            slotActions={
+              <Button asChild size="sm" variant="outline">
+                <Link href={url}>View latest</Link>
+              </Button>
+            }
+          >
             Viewing historical version v{file.version}
-          </span>
-          <Link href={url} className="font-bold underline">
-            View latest
-          </Link>
+          </Banner>
         </div>
       )}
       <details open className="border-b border-base px-4 py-3 text-body-regular-md">
@@ -361,7 +391,14 @@ function VersionList({
   pair?: string;
   compare: () => void;
 }) {
-  if (!versions.length) return <p className="p-4">No version history available</p>;
+  if (!versions.length) {
+    return (
+      <StatusPanel
+        title="No version history available"
+        description="Versions appear here after this file is stored."
+      />
+    );
+  }
   return (
     <section aria-label="Stored versions">
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
