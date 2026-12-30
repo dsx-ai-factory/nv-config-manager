@@ -284,7 +284,7 @@ for the provider-side contract.
 
 External deployments load template plugins through the installer or Helm chart, not through `template-cli`.
 
-With the installer, add plugin directories or plugin tarballs on the **Template Plugins** screen. The installer stages that content into the render service template plugin PVC and restarts render workloads only when the staged template content changes.
+With the installer, add plugin directories or `.tar.gz`/`.tgz` archives on the **Template Plugins** screen. See the [content source rules](../install/tui-wizard-reference.mdx#content-sources) for the archive layout. The installer stages that content into the render service template plugin PVC and restarts render workloads only when the staged template content changes.
 
 For Helm or GitOps-managed deployments, set `renderService.templatePlugins.enabled` and provide plugin source images when needed. A plugin source image can provide:
 

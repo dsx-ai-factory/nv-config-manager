@@ -16,6 +16,8 @@
 
 from __future__ import annotations
 
+import gzip
+import hashlib
 import io
 import json
 import os
@@ -1441,15 +1443,25 @@ class TestHelmInstall:
         assert not any(msg.startswith("[pods]") for msg in callback.logs)
 
 
+def _write_archive(path: Path, files: dict[str, str]) -> Path:
+    """Write a gzip-compressed tar archive with the given member names and text."""
+    with tarfile.open(path, "w:gz") as archive:
+        for name, text in files.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(text.encode())
+            archive.addfile(info, io.BytesIO(text.encode()))
+    return path
+
+
 class TestContentHashing:
     @pytest.mark.parametrize("hash_directory", [False, True])
     def test_hash_ignores_wall_clock(self, tmp_path: Path, hash_directory: bool):
         """Unchanged files hash identically across clock ticks for either input type."""
         job_dir = tmp_path / "my_job"
         job_dir.mkdir()
-        job_file = job_dir / "main.py"
-        job_file.write_text("print('hello')")
-        source = job_dir if hash_directory else job_file
+        (job_dir / "main.py").write_text("print('hello')")
+        archive = _write_archive(tmp_path / "my_job.tar.gz", {"my_job/main.py": "print('hello')"})
+        source = job_dir if hash_directory else archive
 
         with patch("time.time", return_value=1_700_000_000):
             h1 = _hash_content_dir([source])
@@ -1497,9 +1509,60 @@ class TestContentHashing:
         h = _hash_content_dir([])
         assert isinstance(h, str) and len(h) == 64
 
-    def test_missing_path_ignored(self):
-        h = _hash_content_dir([Path("/nonexistent/path")])
-        assert isinstance(h, str) and len(h) == 64
+    def test_missing_path_is_an_error(self):
+        with pytest.raises(FileNotFoundError, match="/nonexistent/path"):
+            _hash_content_dir([Path("/nonexistent/path")])
+
+    def test_directory_hash_format_is_stable(self, tmp_path: Path):
+        """Existing PVC annotations must keep matching unchanged directory sources."""
+        files = {
+            "a_job/__init__.py": "",
+            "a_job/nested/util.py": "x = 1",
+            "b_job/main.py": "print('hello')",
+        }
+        for name, text in files.items():
+            target = tmp_path / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(text)
+        (tmp_path / "a_job" / "ignored.pyc").write_bytes(b"\x00")
+
+        # The published format: a gzip-compressed tar of the files, ordered by source path.
+        buf = io.BytesIO()
+        with (
+            gzip.GzipFile(fileobj=buf, mode="wb", compresslevel=1, mtime=0) as compressed,
+            tarfile.open(fileobj=compressed, mode="w") as archive,
+        ):
+            for name, text in files.items():
+                info = tarfile.TarInfo(name)
+                info.size = len(text)
+                archive.addfile(info, io.BytesIO(text.encode()))
+        expected = hashlib.sha256(buf.getvalue()).hexdigest()
+
+        assert _hash_content_dir([tmp_path / "b_job", tmp_path / "a_job"]) == expected
+
+    def test_archive_hash_matches_the_same_directory(self, tmp_path: Path):
+        """The hash describes staged files, not the bytes of the archive."""
+        job_dir = tmp_path / "my_job"
+        job_dir.mkdir()
+        (job_dir / "main.py").write_text("print('hello')")
+        archive = _write_archive(
+            tmp_path / "release.tgz",
+            {
+                "._my_job": "macOS metadata",
+                "my_job/._main.py": "macOS metadata",
+                "my_job/main.py": "print('hello')",
+                "my_job/__pycache__/main.pyc": "ignored",
+            },
+        )
+
+        assert _hash_content_dir([archive]) == _hash_content_dir([job_dir])
+
+    def test_reordering_overlapping_archives_changes_the_hash(self, tmp_path: Path):
+        """The last archive wins on overlap, so the order is part of the content."""
+        first = _write_archive(tmp_path / "a.tgz", {"my_job/main.py": "VERSION = 1"})
+        second = _write_archive(tmp_path / "b.tgz", {"my_job/main.py": "VERSION = 2"})
+
+        assert _hash_content_dir([first, second]) != _hash_content_dir([second, first])
 
 
 class TestRerunState:
@@ -1866,6 +1929,82 @@ class TestContentRolloutRetry:
         self.k8s.exec_command.assert_not_called()
         self.k8s.restart_deployment_for_rollout.assert_not_called()
 
+    @pytest.mark.parametrize("kind", ["jobs", "templates"])
+    def test_invalid_source_fails_before_changing_the_cluster(self, kind: str) -> None:
+        self.source = self.source.parent / "missing"
+        assert not self._deploy(kind)
+        self.k8s.ensure_pvc.assert_not_called()
+        self.k8s.annotate_pvc.assert_not_called()
+        self.k8s.exec_command.assert_not_called()
+        self.helm.assert_not_called()
+
+    @pytest.mark.parametrize("kind", ["jobs", "templates"])
+    def test_archive_replaces_content_recorded_with_a_raw_file_hash(self, kind: str) -> None:
+        """A hash of the archive's own bytes does not prove its files were uploaded."""
+        self.source = _write_archive(
+            self.source.parent / "plugin.tar.gz", {"plugin/plugin.py": "VERSION = 1"}
+        )
+        buf = io.BytesIO()
+        with (
+            gzip.GzipFile(fileobj=buf, mode="wb", compresslevel=1, mtime=0) as compressed,
+            tarfile.open(fileobj=compressed, mode="w") as archive,
+        ):
+            info = tarfile.TarInfo(self.source.name)
+            info.size = self.source.stat().st_size
+            with self.source.open("rb") as source:
+                archive.addfile(info, source)
+        pvc = {"jobs": "nautobot-custom-jobs", "templates": "render-service-template-plugins"}[kind]
+        self.hashes[pvc] = hashlib.sha256(buf.getvalue()).hexdigest()
+
+        assert self._deploy(kind)
+        self.k8s.copy_to_pod.assert_called_once()
+        self.k8s.reset_mock()
+        assert self._deploy(kind)
+        self.k8s.copy_to_pod.assert_not_called()
+
+    def test_conflicting_template_sources_fail_before_jobs_are_replaced(self) -> None:
+        """A path cannot be a file in one source and a directory in another."""
+        archive = _write_archive(self.source.parent / "conflict.tgz", {self.source.name: "a file"})
+        self.config.content = ContentConfig(
+            jobs=[JobPath(path=str(self.source))],
+            template_plugins=[TemplatePath(path=str(p)) for p in (self.source, archive)],
+        )
+        callback = RecordingCallback()
+        deployer = Deployer(self.config, DeployOptions(), callback)
+        deployer._k8s = self.k8s
+
+        assert not deployer.run()
+        assert any("both a file and a directory" in line for line in callback.logs)
+        self.k8s.ensure_pvc.assert_not_called()
+        self.k8s.annotate_pvc.assert_not_called()
+        self.k8s.exec_command.assert_not_called()
+
+    def test_template_archive_preflight_uses_the_upload_exclusions(self) -> None:
+        """Excluded tests must not fail the preflight or make a rerun look changed."""
+        self.source = self.source.parent / "plugin.tar.gz"
+        with tarfile.open(self.source, "w:gz") as archive:
+            for name in ("plugin/main.py", "plugin/tests/test_main.py"):
+                archive.addfile(tarfile.TarInfo(name))
+            link = tarfile.TarInfo("plugin/tests/fixture")
+            link.type = tarfile.SYMTYPE
+            link.linkname = "../main.py"
+            archive.addfile(link)
+        uploaded: list[str] = []
+
+        def capture(tarball: str, *_args: object) -> None:
+            with tarfile.open(tarball) as archive:
+                uploaded.extend(m.name for m in archive.getmembers() if m.isfile())
+
+        self.k8s.copy_to_pod.side_effect = capture
+
+        assert self._deploy("templates")
+        assert uploaded == ["plugin/main.py"]
+        self.k8s.copy_to_pod.assert_called_once()
+        self.k8s.reset_mock()
+        assert self._deploy("templates")
+        self.k8s.copy_to_pod.assert_not_called()
+        self.k8s.restart_deployment_for_rollout.assert_not_called()
+
 
 class TestPvcContentUpload:
     """Verify PVC content uploads replace prior extracted content."""
@@ -1920,6 +2059,212 @@ class TestPvcContentUpload:
         exec_command = deployer._k8s.exec_command.call_args.args[2]
         assert "find . -mindepth 1 -maxdepth 1 -exec rm -rf {} \\;" in exec_command[2]
         assert "tar xzf /tmp/plugins.tar.gz" in exec_command[2]
+
+    @staticmethod
+    def _upload(kind: str, *sources: Path) -> tuple[dict[str, str], str | None, MagicMock]:
+        """Run one upload; return the archived files, the content hash and the K8s mock."""
+        config = _make_config()
+        k8s = _mock_k8s()
+        uploaded: dict[str, str] = {}
+
+        def capture(source: str, *_args: object) -> None:
+            with tarfile.open(source) as archive:
+                for member in archive.getmembers():
+                    if member.isfile():
+                        uploaded[member.name] = archive.extractfile(member).read().decode()
+
+        k8s.copy_to_pod.side_effect = capture
+        if kind == "jobs":
+            config.content = ContentConfig(jobs=[JobPath(path=str(p)) for p in sources])
+        else:
+            config.content = ContentConfig(
+                template_plugins=[TemplatePath(path=str(p)) for p in sources]
+            )
+        deployer = Deployer(config, DeployOptions(), RecordingCallback())
+        deployer._k8s = k8s
+        setup = deployer._setup_jobs_pvc if kind == "jobs" else deployer._setup_templates_pvc
+        try:
+            digest = setup()
+        except (OSError, ValueError):
+            # A rejected source must leave the PVC exactly as it was.
+            k8s.ensure_pvc.assert_not_called()
+            k8s.annotate_pvc.assert_not_called()
+            k8s.exec_command.assert_not_called()
+            raise
+        return uploaded, digest, k8s
+
+    @pytest.mark.parametrize("suffix", [".tar.gz", ".tgz"])
+    @pytest.mark.parametrize("kind", ["jobs", "templates"])
+    def test_archive_source_is_uploaded(self, tmp_path: Path, kind: str, suffix: str) -> None:
+        archive = _write_archive(
+            tmp_path / f"content{suffix}",
+            {
+                "my_plugin/main.py": "VERSION = 1",
+                "my_plugin/__pycache__/main.py": "ignored",
+                "my_plugin/.git/config": "ignored",
+            },
+        )
+
+        uploaded, digest, _ = self._upload(kind, archive)
+
+        uploaded.pop("__init__.py", None)
+        assert uploaded == {"my_plugin/main.py": "VERSION = 1"}
+        assert digest and len(digest) == 64
+
+    @pytest.mark.parametrize("kind", ["jobs", "templates"])
+    def test_archive_and_directory_sources_are_combined(self, tmp_path: Path, kind: str) -> None:
+        directory = tmp_path / "from_directory"
+        directory.mkdir()
+        (directory / "main.py").write_text("directory")
+        archive = _write_archive(tmp_path / "content.tgz", {"from_archive/main.py": "archive"})
+
+        uploaded, _, _ = self._upload(kind, directory, archive)
+
+        assert uploaded["from_directory/main.py"] == "directory"
+        assert uploaded["from_archive/main.py"] == "archive"
+
+    @pytest.mark.parametrize("kind", ["jobs", "templates"])
+    def test_read_only_directories_are_uploaded(self, tmp_path: Path, kind: str) -> None:
+        """Overlapping sources need only read access; the last one wins."""
+        sources = [tmp_path / name / "plugin" for name in ("base", "site")]
+        for source in sources:
+            source.mkdir(parents=True)
+            (source / "main.py").write_text(source.parent.name)
+            (source / f"{source.parent.name}.py").write_text("")
+            source.chmod(0o555)
+        try:
+            uploaded, digest, _ = self._upload(kind, *sources)
+        finally:
+            for source in sources:
+                source.chmod(0o755)
+
+        uploaded.pop("__init__.py", None)
+        assert uploaded == {"plugin/main.py": "site", "plugin/base.py": "", "plugin/site.py": ""}
+        assert digest
+
+    def test_archive_package_init_replaces_the_jobs_marker(self, tmp_path: Path) -> None:
+        archive = _write_archive(tmp_path / "jobs.tgz", {"__init__.py": "from .a import A"})
+        uploaded, _, _ = self._upload("jobs", archive)
+        assert uploaded == {"__init__.py": "from .a import A"}
+
+    @pytest.mark.parametrize("use_archive", [False, True])
+    def test_directory_cannot_replace_the_jobs_marker(
+        self, tmp_path: Path, use_archive: bool
+    ) -> None:
+        source = tmp_path / "__init__.py"
+        source.mkdir()
+        (source / "job.py").write_text("")
+        if use_archive:
+            source = _write_archive(tmp_path / "jobs.tgz", {"__init__.py/job.py": ""})
+        with pytest.raises(ValueError, match="directory named __init__.py"):
+            self._upload("jobs", source)
+
+    @pytest.mark.parametrize("kind", ["jobs", "templates"])
+    def test_hash_describes_the_uploaded_files(self, tmp_path: Path, kind: str) -> None:
+        """An edit made during the upload must not be recorded as applied."""
+        source = tmp_path / "plugin"
+        source.mkdir()
+        (source / "main.py").write_text("VERSION = 1")
+        _, before, _ = self._upload(kind, source)
+
+        def edit_source(*_args: object, **_kwargs: object) -> None:
+            (source / "main.py").write_text("VERSION = 2")
+
+        config = _make_config()
+        k8s = _mock_k8s()
+        k8s.wait_for_pod_ready.side_effect = edit_source
+        uploaded: list[bytes] = []
+
+        def capture(tarball: str, *_args: object) -> None:
+            with tarfile.open(tarball) as archive:
+                uploaded.append(archive.extractfile("plugin/main.py").read())
+
+        k8s.copy_to_pod.side_effect = capture
+        config.content = (
+            ContentConfig(jobs=[JobPath(path=str(source))])
+            if kind == "jobs"
+            else ContentConfig(template_plugins=[TemplatePath(path=str(source))])
+        )
+        deployer = Deployer(config, DeployOptions(), RecordingCallback())
+        deployer._k8s = k8s
+        setup = deployer._setup_jobs_pvc if kind == "jobs" else deployer._setup_templates_pvc
+
+        assert setup() == before
+        assert (source / "main.py").read_text() == "VERSION = 2"
+        assert uploaded == [b"VERSION = 1"]
+
+    @pytest.mark.parametrize("kind", ["jobs", "templates"])
+    def test_missing_source_is_rejected(self, tmp_path: Path, kind: str) -> None:
+        with pytest.raises(FileNotFoundError, match="does not exist"):
+            self._upload(kind, tmp_path / "missing.tar.gz")
+
+    @pytest.mark.parametrize("name", ["job.py", "content.zip", "content.tar.gz"])
+    @pytest.mark.parametrize("kind", ["jobs", "templates"])
+    def test_unsupported_file_is_rejected(self, tmp_path: Path, kind: str, name: str) -> None:
+        source = tmp_path / name
+        source.write_text("not an archive")
+        with pytest.raises(ValueError, match="must be a directory or tar archive"):
+            self._upload(kind, source)
+
+    @pytest.mark.parametrize("member", ["../outside.py", "/outside.py", "a/../../outside.py"])
+    @pytest.mark.parametrize("kind", ["jobs", "templates"])
+    def test_unsafe_archive_path_is_rejected(self, tmp_path: Path, kind: str, member: str) -> None:
+        archive = _write_archive(tmp_path / "content.tgz", {"ok/main.py": "", member: ""})
+        with pytest.raises(ValueError, match="unsafe path"):
+            self._upload(kind, archive)
+
+    @pytest.mark.parametrize("link_type", [tarfile.SYMTYPE, tarfile.LNKTYPE])
+    @pytest.mark.parametrize("kind", ["jobs", "templates"])
+    def test_archive_link_is_rejected(self, tmp_path: Path, kind: str, link_type: bytes) -> None:
+        archive = tmp_path / "content.tgz"
+        with tarfile.open(archive, "w:gz") as contents:
+            info = tarfile.TarInfo("plugin/link")
+            info.type = link_type
+            info.linkname = "../../outside"
+            contents.addfile(info)
+        with pytest.raises(ValueError, match="unsupported entry"):
+            self._upload(kind, archive)
+
+    @pytest.mark.parametrize("files", [{}, {"plugin/.git/config": "ignored"}])
+    @pytest.mark.parametrize("kind", ["jobs", "templates"])
+    def test_archive_without_content_is_rejected(
+        self, tmp_path: Path, kind: str, files: dict[str, str]
+    ) -> None:
+        """An archive with nothing to stage would otherwise empty the PVC."""
+        archive = _write_archive(tmp_path / "content.tgz", files)
+        with pytest.raises(ValueError, match="no files to upload"):
+            self._upload(kind, archive)
+
+    @pytest.mark.parametrize("damage", ["later-header", "checksum", "trailer"])
+    @pytest.mark.parametrize("kind", ["jobs", "templates"])
+    def test_damaged_archive_is_rejected(self, tmp_path: Path, kind: str, damage: str) -> None:
+        """tarfile alone reads these as complete, which would upload partial content."""
+        archive = _write_archive(
+            tmp_path / "content.tgz", {"plugin/first.py": "x = 1", "plugin/second.py": "x = 2"}
+        )
+        data = bytearray(gzip.decompress(archive.read_bytes()))
+        if damage == "later-header":
+            # Each member takes one header block and one data block.
+            data[1024] ^= 0xFF
+            archive.write_bytes(gzip.compress(bytes(data)))
+        else:
+            compressed = bytearray(archive.read_bytes())
+            if damage == "checksum":
+                compressed[-8] ^= 0xFF
+            else:
+                del compressed[-4:]
+            archive.write_bytes(compressed)
+        with pytest.raises(ValueError, match=r"archive .*content\.tgz"):
+            self._upload(kind, archive)
+
+    @pytest.mark.parametrize("kind", ["jobs", "templates"])
+    def test_truncated_archive_is_rejected(self, tmp_path: Path, kind: str) -> None:
+        text = "\n".join(str(number) for number in range(5000))
+        archive = _write_archive(tmp_path / "content.tgz", {"plugin/main.py": text})
+        data = archive.read_bytes()
+        archive.write_bytes(data[: len(data) // 2])
+        with pytest.raises(ValueError, match=r"Cannot extract archive .*content\.tgz"):
+            self._upload(kind, archive)
 
 
 class TestStandaloneIntegrationTests:
@@ -2720,10 +3065,10 @@ class TestK8sClientIntegration:
         secret_names = [call.args[0] for call in mock_k8s.apply_secret.call_args_list]
         assert not any(n.startswith("git-token-") for n in secret_names)
 
-    def test_jobs_pvc_uses_storage_config_and_node_selector(self):
+    def test_jobs_pvc_uses_storage_config_and_node_selector(self, tmp_path: Path):
         config = _make_config()
         config.content = ContentConfig(
-            jobs=[JobPath(path="/fake/jobs")],
+            jobs=[JobPath(path=str(tmp_path))],
             jobs_config=JobsConfig(
                 storage_class="local-path",
                 access_mode="ReadWriteOnce",

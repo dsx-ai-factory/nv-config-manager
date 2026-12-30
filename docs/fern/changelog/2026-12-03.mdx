@@ -193,6 +193,23 @@ tags: ["deployment", "dcim", "rendering", "dhcp", "provisioning", "networking", 
 - DHCPv6 item lookups accept Kea's flat single-lease response as well as the
   wrapped `leases` response, avoiding false 404s for active IPv6 leases.
 
+- The installer uploads `.tar.gz` and `.tgz` archives listed as custom job or
+  template plugin sources. Previously it skipped them, cleared the PVC, and
+  recorded a checksum, so later runs could report the missing content as
+  unchanged.
+  - **Restore content:** if you use archive sources, rerun `deploy` with this
+    release. The old checksum no longer matches, so the content is uploaded.
+  - **Check source paths:** a missing path, an unsupported file type, or an
+    unsafe, damaged, or empty archive now stops the deployment before the PVC
+    is changed. These sources were ignored before, so correct or remove them
+    before upgrading. See the
+    [content source rules](../../install/tui-wizard-reference.mdx#content-sources).
+  - **Directory sources:** checksums are unchanged, so unchanged directories
+    are not uploaded again.
+- `pvc-updater jobs` and `pvc-updater templates` leave the same files out of
+  archives as out of directories, such as `.git`, `.venv`, and `tests`, and
+  reject damaged archives and archives with no files to upload. An archive that
+  contains excluded files is uploaded once more on the next run.
 - `pvc-updater` reapplies the previous source on rollback after an interrupted
   update to jobs, templates or ZTP images. An outdated checksum could make
   the updater skip the upload and leave the new files in place.

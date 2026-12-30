@@ -334,8 +334,8 @@ nvcm-installer pvc-updater ztp --namespace nv-config-manager \
   --image cumulus-linux 5.13.0 ./cumulus-linux-5.13.0.bin
 ```
 
-`templates` accepts one or more `--source` directories or tar archives, and
-`ztp` accepts one or more `--image PLATFORM VERSION PATH` values. `jobs`
+`templates` accepts one or more `--source` directories or tar archives, which
+follow the [content source rules](#content-sources), and `ztp` accepts one or more `--image PLATFORM VERSION PATH` values. `jobs`
 requires either one or more `--source` values, `--run-job MODULE.CLASS`, or
 both. `--run-job` and `--job-input JSON_OBJECT` invoke one Nautobot job after
 any requested jobs PVC update, or by themselves to re-run a bundled or
@@ -619,7 +619,7 @@ Additional secrets are auto-discovered by scanning the bundled config contexts i
 | Required | Whether the secret is mandatory |
 
 The **Scan Plugin Templates** button inspects Jinja2 templates from Content plugin
-paths to discover additional required secrets.
+directories to discover additional required secrets. It does not read archives.
 
 #### 6. Ingest Data
 
@@ -632,7 +632,7 @@ Path fields open an interactive directory picker (see below).
 
 | Field | Description |
 |-------|-------------|
-| Custom Jobs | Paths to job directories or tarballs (use `...` to browse) |
+| Custom Jobs | Paths to job directories or `.tar.gz`/`.tgz` archives (use `...` to browse for a directory, or type an archive path) |
 | Jobs PVC Storage Class | Kubernetes storage class for the Nautobot jobs PVC (optional, uses cluster default) |
 | Jobs PVC Access Mode | `ReadWriteOnce` or `ReadWriteMany` for the Nautobot jobs PVC |
 | Jobs Node Selector | Node label selector for loader and Nautobot pods that mount the jobs PVC |
@@ -642,11 +642,29 @@ Path fields open an interactive directory picker (see below).
 > Custom and post-deploy jobs require local Nautobot (`services.nautobot: true`). If
 > Nautobot is set to remote, configure and run those jobs directly on that instance.
 
+##### Content sources
+
+Custom job and template plugin sources follow the same rules:
+
+- A directory is uploaded under its own name. An archive is extracted at the
+  root of the PVC, so put each job package or plugin in a top-level directory
+  inside the archive, for example `tar -czf my_jobs.tar.gz my_jobs/`.
+- `.git`, `.venv`, and `__pycache__` are left out of both. `tests` directories
+  are left out of template plugins, and `pvc-updater` also leaves them out of
+  jobs. The `._*` metadata files that macOS adds to archives are left out too.
+- Apart from entries that are left out, an archive can contain only regular
+  files and directories. Damaged archives and archives with links, absolute
+  paths, `..` components, or no files to upload are rejected.
+- The same path cannot be a file in one source and a directory in another.
+- A missing path or a file that is not a tar archive stops the command before
+  the PVC is changed.
+
 #### 7. Template Plugins
 
 ![Template Plugins](../docs/assets/images/installer/07-template-plugins.svg)
 
-Jinja2 template plugin directories used by the Render service.
+Jinja2 template plugins used by the Render service. Sources follow the
+[content source rules](#content-sources).
 The node browser lets you pick a Kubernetes node label to pin plugin PVCs to a
 specific node when running on a multi-node cluster without shared RWX storage.
 
@@ -654,7 +672,7 @@ specific node when running on a multi-node cluster without shared RWX storage.
 
 | Field | Description |
 |-------|-------------|
-| Template Plugins | Paths to template plugin directories (use `...` to browse) |
+| Template Plugins | Paths to template plugin directories or `.tar.gz`/`.tgz` archives (use `...` to browse for a directory, or type an archive path) |
 | Node Selector | `key=value` label(s) to pin the plugin PVC to a specific node |
 
 > **Note:** If a PVC is created as ReadWriteOnce, it can only mount on the node where

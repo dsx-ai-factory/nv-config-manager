@@ -24,12 +24,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import lzma
 import shutil
 import tarfile
 import tempfile
 import threading
 import time
 import uuid
+import zlib
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
@@ -82,40 +84,83 @@ def _pvc_update_lease_name(pvc_name: str) -> str:
     return f"nvcm-pvc-update-{digest}"
 
 
-def _safe_extract(tarball: Path, destination: Path) -> None:
-    """Extract a regular-file-only archive without allowing path traversal."""
-    with tarfile.open(tarball) as archive:
-        members = archive.getmembers()
-        for member in members:
-            member_path = Path(member.name)
-            if member_path.is_absolute() or ".." in member_path.parts:
-                raise ValueError(f"Archive contains an unsafe path: {member.name}")
-            if not (member.isdir() or member.isfile()):
-                raise ValueError(f"Archive contains unsupported entry: {member.name}")
-        archive.extractall(destination, members=members, filter="data")
+def _require_complete_archive(archive: tarfile.TarFile, tarball: Path) -> None:
+    """Reject an archive that is damaged after the last member that was read.
+
+    tarfile treats a damaged header after the first member as the end of the
+    archive, so the members after it would be dropped without an error.
+    """
+    assert archive.fileobj is not None
+    archive.fileobj.seek(archive.offset)
+    if archive.fileobj.read(tarfile.BLOCKSIZE).strip(tarfile.NUL):
+        raise ValueError(f"Cannot extract archive {tarball}: damaged member header")
+    # Reading to the end makes the decompressor verify its checksum.
+    while archive.fileobj.read(1024 * 1024):
+        pass
 
 
-def _stage_sources(
-    sources: Iterable[Path],
+def _safe_extract(
+    tarball: Path, destination: Path, *, ignore_patterns: tuple[str, ...] = ()
+) -> None:
+    """Extract a regular-file-only archive without allowing path traversal.
+
+    Entries under a name matching ``ignore_patterns`` are left out, as they are
+    when a directory source is copied. So are the ``._*`` metadata entries that
+    macOS tar adds, which are not files in the packaged directory.
+    """
+    ignored_names = shutil.ignore_patterns(*ignore_patterns, "._*")
+    try:
+        with tarfile.open(tarball) as archive:
+            members = []
+            for member in archive:
+                member_path = Path(member.name)
+                if member_path.is_absolute() or ".." in member_path.parts:
+                    raise ValueError(f"Archive {tarball} contains an unsafe path: {member.name}")
+                if ignored_names("", list(member_path.parts)):
+                    continue
+                if not (member.isdir() or member.isfile()):
+                    raise ValueError(f"Archive {tarball} contains unsupported entry: {member.name}")
+                members.append(member)
+            _require_complete_archive(archive, tarball)
+            if not any(member.isfile() for member in members):
+                raise ValueError(f"Archive {tarball} contains no files to upload")
+            archive.extractall(destination, members=members, filter="data")
+    except (tarfile.TarError, EOFError, OSError, lzma.LZMAError, zlib.error) as exc:
+        raise ValueError(f"Cannot extract archive {tarball}: {exc}") from exc
+
+
+def _is_archive(source: Path) -> bool:
+    """Return whether a file opens as a tar archive, including a truncated one."""
+    try:
+        return tarfile.is_tarfile(source)
+    except (EOFError, lzma.LZMAError, zlib.error):
+        return True
+
+
+def stage_content_source(
+    source: Path,
     destination: Path,
     *,
     ignore_patterns: tuple[str, ...],
 ) -> None:
-    """Stage directories and tar archives under a deterministic content root."""
-    for source in sources:
-        if not source.exists():
-            raise FileNotFoundError(f"Content source does not exist: {source}")
-        if source.is_dir():
-            shutil.copytree(
-                source,
-                destination / source.name,
-                dirs_exist_ok=True,
-                ignore=shutil.ignore_patterns(*ignore_patterns),
-            )
-        elif source.is_file() and tarfile.is_tarfile(source):
-            _safe_extract(source, destination)
-        else:
-            raise ValueError(f"Content source must be a directory or tar archive: {source}")
+    """Stage one directory or tar archive under a content root.
+
+    A directory is staged under its own name. An archive is extracted at the
+    root, so its top-level entries become the staged entries.
+    """
+    if not source.exists():
+        raise FileNotFoundError(f"Content source does not exist: {source}")
+    if source.is_dir():
+        shutil.copytree(
+            source,
+            destination / source.name,
+            dirs_exist_ok=True,
+            ignore=shutil.ignore_patterns(*ignore_patterns),
+        )
+    elif source.is_file() and _is_archive(source):
+        _safe_extract(source, destination, ignore_patterns=ignore_patterns)
+    else:
+        raise ValueError(f"Content source must be a directory or tar archive: {source}")
 
 
 def _hash_staged_content(staging: Path) -> str:
@@ -502,7 +547,8 @@ class PVCUpdater:
         with tempfile.TemporaryDirectory(prefix="nvcm-pvc-updater-") as tmpdir:
             staging = Path(tmpdir) / kind
             staging.mkdir()
-            _stage_sources(source_list, staging, ignore_patterns=ignore_patterns)
+            for source in source_list:
+                stage_content_source(source, staging, ignore_patterns=ignore_patterns)
             package_init = staging / "__init__.py"
             if package_marker and not package_init.exists():
                 package_init.write_text(CUSTOM_JOBS_PACKAGE_MARKER)

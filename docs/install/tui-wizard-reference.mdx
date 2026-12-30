@@ -129,7 +129,7 @@ Configure network protocol and workflow secrets written to `config-secrets.ini`.
 | Rotation | Rotation suffix |
 | Value | Secret value; leave empty to auto-generate |
 
-The **Scan Plugin Templates** button inspects Jinja2 templates from Content plugin paths to discover additional required secrets. Add template plugin locations on the [Template Plugins](#7-template-plugins) screen.
+The **Scan Plugin Templates** button inspects Jinja2 templates from Content plugin directories to discover additional required secrets. It does not read archives. Add template plugin locations on the [Template Plugins](#7-template-plugins) screen.
 
 ![Network Secrets section screen](../assets/images/installer/05-network-secrets.svg)
 
@@ -139,13 +139,23 @@ Configure custom Nautobot jobs and post-deploy job execution. Bundled bootstrap 
 
 | Field | Description |
 | :---- | :---------- |
-| Custom Nautobot Jobs | Paths to job directories or tarballs |
+| Custom Nautobot Jobs | Paths to job directories or `.tar.gz`/`.tgz` archives. Browse for a directory, or type an archive path. |
 | Post-Deploy Jobs | Nautobot jobs to run after deployment, including class name and JSON input (local Nautobot only) |
 | Jobs PVC Storage Class | Kubernetes storage class for the Nautobot jobs PVC |
 | Jobs PVC Access Mode | `ReadWriteOnce` or `ReadWriteMany` |
 | Node Selector | Node label selector for loader and Nautobot pods that mount the jobs PVC |
 
 Custom and post-deploy jobs require local Nautobot (`services.nautobot: true`). If Nautobot is remote, configure and run those jobs directly on that instance.
+
+### Content Sources
+
+Custom job and template plugin sources follow the same rules:
+
+- A directory is uploaded under its own name. An archive is extracted at the root of the PVC, so put each job package or plugin in a top-level directory inside the archive, for example `tar -czf my_jobs.tar.gz my_jobs/`.
+- `.git`, `.venv`, and `__pycache__` are left out of both. `tests` directories are also left out of template plugins. The `._*` metadata files that macOS adds to archives are left out too.
+- Apart from entries that are left out, an archive can contain only regular files and directories. Damaged archives and archives with links, absolute paths, `..` components, or no files to upload are rejected.
+- The same path cannot be a file in one source and a directory in another.
+- A missing path or a file that is not a tar archive stops the deployment before the PVC is changed.
 
 For a concrete Design Builder example, see [Design Builder Data Loading](../nautobot/design-builder-data-loading.mdx).
 
@@ -155,11 +165,11 @@ For a concrete Design Builder example, see [Design Builder Data Loading](../naut
 
 ## 7. Template Plugins
 
-Configure Jinja2 template plugin directories used by the Render service. The node browser lets you pin plugin PVCs to a Kubernetes node on multi-node clusters that do not have shared RWX storage.
+Configure Jinja2 template plugins used by the Render service. Sources follow the [content source rules](#content-sources). The node browser lets you pin plugin PVCs to a Kubernetes node on multi-node clusters that do not have shared RWX storage.
 
 | Field | Description |
 | :---- | :---------- |
-| Template Plugins | Paths to template plugin directories |
+| Template Plugins | Paths to template plugin directories or `.tar.gz`/`.tgz` archives. Browse for a directory, or type an archive path. |
 | Plugin PVC Storage Class | Kubernetes storage class for the plugin PVC |
 | Plugin PVC Access Mode | `ReadWriteOnce` or `ReadWriteMany` |
 | Node Selector | `key=value` labels that pin the plugin PVC to a node |

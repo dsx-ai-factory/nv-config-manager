@@ -421,13 +421,13 @@ class GitTokenEntry(BaseModel):
 
 
 class JobPath(BaseModel):
-    """Path to a custom Nautobot job directory or tarball."""
+    """Path to a custom Nautobot job directory or .tar.gz/.tgz archive."""
 
     path: str
 
 
 class TemplatePath(BaseModel):
-    """Path to a template plugin directory or tarball."""
+    """Path to a template plugin directory or .tar.gz/.tgz archive."""
 
     path: str
 
