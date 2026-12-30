@@ -19,8 +19,10 @@ import fs from "node:fs/promises";
 import path from "node:path";
 
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { getResponse } from "msw";
 
 import { CONFIG_STORE_DEVICES } from "@/mocks/data/configStoreData";
+import { createConfigStoreHandlers } from "@/mocks/handlers/configStoreHandlers";
 
 const SCREENSHOT_DIR = path.resolve(
   __dirname,
@@ -29,14 +31,15 @@ const SCREENSHOT_DIR = path.resolve(
 const CONFIG_SYNC_TIMESTAMP_METRIC =
   "nv_config_manager_dhcp_cache_last_refresh_timestamp_seconds";
 const CAPTURE_TIME = new Date("2026-07-10T18:00:00Z");
-const devices = CONFIG_STORE_DEVICES.filter(({ active }) => active).map(
-  (device, index) => ({
-    ...device,
-    latest_update: new Date(
-      CAPTURE_TIME.getTime() - index * 3600000,
-    ).toISOString(),
-  }),
-);
+CONFIG_STORE_DEVICES.forEach((device, index) => {
+  device.latest_update = new Date(
+    CAPTURE_TIME.getTime() - index * 3600000,
+  ).toISOString();
+});
+const devices = CONFIG_STORE_DEVICES.filter(({ active }) => active);
+const DEVICE_ROUTE = "/device/device-uuid-1";
+const FILE_ROUTE = `${DEVICE_ROUTE}/running-config.txt`;
+const HISTORY_ROUTE = `${FILE_ROUTE}/history?file_type=intended`;
 
 test.use({
   locale: "en-US",
@@ -85,6 +88,8 @@ type PageScreenshot = {
   image: string;
   fn: (content: Locator) => Promise<void>;
   setup?: (page: Page) => Promise<void>;
+  /** Navigation link shown as current, when it is not the route itself. */
+  navigation?: string;
   viewport?: { width: number; height: number };
 };
 
@@ -100,6 +105,38 @@ const examples: PageScreenshot[] = [
     title: "Device configurations",
     image: "configs.png",
     fn: prepareConfigPage,
+  },
+  {
+    route: `${DEVICE_ROUTE}?file_type=intended`,
+    title: "spine-001",
+    image: "device-files.png",
+    fn: prepareDeviceFilesPage,
+    setup: setupConfigMocks,
+    navigation: "/configs",
+  },
+  {
+    route: `${FILE_ROUTE}?file_type=intended`,
+    title: "running-config.txt",
+    image: "device-file.png",
+    fn: prepareDeviceFilePage,
+    setup: setupConfigMocks,
+    navigation: "/configs",
+  },
+  {
+    route: HISTORY_ROUTE,
+    title: "running-config.txt",
+    image: "device-file-history.png",
+    fn: prepareFileHistoryPage,
+    setup: setupConfigMocks,
+    navigation: "/configs",
+  },
+  {
+    route: `${HISTORY_ROUTE}&from_version=1&to_version=3`,
+    title: "running-config.txt",
+    image: "device-file-comparison.png",
+    fn: prepareComparisonPage,
+    setup: setupConfigMocks,
+    navigation: "/configs",
   },
   {
     route: "/dhcp",
@@ -123,7 +160,7 @@ for (const theme of ["light", "dark"] as const) {
     });
 
     for (const example of examples) {
-      test(`captures ${example.title} page`, async ({ page }) => {
+      test(`captures ${example.image}`, async ({ page }) => {
         if (example.viewport) await page.setViewportSize(example.viewport);
         if (example.setup) await example.setup(page);
         await page.goto(example.route);
@@ -137,7 +174,7 @@ for (const theme of ["light", "dark"] as const) {
         await example.fn(content);
         await expect(
           page.getByRole("banner").locator('a[aria-current="page"]'),
-        ).toHaveAttribute("href", example.route);
+        ).toHaveAttribute("href", example.navigation ?? example.route);
         await page.evaluate(() => document.fonts.ready);
         await page.addStyleTag({
           content: "nextjs-portal { display: none !important; }",
@@ -183,6 +220,50 @@ async function prepareConfigPage(content: Locator): Promise<void> {
   await expect(
     content.getByRole("tab", { name: "Intended" }),
   ).toHaveAttribute("aria-selected", "true");
+}
+
+async function setupConfigMocks(page: Page): Promise<void> {
+  const handlers = createConfigStoreHandlers();
+  await page.route("**/v1/config/**", async (route) => {
+    const response = await getResponse(
+      handlers,
+      new Request(route.request().url()),
+    );
+    if (!response) return route.fallback();
+    await route.fulfill({
+      status: response.status,
+      json: await response.json(),
+    });
+  });
+}
+
+async function prepareDeviceFilesPage(content: Locator): Promise<void> {
+  await expect(
+    content.getByRole("table", { name: "Configuration files" }),
+  ).toContainText("running-config.txt");
+}
+
+async function prepareDeviceFilePage(content: Locator): Promise<void> {
+  await expect(content.getByText("hostname spine-001")).toBeVisible();
+  await expect(
+    content.getByRole("navigation", { name: "Configuration files" }),
+  ).toContainText("boot-script");
+}
+
+async function prepareFileHistoryPage(content: Locator): Promise<void> {
+  await content.getByLabel("Select v1").check();
+  await content.getByLabel("Select v3").check();
+  // Leave the checkbox, so it is not captured in its hover color.
+  await content.page().mouse.move(0, 0);
+  await expect(
+    content.getByRole("button", { name: "Compare v1 → v3" }),
+  ).toBeEnabled();
+}
+
+async function prepareComparisonPage(content: Locator): Promise<void> {
+  await expect(
+    content.getByRole("region", { name: "Configuration comparison" }),
+  ).toContainText("hostname spine-001-old");
 }
 
 async function setupDhcpMocks(page: Page): Promise<void> {

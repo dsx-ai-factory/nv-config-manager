@@ -38,8 +38,10 @@ parameters, capture workflow page states, and write PNGs to
 their matching directories under `docs/assets/images/`.
 
 `pages.spec.ts` captures the Explore, Device configurations, and DHCP pages as
-`explore.png`, `configs.png`, and `lease-dashboard.png` in both light and dark mode
-under `docs/assets/images/pages/light/` and `docs/assets/images/pages/dark/`.
+`explore.png`, `configs.png`, and `lease-dashboard.png`, and the pages of one device as
+`device-files.png`, `device-file.png`, `device-file-history.png`, and
+`device-file-comparison.png`, in both light and dark mode under
+`docs/assets/images/pages/light/` and `docs/assets/images/pages/dark/`.
 Page captures use a 1440 px browser viewport
 and include navigation with the selected tab, the page heading, and all content.
 
