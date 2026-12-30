@@ -396,7 +396,7 @@ test("Download all keeps ZIP folders distinct and stable across device filters",
 test("disables downloads when runtime configuration is unavailable", async ({ page }) => {
   await page.route("**/api/config", (route) => route.fulfill({ status: 503 }));
   await page.goto("/configs");
-  await expect(page.getByText(/Could not load runtime configuration/).first()).toBeVisible();
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("We couldn’t load devices");
   await expect(page.getByRole("button", { name: "Download all (0)" })).toBeDisabled();
 });
 
@@ -435,7 +435,9 @@ test("cached runtime configuration allows search and download but blocks deletio
 test("a device search error blocks downloads", async ({ page }) => {
   await page.route("**/v1/admin/devices/search*", (route) => route.fulfill({ status: 502 }));
   await page.goto("/configs");
-  await expect(page.getByRole("main").getByRole("alert")).toContainText("Device search error: 502");
+  await expect(page.getByRole("main").getByRole("alert")).toContainText(
+    "We couldn’t load devicesRefresh the page to try again.",
+  );
   await expect(page.getByRole("button", { name: "Download all (0)" })).toBeDisabled();
 });
 
@@ -465,7 +467,7 @@ test("previews local matches immediately and delays the spinner until the reques
     });
   });
   const table = page.getByRole("table", { name: "Devices" });
-  const spinner = page.getByRole("status").filter({ hasText: "Loading devices..." }).locator("svg.animate-spin");
+  const spinner = page.getByRole("status").filter({ hasText: "Loading devices..." });
   try {
     await page.getByRole("searchbox").fill("spine");
     await expect(table).toHaveAttribute("aria-busy", "true");

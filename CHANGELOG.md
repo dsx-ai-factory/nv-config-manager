@@ -75,6 +75,8 @@ The promotion workflow extracts GitHub release notes from that commit.
   badge, and a red delete icon on the right. If runtime configuration
   fails to refresh, the page uses the last known Config Store URL for
   browsing, search, and downloads. Deletion stays disabled until recovery.
+  A warning banner explains this. If devices cannot be loaded, the page
+  asks you to refresh instead of showing the HTTP status.
 
 - The bundled NATS server pod template now carries
   `app.kubernetes.io/component: nats-server`, and the chart's NATS

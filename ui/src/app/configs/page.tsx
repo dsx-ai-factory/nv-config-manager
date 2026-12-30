@@ -18,12 +18,14 @@
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
-import { ChevronRight, Loader2, Search, Trash2 } from "lucide-react";
+import { ChevronRight, Search, Trash2 } from "lucide-react";
+import { Banner } from "@nvidia/foundations-react-core/Banner";
 import { ConfigTable } from "@/components/configurations/config-table";
 import { ConfigTabs, fileUrl, Timestamp, useFileType } from "@/components/configurations/navigation";
 import { PageContainer } from "@/components/layout/page-container";
 import { PageHeader } from "@/components/layout/page-header";
 import { Input } from "@/components/ui/input";
+import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -178,9 +180,9 @@ export default function ConfigsPage() {
       />
       <ConfigTabs type={type}>
         {api && configError && (
-          <p role="status" className="mb-2 text-body-regular-sm text-secondary">
+          <Banner kind="inline" status="warning" role="status" className="mb-4">
             Using the last known Config Store URL. Deletion is disabled until runtime configuration refreshes.
-          </p>
+          </Banner>
         )}
         <ConfigTable<DeviceWithLatestConfig>
           key={type}
@@ -218,26 +220,24 @@ export default function ConfigsPage() {
           )}
           controls={
             <>
-              <div className="relative min-w-0 md:w-[340px]">
-                <span className="pointer-events-none absolute top-1/2 left-3 z-10 -translate-y-1/2 text-secondary">
-                  {configLoading || (loading && slowRequest) ? (
-                    <span role="status">
-                      <Loader2 aria-hidden className="size-(--text-16) animate-spin" />
+              <Input
+                type="search"
+                aria-label="Search devices"
+                placeholder="Search devices"
+                className="min-w-0 md:w-[340px]"
+                slotStart={
+                  configLoading || (loading && slowRequest) ? (
+                    <span role="status" className="flex">
+                      <LoadingSpinner inline className="size-(--text-16)" />
                       <span className="sr-only">Loading devices...</span>
                     </span>
                   ) : (
-                    <Search aria-hidden className="size-(--text-16)" />
-                  )}
-                </span>
-                <Input
-                  type="search"
-                  aria-label="Search devices"
-                  placeholder="Search devices"
-                  className="[&_input]:pl-8!"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                />
-              </div>
+                    <Search aria-hidden className="size-(--text-16) text-secondary" />
+                  )
+                }
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
               <NativeSelect
                 aria-label="Device status"
                 className="md:w-44"

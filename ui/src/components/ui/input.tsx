@@ -22,14 +22,16 @@ import { TextInput } from "@nvidia/foundations-react-core/TextInput";
 
 import { cn } from "@/lib/utils";
 
-export type InputProps = React.InputHTMLAttributes<HTMLInputElement>;
+export type InputProps = React.InputHTMLAttributes<HTMLInputElement> & {
+  slotStart?: React.ReactNode;
+};
 
 const textInputTypes = new Set([
   "text", "search", "email", "url", "tel", "password", "number",
 ]);
 
 const Input = React.forwardRef<HTMLInputElement, InputProps>(
-  ({ className, type = "text", ...props }, ref) => {
+  ({ className, type = "text", slotStart, ...props }, ref) => {
     const status =
       props["aria-invalid"] === true || props["aria-invalid"] === "true"
         ? "error"
@@ -47,6 +49,7 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(
           className={cn("w-full", className)}
           dismissible={false}
           status={status}
+          slotStart={slotStart}
           attributes={{ Input: props }}
         />
       );
@@ -54,6 +57,7 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(
 
     return (
       <InputShell className={cn("w-full", className)} disableFocusRedirect={type === "file"}>
+        {slotStart}
         <input {...props} type={type} data-status={status} ref={ref} />
       </InputShell>
     );

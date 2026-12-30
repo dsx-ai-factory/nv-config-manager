@@ -190,6 +190,11 @@
   padding-block: var(--spacing);
 }
 
+/* The dark warning background is maroon, which reads as an error. Inline banners have no kind class. */
+.nv-dark .nv-banner-root.nv-banner-root--status-warning:not([class*="nv-banner-root--kind"]) {
+  --bg-color: #4d3300;
+}
+
 /* Match filter borders while keeping Foundations button focus styles. */
 #style-root .app-toolbar .nv-button--kind-secondary.nv-button--color-neutral {
   @apply enabled:border-interaction-base enabled:hover:border-interaction-hover;

@@ -17,13 +17,14 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { Download } from "lucide-react";
+import { Download, SearchX } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Table, TableHeader, TableHead, TableRow, TableBody, TableCell } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import { openRow } from "./navigation";
+import { StatusPanel } from "./status-panel";
 
 export const configTableStyles = {
   table: cn(
@@ -99,7 +100,7 @@ export function ConfigTable<T>({
       : rows;
 
   return (
-    <Card className="min-w-0 rounded-md shadow-none text-body-regular-sm">
+    <Card className={cn("min-w-0 rounded-md shadow-none text-body-regular-sm", error && "border-feedback-danger")}>
       <div className="rounded-t-md bg-surface-base">
         <div className="app-toolbar flex flex-col gap-2 border-b border-base p-2.5 md:flex-row md:items-center md:px-4 md:py-3">
           {controls}
@@ -127,16 +128,16 @@ export function ConfigTable<T>({
           </div>
         )}
       </div>
-      {error || (items === "files" && loading) ? (
-        <div className="p-6 text-center" role={error ? "alert" : "status"}>
-          {error ? (
-            <>
-              <strong>{items === "files" ? "Error Loading Configs" : "Error loading devices"}</strong>{" "}
-              {error.message}
-            </>
-          ) : (
-            "Loading device configs..."
-          )}
+      {error ? (
+        <StatusPanel
+          error
+          headingAs={items === "devices" ? "h2" : "h3"}
+          title={items === "devices" ? "We couldn’t load devices" : "We couldn’t load this device’s files"}
+          description="Refresh the page to try again."
+        />
+      ) : items === "files" && loading ? (
+        <div className="p-6 text-center" role="status">
+          Loading device configs...
         </div>
       ) : (
         <>
@@ -214,13 +215,18 @@ export function ConfigTable<T>({
               })}
             </TableBody>
           </Table>
-          {!loading && !rows.length && (
-            <p className="p-6 text-center text-secondary">
-              {items === "devices"
-                ? "No matching devices. Try another search."
-                : "No configuration files found for this device"}
-            </p>
-          )}
+          {!loading &&
+            !rows.length &&
+            (items === "devices" ? (
+              <StatusPanel
+                headingAs="h2"
+                icon={SearchX}
+                title="No matching devices"
+                description="Try another search or device status."
+              />
+            ) : (
+              <StatusPanel title="No configuration files found for this device" />
+            ))}
         </>
       )}
     </Card>
