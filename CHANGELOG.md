@@ -135,6 +135,9 @@ The promotion workflow extracts GitHub release notes from that commit.
   configuration request fails and keep the last known links if a refresh
   fails. The Configs tab is now called Configurations and keeps the same
   `/configs` URL. On desktop, a green underline marks the active navigation tab.
+- Device pages list all loaded configuration files in the same sortable table
+  as the Configurations page. Download all files as a ZIP, browse stored revisions, and compare
+  two revisions side by side.
 - Queued-render failed-attempt metrics now label transient dependency failures by
   their underlying exception class rather than the client wrapper, and count
   unknown failures on every delivery. Update exception-class dashboard filters.

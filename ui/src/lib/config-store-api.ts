@@ -14,7 +14,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import useSWR from 'swr';
+import useSWR, { type SWRConfiguration } from 'swr';
 import { useRuntimeConfig } from '@/config/runtime';
 import type {
   ConfigFile,
@@ -27,17 +27,21 @@ import type {
 const fetcher = (url: string) => fetch(url, {
   credentials: 'include',
 }).then((res) => {
-  if (!res.ok) throw new Error(`API error: ${res.status}`);
+  if (!res.ok) throw Object.assign(new Error(`API error: ${res.status}`), { status: res.status });
   return res.json();
 });
 
-export function useDeviceConfigs(deviceUuid: string | null, fileType: 'intended' | 'backup' = 'intended') {
+export function useDeviceConfigs(
+  deviceUuid: string | null,
+  fileType: 'intended' | 'backup' = 'intended',
+  options?: SWRConfiguration,
+) {
   const { config } = useRuntimeConfig();
   const url = config && deviceUuid 
-    ? `${config.configStoreApiUrl}/v1/config/device/${deviceUuid}?file_type=${fileType}` 
+    ? `${config.configStoreApiUrl}/v1/config/device/${encodeURIComponent(deviceUuid)}?file_type=${fileType}`
     : null;
 
-  return useSWR<ConfigFile[]>(url, fetcher);
+  return useSWR<ConfigFile[]>(url, fetcher, options);
 }
 
 export function useConfigFile(deviceUuid: string | null, filename: string | null, fileType: 'intended' | 'backup' = 'intended', version?: number) {
@@ -46,7 +50,7 @@ export function useConfigFile(deviceUuid: string | null, filename: string | null
   if (version) queryParams.set('version', version.toString());
   
   const url = config && deviceUuid && filename
-    ? `${config.configStoreApiUrl}/v1/config/${deviceUuid}/${filename}?${queryParams}`
+    ? `${config.configStoreApiUrl}/v1/config/${encodeURIComponent(deviceUuid)}/${encodeURIComponent(filename)}?${queryParams}`
     : null;
 
   return useSWR<ConfigFile>(url, fetcher);
@@ -55,7 +59,7 @@ export function useConfigFile(deviceUuid: string | null, filename: string | null
 export function useConfigVersions(deviceUuid: string | null, filename: string | null, fileType: 'intended' | 'backup' = 'intended') {
   const { config } = useRuntimeConfig();
   const url = config && deviceUuid && filename
-    ? `${config.configStoreApiUrl}/v1/config/${deviceUuid}/${filename}/versions?file_type=${fileType}`
+    ? `${config.configStoreApiUrl}/v1/config/${encodeURIComponent(deviceUuid)}/${encodeURIComponent(filename)}/versions?file_type=${fileType}`
     : null;
 
   return useSWR<ConfigVersionsResponse>(url, fetcher);
@@ -70,10 +74,22 @@ export function useConfigDiff(
 ) {
   const { config } = useRuntimeConfig();
   const url = config && deviceUuid && filename && fromVersion !== null && toVersion !== null
-    ? `${config.configStoreApiUrl}/v1/config/${deviceUuid}/${filename}/diff?from_version=${fromVersion}&to_version=${toVersion}&file_type=${fileType}`
+    ? `${config.configStoreApiUrl}/v1/config/${encodeURIComponent(deviceUuid)}/${encodeURIComponent(filename)}/diff?from_version=${fromVersion}&to_version=${toVersion}&file_type=${fileType}`
     : null;
 
-  return useSWR<DiffResponse>(url, fetcher);
+  // Keep the current comparison on screen while another pair of versions loads.
+  return useSWR<DiffResponse>(url, fetcher, { keepPreviousData: true });
+}
+
+export function fetchConfigFile(
+  apiUrl: string,
+  deviceUuid: string,
+  filename: string,
+  fileType: 'intended' | 'backup' = 'intended'
+): Promise<ConfigFile> {
+  return fetcher(
+    `${apiUrl}/v1/config/${encodeURIComponent(deviceUuid)}/${encodeURIComponent(filename)}?file_type=${fileType}`
+  );
 }
 
 export async function fetchDeviceConfigs(

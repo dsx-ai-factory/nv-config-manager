@@ -240,10 +240,11 @@
 .diff-light,
 .diff-dark {
   --diff-gutter-background: var(--background-color-surface-sunken);
-  --diff-gutter-insert-background: var(--background-color-feedback-success);
+  /* The success background is too strong in light mode and too faint in dark mode. */
+  --diff-gutter-insert-background: var(--app-accent-subtle);
   --diff-gutter-delete-background: var(--background-color-feedback-danger);
   --diff-code-background: var(--background-color-surface-base);
-  --diff-code-insert-background: var(--background-color-feedback-success);
+  --diff-code-insert-background: var(--app-accent-subtle);
   --diff-code-delete-background: var(--background-color-feedback-danger);
   --diff-code-insert-edit-background: var(--background-color-accent-green);
   --diff-code-delete-edit-background: var(--background-color-accent-red);

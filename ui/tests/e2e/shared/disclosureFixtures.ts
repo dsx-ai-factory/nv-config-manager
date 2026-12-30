@@ -28,6 +28,10 @@ export async function mockDisclosureHistory(page: Page, deferDiff = false) {
   if (!deferDiff) releaseDiff();
   const versions: ConfigVersionsResponse = {
     device_uuid: "device-uuid-1", filename: "running-config.txt",
+    device: {
+      name: "spine-001", site: "PDX01", platform: null, role: null, rack: null,
+      primary_ip4: null, device_url: null, nautobot_url: null, last_updated: null,
+    },
     versions: [3, 2, 1].map((version) => ({
       version, file_type: "intended", author: "admin",
       commit_message: `Configuration version ${version}`,

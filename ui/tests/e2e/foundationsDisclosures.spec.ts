@@ -129,44 +129,169 @@ test("DHCP keyboard tabs preserve the shared filter and expected collection requ
   expect(requests).toContainEqual({ path: "/lease", search: "spine-01" });
 });
 
-test("history comparison stays disabled while loading and retains selected versions across panels", async ({ page }) => {
-  const { counts, releaseDiff } = await mockDisclosureHistory(page, true);
-  try {
+test("history requests a comparison on demand and keeps the selection on return", async ({page})=>{
+  const {counts,releaseDiff}=await mockDisclosureHistory(page,true);
+  try{
     await page.goto(HISTORY_URL);
-    const history = page.getByRole("tab", { name: "Version History", exact: true });
-    const disabledDiff = page.getByRole("tab", { name: "Select 2 Versions to Compare", exact: true });
-    await expect(disabledDiff).toBeDisabled();
-    await history.focus();
-    await page.keyboard.press("ArrowRight");
-    await expect(history).toBeFocused();
-    await expect(history).toHaveAttribute("aria-selected", "true");
-    await page.getByRole("row").filter({ hasText: "Configuration version 3" }).getByRole("button").click();
-    await expect(disabledDiff).toBeDisabled();
-    await page.getByRole("row").filter({ hasText: "Configuration version 2" }).getByRole("button").click();
-    await expect.poll(() => counts.diff).toBe(1);
-    await expect(disabledDiff).toBeDisabled();
+    const compare=page.getByRole("button",{name:/^Compare/});
+    const note=page.getByText("Stored versions, not a live device diff",{exact:true});
+    await expect(compare).toBeDisabled();
+    await expect(note).toHaveCount(0);
+    await page.getByLabel("Select v3").check();
+    await expect(compare).toBeDisabled();
+    await page.getByLabel("Select v2").check();
+    await expect(compare).toHaveText("Compare v2 → v3");
+    expect(counts.diff).toBe(0);
+    await compare.click();
+    await expect(page.getByText("Loading comparison…")).toBeVisible();
     releaseDiff();
-    const comparison = page.getByRole("tab", { name: "Compare v2 → v3", exact: true });
-    await expect(comparison).toBeEnabled();
-    await history.focus();
-    await page.keyboard.press("ArrowRight");
-    await expect(comparison).toHaveAttribute("aria-selected", "true");
-    await expect(page.getByRole("heading", { name: "Diff Statistics" })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "All Versions" })).toHaveCount(0);
-    await expectPanelLink(comparison, page.getByRole("tabpanel"));
-    await page.keyboard.press("ArrowLeft");
-    await expect(history).toHaveAttribute("aria-selected", "true");
-    await expect(page.getByRole("heading", { name: "All Versions" })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Diff Statistics" })).toHaveCount(0);
-    await expect(page.getByRole("row").filter({ hasText: "Configuration version 1" }).getByRole("button")).toBeDisabled();
-    await expect(comparison).toBeEnabled();
-    expect(counts).toEqual({ versions: 1, diff: 1 });
-  } finally {
-    releaseDiff();
-  }
+    const diff=page.getByRole("region",{name:"Configuration comparison"});
+    await expect(diff).toContainText("hostname spine-old");
+    await expect(diff).toContainText("hostname spine-new");
+    await expect(diff.locator(".diff-split")).toBeVisible();
+    await note.hover();
+    await expect(page.getByRole("tooltip")).toContainText("run the Configuration Diff workflow");
+    expect((await page.getByRole("tooltip").boundingBox())!.x).toBeGreaterThanOrEqual(0);
+    await expect(page.getByRole("button",{name:/^(Split|Unified|Previous change|Next change)$/})).toHaveCount(0);
+    await page.getByRole("navigation",{name:"Breadcrumb"}).getByRole("link",{name:"Version history"}).click();
+    await expect(page.getByLabel("Select v1")).toBeDisabled();
+    await expect(page.getByLabel("Select v2")).toBeChecked();
+    await expect(page.getByLabel("Select v3")).toBeChecked();
+    await page.getByRole("button",{name:"Clear",exact:true}).click();
+    await expect(compare).toBeDisabled();
+    expect(counts).toEqual({versions:1,diff:1});
+  }finally{releaseDiff()}
 });
 
-test("history waits for runtime configuration before mounting focusable tabs", async ({ page }) => {
+test("comparison versions can be switched and survive refresh and browser Back", async ({ page }) => {
+  await mockDisclosureHistory(page);
+  const diffs: string[] = [];
+  let fileLists = 0;
+  page.on("request", (request) => {
+    const { pathname, searchParams } = new URL(request.url());
+    if (pathname.endsWith("/v1/config/device/device-uuid-1")) fileLists++;
+    if (pathname.endsWith("/diff")) diffs.push(`${searchParams.get("from_version")}-${searchParams.get("to_version")}`);
+  });
+  await page.goto(HISTORY_URL);
+  await page.getByLabel("Select v1").check();
+  await page.getByLabel("Select v2").check();
+  await page.getByRole("button", { name: "Compare v1 → v2" }).click();
+  await expect(page).toHaveURL(/&from=1&to=2$/);
+
+  const older = page.getByRole("combobox", { name: "Older version" });
+  const newer = page.getByRole("combobox", { name: "Newer version" });
+  await newer.click();
+  await expect(page.getByRole("option", { name: /^v1 · .*2026/ })).toBeDisabled();
+  await page.getByRole("option", { name: /^v3 · .*2026/ }).click();
+  await expect(page).toHaveURL(/&from=1&to=3$/);
+  await expect(page.getByRole("heading", { level: 1, name: "running-config.txt" })).toBeVisible();
+  await expect(page.getByRole("main").getByText("spine-001 - PDX01 · Intended", { exact: true })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Breadcrumb" })).toContainText("Compare v1 → v3");
+  const summary = page.getByRole("group", { name: "Comparison summary" });
+  await expect(summary).toContainText("v1 → v3");
+  await expect(summary.locator("dl > div")).toHaveText(["Total lines1 (same)", "Additions+1", "Deletions−1"]);
+
+  // A comparison shows no file list, so it must not load every file.
+  fileLists = 0;
+  await page.reload();
+  await expect(older).toContainText("v1");
+  await expect(newer).toContainText("v3");
+  await expect(page.getByRole("main").getByText("spine-001 - PDX01 · Intended", { exact: true })).toBeVisible();
+  expect(fileLists).toBe(0);
+  expect(new Set(diffs)).toEqual(new Set(["1-2", "1-3"]));
+
+  // One step back reaches the list, with the last compared versions selected.
+  await page.goBack();
+  await expect(page).toHaveURL(new RegExp(`${HISTORY_URL.replace("?", "\\?")}$`));
+  await expect(page.getByLabel("Select v1")).toBeChecked();
+  await expect(page.getByLabel("Select v3")).toBeChecked();
+  await expect(page.getByRole("navigation", { name: "Configuration files" }).getByRole("link")).not.toHaveCount(0);
+});
+
+test("comparison shows line totals and only the changed sections", async ({ page }) => {
+  await mockDisclosureHistory(page);
+  const old = Array.from({ length: 40 }, (_, i) => `line ${i + 1}`);
+  await page.route("**/running-config.txt/diff?*", (route) => route.fulfill({ json: {
+    device_uuid: "device-uuid-1", filename: "running-config.txt", from_version: 1, to_version: 2,
+    old_content: old.join("\n"), new_content: [...old.slice(0, 19), "changed", ...old.slice(20), "added"].join("\n"),
+    diff: [
+      "--- Version 1", "+++ Version 2",
+      "@@ -19,3 +19,3 @@", " line 19", "-line 20", "+changed", " line 21",
+      "@@ -40 +40,2 @@", " line 40", "+added",
+    ].join("\n"),
+    diff_stats: { from_lines: 40, to_lines: 41, additions: 2, deletions: 1 },
+  } }));
+  await page.goto(`${HISTORY_URL}&from=1&to=2`);
+  await expect(page.getByRole("group", { name: "Comparison summary" }).locator("dl > div"))
+    .toHaveText(["Total lines40 → 41", "Additions+2", "Deletions−1"]);
+
+  const comparison = page.getByRole("region", { name: "Configuration comparison" });
+  await expect(comparison.locator(".diff-line")).toHaveCount(5);
+  await expect(comparison.locator(".diff-hunk")).toHaveCount(2);
+  await expect(comparison.getByText("line 30", { exact: true })).toHaveCount(0);
+});
+
+test("comparing a missing version links to history, while other failures offer Retry", async ({ page }) => {
+  await mockDisclosureHistory(page);
+  let status = 404;
+  await page.route("**/running-config.txt/diff?*", (route) => route.fulfill({ status, json: {} }));
+  const alert = page.getByRole("main").getByRole("alert");
+  await page.goto(`${HISTORY_URL}&from=1&to=99`);
+  await expect(alert).toContainText("One or both of these versions don’t exist.");
+  await expect(alert.getByRole("button", { name: "Retry" })).toHaveCount(0);
+  await alert.getByRole("link", { name: "Choose from version history" }).click();
+  await expect(page.getByRole("region", { name: "Stored versions" })).toBeVisible();
+  // The missing version is not kept as a hidden selection, so another can be chosen.
+  await expect(page.getByText("Select one more version", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Select v1")).toBeChecked();
+  await page.getByLabel("Select v2").check();
+  await expect(page.getByRole("button", { name: "Compare v1 → v2" })).toBeEnabled();
+
+  status = 500;
+  await page.goto(`${HISTORY_URL}&from=1&to=2`);
+  await expect(alert.getByRole("button", { name: "Retry" })).toBeVisible();
+});
+
+test("a loaded comparison stays visible when refreshing it fails", async ({ page }) => {
+  await mockDisclosureHistory(page);
+  let failures = 0;
+  await page.clock.install();
+  await page.goto(`${HISTORY_URL}&from=2&to=3`);
+  const comparison = page.getByRole("region", { name: "Configuration comparison" });
+  await expect(comparison).toContainText("hostname spine-new");
+
+  await page.route("**/running-config.txt/diff?*", (route) => {
+    failures++;
+    return route.fulfill({ status: 503, json: {} });
+  });
+  // Pass SWR's focus throttle, then return to the browser tab.
+  await page.clock.fastForward(10_000);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect.poll(() => failures).toBeGreaterThan(0);
+  await page.clock.runFor(100);
+  await expect(comparison).toContainText("hostname spine-new");
+  await expect(page.getByText("Could not compare versions.")).toHaveCount(0);
+
+  // A different pair that fails to load must not show the previous comparison.
+  await page.getByRole("combobox", { name: "Older version" }).click();
+  await page.getByRole("option", { name: /^v1 · / }).click();
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("Could not compare versions.");
+  await expect(comparison).toHaveCount(0);
+});
+
+test("comparison columns scroll sideways on phones without widening the page", async ({ page }) => {
+  await mockDisclosureHistory(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${HISTORY_URL}&from=1&to=2`);
+  const diff = page.getByRole("region", { name: "Configuration comparison" });
+  await expect(diff).toContainText("hostname spine-new");
+  expect(await diff.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await expect.poll(() => diff.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+});
+
+test("history waits for runtime configuration before mounting file navigation", async ({ page }) => {
   const { counts } = await mockDisclosureHistory(page);
   let releaseConfig!: () => void;
   const gate = new Promise<void>((resolve) => { releaseConfig = resolve; });
@@ -177,15 +302,14 @@ test("history waits for runtime configuration before mounting focusable tabs", a
   try {
     await page.goto(HISTORY_URL);
     await expect(page.getByText("Loading version history...", { exact: true })).toBeVisible();
-    await expect(page.getByRole("tab")).toHaveCount(0);
+    await expect(page.getByRole("navigation",{name:"File view"})).toHaveCount(0);
     expect(counts.versions).toBe(0);
     releaseConfig();
-    const history = page.getByRole("tab", { name: "Version History", exact: true });
-    await expect(history).toBeVisible();
+    const history = page.getByRole("link", {name:"Version history"});
+    await expect(history).toHaveAttribute("aria-current","page");
     await history.focus();
-    await page.keyboard.press("ArrowRight");
     await expect(history).toBeFocused();
-    await expect(page.getByRole("tab", { name: "Select 2 Versions to Compare", exact: true })).toBeDisabled();
+    await expect(page.getByRole("button",{name:"Compare"})).toBeDisabled();
     expect(counts.versions).toBe(1);
   } finally {
     releaseConfig();

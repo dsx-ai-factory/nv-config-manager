@@ -46,7 +46,7 @@ it("browses both config types and keeps file, history and diff responses consist
     const files = await get(
       `/v1/config/device/device-uuid-2?file_type=${fileType}`,
     );
-    expect(files).toHaveLength(2);
+    expect(files).toHaveLength(3);
     const latest = files.reduce((left: ConfigFile, right: ConfigFile) =>
       left.created_at > right.created_at ? left : right,
     );
@@ -103,6 +103,18 @@ it("hashes identical bytes consistently across file types and counts actual diff
   expect(
     (await get(`${base}/diff?from_version=2&to_version=2`)).diff_stats,
   ).toMatchObject({ additions: 0, deletions: 0 });
+});
+
+it("serves a long boot script with a small diff between versions", async () => {
+  const base = "/v1/config/device-uuid-1/boot-script";
+  const { content } = await get(base);
+  expect(content.split("\n").length).toBeGreaterThan(150);
+  expect(content).toContain("/v1/device/device-uuid-1/firmware");
+  const diff = await get(`${base}/diff?from_version=1&to_version=2`);
+  expect(diff.diff_stats).toMatchObject({ additions: 1, deletions: 1 });
+  // One changed line with three unchanged lines on each side, as the backend returns.
+  expect(diff.diff.match(/^@@ -\d+,7 \+\d+,7 @@$/gm)).toHaveLength(1);
+  expect(diff.diff.match(/^ /gm)).toHaveLength(6);
 });
 
 it("keeps a deleted device absent from searches and detail requests until reset", async () => {
