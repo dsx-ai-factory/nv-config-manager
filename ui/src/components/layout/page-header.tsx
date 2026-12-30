@@ -24,6 +24,7 @@ import { cn } from "@/lib/utils";
 
 type PageHeaderProps = Omit<HTMLAttributes<HTMLDivElement>, "title" | "children"> & {
   title: ReactNode;
+  breadcrumbs?: ReactNode;
   description?: ReactNode;
   actions?: ReactNode;
   headingAs?: "h1" | "h3";
@@ -34,6 +35,7 @@ type PageHeaderProps = Omit<HTMLAttributes<HTMLDivElement>, "title" | "children"
 
 export function PageHeader({
   title,
+  breadcrumbs,
   description,
   actions,
   headingAs: Heading = "h1",
@@ -46,6 +48,7 @@ export function PageHeader({
     <FoundationsPageHeader
       {...props}
       kind="flat"
+      slotBreadcrumbs={breadcrumbs}
       slotHeading={
         <Heading className={cn("min-w-0 text-title-2xl leading-10 tracking-[-0.025em] [overflow-wrap:anywhere]", headingClassName)}>{title}</Heading>
       }

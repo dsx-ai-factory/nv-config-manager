@@ -24,8 +24,9 @@ import { test } from "./shared/utils";
 const configFilePath = "/device/device-uuid-1/running-config.txt?file_type=intended";
 
 async function expectNoDocumentOverflow(page: Page) {
-  expect(await page.evaluate(() => document.documentElement.scrollWidth))
-    .toBeLessThanOrEqual(await page.evaluate(() => document.documentElement.clientWidth));
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+    await page.evaluate(() => document.documentElement.clientWidth),
+  );
 }
 
 async function expectReadableProse(description: Locator) {
@@ -41,28 +42,42 @@ async function expectReadableProse(description: Locator) {
   expect(geometry.height).toBeGreaterThan(geometry.lineHeight * 2);
 }
 
-test("long page descriptions stay readable on ultrawide screens and wrap identifiers on phones", async ({ page }) => {
+test("long device headings wrap identifiers on phones and ultrawide screens", async ({ page }) => {
   const name = `Device identification for the fabric deployment ${"deployment context ".repeat(10)}${"a".repeat(200)}`;
   const config: ConfigFile = {
-    id: "long-description-config", device_uuid: "device-uuid-1", filename: "running-config.txt",
-    file_type: "intended", version: 3, content: "hostname spine-001\n", content_hash: "abc1234567890123",
-    author: "operator", commit_message: "Configuration backup", created_at: "2026-12-10T12:00:00Z",
+    id: "long-description-config",
+    device_uuid: "device-uuid-1",
+    filename: "running-config.txt",
+    file_type: "intended",
+    version: 3,
+    content: "hostname spine-001\n",
+    content_hash: "abc1234567890123",
+    author: "operator",
+    commit_message: "Configuration backup",
+    created_at: "2026-12-10T12:00:00Z",
     device: {
-      name, site: "PDX01", platform: null, role: null, rack: null, primary_ip4: null,
-      device_url: null, nautobot_url: null, last_updated: null,
+      name,
+      site: "PDX01",
+      platform: null,
+      role: null,
+      rack: null,
+      primary_ip4: null,
+      device_url: null,
+      nautobot_url: null,
+      last_updated: null,
     },
   };
-  await page.route("**/v1/config/device-uuid-1/running-config.txt?*", (route) => route.fulfill({ json: config }));
+  await page.route("**/v1/config/device-uuid-1/running-config.txt?*", (route) =>
+    route.fulfill({ json: config }),
+  );
   await page.setViewportSize({ width: 4000, height: 1100 });
   await page.goto(configFilePath);
-  const description = page.getByText(`${name} - PDX01`, { exact: true });
+  const description = page.getByRole("heading", { level: 1, name: `${name} - PDX01`, exact: true });
   await expect(description).toBeVisible();
-  // The frame is fluid, so main fills the viewport while the prose keeps its own reading cap
-  // and stays left-aligned at the page gutter instead of being centered.
   const viewportWidth = await page.evaluate(() => document.documentElement.clientWidth);
   expect((await page.getByRole("main").boundingBox())!.width).toBeCloseTo(viewportWidth, 1);
   expect((await description.boundingBox())!.x).toBeCloseTo(32, 1);
-  await expectReadableProse(description);
+  expect(await description.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   await expectNoDocumentOverflow(page);
 
   await page.setViewportSize({ width: 390, height: 1100 });
@@ -146,29 +161,26 @@ test("long searches stay within the full-width configuration panel", async ({ pa
   }
 });
 
-test("structured device metadata can use the shared header width", async ({ page }) => {
-  await page.setViewportSize({ width: 4000, height: 1100 });
-  await page.goto("/device/device-uuid-1?file_type=intended");
-  const metadata = page.getByText("UUID: device-uuid-1", { exact: true }).locator("..");
-  await expect(metadata).toBeVisible();
-  expect((await metadata.boundingBox())!.width).toBeGreaterThan(1000);
-  await expectNoDocumentOverflow(page);
-});
-
 test("headings, body text and action buttons keep their size as the page expands", async ({ page }) => {
   await page.goto(configFilePath);
-  const heading = page.getByRole("heading", { name: "running-config.txt", level: 1, exact: true });
-  const description = page.getByText("spine-001 - PDX01", { exact: true });
+  const heading = page.getByRole("heading", { name: "running-config.txt", level: 2, exact: true });
+  const description = page.getByText("Version details", { exact: false }).first();
   const action = page.getByRole("button", { name: "Download", exact: true });
   await expect(action).toBeVisible();
-  await page.evaluate(async () => { await document.fonts.ready; });
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+  });
   const snapshots = [];
   for (const width of [1440, 390, 4000]) {
     await page.setViewportSize({ width, height: 1100 });
-    const typography = await Promise.all([heading, description, action].map((locator) => locator.evaluate((element) => {
-      const style = getComputedStyle(element);
-      return { fontSize: style.fontSize, lineHeight: style.lineHeight, fontWeight: style.fontWeight };
-    })));
+    const typography = await Promise.all(
+      [heading, description, action].map((locator) =>
+        locator.evaluate((element) => {
+          const style = getComputedStyle(element);
+          return { fontSize: style.fontSize, lineHeight: style.lineHeight, fontWeight: style.fontWeight };
+        }),
+      ),
+    );
     const bounds = await action.boundingBox();
     snapshots.push({ typography, width: bounds!.width, height: bounds!.height });
     await expectNoDocumentOverflow(page);

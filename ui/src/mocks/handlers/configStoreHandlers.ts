@@ -15,13 +15,14 @@
  * limitations under the License.
  */
 import { http, HttpResponse } from "msw";
+import { bootScript } from "@/mocks/data/bootScript";
 import { CONFIG_STORE_DEVICES } from "@/mocks/data/configStoreData";
 import type {
   ConfigFile,
   DeviceWithLatestConfig,
 } from "@/types/config-store.types";
 
-const filenames = ["running-config.txt", "frr.conf"];
+const filenames = ["running-config.txt", "frr.conf", "boot-script"];
 
 // Reuse the running-config and FRR examples from the Config Store browser tests.
 async function configFile(
@@ -32,9 +33,11 @@ async function configFile(
 ): Promise<ConfigFile> {
   const hostname = version === 1 ? `${device.name}-old` : device.name;
   const content =
-    filename === "frr.conf"
-      ? `! FRR configuration\nrouter bgp ${65000 + version}\n`
-      : `! Sample running config\nhostname ${hostname}\ninterface eth0\n  ip address 10.0.0.${version}/24\n`;
+    filename === "boot-script"
+      ? bootScript(device.uuid, version === 1 ? "5.10.0" : "5.11.0")
+      : filename === "frr.conf"
+        ? `! FRR configuration\nrouter bgp ${65000 + version}\n`
+        : `! Sample running config\nhostname ${hostname}\ninterface eth0\n  ip address 10.0.0.${version}/24\n`;
   return {
     id: `${device.uuid}-${filename}-${fileType}-${version}`,
     device_uuid: device.uuid,
@@ -73,6 +76,39 @@ async function configFile(
       last_updated: device.latest_update,
     },
   };
+}
+
+// Like the backend, keep three unchanged lines around each change.
+function diffHunks(changes: string[], context = 3) {
+  const near = (index: number) =>
+    changes
+      .slice(Math.max(0, index - context), index + context + 1)
+      .some((line) => !line.startsWith(" "));
+  const range = (start: number, count: number) =>
+    `${count ? start : start - 1},${count}`;
+  const hunks: string[] = [];
+  let oldLine = 1;
+  let newLine = 1;
+  for (let i = 0; i < changes.length; ) {
+    if (!near(i)) {
+      i++;
+      oldLine++;
+      newLine++;
+      continue;
+    }
+    const start = i;
+    while (i < changes.length && near(i)) i++;
+    const lines = changes.slice(start, i);
+    const oldCount = lines.filter((line) => !line.startsWith("+")).length;
+    const newCount = lines.filter((line) => !line.startsWith("-")).length;
+    hunks.push(
+      `@@ -${range(oldLine, oldCount)} +${range(newLine, newCount)} @@`,
+      ...lines,
+    );
+    oldLine += oldCount;
+    newLine += newCount;
+  }
+  return hunks.join("\n");
 }
 
 function lineChanges(oldLines: string[], newLines: string[]): string[] {
@@ -123,7 +159,7 @@ export function createConfigStoreHandlers() {
     );
   const notFound = () =>
     HttpResponse.json({ detail: "Configuration not found" }, { status: 404 });
-  const latestVersion = (filename: string) => (filename === "frr.conf" ? 2 : 3);
+  const latestVersion = (filename: string) => (filename === "running-config.txt" ? 3 : 2);
   const fileType = (request: Request) =>
     new URL(request.url).searchParams.get("file_type") === "backup"
       ? "backup"
@@ -173,8 +209,8 @@ export function createConfigStoreHandlers() {
       deleted.add(device.uuid);
       return HttpResponse.json({
         device_uuid: device.uuid,
-        deleted_versions: 10,
-        message: "Permanently deleted 10 config version(s)",
+        deleted_versions: 14,
+        message: "Permanently deleted 14 config version(s)",
       });
     }),
     http.get("*/v1/config/device/:uuid", async ({ params, request }) => {
@@ -268,7 +304,7 @@ export function createConfigStoreHandlers() {
         const changed = oldFile.content !== newFile.content;
         const changes = lineChanges(oldLines, newLines);
         const diff = changed
-          ? `--- a/${filename}\n+++ b/${filename}\n@@ -1,${oldLines.length} +1,${newLines.length} @@\n${changes.join("\n")}\n`
+          ? `--- a/${filename}\n+++ b/${filename}\n${diffHunks(changes)}\n`
           : "";
         return HttpResponse.json({
           device_uuid: device.uuid,

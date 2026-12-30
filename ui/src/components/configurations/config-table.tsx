@@ -24,7 +24,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { Table, TableHeader, TableHead, TableRow, TableBody, TableCell } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import { openRow } from "./navigation";
-import { StatusPanel } from "./status-panel";
+import { RetryButton, StatusPanel } from "./status-panel";
 
 export const configTableStyles = {
   table: cn(
@@ -64,6 +64,7 @@ type ConfigTableProps<T> = {
 
   loading: boolean;
   error?: Error;
+  retry?: () => Promise<unknown>;
   downloading: boolean;
   download: (rows: T[]) => void;
 };
@@ -81,6 +82,7 @@ export function ConfigTable<T>({
   controls,
   loading,
   error,
+  retry,
   downloading,
   download,
 }: ConfigTableProps<T>) {
@@ -105,7 +107,7 @@ export function ConfigTable<T>({
         <div className="app-toolbar flex flex-col gap-2 border-b border-base p-2.5 md:flex-row md:items-center md:px-4 md:py-3">
           {controls}
           <Button
-            className="gap-1 max-md:w-full md:ml-auto md:min-w-64"
+            className={cn("gap-1 max-md:w-full md:ml-auto", items === "devices" && "md:min-w-64")}
             variant="outline"
             disabled={loading || !!error || downloading || !rows.length}
             onClick={() => download(sorted)}
@@ -133,12 +135,18 @@ export function ConfigTable<T>({
           error
           headingAs={items === "devices" ? "h2" : "h3"}
           title={items === "devices" ? "We couldn’t load devices" : "We couldn’t load this device’s files"}
-          description="Refresh the page to try again."
+          description={items === "files" ? "Try again in a moment." : "Refresh the page to try again."}
+          action={retry && <RetryButton retry={retry} />}
         />
       ) : items === "files" && loading ? (
         <div className="p-6 text-center" role="status">
           Loading device configs...
         </div>
+      ) : items === "files" && !rows.length ? (
+        <StatusPanel
+          title="No configuration files found for this device"
+          description="Files appear here after a configuration is stored for this device."
+        />
       ) : (
         <>
           <Table
@@ -216,18 +224,14 @@ export function ConfigTable<T>({
             </TableBody>
           </Table>
           <div role="status">
-            {!loading &&
-              !rows.length &&
-              (items === "devices" ? (
-                <StatusPanel
-                  headingAs="h2"
-                  icon={SearchX}
-                  title="No matching devices"
-                  description="Try another search or device status."
-                />
-              ) : (
-                <StatusPanel title="No configuration files found for this device" />
-              ))}
+            {!loading && !rows.length && (
+              <StatusPanel
+                headingAs="h2"
+                icon={SearchX}
+                title="No matching devices"
+                description="Try another search or device status."
+              />
+            )}
           </div>
         </>
       )}

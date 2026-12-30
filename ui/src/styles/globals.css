@@ -240,15 +240,31 @@
 .diff-light,
 .diff-dark {
   --diff-gutter-background: var(--background-color-surface-sunken);
-  --diff-gutter-insert-background: var(--background-color-feedback-success);
+  /* The success background is too strong in light mode and too faint in dark mode. */
+  --diff-gutter-insert-background: var(--app-accent-subtle);
   --diff-gutter-delete-background: var(--background-color-feedback-danger);
   --diff-code-background: var(--background-color-surface-base);
-  --diff-code-insert-background: var(--background-color-feedback-success);
+  --diff-code-insert-background: var(--app-accent-subtle);
   --diff-code-delete-background: var(--background-color-feedback-danger);
   --diff-code-insert-edit-background: var(--background-color-accent-green);
   --diff-code-delete-edit-background: var(--background-color-accent-red);
   --diff-line-number-color: var(--text-color-secondary);
   --diff-code-color: var(--text-color-primary);
+}
+
+/* The shared subtle tints are too faint on white; the darker gutter marks changed lines. */
+.nv-light :is(.diff-light, .diff-dark) {
+  --diff-gutter-insert-background: #bfe07f;
+  --diff-gutter-delete-background: #ffbbbb;
+  --diff-code-insert-background: #d9efb0;
+  --diff-code-delete-background: #ffd7d7;
+}
+
+/* The shared danger background is as dark as an unchanged line, so deletions need a brighter red. */
+.nv-dark :is(.diff-light, .diff-dark) {
+  --diff-gutter-insert-background: #3f5c18;
+  --diff-gutter-delete-background: #7d2a24;
+  --diff-code-delete-background: #5a1512;
 }
 
 :is(.diff-light, .diff-dark) .diff-gutter {

@@ -28,11 +28,14 @@ import {
   CodeSnippetCopyButton,
   CodeSnippetRoot,
 } from "@nvidia/foundations-react-core/CodeSnippet";
+import { cn } from "@/lib/utils";
 
 interface CodeBlockProps {
   code: string;
   filename?: string;
   language?: string;
+  showSummary?: boolean;
+  className?: string;
 }
 
 // Function to detect language from filename extension
@@ -72,10 +75,14 @@ export function CodeBlock({
   code,
   filename,
   language,
+  showSummary = false,
+  className,
 }: Readonly<CodeBlockProps>) {
   const { theme, systemTheme } = useTheme();
   const currentTheme = theme === "system" ? systemTheme : theme;
   const detectedLanguage = detectLanguage(filename, language);
+  const displayedCode = showSummary ? code.replace(/\r?\n$/, "") : code;
+  const lines = showSummary && code ? displayedCode.split("\n").length : 0;
   const [copied, setCopied] = useState(false);
   const copyTimeout = useRef<ReturnType<typeof setTimeout> | undefined>(
     undefined,
@@ -86,8 +93,13 @@ export function CodeBlock({
     <CodeSnippetRoot
       kind="block"
       copyButton="none"
-      className="min-w-0 bg-surface-sunken text-mono-md"
+      className={cn("min-w-0 bg-surface-sunken text-mono-md", className)}
     >
+      {showSummary && (
+        <div className="px-4 pt-4 text-body-regular-sm text-secondary">
+          {lines} {lines === 1 ? "line" : "lines"}
+        </div>
+      )}
       <div className="absolute top-2 right-2 z-10">
         <CodeSnippetCopyButton
           value={code}
@@ -133,7 +145,7 @@ export function CodeBlock({
         showLineNumbers
         wrapLines
       >
-        {code}
+        {displayedCode}
       </SyntaxHighlighter>
     </CodeSnippetRoot>
   );

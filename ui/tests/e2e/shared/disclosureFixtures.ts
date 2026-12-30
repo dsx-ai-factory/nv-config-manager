@@ -28,6 +28,10 @@ export async function mockDisclosureHistory(page: Page, deferDiff = false) {
   if (!deferDiff) releaseDiff();
   const versions: ConfigVersionsResponse = {
     device_uuid: "device-uuid-1", filename: "running-config.txt",
+    device: {
+      name: "spine-001", site: "PDX01", platform: null, role: null, rack: null,
+      primary_ip4: null, device_url: null, nautobot_url: null, last_updated: null,
+    },
     versions: [3, 2, 1].map((version) => ({
       version, file_type: "intended", author: "admin",
       commit_message: `Configuration version ${version}`,
@@ -35,9 +39,8 @@ export async function mockDisclosureHistory(page: Page, deferDiff = false) {
       content_hash: `abc${version}234567890123456789`,
     })),
   };
-  const diff: DiffResponse = {
+  const diff: Omit<DiffResponse, "from_version" | "to_version"> = {
     device_uuid: "device-uuid-1", filename: "running-config.txt",
-    from_version: 2, to_version: 3,
     old_content: "hostname spine-old\n", new_content: "hostname spine-new\n",
     diff: "--- a/running-config.txt\n+++ b/running-config.txt\n@@ -1 +1 @@\n-hostname spine-old\n+hostname spine-new\n",
     diff_stats: { from_lines: 1, to_lines: 1, additions: 1, deletions: 1 },
@@ -49,7 +52,12 @@ export async function mockDisclosureHistory(page: Page, deferDiff = false) {
   await page.route("**/v1/config/device-uuid-1/running-config.txt/diff?*", async (route) => {
     counts.diff++;
     await gate;
-    await route.fulfill({ json: diff });
+    const { searchParams } = new URL(route.request().url());
+    await route.fulfill({ json: {
+      ...diff,
+      from_version: Number(searchParams.get("from_version")),
+      to_version: Number(searchParams.get("to_version")),
+    } });
   });
   return { counts, releaseDiff };
 }

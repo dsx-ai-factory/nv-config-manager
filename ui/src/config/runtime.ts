@@ -39,7 +39,7 @@ async function fetcher(url: string): Promise<RuntimeConfig> {
 }
 
 export function useRuntimeConfig() {
-  const { data, error, isLoading } = useSWR<RuntimeConfig>(
+  const { data, error, isLoading, mutate } = useSWR<RuntimeConfig>(
     "/api/config",
     fetcher,
     {
@@ -54,5 +54,6 @@ export function useRuntimeConfig() {
     config: data,
     isLoading,
     isError: error,
+    retry: mutate,
   };
 }
