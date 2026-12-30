@@ -42,6 +42,31 @@ tags: ["deployment", "dcim", "rendering", "dhcp", "provisioning", "networking", 
   declaration are reported as `unclassified`. See
   [Activity outcome metric](../../overview/observability.mdx#activity-outcome-metric)
   for the labels and example queries.
+- The Temporal worker exports `nv_config_manager_workflow_outcomes_total`,
+  which counts each workflow run the worker closes by `workflow_type` and
+  `outcome`. The activity counter records every attempt, so one failed workflow
+  can add several samples to it. This counter adds one sample for each run and
+  labels a failed run with the `dependency` and `error_class` of the activity
+  that failed it. A workflow success objective can then leave out runs that
+  failed against an unreachable device or BMC:
+
+  ```promql
+  sum(increase(nv_config_manager_workflow_outcomes_total{outcome="success"}[30d]))
+  /
+  sum(increase(nv_config_manager_workflow_outcomes_total{outcome=~"success|failure", dependency!="device"}[30d]))
+  ```
+
+  A run is counted when it closes, so a stage that fails and is retried to
+  completion counts once, as a success. A run can count twice when the
+  Temporal server rejects the workflow task that closes it and another worker
+  replica, or the same worker after a restart, runs that task again. Runs
+  that the Temporal server closes by a workflow timeout or a termination are
+  not counted. The worker exports every series of each registered workflow
+  type at zero when it starts, 33 for each type.
+  `increase()` then measures the first run of a type, provided that Prometheus
+  scraped the zero before that run closed. See
+  [Workflow outcome metric](../../overview/observability.mdx#workflow-outcome-metric)
+  for the labels, limits, and example queries.
 
 ### Changed
 

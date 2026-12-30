@@ -128,11 +128,11 @@ The worker observes an attempt only while the activity function runs. An attempt
 An activity often catches an exception and raises another one from it.
 The classifier starts with the outermost exception.
 The first and third rules examine up to 12 exceptions in the chain.
-The second rule can follow up to 12 explicit cause links.
+The second rule can follow up to 12 wrappers in that chain.
 The classifier applies the first of these rules that matches:
 
 1. The first recognized timeout, connection error, DCIM error, or missing runtime provider determines the error class.
-1. The classifier treats a code defect as `internal` when the activity explicitly chains the exception and ends the wrapper message with a colon, a space, and the cause's text, as in `raise ApplicationError(f"Failed to read: {error}") from error`. This rule covers Python attribute, type, name, lookup, arithmetic, assertion, import, recursion, and not-implemented errors.
+1. The classifier treats a code defect as `internal` when the activity re-raises the exception inside an `ApplicationError` whose message ends with a colon, a space, and the cause's text, as in `raise ApplicationError(f"Failed to read: {error}") from error`. The same wrapper raised in the handler without `from` counts as well. A wrapper raised `from None` does not, because it drops the exception from the chain. This rule covers Python attribute, type, name, lookup, arithmetic, assertion, import, recursion, and not-implemented errors.
 1. A chain that contains an `ApplicationError` or a Pydantic `ValidationError` is `validation`. This includes any other exception re-raised as an `ApplicationError`, such as an unexpected `ValueError`, so an alert on `error_class="internal"` does not see it.
 1. Everything else is `internal`, including an exception re-raised as a type other than `ApplicationError`.
 
@@ -155,6 +155,60 @@ sum by (namespace, workflow_type) (
   increase(nv_config_manager_activity_outcomes_total{dependency="device", error_class=~"connection|timeout"}[15m])
 ) > 0
 ```
+
+### Workflow outcome metric
+
+The Temporal worker records the workflow runs it closes in `nv_config_manager_workflow_outcomes_total`.
+The activity counter records the attempts the worker observes, so it cannot measure how many workflows failed.
+This counter records one sample for each run and labels a failed run with the activity that failed it.
+Use it for a workflow success objective that leaves out failures the platform does not own. Use Temporal's server metrics to track final outcomes, including runs the worker never closes.
+
+| Label | Values | Meaning |
+| :---- | :----- | :------ |
+| `workflow_type` | Registered type names | The workflow that closed. |
+| `outcome` | `success`, `failure`, `cancelled`, `continued_as_new` | How the run closed. |
+| `dependency` | `device`, `external`, `dcim`, `internal`, `none`, `unclassified` | For a failed run, what the activity that failed it depends on. `device` covers network devices and server BMCs. `none` marks a failure in the workflow's own code, and every run that did not fail. `unclassified` marks an activity that declares nothing or is not registered on this worker. |
+| `error_class` | `none`, `timeout`, `connection`, `dcim_data`, `validation`, `internal` | For a failed run, why that activity failed. The values match the activity counter. |
+
+A run is counted when it closes, not when a stage fails.
+A stage that fails and is then retried to completion belongs to a run counted once, as `success`.
+A stage that fails and waits for a retry closes the run when the [failed-stage retry window](../temporal/temporal-deployment.mdx#failed-stage-retry-window) ends without one.
+A run that was already waiting before the worker supported that window has none. It stays open, and is not counted, until the stage is retried or the run closes another way.
+A stage that cannot be retried closes the run at once. So does any failed stage in a workflow that ends on its first failed stage.
+When an activity failed the stage, each of those runs is counted as a `failure` of that activity.
+When the stage's own code raised the error, the run is counted as a `failure` of the workflow's own code, with `dependency="none"`.
+A parent workflow that fails because a child workflow failed carries the labels of the child's activity, and the child run is counted under its own `workflow_type`.
+A run whose code fails while it handles a failed activity carries that activity's labels, unless the code raised its error `from None`.
+A run that one of its signal handlers fails is counted once, as a `failure` of the workflow's own code.
+
+The counter has these limits:
+
+- Runs that the Temporal server closes without the worker are not counted. These are workflow timeouts and terminations. Read them from the Temporal server's `workflow_timeout` and `workflow_terminate` counters.
+- A run is counted when its code finishes, before the Temporal server accepts the close. The server rejects the close when new work for the run arrived at the same moment, such as a signal, and the closing workflow task then runs again. A worker that runs it again itself does not count the run a second time, so the run keeps the outcome of the first attempt even when the second closes it differently. This holds while fewer than 10,000 other runs have closed on that worker since the first attempt. When another worker replica runs the task again, or the same worker after a restart, the run is counted twice.
+- A run is counted as Temporal closes it. A run closes as `cancelled` only when a cancellation was requested for it. A run whose own code cancels its work closes as a `failure`. A cancellation that arrives while a stage is waiting for a retry closes the run as `cancelled`. A cancellation that arrives while a stage's activity is running fails that stage instead. The run then closes as a `failure` of that activity: at once when the stage cannot be retried or the workflow ends on its first failed stage, and otherwise when the failed-stage retry window ends without a retry.
+- A workflow receives a failed activity's exception by class name, not as the class. Built-in exceptions, the DCIM errors that the SDK defines, and names that contain a known fragment such as `Timeout` are classified as on the activity counter. The failure type that an activity sets on its own `ApplicationError` is read as a class name in the same way. The activity counter ignores that type and classifies the error by its class and its causes, so the two counters can differ. For example, an error with no cause is `validation` on the activity counter. On this counter the same error is `timeout` when its type is `RequestTimeout` and `internal` when its type matches nothing. An error class that a DCIM provider defines is matched only on a worker that has loaded that provider, which happens when the worker first creates a DCIM client. A plugin's own subclass of a built-in exception that the classifier tests for, such as a `KeyError` or a `TimeoutError`, is matched only on a worker that has imported the module that defines it. A name that the worker cannot match is `internal`, so the two counters can differ in `error_class` for it. When the activity re-raised that error inside an `ApplicationError` with no failure type of its own, as the DCIM activities do, the run is `validation` unless a deeper cause on the chain is matched. The `dependency` label is not affected.
+- The response to a failed HTTP request does not reach a workflow. This counter reads refused credentials, an HTTP 401 or 403, from the status at the start of the message that `requests` and `httpx` give the error, and reports `connection` as the activity counter does. For a 401 or 403 error that an activity raised with a message of its own, this counter cannot read the status and classifies the error by the other rules.
+- Every series for a workflow type that the worker registers starts at zero when the worker starts, 33 series for each type. A run that closes is then an increase from zero that `rate()` and `increase()` can measure. A run that closes before Prometheus first scrapes a new worker still appears in the counter value but not in `rate()` or `increase()`. A workflow type that the worker does not register by name, such as a dynamic workflow, starts at zero when a run of it first starts instead.
+
+For example, measure the share of cable validation runs that succeeded, leaving out runs that failed against a network device or BMC:
+
+```promql
+sum(increase(nv_config_manager_workflow_outcomes_total{workflow_type="DeviceCableValidationWorkflow", outcome="success"}[30d]))
+/
+sum(increase(nv_config_manager_workflow_outcomes_total{workflow_type="DeviceCableValidationWorkflow", outcome=~"success|failure", dependency!="device"}[30d]))
+```
+
+Add `error_class!="dcim_data"` to the denominator to also leave out runs that failed on records in the DCIM.
+Report the excluded failures next to the objective so that a rise in unreachable devices stays visible.
+This query uses the Kubernetes `namespace` label from the worker PodMonitor and returns only the series that counted a failure:
+
+```promql
+sum by (namespace, workflow_type, dependency, error_class) (
+  increase(nv_config_manager_workflow_outcomes_total{outcome="failure"}[1d])
+) > 0
+```
+
+Compare the filtered ratio with the unfiltered one over a baseline period before moving an alert to it.
 
 ## Tracing
 

@@ -28,10 +28,13 @@ from pydantic import BaseModel
 from pytest_mock import MockerFixture
 from temporalio import workflow
 from temporalio.common import MetricMeter
+from temporalio.exceptions import ActivityError
+from temporalio.exceptions import TimeoutError as ActivityTimeoutError
 from temporalio.worker.workflow_sandbox import SandboxedWorkflowRunner
 
 from nv_config_manager.temporal.worker import main as worker_main
 from nv_config_manager_workflows.activities.builtin import BUILTIN_ACTIVITIES
+from nv_config_manager_workflows.activity_outcomes import ACTIVITY_OUTCOME_METRIC, ErrorClass
 from nv_config_manager_workflows.metadata import WorkflowMetadataMixin
 from nv_config_manager_workflows.registration import registry as registry_module
 from nv_config_manager_workflows.registration.builtin import builtin_plugin
@@ -43,6 +46,7 @@ from nv_config_manager_workflows.registration.errors import (
 )
 from nv_config_manager_workflows.registration.registry import WorkflowRegistry
 from nv_config_manager_workflows.stage import StageMixin
+from nv_config_manager_workflows.workflow_outcomes import WORKFLOW_OUTCOME_METRIC
 from nv_config_manager_workflows.workflows.builtin import BUILTIN_WORKFLOWS
 from nv_config_manager_workflows.workflows.hello_world import HelloWorldRunning
 
@@ -348,25 +352,77 @@ async def test_sigterm_drains_the_worker(mocker: MockerFixture) -> None:
     assert options["graceful_shutdown_timeout"] == worker_main.GRACEFUL_SHUTDOWN_TIMEOUT
 
 
-async def test_worker_counts_activity_outcomes_on_the_runtime_meter(
+async def test_worker_counts_outcomes_on_the_runtime_meter(
     mocker: MockerFixture,
 ) -> None:
-    """Only the worker runs activities, so only it registers the outcome counter."""
+    """Only the worker runs activities and workflows, so only it registers the counters."""
     worker_constructor = _mock_worker_startup(mocker)
     meter = Mock(spec=MetricMeter)
     cast(Mock, worker_main.setup_telemetry).return_value = Mock(metric_meter=meter)
 
     await worker_main.main()
 
-    (interceptor,) = worker_constructor.call_args.kwargs["interceptors"]
-    assert isinstance(interceptor, worker_main.ActivityOutcomeInterceptor)
-    meter.create_counter.assert_called_once()
+    activity_outcomes, workflow_outcomes = worker_constructor.call_args.kwargs["interceptors"]
+    assert isinstance(activity_outcomes, worker_main.ActivityOutcomeInterceptor)
+    assert isinstance(workflow_outcomes, worker_main.WorkflowOutcomeInterceptor)
+    assert [created.args[0] for created in meter.create_counter.call_args_list] == [
+        ACTIVITY_OUTCOME_METRIC,
+        WORKFLOW_OUTCOME_METRIC,
+    ]
     connect = cast(AsyncMock, worker_main.Client.connect)
     assert connect.await_args is not None
     assert not any(
-        isinstance(client_interceptor, worker_main.ActivityOutcomeInterceptor)
+        isinstance(
+            client_interceptor,
+            worker_main.ActivityOutcomeInterceptor | worker_main.WorkflowOutcomeInterceptor,
+        )
         for client_interceptor in connect.await_args.kwargs["interceptors"]
     )
+
+
+async def test_worker_starts_every_registered_workflow_series_at_zero(
+    mocker: MockerFixture,
+) -> None:
+    """A series that first appears with a run already counted is invisible to increase()."""
+    worker_constructor = _mock_worker_startup(mocker)
+    meter = Mock(spec=MetricMeter)
+    cast(Mock, worker_main.setup_telemetry).return_value = Mock(metric_meter=meter)
+
+    await worker_main.main()
+
+    registered = {
+        workflow_type_name(workflow)
+        for workflow in worker_constructor.call_args.kwargs["workflows"]
+    }
+    samples = meter.create_counter.return_value.add.call_args_list
+    assert registered
+    assert {sample.args[1]["workflow_type"] for sample in samples} == registered
+    assert len(samples) == 33 * len(registered)
+    assert {sample.args[0] for sample in samples} == {0}
+
+
+async def test_worker_attributes_workflow_failures_to_registered_activities(
+    mocker: MockerFixture,
+) -> None:
+    """A failed activity is known to a workflow by name, so the worker supplies the callables."""
+    worker_constructor = _mock_worker_startup(mocker)
+
+    await worker_main.main()
+
+    workflow_outcomes = worker_constructor.call_args.kwargs["interceptors"][1]
+    timed_out = ActivityError(
+        "Activity task timed out",
+        scheduled_event_id=1,
+        started_event_id=2,
+        identity="worker",
+        activity_type="validate_hostname",
+        activity_id="1",
+        retry_state=None,
+    )
+    timed_out.__cause__ = ActivityTimeoutError(
+        "activity StartToClose timeout", type=None, last_heartbeat_details=[]
+    )
+    assert workflow_outcomes.attribute(timed_out) == ("device", ErrorClass.TIMEOUT)
 
 
 def _worker_ini(**options: str) -> str:

@@ -40,6 +40,18 @@ The promotion workflow extracts GitHub release notes from that commit.
   reported as `dependency="unclassified"` until they declare one with
   `@activity_dependency`. See
   [Activity outcome metric](docs/overview/observability.mdx#activity-outcome-metric).
+- The Temporal worker exports `nv_config_manager_workflow_outcomes_total`, a
+  count of the workflow runs it closes, labeled with `workflow_type` and
+  `outcome`. A failed run also carries the `dependency` and `error_class` of
+  the activity that failed it, so a workflow success objective can leave out
+  failures against devices and BMCs. A stage that fails and is retried to
+  completion is counted once, as a success. A run can be counted twice when
+  the Temporal server rejects the workflow task that closes it and another
+  worker replica, or the same worker after a restart, runs that task again.
+  Runs closed by a workflow timeout or a termination are not counted. Every
+  series of a registered workflow type is exported at zero when the worker
+  starts, 33 for each type. See
+  [Workflow outcome metric](docs/overview/observability.mdx#workflow-outcome-metric).
 - The `health-check` container now uses liveness, readiness, and startup
   probes that send `GET /` requests to port 8080. Kubernetes restarts the
   container after repeated liveness failures and marks the pod's Service
