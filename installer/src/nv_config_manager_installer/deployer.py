@@ -333,32 +333,52 @@ def _run(
 def _bundled_nats_data_volume_uses_pvc(namespace: str, release_name: str) -> bool | None:
     """Return True if the live bundled NATS workload's `data` volume is PVC-backed.
 
-    Returns False if the live `data` volume is `emptyDir`, and None if the workload
-    does not exist on the cluster (first install, or external NATS). The label
-    selector uses `instance=<release>` + `component=nats` so it survives
-    `nameOverride` and discovers whichever workload kind the chart renders today
-    (#707: Deployment; #708: StatefulSet).
+    Returns False if the live `data` volume is `emptyDir`, and None only when
+    the query succeeded and the workload does not exist on the cluster (first
+    install, or external NATS). A failed `kubectl` call or unparseable JSON
+    raises instead of returning None, because the drift-prereq caller treats
+    None as "nothing to check" and would then silently skip the safeguard
+    against exactly the case the check exists to catch: an unset config
+    against a PVC-backed workload. An operator who needs to bypass the check
+    with the cluster unreachable can set
+    `infrastructure.bundled_nats.persistence.enabled` explicitly.
+
+    The label selector uses `instance=<release>` + `component=nats` so it
+    survives `nameOverride` and discovers whichever workload kind the chart
+    renders today (#707: Deployment; #708: StatefulSet).
     """
-    result = _run(
-        [
-            "kubectl",
-            "get",
-            "deploy,sts",
-            "-n",
-            namespace,
-            "-l",
-            f"app.kubernetes.io/instance={release_name},app.kubernetes.io/component=nats",
-            "-o",
-            "json",
-        ],
-        check=False,
-    )
+    cmd = [
+        "kubectl",
+        "get",
+        "deploy,sts",
+        "-n",
+        namespace,
+        "-l",
+        f"app.kubernetes.io/instance={release_name},app.kubernetes.io/component=nats",
+        "-o",
+        "json",
+    ]
+    result = _run(cmd, check=False)
     if result.returncode != 0:
-        return None
+        raise RuntimeError(
+            f"Failed to inspect the live bundled NATS workload with "
+            f"`kubectl get deploy,sts -n {namespace} -l ...component=nats` "
+            f"(returncode {result.returncode}): {result.stderr.strip() or '<empty stderr>'}. "
+            "Fix cluster access, or set "
+            "`infrastructure.bundled_nats.persistence.enabled` explicitly in the "
+            "installer config to skip this check."
+        )
     try:
         data = json.loads(result.stdout or "{}")
-    except json.JSONDecodeError:
-        return None
+    except json.JSONDecodeError as exc:
+        raise RuntimeError(
+            f"`kubectl get deploy,sts -n {namespace} -l ...component=nats -o json` "
+            f"returned unparseable JSON ({exc}): "
+            f"{(result.stdout or '')[:200]!r}. "
+            "Fix cluster access, or set "
+            "`infrastructure.bundled_nats.persistence.enabled` explicitly in the "
+            "installer config to skip this check."
+        ) from exc
     items = data.get("items", [])
     if not items:
         return None

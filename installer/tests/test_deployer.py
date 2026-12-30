@@ -38,6 +38,7 @@ from nv_config_manager_installer.deployer import (
     DeployOptions,
     DeployStep,
     StepStatus,
+    _bundled_nats_data_volume_uses_pvc,
     _get_image_digest_tag,
     _hash_content_dir,
     _kind_api_server,
@@ -423,6 +424,59 @@ class TestBundledNATSPersistenceDrift:
         deployer = Deployer(config, DeployOptions(), RecordingCallback())
         deployer._check_bundled_nats_persistence_drift()
         mock_live.assert_not_called()
+
+    @patch(
+        "nv_config_manager_installer.deployer._bundled_nats_data_volume_uses_pvc",
+        side_effect=RuntimeError("kubectl is broken"),
+    )
+    def test_propagates_when_helper_raises(self, mock_live):
+        """A kubectl failure or unparseable JSON from the helper must stop the
+        installer rather than fall through to the `live_uses_pvc is True`
+        branch's silent skip — the finding CodeRabbit flagged on #711
+        (deployer.py:356-361)."""
+        config = _make_config()
+        deployer = Deployer(config, DeployOptions(), RecordingCallback())
+        with pytest.raises(RuntimeError, match="kubectl is broken"):
+            deployer._check_bundled_nats_persistence_drift()
+        mock_live.assert_called_once()
+
+
+class TestBundledNATSDataVolumeUsesPVCHelper:
+    """`_bundled_nats_data_volume_uses_pvc` raises on kubectl failure and on
+    unparseable JSON instead of returning None — so the drift-prereq caller
+    cannot silently skip the safeguard when the cluster query itself breaks.
+    An operator can bypass by setting `persistence.enabled` explicitly."""
+
+    @patch("nv_config_manager_installer.deployer._run")
+    def test_raises_when_kubectl_returncode_nonzero(self, mock_run):
+        mock_run.return_value = MagicMock(
+            returncode=1,
+            stdout="",
+            stderr="error: You must be logged in to the server (Unauthorized)",
+        )
+        with pytest.raises(RuntimeError, match=r"returncode 1.*Unauthorized"):
+            _bundled_nats_data_volume_uses_pvc(namespace="ns", release_name="rel")
+
+    @patch("nv_config_manager_installer.deployer._run")
+    def test_raises_when_stdout_is_not_json(self, mock_run):
+        mock_run.return_value = MagicMock(
+            returncode=0,
+            stdout="not json at all",
+            stderr="",
+        )
+        with pytest.raises(RuntimeError, match="unparseable JSON"):
+            _bundled_nats_data_volume_uses_pvc(namespace="ns", release_name="rel")
+
+    @patch("nv_config_manager_installer.deployer._run")
+    def test_returns_none_when_query_succeeds_with_no_workloads(self, mock_run):
+        """The one case still allowed to return None: query succeeded, no
+        matching workload — the true first-install path."""
+        mock_run.return_value = MagicMock(
+            returncode=0,
+            stdout=json.dumps({"items": []}),
+            stderr="",
+        )
+        assert _bundled_nats_data_volume_uses_pvc(namespace="ns", release_name="rel") is None
 
 
 class TestStepSequencing:
