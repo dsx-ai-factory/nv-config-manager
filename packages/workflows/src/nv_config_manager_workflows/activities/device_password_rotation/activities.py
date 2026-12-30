@@ -33,11 +33,13 @@ from nv_config_manager_workflows.activities.device_password_rotation.models impo
     ValidatePlatformSupportOutput,
     ValidateRenderedPasswordChangeInput,
 )
+from nv_config_manager_workflows.activity_outcomes import ActivityDependency, activity_dependency
 from nv_config_manager_workflows.runtime import get_config_store_runtime, get_dcim_client
 from nv_config_manager_workflows.workflow_urls import build_workflow_url
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.NONE)
 async def validate_password_diff(
     activity_input: ValidatePasswordDiffInput,
 ) -> ValidatePasswordDiffOutput:
@@ -76,6 +78,7 @@ async def validate_password_diff(
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.DCIM)
 async def get_password_mappings(
     activity_input: GetPasswordMappingsInput,
 ) -> GetPasswordMappingsOutput:
@@ -106,6 +109,7 @@ async def get_password_mappings(
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.NONE)
 async def validate_platform_support(
     activity_input: ValidatePlatformSupportInput,
 ) -> ValidatePlatformSupportOutput:
@@ -137,6 +141,7 @@ async def validate_platform_support(
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.NONE)
 def format_password_rotation_results(
     activity_input: FormatPasswordRotationResultsInput,
 ) -> str:
@@ -193,6 +198,7 @@ def format_password_rotation_results(
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.INTERNAL)
 async def validate_rendered_password_change(
     activity_input: ValidateRenderedPasswordChangeInput,
 ) -> bool:

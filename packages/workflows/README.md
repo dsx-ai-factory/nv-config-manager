@@ -50,6 +50,28 @@ Keep a tuple named `<DOMAIN>_ACTIVITIES` for registration. Add that tuple to
 `activities/builtin.py` when the activities belong in the built-in worker
 catalog; every Temporal activity type must be registered exactly once.
 
+Declare what each activity depends on directly under its `@activity.defn`:
+
+```python
+from temporalio import activity
+
+from nv_config_manager_workflows.activity_outcomes import ActivityDependency, activity_dependency
+
+
+@activity.defn
+@activity_dependency(ActivityDependency.DEVICE)
+def get_device_mac_table() -> None: ...
+```
+
+The worker reports the declaration as the `dependency` label of
+`nv_config_manager_activity_outcomes_total`, which lets operators separate
+failures against unreachable devices from failures in the platform. Choose the
+dependency least under the platform's control, in this order: `DEVICE`,
+`EXTERNAL`, `DCIM`, `INTERNAL`, then `NONE` for an activity that only computes.
+`DEVICE` covers network devices and server BMCs.
+A test fails when a built-in activity declares nothing. Activities in other
+workflow packages are reported as `unclassified` until they declare one.
+
 Keep one `activities.py` by default. Split it into descriptive modules such as
 `ufm_activities.py` and `dcim_activities.py` only when a domain has cohesive
 groups with separate dependencies, failure modes, or test boundaries. File

@@ -23,12 +23,14 @@ from nv_config_manager_workflows.activities.slack.models import (
     SlackMessageInput,
     SlackMessageOutput,
 )
+from nv_config_manager_workflows.activity_outcomes import ActivityDependency, activity_dependency
 from nv_config_manager_workflows.runtime import get_slack_runtime, get_ui_base_url
 
 logger = get_logger(__name__, category=LogCategory.TEMPORAL_ACTIVITY)
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.EXTERNAL)
 async def send_slack_message(input: SlackMessageInput) -> SlackMessageOutput:
     """Send a message to Slack. No-op when Slack is not configured."""
     runtime = get_slack_runtime()

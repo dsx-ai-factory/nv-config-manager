@@ -30,11 +30,13 @@ from nv_config_manager_workflows.activities.ticketing.models import (
     ValidateTicketInput,
     ValidateTicketOutput,
 )
+from nv_config_manager_workflows.activity_outcomes import ActivityDependency, activity_dependency
 from nv_config_manager_workflows.clients.ticketing.jira import JiraClientError
 from nv_config_manager_workflows.runtime import get_ticketing_provider
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.EXTERNAL)
 async def validate_ticket(activity_input: ValidateTicketInput) -> ValidateTicketOutput:
     """Confirm the ticket exists and return its key metadata."""
     try:
@@ -48,6 +50,7 @@ async def validate_ticket(activity_input: ValidateTicketInput) -> ValidateTicket
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.EXTERNAL)
 async def upload_attachment(activity_input: UploadAttachmentInput) -> UploadAttachmentOutput:
     """Upload a file as a direct attachment on the ticket."""
     async with get_ticketing_provider(activity_input.ticketing_platform) as provider:
@@ -61,6 +64,7 @@ async def upload_attachment(activity_input: UploadAttachmentInput) -> UploadAtta
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.EXTERNAL)
 async def add_ticket_comment(activity_input: AddCommentInput) -> AddCommentOutput:
     """Post a plain-text comment on the ticket."""
     async with get_ticketing_provider(activity_input.ticketing_platform) as provider:

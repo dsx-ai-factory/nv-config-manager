@@ -26,6 +26,14 @@ class NetworkDeviceException(ApplicationError):
     """Exception when interacting with a network device."""
 
 
+class DeviceAuthenticationException(NetworkDeviceException):
+    """The device refused the credentials it was offered.
+
+    Activity outcome metrics count this as a connection failure, not as an
+    error the activity raised on purpose.
+    """
+
+
 class DiffChangedException(NetworkDeviceException):
     """To be thrown if the approved diff is no longer valid.
 

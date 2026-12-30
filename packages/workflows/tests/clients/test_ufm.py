@@ -26,6 +26,7 @@ from nv_config_manager_workflows.clients.ufm import (
     UFMAuthError,
     UFMClient,
     UFMClientError,
+    UFMCredentialsRejectedError,
 )
 
 BASE_URL = "https://ufm.example.com/ufmRest"
@@ -72,6 +73,7 @@ def test_exception_names_inheritance_and_status_code_are_preserved() -> None:
     assert UFMAuthError.__name__ == "UFMAuthError"
     assert UFMClientError.__name__ == "UFMClientError"
     assert UFMAuthError.__bases__ == (Exception,)
+    assert UFMCredentialsRejectedError.__bases__ == (UFMAuthError,)
     assert UFMClientError.__bases__ == (Exception,)
     assert error.status_code == 503
 
@@ -169,18 +171,22 @@ async def test_all_authentication_failures_raise_final_auth_error() -> None:
         mocked.get(PORTS_URL, status=401)
         mocked.get(PORTS_URL, status=403)
 
-        with pytest.raises(UFMAuthError, match="All 2 password attempts failed") as exc_info:
+        with pytest.raises(
+            UFMCredentialsRejectedError, match="All 2 password attempts failed"
+        ) as exc_info:
             await client.request("GET", "/resources/ports")
 
-    assert isinstance(exc_info.value.__cause__, UFMAuthError)
+    assert isinstance(exc_info.value.__cause__, UFMCredentialsRejectedError)
 
 
 @pytest.mark.asyncio
 async def test_empty_password_list_raises_auth_error_without_request() -> None:
     client = _client([])
 
-    with pytest.raises(UFMAuthError, match="No UFM passwords configured"):
+    with pytest.raises(UFMAuthError, match="No UFM passwords configured") as exc_info:
         await client.request("GET", "/resources/ports")
+
+    assert not isinstance(exc_info.value, UFMCredentialsRejectedError)
 
 
 @pytest.mark.asyncio

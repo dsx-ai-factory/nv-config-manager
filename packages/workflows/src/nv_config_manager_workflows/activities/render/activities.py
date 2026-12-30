@@ -23,10 +23,12 @@ from nv_config_manager_workflows.activities.render.models import (
     ExecuteRenderInput,
     ExecuteRenderOutput,
 )
+from nv_config_manager_workflows.activity_outcomes import ActivityDependency, activity_dependency
 from nv_config_manager_workflows.runtime import get_config_store_runtime, get_render_client
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.INTERNAL)
 async def execute_render(
     activity_input: ExecuteRenderInput,
 ) -> ExecuteRenderOutput:

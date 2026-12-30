@@ -111,6 +111,51 @@ On that path the scraped names differ from the OTLP names:
 Update dashboards and alerts that use the suffixed names.
 The Temporal API, scheduler, and archive continue exporting SDK metrics over OTLP when observability is enabled.
 
+### Activity outcome metric
+
+The Temporal worker records activity outcomes observed by its interceptor in `nv_config_manager_activity_outcomes_total`.
+The worker exports this counter on the same endpoint as its Temporal SDK metrics, with additional labels for the activity's dependency and the error class.
+Use the counter to distinguish device connectivity symptoms from platform defects. Use Temporal's server metrics to track final outcomes, including attempts the worker never observes.
+The worker observes an attempt only while the activity function runs. An attempt that fails before that, such as one whose input cannot be decoded, one that times out in the task queue, or one whose worker stops abruptly, adds no sample. An attempt whose result cannot be encoded is counted as `success` before the SDK reports the failure.
+
+| Label | Values | Meaning |
+| :---- | :----- | :------ |
+| `activity_type`, `workflow_type` | Registered type names, or `none` for `workflow_type` on standalone activities | The activity type and, when present, its workflow type. |
+| `outcome` | `success`, `failure`, `timeout`, `cancelled` | What the interceptor observed. It records `timeout` if the SDK reports a timeout or the attempt exits after its calculated deadline. Otherwise, a normal return counts as `success` even when the result contains `success=False`. |
+| `dependency` | `device`, `external`, `dcim`, `internal`, `none`, `unclassified` | What the activity must reach. An activity that touches several declares the first one in this order. `device` covers network devices and server BMCs. `external` covers systems such as UFM, Slack, and ticketing. `unclassified` marks an activity from a workflow package that declares nothing. |
+| `error_class` | `none`, `timeout`, `connection`, `dcim_data`, `validation`, `internal` | Why the attempt did not succeed. Examples of `connection` include HTTP 401 and 403 errors from Cumulus, Redfish, and UFM. `validation` is an `ApplicationError` or a Pydantic validation error, such as a hostname that does not match the DCIM record. It can also be an unexpected exception that the activity re-raised as an `ApplicationError`, so it does not prove that the failure was expected. `internal` is an unexpected exception or a missing runtime provider. |
+
+An activity often catches an exception and raises another one from it.
+The classifier starts with the outermost exception.
+The first and third rules examine up to 12 exceptions in the chain.
+The second rule can follow up to 12 explicit cause links.
+The classifier applies the first of these rules that matches:
+
+1. The first recognized timeout, connection error, DCIM error, or missing runtime provider determines the error class.
+1. The classifier treats a code defect as `internal` when the activity explicitly chains the exception and ends the wrapper message with a colon, a space, and the cause's text, as in `raise ApplicationError(f"Failed to read: {error}") from error`. This rule covers Python attribute, type, name, lookup, arithmetic, assertion, import, recursion, and not-implemented errors.
+1. A chain that contains an `ApplicationError` or a Pydantic `ValidationError` is `validation`. This includes any other exception re-raised as an `ApplicationError`, such as an unexpected `ValueError`, so an alert on `error_class="internal"` does not see it.
+1. Everything else is `internal`, including an exception re-raised as a type other than `ApplicationError`.
+
+The worker adds one count for each attempt it records. For example, three recorded failures add three counts.
+If classification or recording fails, the worker can miss a sample without changing the activity result or exception.
+Every series for an activity and workflow type starts at zero when that activity first finishes an attempt on a worker.
+A later failure of a new kind is then an increase from zero that `rate()` and `increase()` can measure.
+A failure on that first attempt, or before Prometheus has scraped the zero, still appears in the counter value but not in `rate()` or `increase()`.
+
+These examples use the Kubernetes `namespace` label from the worker PodMonitor. The first rule detects internal activity failures. The second rule detects connection errors and timeouts in activities that declare a `device` dependency. Another service the activity uses can also cause these errors.
+
+```promql
+sum by (namespace, activity_type) (
+  increase(nv_config_manager_activity_outcomes_total{outcome="failure", error_class="internal"}[15m])
+) > 0
+```
+
+```promql
+sum by (namespace, workflow_type) (
+  increase(nv_config_manager_activity_outcomes_total{dependency="device", error_class=~"connection|timeout"}[15m])
+) > 0
+```
+
 ## Tracing
 
 OpenTelemetry trace export is controlled by a single global Helm toggle, `observability.enabled`. When enabled, the chart injects standard `OTEL_*` environment variables into every instrumented service — no per-pod sidecar.

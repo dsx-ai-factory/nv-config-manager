@@ -31,10 +31,12 @@ from nv_config_manager_workflows.activities.device.models import (
     SwitchPortNeighborActivityInput,
     ValidateHostnameActivityOutput,
 )
+from nv_config_manager_workflows.activity_outcomes import ActivityDependency, activity_dependency
 from nv_config_manager_workflows.runtime import get_dcim_client, get_device_connection
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.DCIM)
 async def get_device_intended_neighbors(
     activity_input: NetworkDeviceData,
 ) -> DeviceNeighborData:
@@ -80,6 +82,7 @@ async def get_device_intended_neighbors(
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.DEVICE)
 def get_device_actual_neighbors(
     device_data: NetworkDeviceData,
 ) -> DeviceNeighborData:
@@ -99,6 +102,7 @@ def get_device_actual_neighbors(
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.DEVICE)
 def get_device_mac_table(device_data: NetworkDeviceData) -> DeviceMacTable:
     """Get the MAC entries from a device FDB."""
     with closing(get_device_connection(device_data)) as connection:
@@ -106,6 +110,7 @@ def get_device_mac_table(device_data: NetworkDeviceData) -> DeviceMacTable:
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.DEVICE)
 def get_device_arp_table(device_data: NetworkDeviceData) -> DeviceArpTable:
     """Get the ARP entries from a device."""
     with closing(get_device_connection(device_data)) as connection:
@@ -113,6 +118,7 @@ def get_device_arp_table(device_data: NetworkDeviceData) -> DeviceArpTable:
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.DEVICE)
 def validate_hostname(device_data: NetworkDeviceData) -> ValidateHostnameActivityOutput:
     """Get the hostname from a device and verify it against the DCIM record."""
     with closing(get_device_connection(device_data)) as connection:
@@ -127,6 +133,7 @@ def validate_hostname(device_data: NetworkDeviceData) -> ValidateHostnameActivit
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.DEVICE)
 def load_neighbor_data_by_switch_port(
     activity_input: SwitchPortNeighborActivityInput,
 ) -> InterfaceNeighborData | None:

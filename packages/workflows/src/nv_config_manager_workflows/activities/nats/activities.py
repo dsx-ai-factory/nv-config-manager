@@ -23,12 +23,14 @@ from temporalio import activity
 
 from nv_config_manager_workflows.activities.nats.helpers import resolve_subject
 from nv_config_manager_workflows.activities.nats.models import PublishNatsInput
+from nv_config_manager_workflows.activity_outcomes import ActivityDependency, activity_dependency
 from nv_config_manager_workflows.runtime import get_nats_runtime
 
 logger = get_logger(__name__, category=LogCategory.NATS)
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.INTERNAL)
 async def publish_nats(activity_input: PublishNatsInput) -> None:
     """Publish a NATS message to the workflow result bus."""
     runtime = get_nats_runtime()

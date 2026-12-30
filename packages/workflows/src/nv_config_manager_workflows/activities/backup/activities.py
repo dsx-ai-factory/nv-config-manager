@@ -30,6 +30,7 @@ from nv_config_manager_workflows.activities.backup.models import (
     PersistConfigBackupInput,
     RecordBackupConfigManagerPluginInput,
 )
+from nv_config_manager_workflows.activity_outcomes import ActivityDependency, activity_dependency
 from nv_config_manager_workflows.runtime import (
     get_config_store_runtime,
     get_dcim_client,
@@ -38,6 +39,7 @@ from nv_config_manager_workflows.runtime import (
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.DEVICE)
 def load_running_configuration(device_data: NetworkDeviceData) -> str:
     """Load the running configuration for the given device."""
     with closing(get_device_connection(device_data)) as connection:
@@ -45,6 +47,7 @@ def load_running_configuration(device_data: NetworkDeviceData) -> str:
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.INTERNAL)
 async def persist_config_backup(activity_input: PersistConfigBackupInput) -> str:
     """Persist the config backup to the Config Store."""
     runtime = get_config_store_runtime()
@@ -72,6 +75,7 @@ async def persist_config_backup(activity_input: PersistConfigBackupInput) -> str
 
 
 @activity.defn
+@activity_dependency(ActivityDependency.DCIM)
 async def record_backup_config_manager_plugin(
     activity_input: RecordBackupConfigManagerPluginInput,
 ) -> tuple[bool, str]:
