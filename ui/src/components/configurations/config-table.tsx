@@ -215,18 +215,20 @@ export function ConfigTable<T>({
               })}
             </TableBody>
           </Table>
-          {!loading &&
-            !rows.length &&
-            (items === "devices" ? (
-              <StatusPanel
-                headingAs="h2"
-                icon={SearchX}
-                title="No matching devices"
-                description="Try another search or device status."
-              />
-            ) : (
-              <StatusPanel title="No configuration files found for this device" />
-            ))}
+          <div role="status">
+            {!loading &&
+              !rows.length &&
+              (items === "devices" ? (
+                <StatusPanel
+                  headingAs="h2"
+                  icon={SearchX}
+                  title="No matching devices"
+                  description="Try another search or device status."
+                />
+              ) : (
+                <StatusPanel title="No configuration files found for this device" />
+              ))}
+          </div>
         </>
       )}
     </Card>

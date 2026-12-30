@@ -498,12 +498,16 @@ test("waits for a fast empty response without flashing a loading indicator", asy
   await expect(page.locator("tbody tr")).toHaveCount(3);
   await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
   const empty = page.getByText(/No matching devices/);
+  const results = page.locator('div:has(> table) + [role="status"]');
+  await expect(results).toHaveCount(1);
+  await expect(results).toBeEmpty();
   const spinner = page.getByRole("status").filter({ hasText: "Loading devices..." });
   await page.getByRole("searchbox").fill("unknown");
   await expect(page.locator("tbody tr")).toHaveCount(0);
   await expect(empty).toHaveCount(0);
   await page.clock.runFor(300);
   await expect(empty).toBeVisible();
+  await expect(results).toContainText("No matching devices");
   await expect(spinner).toHaveCount(0);
   await page.clock.runFor(500);
   await expect(spinner).toHaveCount(0);
