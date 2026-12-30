@@ -36,7 +36,7 @@ import { cn, formatDate } from "@/lib/utils";
 import type { ConfigFile, ConfigVersion } from "@/types/config-store.types";
 import { DeviceHeader } from "./device-header";
 import { fileUrl, openRow, useFileType } from "./navigation";
-import { Comparison } from "./comparison";
+import { Comparison, ComparisonSkeleton } from "./comparison";
 import { ErrorCard } from "./error-card";
 import { configTableStyles } from "./config-table";
 
@@ -63,7 +63,7 @@ type FileParams = { uuid: string; filename: string };
 export type FilePageProps = { params: Promise<FileParams> };
 
 function comparedVersions(params: URLSearchParams | null): [number, number] | undefined {
-  const [from, to] = ["from", "to"].map((key) => Number(params?.get(key))).sort((a, b) => a - b);
+  const [from, to] = ["from_version", "to_version"].map((key) => Number(params?.get(key))).sort((a, b) => a - b);
   return Number.isInteger(from) && Number.isInteger(to) && from > 0 && from !== to ? [from, to] : undefined;
 }
 
@@ -106,7 +106,7 @@ function FilePanel({
   const error = isError || loadError;
   const pending = !config || isLoading;
   const pairLabel = ([from, to]: number[]) => `Compare v${from} → v${to}`;
-  const comparisonUrl = (from: number, to: number) => `${historyUrl}&from=${from}&to=${to}`;
+  const comparisonUrl = (from: number, to: number) => `${historyUrl}&from_version=${from}&to_version=${to}`;
   const versions = revisions.data?.versions ?? [];
   // A comparison link can name versions that are not listed, which could not be unchecked.
   const selected = picked.filter((v) => versions.some(({ version }) => version === v));
@@ -157,6 +157,8 @@ function FilePanel({
       )}
       {error ? (
         <ErrorCard title={history ? "Error Loading History" : "Error Loading Config"}>{error.message}</ErrorCard>
+      ) : pending && compared ? (
+        <ComparisonSkeleton />
       ) : pending ? (
         <p role="status">{history ? "Loading version history..." : "Loading config file..."}</p>
       ) : compared ? (
