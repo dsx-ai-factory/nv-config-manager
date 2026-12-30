@@ -29,6 +29,7 @@ spec:
     metadata:
       labels:
         app: {{ $dhcpName }}
+        app.kubernetes.io/component: network-dhcp
         {{- include "nv-config-manager.spiffe.podLabels" . | nindent 8 }}
         {{- include "nv-config-manager.customPodLabels" . | nindent 8 }}
       annotations:
@@ -329,6 +330,7 @@ spec:
     metadata:
       labels:
         app: {{ $dhcpName }}-refresh
+        app.kubernetes.io/component: network-dhcp-refresh
         {{- include "nv-config-manager.spiffe.podLabels" . | nindent 8 }}
         {{- include "nv-config-manager.customPodLabels" . | nindent 8 }}
       annotations:
