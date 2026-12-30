@@ -99,12 +99,12 @@ export function ConfigTable<T>({
       : rows;
 
   return (
-    <Card className="min-w-0 rounded-md shadow-none text-body-regular-sm">
+    <Card className={cn("min-w-0 rounded-md shadow-none text-body-regular-sm", error && "border-feedback-danger")}>
       <div className="rounded-t-md bg-surface-base">
         <div className="app-toolbar flex flex-col gap-2 border-b border-base p-2.5 md:flex-row md:items-center md:px-4 md:py-3">
           {controls}
           <Button
-            className="gap-1 max-md:w-full md:ml-auto md:min-w-64"
+            className={cn("gap-1 max-md:w-full md:ml-auto", items === "devices" && "md:min-w-64")}
             variant="outline"
             disabled={loading || !!error || downloading || !rows.length}
             onClick={() => download(sorted)}
@@ -131,7 +131,9 @@ export function ConfigTable<T>({
         <div className="p-6 text-center" role={error ? "alert" : "status"}>
           {error ? (
             <>
-              <strong>{items === "files" ? "Error Loading Configs" : "Error loading devices"}</strong>{" "}
+              <strong className="text-feedback-danger">
+                {items === "files" ? "Error Loading Configs" : "Error loading devices"}
+              </strong>{" "}
               {error.message}
             </>
           ) : (

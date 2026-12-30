@@ -67,8 +67,11 @@ export function ConfigTabs({ type, children }: { type: FileType; children: React
 // Leave native link gestures and text selection alone.
 export function openRow(event: MouseEvent<HTMLTableRowElement>) {
   const target = event.target as Element;
-  if (target.closest("a, button") || window.getSelection()?.toString()) return;
-  event.currentTarget.querySelector("a")?.click();
+  if (target.closest("a, button, label, input") || window.getSelection()?.toString()) return;
+  const cell = target.closest("td");
+  const checkbox = cell?.cellIndex === 0 ? cell.querySelector("input") : null;
+  if (checkbox) checkbox.click();
+  else event.currentTarget.querySelector("a")?.click();
 }
 
 export function Timestamp({ value }: { value: string }) {
