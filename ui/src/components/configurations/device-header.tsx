@@ -16,6 +16,7 @@
  */
 "use client";
 
+import { Fragment } from "react";
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 import { PageHeader } from "@/components/layout/page-header";
@@ -45,34 +46,31 @@ export function DeviceHeader({
   const title = filename && device?.site ? `${name} - ${device.site}` : name;
   const url = device?.device_url || device?.nautobot_url;
   const description = [device?.site, device?.role, device?.platform, device?.rack].filter(Boolean).join(" · ");
+  const parents = [["Configurations", `/configs?file_type=${type}`]];
+  if (filename) parents.push([name, fileUrl(uuid, type)]);
+  if (filename && history) parents.push([filename, fileUrl(uuid, type, filename)]);
+  if (filename && history && comparison) parents.push(["Version history", fileUrl(uuid, type, filename, true)]);
+  const current = filename ? (history ? comparison || "History" : filename) : name;
   return (
     <>
       <nav
         aria-label="Breadcrumb"
-        className="flex flex-wrap gap-2 text-body-regular-sm text-secondary [overflow-wrap:anywhere] [&_a]:text-[var(--app-link)] [&_a:hover]:underline"
+        className="flex flex-wrap gap-2 text-body-regular-sm text-secondary [overflow-wrap:anywhere]"
       >
-        <Link href={`/configs?file_type=${type}`}>Configurations</Link> <span aria-hidden>/</span>
-        {filename ? (
-          <>
-            <Link href={fileUrl(uuid, type)}>{name}</Link> <span aria-hidden>/</span>
-            {history ? (
-              <>
-                <Link href={fileUrl(uuid, type, filename)}>{filename}</Link> <span aria-hidden>/</span>{" "}
-                {comparison ? (
-                  <>
-                    <Link href={fileUrl(uuid, type, filename, true)}>Version history</Link> <span aria-hidden>/</span> {comparison}
-                  </>
-                ) : (
-                  "History"
-                )}
-              </>
-            ) : (
-              filename
-            )}
-          </>
-        ) : (
-          name
-        )}
+        {parents.map(([label, href]) => (
+          <Fragment key={href}>
+            <Link
+              href={href}
+              className="text-[var(--app-link)] underline decoration-[var(--app-focus)] underline-offset-4 hover:decoration-2"
+            >
+              {label}
+            </Link>
+            <span aria-hidden>/</span>
+          </Fragment>
+        ))}
+        <span aria-current="page" className="text-primary">
+          {current}
+        </span>
       </nav>
       <PageHeader
         headingClassName="max-md:text-[24px]! max-md:leading-8!"

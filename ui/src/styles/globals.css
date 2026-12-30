@@ -252,6 +252,21 @@
   --diff-code-color: var(--text-color-primary);
 }
 
+/* The shared subtle tints are too faint on white; the darker gutter marks changed lines. */
+.nv-light :is(.diff-light, .diff-dark) {
+  --diff-gutter-insert-background: #bfe07f;
+  --diff-gutter-delete-background: #ffbbbb;
+  --diff-code-insert-background: #d9efb0;
+  --diff-code-delete-background: #ffd7d7;
+}
+
+/* The shared danger background is as dark as an unchanged line, so deletions need a brighter red. */
+.nv-dark :is(.diff-light, .diff-dark) {
+  --diff-gutter-insert-background: #3f5c18;
+  --diff-gutter-delete-background: #7d2a24;
+  --diff-code-delete-background: #5a1512;
+}
+
 :is(.diff-light, .diff-dark) .diff-gutter {
   background-color: var(--diff-gutter-background);
 }

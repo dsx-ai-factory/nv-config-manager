@@ -43,7 +43,7 @@ const summaryStyle = "flex min-h-8 flex-wrap items-center gap-x-4 gap-y-1 py-1 t
 const columnsStyle = "max-md:min-w-160";
 const headerRowStyle = "grid grid-cols-2 border-b border-base";
 const headerStyle =
-  "flex flex-wrap content-start items-center justify-between gap-2 border-base p-3 [overflow-wrap:anywhere] last:border-l";
+  "flex flex-wrap content-start items-center justify-between gap-2 border-base p-3 [overflow-wrap:anywhere] last:border-l last:border-l-[var(--app-border-strong)]";
 
 /** True once `active` has lasted 300 ms, so quick loads do not flicker. */
 function useLasting(active: boolean) {
@@ -234,7 +234,7 @@ function DiffLines({ diff }: Pick<DiffResponse, "diff">) {
   if (!hunks) return <pre className="overflow-auto p-4">{diff}</pre>;
   if (!hunks.length) return <p className="p-4">No differences to display</p>;
   return (
-    <div className="text-mono-sm leading-6 [&_.diff-code]:[overflow-wrap:anywhere] [&_.diff-code]:[word-break:normal] [&_.diff-code]:py-1 [&_.diff-gutter]:py-1 [&_.diff-code]:px-2 [&_.diff-code-insert]:before:content-['+_'] [&_.diff-code-delete]:before:content-['−_'] [&_.diff-hunk+.diff-hunk]:border-t [&_.diff-hunk+.diff-hunk]:border-base">
+    <div className="text-mono-sm leading-6 [&_.diff-code]:[overflow-wrap:anywhere] [&_.diff-code]:[word-break:normal] [&_.diff-code]:py-1 [&_.diff-gutter]:py-1 [&_.diff-code]:px-2 [&_.diff-code-insert]:before:content-['+_'] [&_.diff-code-delete]:before:content-['−_'] [&_.diff-hunk+.diff-hunk]:border-t [&_.diff-hunk+.diff-hunk]:border-base [&_.diff-line>td:nth-child(3)]:border-l [&_.diff-line>td:nth-child(3)]:border-[var(--app-border-strong)]">
       <Diff viewType="split" diffType="modify" hunks={hunks} />
     </div>
   );
