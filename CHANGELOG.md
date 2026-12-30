@@ -11,6 +11,31 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ### Added
 
+- Opt-in persistent storage for the bundled NATS JetStream data directory
+  through `nautobotNats.persistence` (`enabled`, `storageClass`,
+  `accessMode`, `size`). Default off; on, the chart emits a
+  PersistentVolumeClaim and switches the NATS Deployment to
+  `strategy: Recreate` so a rolling upgrade terminates the old pod before
+  the new one starts. The PVC carries both `helm.sh/resource-policy: keep`
+  and `argocd.argoproj.io/sync-options: Prune=false` so its data survives
+  a chart uninstall and an Argo CD sync prune. `accessMode` is restricted
+  to `ReadWriteOnce` (default, widely supported) or `ReadWriteOncePod`
+  (CSI-only, closes the pod-replace multi-writer window); the chart
+  rejects the `ReadWriteMany`/`ReadOnlyMany` access modes at render time
+  because NATS JetStream requires POSIX fsync semantics those modes do
+  not guarantee. NFS and other network-filesystem backends bound to a
+  `ReadWriteOnce` claim are also unsupported for the same reason but the
+  chart only checks the access-mode string, not the StorageClass backend.
+  `Recreate` does not fully guarantee at-most-one writer — pod deletes,
+  evictions, and node drains can still start the replacement while the
+  old pod is terminating. Pairs with installer support in #711 (ships in
+  the same release; operators who enabled persistence by hand must add
+  `infrastructure.bundled_nats.persistence.enabled: true` to their
+  installer config before their next redeploy). See the
+  [Bundled NATS JetStream Persistence](docs/install/bundled-nats-persistence.mdx)
+  guide for the upgrade, strategy-swap, Helm 4 server-side-apply, and
+  pre-gap replay procedures. Closes #676.
+
 - Air trial and SuperPOD demos use MAC reservations and a persistent server
   relay for the OOB leaf's `swp1`, preserving the client's native DUID. The guide
   covers client enablement, dynamic address and server lease checks, repeat
@@ -93,16 +118,24 @@ The promotion workflow extracts GitHub release notes from that commit.
   JetStream storage configuration (`deploy/helm/templates/nautobot.yaml`:
   `volumes.data: emptyDir: {}`), that pod replace discards any in-flight
   JetStream state — streams, consumers, and pending messages that have
-  not yet been drained to subscribers are lost. **Before upgrading on a
-  single-replica deployment, quiesce producers and let consumers drain
-  pending messages.** Persistent JetStream storage that survives the pod
-  replace (via a post-renderer, Kustomize patch, or chart fork) keeps the
-  streams and their pending messages. Additional NATS servers do not avoid
-  the interruption on their own: the chart creates its streams with one
-  replica (`--replicas=1` in the nats-box setup and `num_replicas=1` at
-  runtime), so a stream is unavailable while the server that holds it
-  restarts. Chart-native opt-in persistent-storage support is tracked in
-  #676.
+  not yet been drained to subscribers are lost. Set
+  `nautobotNats.persistence.enabled=true` to back the NATS data directory
+  with a PersistentVolumeClaim; the Deployment then switches to
+  `strategy: Recreate` so a rolling upgrade terminates the old pod before
+  the new one starts, and from the upgrade after persistence is first
+  enabled JetStream streams and consumers survive every subsequent
+  rolling upgrade. See the
+  [Bundled NATS JetStream Persistence](docs/install/bundled-nats-persistence.mdx)
+  guide for the full migration procedure, the two-writer window that
+  `Recreate` does not close (pod deletes, evictions, drains), and the
+  `ReadWriteOncePod` recommendation on CSI storage. On a deployment that stays on the
+  default `emptyDir`-backed storage, **quiesce producers and let consumers
+  drain pending messages before upgrading a single-replica deployment** —
+  the pod replace otherwise discards in-flight state. Additional NATS
+  servers do not avoid the interruption on their own: the chart creates
+  its streams with one replica (`--replicas=1` in the nats-box setup and
+  `num_replicas=1` at runtime), so a stream is unavailable while the
+  server that holds it restarts.
 
 - Queued-render failed-attempt metrics now label transient dependency failures by
   their underlying exception class rather than the client wrapper, and count
