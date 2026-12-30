@@ -33,6 +33,8 @@ test("workflow panels support native keyboard and pointer resizing and stack on 
   const stages = page.getByRole("group", { name: "Workflow stages", exact: true });
   const details = page.getByRole("group", { name: "Stage details", exact: true });
   const separator = page.locator(".nv-resizable-separator");
+  // The loading screen has the same panels, which are replaced once the workflow loads.
+  await expect(stages.getByRole("button", { name: "Select first disclosure stage" })).toBeVisible();
   await expect(stages).toBeVisible();
   await expect(details).toBeVisible();
   await expect(separator).toHaveAccessibleName("Workflow stages");

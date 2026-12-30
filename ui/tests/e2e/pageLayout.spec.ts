@@ -94,7 +94,11 @@ test("workflow form loading keeps the same field column after data arrives", asy
   });
   try {
     await page.setViewportSize({ width: 4000, height: 1000 });
-    await page.goto("/workflows/new/backup");
+    // The page swaps the route's loading screen for its own copy before it requests the form.
+    await Promise.all([
+      page.waitForRequest("**/v1/workflow/backup/form"),
+      page.goto("/workflows/new/backup"),
+    ]);
     const loading = page.getByRole("main", { name: "Loading workflow form" });
     await expect(loading).toHaveAttribute("aria-busy", "true");
     const loadingCard = loading.locator(".nv-card-root");

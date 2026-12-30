@@ -292,7 +292,8 @@ for (const theme of ["light", "dark"] as const) {
         await expect(table.locator("thead")).toHaveCSS(
           "background-color", theme === "light" ? "rgb(250, 251, 248)" : "rgb(16, 19, 15)",
         );
-        const row = table.locator("tbody").getByRole("row").first();
+        // Skip the blank loading row; rows that replace it are not hovered until the mouse moves.
+        const row = table.locator("tbody").getByRole("row").filter({ hasText: /\S/ }).first();
         await row.hover();
         await expect(row).toHaveCSS(
           "background-color", theme === "light" ? "rgb(244, 245, 243)" : "rgb(32, 37, 29)",
