@@ -97,14 +97,20 @@ at all times:
 On CSI storage, set `accessMode: ReadWriteOncePod` — Kubernetes then refuses
 to let two pods mount the claim simultaneously, closing both windows. On
 non-CSI storage, `ReadWriteOnce` is the default and the trade-off is the
-narrow pod-replace window above. Operators who need single-writer guarantees
-on older storage classes can scale the Deployment to 0 before any manual pod
-delete or node drain, then wait for the old pod to actually be gone before
-restoring replicas:
+narrow pod-replace window above.
+
+Choose the access mode at first enable: Kubernetes rejects a change to
+`accessMode` on an existing PVC, so a later migration from `ReadWriteOnce` to
+`ReadWriteOncePod` means
+[disabling persistence, deleting the PVC, and re-enabling](#disabling-persistence-after-a-gap).
+
+Operators who need single-writer guarantees on older storage classes can scale
+the Deployment to 0 before any manual pod delete or node drain, then wait for
+the old pod to actually be gone before restoring replicas:
 
 ```sh
 kubectl -n <namespace> scale deployment/<workload> --replicas=0
-kubectl -n <namespace> wait --for=delete pod -l app.kubernetes.io/instance=<release>,app.kubernetes.io/component=nats --timeout=5m
+kubectl -n <namespace> wait --for=delete pod -l app.kubernetes.io/instance=<release>,app.kubernetes.io/component=nats-server --timeout=5m
 # ...do the drain / node work...
 kubectl -n <namespace> scale deployment/<workload> --replicas=1
 ```
