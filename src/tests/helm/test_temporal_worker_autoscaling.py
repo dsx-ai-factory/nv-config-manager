@@ -231,7 +231,6 @@ def test_rejects_scale_to_zero(min_replicas: int) -> None:
             "temporal.configManagerWorker.autoscaling.minReplicas=5",
             "temporal.configManagerWorker.autoscaling.maxReplicas=4",
         ),
-        ("temporal.configManagerWorker.autoscaling.maxReplicas=0",),
     ],
 )
 def test_rejects_max_replicas_below_min(set_args: tuple[str, ...]) -> None:
@@ -241,6 +240,32 @@ def test_rejects_max_replicas_below_min(set_args: tuple[str, ...]) -> None:
     assert result.returncode != 0
     assert "maxReplicas" in result.stderr
     assert "must be at least minReplicas" in result.stderr
+
+
+# 3000000000 overflows the HPA's int32 fields; 2**63 overflows `int`, which returns 0.
+_OVERSIZED = ["3000000000", "9223372036854775808"]
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "message"),
+    [
+        ("minReplicas", "1.5", "minReplicas must be a whole number"),
+        ("minReplicas", "two", "minReplicas must be a whole number"),
+        *(("minReplicas", value, "minReplicas must be a whole number") for value in _OVERSIZED),
+        ("maxReplicas", "0", "maxReplicas must be a positive whole number"),
+        ("maxReplicas", "12.5", "maxReplicas must be a positive whole number"),
+        *(
+            ("maxReplicas", value, "maxReplicas must be a positive whole number")
+            for value in _OVERSIZED
+        ),
+    ],
+)
+def test_rejects_invalid_replica_bounds(field: str, value: str, message: str) -> None:
+    """A fractional or oversized bound fails the render instead of being truncated or wrapped."""
+    result = _helm_template(_ENABLED, f"temporal.configManagerWorker.autoscaling.{field}={value}")
+
+    assert result.returncode != 0
+    assert message in result.stderr
 
 
 def test_queue_types_are_emitted_as_validated() -> None:
@@ -365,7 +390,7 @@ def test_zero_stabilization_window_is_preserved(direction: str) -> None:
     assert behavior[direction]["stabilizationWindowSeconds"] == 0
 
 
-@pytest.mark.parametrize("window", ["300s", "-1", "1.5", "3601"])
+@pytest.mark.parametrize("window", ["300s", "-1", "1.5", "3601", "99999999999999999999"])
 def test_rejects_invalid_stabilization_window(window: str) -> None:
     """A malformed or over-limit window fails the render instead of failing at apply time."""
     result = _helm_template(
@@ -390,6 +415,7 @@ def test_rejects_invalid_stabilization_window(window: str) -> None:
         ("periodSeconds", "1801"),
         ("periodSeconds", "3600"),
         ("periodSeconds", "2m"),
+        *((field, value) for field in ("percent", "pods", "periodSeconds") for value in _OVERSIZED),
     ],
 )
 def test_rejects_invalid_scaling_policy(direction: str, field: str, value: str) -> None:
@@ -419,7 +445,7 @@ def test_scaling_policies_are_emitted_as_set() -> None:
     ]
 
 
-@pytest.mark.parametrize("size", ["0", "-5", "2.5", "ten"])
+@pytest.mark.parametrize("size", ["0", "-5", "2.5", "ten", *_OVERSIZED])
 def test_rejects_invalid_target_queue_size(size: str) -> None:
     """An explicit zero is rejected rather than quietly replaced by the default of 10."""
     result = _helm_template(
