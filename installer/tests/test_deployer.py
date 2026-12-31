@@ -478,6 +478,95 @@ class TestBundledNATSDataVolumeUsesPVCHelper:
         )
         assert _bundled_nats_data_volume_uses_pvc(namespace="ns", release_name="rel") is None
 
+    @patch("nv_config_manager_installer.deployer._run")
+    def test_returns_true_for_deployment_with_pvc_data_volume(self, mock_run):
+        """#707's chart shape: a Deployment whose pod template mounts `data`
+        from a PVC. Exercises the inline-volume parsing branch."""
+        mock_run.return_value = MagicMock(
+            returncode=0,
+            stdout=json.dumps(
+                {
+                    "items": [
+                        {
+                            "kind": "Deployment",
+                            "spec": {
+                                "template": {
+                                    "spec": {
+                                        "volumes": [
+                                            {
+                                                "name": "data",
+                                                "persistentVolumeClaim": {
+                                                    "claimName": "rel-nats-data",
+                                                },
+                                            },
+                                        ],
+                                    },
+                                },
+                            },
+                        },
+                    ],
+                },
+            ),
+            stderr="",
+        )
+        assert _bundled_nats_data_volume_uses_pvc(namespace="ns", release_name="rel") is True
+
+    @patch("nv_config_manager_installer.deployer._run")
+    def test_returns_true_for_statefulset_with_data_claim_template(self, mock_run):
+        """#708's chart shape: a StatefulSet whose `data` PVC comes from a
+        volumeClaimTemplate (the controller renders it, so the pod template's
+        `volumes` list does not carry it). Exercises the STS-template branch."""
+        mock_run.return_value = MagicMock(
+            returncode=0,
+            stdout=json.dumps(
+                {
+                    "items": [
+                        {
+                            "kind": "StatefulSet",
+                            "spec": {
+                                "volumeClaimTemplates": [
+                                    {"metadata": {"name": "data"}},
+                                ],
+                                "template": {"spec": {"volumes": []}},
+                            },
+                        },
+                    ],
+                },
+            ),
+            stderr="",
+        )
+        assert _bundled_nats_data_volume_uses_pvc(namespace="ns", release_name="rel") is True
+
+    @patch("nv_config_manager_installer.deployer._run")
+    def test_returns_false_for_deployment_with_emptydir_data_volume(self, mock_run):
+        """Chart default (persistence off): a Deployment whose pod template
+        mounts `data` from an emptyDir. Exercises the fall-through return
+        False — the regression CodeRabbit flagged that stub-based drift tests
+        could not catch."""
+        mock_run.return_value = MagicMock(
+            returncode=0,
+            stdout=json.dumps(
+                {
+                    "items": [
+                        {
+                            "kind": "Deployment",
+                            "spec": {
+                                "template": {
+                                    "spec": {
+                                        "volumes": [
+                                            {"name": "data", "emptyDir": {}},
+                                        ],
+                                    },
+                                },
+                            },
+                        },
+                    ],
+                },
+            ),
+            stderr="",
+        )
+        assert _bundled_nats_data_volume_uses_pvc(namespace="ns", release_name="rel") is False
+
 
 class TestStepSequencing:
     def test_derived_provider_hooks_wrap_helm_install(self, monkeypatch, tmp_path):
