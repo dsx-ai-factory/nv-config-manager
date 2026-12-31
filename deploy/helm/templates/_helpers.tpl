@@ -177,17 +177,22 @@ GOMEMLIMIT in bytes for a Temporal server container: 80% of its memory limit.
 Go's garbage collector does not read the cgroup limit, so without this the heap
 can grow to twice its live size and the pod is OOM-killed with the collector
 idle. The 20% margin covers memory Go does not manage. Accepts a plain byte
-count or a Ki, Mi or Gi quantity.
+count or a Ki, Mi or Gi quantity. Helm reads an unquoted byte count in a values
+file as a float64, which prints in exponent form, so whole floats are respelled
+as digits. Leading zeros are dropped because int64 would read them as octal.
 */}}
 {{- define "nv-config-manager.temporalGoMemLimit" -}}
 {{- $quantity := toString . -}}
-{{- $match := regexFindAll `^([0-9]+)(Ki|Mi|Gi)?$` $quantity 1 -}}
-{{- if not $match -}}
-{{- fail (printf "Temporal memory limit %q must be a whole number of bytes, Ki, Mi or Gi" $quantity) -}}
+{{- if and (kindIs "float64" .) (eq (floor .) .) (lt . 1e15) -}}
+{{- $quantity = printf "%.0f" . -}}
+{{- end -}}
+{{- if not (regexMatch `^0*[1-9][0-9]*(Ki|Mi|Gi)?$` $quantity) -}}
+{{- fail (printf "Temporal memory limit %q must be a positive whole number of bytes, Ki, Mi or Gi" $quantity) -}}
 {{- end -}}
 {{- $units := dict "" 1 "Ki" 1024 "Mi" 1048576 "Gi" 1073741824 -}}
 {{- $suffix := regexReplaceAll `^[0-9]+` $quantity "" -}}
-{{- $bytes := mul (int64 (regexReplaceAll `(Ki|Mi|Gi)$` $quantity "")) (index $units $suffix) -}}
+{{- $digits := regexReplaceAll `^0+([0-9])` (regexReplaceAll `(Ki|Mi|Gi)$` $quantity "") "${1}" -}}
+{{- $bytes := mul (int64 $digits) (index $units $suffix) -}}
 {{- div (mul $bytes 4) 5 -}}
 {{- end }}
 

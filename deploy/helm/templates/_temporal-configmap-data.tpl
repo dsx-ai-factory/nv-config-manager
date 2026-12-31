@@ -171,10 +171,16 @@ config_template.yaml: |-
 Temporal Dynamic Config ConfigMap data
 */}}
 {{- define "nv-config-manager.configmap.temporal-dynamic-config" -}}
+{{- /*
+Repeats the history cache cap from values.yaml for helm upgrade --reuse-values
+from an older chart, whose stored dynamicConfig lacks it; keep both in sync.
+*/}}
+{{- $dynamicConfig := deepCopy (.Values.temporal.dynamicConfig | default dict) }}
+{{- if not (hasKey $dynamicConfig "history.hostLevelCacheMaxSize") }}
+{{- $_ := set $dynamicConfig "history.hostLevelCacheMaxSize" (list (dict "value" 4000)) }}
+{{- end }}
 dynamic_config.yaml: |-
   # Dynamic configuration for Temporal
   # See: https://docs.temporal.io/references/dynamic-configuration
-  {{- if .Values.temporal.dynamicConfig }}
-  {{- toYaml .Values.temporal.dynamicConfig | nindent 2 }}
-  {{- end }}
+  {{- toYaml $dynamicConfig | nindent 2 }}
 {{- end -}}

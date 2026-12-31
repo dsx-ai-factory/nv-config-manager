@@ -2305,7 +2305,8 @@ temporal:
     # costs a database read when an evicted workflow runs again. Leave
     # history.cacheSizeBasedLimit off: it estimates each workflow from its
     # persisted size, far below its in-memory size, so the cap never triggers.
-    # Read only at startup.
+    # Read only at startup. The template repeats this default for helm upgrade
+    # --reuse-values from an older chart; keep both in sync.
     history.hostLevelCacheMaxSize:
       - value: 4000
   # Redfish / BMC workflows
