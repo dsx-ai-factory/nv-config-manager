@@ -54,10 +54,14 @@ rbac.yaml: |
 Temporal server ConfigMap data (PostgreSQL configuration)
 */}}
 {{- define "nv-config-manager.configmap.temporal-config" -}}
+{{- $logLevel := lower (toString (.Values.temporal.logLevel | default "info")) }}
+{{- if not (has $logLevel (list "debug" "info" "warn" "error")) }}
+{{- fail (printf "temporal.logLevel must be one of debug, info, warn or error, got %q" (toString .Values.temporal.logLevel)) }}
+{{- end }}
 config_template.yaml: |-
   log:
     stdout: true
-    level: DEBUG
+    level: {{ $logLevel }}
 
   persistence:
     numHistoryShards: {{ include "nv-config-manager.temporalShardCount" . }}

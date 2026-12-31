@@ -47,6 +47,12 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ### Changed
 
+- The bundled Temporal server now logs at `info` instead of `debug`, which the
+  chart had hardcoded. Debug logs every task the server processes, multiplying
+  log volume under load. Set `temporal.logLevel` to `debug`, `warn` or `error`
+  to change it; any other value fails the render. Changing it restarts the
+  Temporal server pods.
+
 - DHCPv6 integration checks follow the target INI setting and compare running
   address data with DCIM intent. Empty sites and lease lists are valid before
   provisioning; seeded IPv6 data is required only by `ci_only` coverage. IPv4

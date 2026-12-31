@@ -2268,6 +2268,10 @@ temporal:
         memory: 256Mi
       limits:
         memory: 512Mi
+  # Temporal server log level: debug, info, warn or error. debug logs every
+  # task the server processes, which multiplies log volume and allocation
+  # under load; use it only while troubleshooting.
+  logLevel: info
   # Temporal server persistence settings
   persistence:
     # Extra libpq connection parameters for both the default and visibility
