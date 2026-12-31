@@ -111,12 +111,15 @@ def _required_name(name: str | None) -> str:
 
 
 def _registered_type_names() -> dict[str, list[str]]:
-    """Read the type names Temporal sees from the worker's registry and local-test workflows."""
+    """Read the type names Temporal sees from the worker's registry and local-test fixtures."""
     registry = build_workflow_registry()
     return {
         "activities": sorted(
             _required_name(activity_name(cast(Callable[..., Any], registered)))
-            for registered in registry.all_activities
+            for registered in [
+                *registry.all_activities,
+                *canonical_hello_world_activities.LOCAL_TEST_ACTIVITIES,
+            ]
         ),
         "workflows": sorted(
             _required_name(workflow_type_name(cast(type[WorkflowMetadataMixin], registered)))

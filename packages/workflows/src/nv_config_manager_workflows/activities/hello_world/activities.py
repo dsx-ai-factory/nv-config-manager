@@ -14,7 +14,11 @@
 # limitations under the License.
 """Simple reusable Hello World activity implementations."""
 
+import time
+
 from temporalio import activity
+
+SLOW_ACTIVITY_HEARTBEAT_SECONDS = 5.0
 
 
 @activity.defn
@@ -33,3 +37,18 @@ async def hello_world_prompt_activity() -> str:
 async def hello_world_reject_activity() -> str:
     """Reject the greeting."""
     return "Goodbye!"
+
+
+@activity.defn
+def hello_world_slow_activity(seconds: float) -> int:
+    """Hold an activity slot for ``seconds`` and return the attempt that finished.
+
+    Synchronous like the device activities, so it occupies a thread-pool slot the
+    same way. An attempt above 1 means an earlier attempt was interrupted, for
+    example by a worker that stopped before the activity finished.
+    """
+    deadline = time.monotonic() + seconds
+    while (remaining := deadline - time.monotonic()) > 0:
+        activity.heartbeat()
+        time.sleep(min(remaining, SLOW_ACTIVITY_HEARTBEAT_SECONDS))
+    return activity.info().attempt

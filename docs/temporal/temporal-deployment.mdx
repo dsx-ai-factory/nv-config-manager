@@ -167,6 +167,49 @@ of 1,000 cached workflows and 100 concurrent workflow tasks. Each worker
 process reads the values at startup. Helm rolls the worker pods when these
 settings change. Existing workflow histories stay in Temporal.
 
+A worker stopped by Kubernetes, whether for a rollout or a
+[KEDA scale-down](#worker-autoscaling),
+stops taking new tasks and lets running activities finish for
+`temporal.configManagerWorker.gracefulShutdownSeconds` (default 750) before
+cancelling them. Temporal retries a cancelled activity on another worker only
+while its retry policy and timeouts allow; otherwise the workflow receives the
+failure. The default covers the longest configuration apply; a worker exits as
+soon as its running activities finish, so the drain only lasts that long when
+such an activity is in flight. Firmware installs, OS reloads and BMC factory
+resets can outlast any practical drain, so avoid rollouts and scale-downs while
+they run. The chart sets the worker pod's `terminationGracePeriodSeconds` 15
+seconds above it. Node drains can cap that grace period: cluster-autoscaler
+waits at most `--max-graceful-termination-sec` (600 seconds by default), and a
+Karpenter NodePool waits at most its `terminationGracePeriod`. After that, a
+running apply is killed without being cancelled. An upgrade with
+`--reuse-values` from a release that predates `gracefulShutdownSeconds` writes
+25 seconds; set the value explicitly to get 750. Outside
+Helm, set `graceful_shutdown_seconds` in `[temporal.worker]` (default 25) and
+give the process at least that long to exit.
+
+A worker that restarts itself because its mounted configuration file changed
+does not use this drain. Every worker restarts for the same change within about
+two minutes, and a draining worker takes no new tasks of any kind, so a long
+drain on all of them would stall every workflow. The worker is stopped about
+30 seconds after the restart begins. With a drain shorter than that, such
+as the 25 seconds used outside Helm or kept by a `--reuse-values` upgrade, the
+drain ends first: running activities are cancelled, run their cleanup and are
+retried right away. With a longer drain, such
+as the 750-second Helm default, the worker is stopped before its drain ends, so
+its running activities are not cancelled first. They skip cleanup, and Temporal
+retries them only after a timeout, within their retry policy. An activity that heartbeats is
+retried after its heartbeat timeout. One that does not heartbeat waits out its
+full start-to-close timeout: 5 minutes for most applies, 12 minutes for an
+IOS XR apply, 15 minutes for a BMC power-on or factory reset, and up to
+35 minutes for an MLNX-OS reload. The SDK fixes the cancellation deadline when the
+worker starts, and a configuration restart arrives as the same SIGTERM as a
+Kubernetes stop, so the worker cannot cancel early for this case alone. To
+protect long applies, change configuration when none are running. Rolling the worker pods, for example with
+`kubectl rollout restart`, gives old workers the full drain only when the
+mounted configuration stays the same. If the same rollout changes it, old
+workers still restart within about two minutes and exit about 30 seconds
+later.
+
 For deployments outside Helm, set `max_cached_workflows` and
 `max_concurrent_workflow_tasks` in the `[temporal.worker]` INI section.
 The worker [exits when the INI settings change](../install/index.mdx#when-a-configuration-change-restarts-a-service).
@@ -183,6 +226,59 @@ Custom workflow plugins should follow the
 [workflow module import pattern](https://github.com/dsx-ai-factory/nv-config-manager/blob/main/packages/workflows/README.md#workflow-module-imports)
 to share deterministic dependencies with the worker instead of re-importing
 them in every cached sandbox.
+
+## Worker Autoscaling
+
+The Config Manager worker can scale with KEDA on the backlog of its Temporal
+task queue. Autoscaling is off by default and needs KEDA 2.18 or later in the
+cluster; earlier releases ignore the scaler's TLS server name. KEDA reads the
+backlog from the Temporal frontend, so the KEDA operator must reach the
+frontend gRPC port. With the bundled server and `networkPolicy.enabled`, the
+chart opens that path to the `networkPolicy.kedaOperatorPodLabels` pods in
+`networkPolicy.kedaNamespace`. With `temporal.client.tls.enabled`, the scaler
+reuses `temporal.client.tls.secretName` for mTLS.
+
+Turn it on with a Helm values override:
+
+```yaml
+temporal:
+  configManagerWorker:
+    autoscaling:
+      enabled: true
+      minReplicas: 3
+      maxReplicas: 12
+      targetQueueSize: 10
+```
+
+While autoscaling is on, KEDA owns the replica count and
+`temporal.configManagerWorker.replicas` is ignored. `minReplicas` must be at
+least 1, because the backlog does not count running activities and a worker
+scaled to zero could not finish them. `targetQueueSize` and the
+`behavior.scaleUp` and `behavior.scaleDown` policy values must be positive
+whole numbers, and `periodSeconds` at most 1800; the chart fails the render
+otherwise, since Kubernetes would reject the autoscaler.
+
+`nvcm-installer` installs KEDA only when observability is enabled; otherwise
+install KEDA yourself into `networkPolicy.kedaNamespace`. The installer
+configuration does not expose worker autoscaling, so keep the override in a
+Helm values file applied after the generated values. `nvcm-installer deploy`
+regenerates values without that file and turns autoscaling off again.
+
+Enabling autoscaling on an existing release resets the worker Deployment to
+1 replica until the KEDA autoscaler restores `minReplicas`, usually within a
+minute: the Deployment stops setting `replicas`, and Helm or Argo CD removes the
+field. Workers removed by that reset drain with the settings they started
+with, so workers from a release without `gracefulShutdownSeconds`, or upgraded
+with `--reuse-values` from one, stop after 25 seconds. Roll out the
+[longer drain](#worker-cache-and-task-limits) first, enable autoscaling in a
+later upgrade, and do it when no long configuration applies are running.
+
+Scale-down follows the highest replica recommendation from the last
+`behavior.scaleDown.stabilizationWindowSeconds` (10 minutes), so a short lull
+does not remove workers, then removes at most one worker every two minutes.
+Each removed worker drains for up to `gracefulShutdownSeconds`, so several can
+be draining at once. Scale-down can remove workers while a backlog smaller
+than `targetQueueSize` per remaining worker is still queued.
 
 ## API Container Probes
 

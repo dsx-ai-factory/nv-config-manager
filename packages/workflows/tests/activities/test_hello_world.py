@@ -14,14 +14,21 @@
 # limitations under the License.
 """Tests for the reusable hello-world activities."""
 
+import dataclasses
 import inspect
+
+import pytest
+from temporalio.testing import ActivityEnvironment
 
 from nv_config_manager_workflows.activities.hello_world import (
     HELLO_WORLD_ACTIVITIES,
+    LOCAL_TEST_ACTIVITIES,
     hello_world_activity,
     hello_world_prompt_activity,
     hello_world_reject_activity,
+    hello_world_slow_activity,
 )
+from nv_config_manager_workflows.activities.hello_world import activities as activities_module
 
 
 def test_hello_world_activity_signatures_are_stable() -> None:
@@ -46,3 +53,29 @@ def test_hello_world_activity_catalog_is_stable() -> None:
         hello_world_reject_activity,
     )
     assert len(HELLO_WORLD_ACTIVITIES) == len(set(HELLO_WORLD_ACTIVITIES))
+
+
+def test_slow_activity_is_local_only() -> None:
+    """The load fixture registers only through the local-test opt-in."""
+    assert LOCAL_TEST_ACTIVITIES == (hello_world_slow_activity,)
+    assert hello_world_slow_activity not in HELLO_WORLD_ACTIVITIES
+    assert not inspect.iscoroutinefunction(hello_world_slow_activity)
+
+
+def test_slow_activity_heartbeats_until_done_and_reports_its_attempt(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The activity holds its slot for the requested time, heartbeating every few seconds."""
+    clock = [0.0]
+    monkeypatch.setattr(activities_module.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(
+        activities_module.time, "sleep", lambda seconds: clock.__setitem__(0, clock[0] + seconds)
+    )
+    env = ActivityEnvironment()
+    env.info = dataclasses.replace(env.info, attempt=2)
+    heartbeats: list[tuple[object, ...]] = []
+    env.on_heartbeat = lambda *details: heartbeats.append(details)
+
+    assert env.run(hello_world_slow_activity, 12.0) == 2
+    assert clock[0] == 12.0
+    assert len(heartbeats) == 3

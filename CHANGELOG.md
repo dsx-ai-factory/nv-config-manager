@@ -11,6 +11,43 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ### Added
 
+- Added opt-in KEDA autoscaling for the Temporal worker through
+  `temporal.configManagerWorker.autoscaling`. The worker scales on the backlog
+  of its task queue using KEDA's native `temporal` scaler, which needs KEDA
+  2.18 or later and no Prometheus. Client mTLS settings are reused, the bundled
+  frontend is opened only to the KEDA operator pods, and `minReplicas` must be
+  at least 1. Scale-down follows the highest replica recommendation from the
+  last 10 minutes, then removes at most one worker every two minutes, so
+  several workers can be draining at once; it can remove workers while a small
+  backlog is still queued. The chart fails the render for a `targetQueueSize`
+  or scaling policy value that is not a positive whole number, or a policy
+  `periodSeconds` above 1800. When KEDA's default HPA name would exceed its
+  63-character limit, as with longer release names, the chart sets a shortened
+  unique name. Enabling autoscaling on an existing release resets the worker to
+  1 replica until the autoscaler restores `minReplicas`, usually within a
+  minute. Workers removed then drain with the settings they started with, so
+  workers from a release without `gracefulShutdownSeconds` stop after 25
+  seconds: roll out the longer drain first and enable autoscaling in a later
+  upgrade, when no long configuration applies are running.
+- Added `temporal.configManagerWorker.gracefulShutdownSeconds` (INI
+  `[temporal.worker] graceful_shutdown_seconds`), how long a stopping worker
+  lets running activities finish. The chart default is 750 seconds, up from the
+  previous fixed 25, and the worker pod's `terminationGracePeriodSeconds` is
+  set 15 seconds above it, so rollouts and scale-downs no longer cancel
+  long-running device activities after 25 seconds. An upgrade with
+  `--reuse-values` from a release without this setting keeps the 25-second
+  drain; set `temporal.configManagerWorker.gracefulShutdownSeconds: 750` to get
+  the longer one. A restart for a changed configuration file still stops the
+  worker after about 30 seconds, because every worker restarts for the same
+  change. With a drain longer than that, such as the 750-second default, that
+  restart no longer cancels running activities first: they skip their cleanup and are retried after a
+  timeout instead of right away. Activities that heartbeat wait for their
+  heartbeat timeout. Activities that do not heartbeat wait out their full
+  start-to-close timeout: 5 minutes for most applies, 15 minutes for a BMC
+  power-on or factory reset, and up to 35 minutes for an MLNX-OS reload.
+  With SPIFFE enabled, the
+  worker's `spiffe-helper` now runs as a native sidecar (Kubernetes 1.29 or
+  later), so it keeps the JWT fresh until the worker has finished draining.
 - Air trial and SuperPOD demos use MAC reservations and a persistent server
   relay for the OOB leaf's `swp1`, preserving the client's native DUID. The guide
   covers client enablement, dynamic address and server lease checks, repeat

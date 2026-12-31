@@ -1,0 +1,178 @@
+# Copyright (c) 2026, NVIDIA CORPORATION.  All rights reserved.
+# =============================================================================
+# KEDA ScaledObject for the NVIDIA Config Manager Temporal Worker
+# =============================================================================
+# Scales the worker on its task-queue backlog using KEDA's temporal scaler,
+# which calls DescribeTaskQueue on the frontend directly.
+# =============================================================================
+{{- if include "nv-config-manager.temporalWorkerAutoscalingEnabled" . }}
+{{- $namespace := .Values.global.namespace }}
+{{- $workerName := include "nv-config-manager.temporalWorkerName" . }}
+{{- $autoscaling := .Values.temporal.configManagerWorker.autoscaling }}
+{{- $tls := .Values.temporal.client.tls }}
+{{- $queueTypes := list }}
+{{- range $queueType := splitList "," ($autoscaling.queueTypes | default "workflow,activity") }}
+{{- $queueType = trim $queueType }}
+{{- if not (has $queueType (list "workflow" "activity")) }}
+{{- fail (printf "temporal.configManagerWorker.autoscaling.queueTypes may contain only workflow and activity, got %q" $queueType) }}
+{{- end }}
+{{- $queueTypes = append $queueTypes $queueType }}
+{{- end }}
+{{- /* Not `default`: sprig treats 0 as empty, which would turn an explicit 0 into the default instead of rejecting it.
+Every whole-number check below allows at most 9 digits: the HPA fields are int32, and `int`
+turns a value past int64 into 0 instead of failing. */}}
+{{- $minReplicas := 3 }}
+{{- if hasKey $autoscaling "minReplicas" }}
+{{- $raw := toString $autoscaling.minReplicas }}
+{{- if not (regexMatch "^-?[0-9]{1,9}$" $raw) }}
+{{- fail (printf "temporal.configManagerWorker.autoscaling.minReplicas must be a whole number, got %q" $raw) }}
+{{- end }}
+{{- $minReplicas = int $raw }}
+{{- end }}
+{{- if lt $minReplicas 1 }}
+{{- fail "temporal.configManagerWorker.autoscaling.minReplicas must be at least 1: the task-queue backlog does not count running activities, so scaling to zero could stop a worker mid-activity" }}
+{{- end }}
+{{- $maxReplicas := 12 }}
+{{- if hasKey $autoscaling "maxReplicas" }}
+{{- $raw := toString $autoscaling.maxReplicas }}
+{{- if not (regexMatch "^[1-9][0-9]{0,8}$" $raw) }}
+{{- fail (printf "temporal.configManagerWorker.autoscaling.maxReplicas must be a positive whole number, got %q" $raw) }}
+{{- end }}
+{{- $maxReplicas = int $raw }}
+{{- end }}
+{{- if lt $maxReplicas $minReplicas }}
+{{- fail (printf "temporal.configManagerWorker.autoscaling.maxReplicas (%d) must be at least minReplicas (%d)" $maxReplicas $minReplicas) }}
+{{- end }}
+{{- $behavior := $autoscaling.behavior | default dict }}
+{{- $scaleUp := $behavior.scaleUp | default dict }}
+{{- $scaleUpPolicies := $scaleUp.policies | default dict }}
+{{- $scaleDown := $behavior.scaleDown | default dict }}
+{{- $scaleDownPolicies := $scaleDown.policies | default dict }}
+{{- /* A zero stabilization window is valid, so these use hasKey rather than `default`. */}}
+{{- $windows := dict "scaleUp" 0 "scaleDown" 600 }}
+{{- range $direction, $settings := dict "scaleUp" $scaleUp "scaleDown" $scaleDown }}
+{{- if hasKey $settings "stabilizationWindowSeconds" }}
+{{- $window := $settings.stabilizationWindowSeconds }}
+{{- if or (not (regexMatch "^[0-9]{1,4}$" (toString $window))) (gt (int $window) 3600) }}
+{{- fail (printf "temporal.configManagerWorker.autoscaling.behavior.%s.stabilizationWindowSeconds must be a whole number of seconds from 0 to 3600, got %q" $direction (toString $window)) }}
+{{- end }}
+{{- $_ := set $windows $direction (int $window) }}
+{{- end }}
+{{- end }}
+{{- $scaleUpWindow := $windows.scaleUp }}
+{{- $scaleDownWindow := $windows.scaleDown }}
+{{- /* Kubernetes rejects a scaling policy unless its value and periodSeconds are positive and
+periodSeconds is at most 1800, and KEDA then never creates the HPA. hasKey, not `default`, so an
+explicit 0 fails here instead of quietly becoming the default. */}}
+{{- $policies := dict }}
+{{- $policyDefaults := dict
+  "scaleUp" (dict "percent" 100 "pods" 4 "periodSeconds" 30)
+  "scaleDown" (dict "percent" 50 "pods" 1 "periodSeconds" 120) }}
+{{- range $direction, $given := dict "scaleUp" $scaleUpPolicies "scaleDown" $scaleDownPolicies }}
+{{- $resolved := dict }}
+{{- range $field, $value := index $policyDefaults $direction }}
+{{- if hasKey $given $field }}
+{{- $raw := toString (index $given $field) }}
+{{- $limit := ternary 1800 0 (eq $field "periodSeconds") }}
+{{- if or (not (regexMatch "^[1-9][0-9]{0,8}$" $raw)) (and $limit (gt (int $raw) $limit)) }}
+{{- fail (printf "temporal.configManagerWorker.autoscaling.behavior.%s.policies.%s must be a positive whole number%s, got %q" $direction $field (ternary " of at most 1800" "" (gt $limit 0)) $raw) }}
+{{- end }}
+{{- $value = int $raw }}
+{{- end }}
+{{- $_ := set $resolved $field $value }}
+{{- end }}
+{{- $_ := set $policies $direction $resolved }}
+{{- end }}
+{{- $targetQueueSize := 10 }}
+{{- if hasKey $autoscaling "targetQueueSize" }}
+{{- $raw := toString $autoscaling.targetQueueSize }}
+{{- if not (regexMatch "^[1-9][0-9]{0,8}$" $raw) }}
+{{- fail (printf "temporal.configManagerWorker.autoscaling.targetQueueSize must be a positive whole number, got %q" $raw) }}
+{{- end }}
+{{- $targetQueueSize = int $raw }}
+{{- end }}
+{{- /* KEDA names the HPA keda-hpa-<ScaledObject name> and its webhook rejects names over 63
+characters. Keep that default while it fits, so an existing HPA is not replaced; otherwise
+shorten the name and add a hash of the full one to keep it unique. The kept prefix must not
+end in a dot or hyphen, or the part before the hash would not start with a letter or digit. */}}
+{{- $hpaName := printf "keda-hpa-%s" $workerName }}
+{{- if gt (len $hpaName) 63 }}
+{{- $hpaName = printf "keda-hpa-%s-%s" ($workerName | trunc 45 | trimAll "-.") ($workerName | sha256sum | trunc 8) }}
+{{- end }}
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: {{ $workerName }}
+  namespace: {{ $namespace }}
+  labels:
+    app.kubernetes.io/name: nv-config-manager
+    app.kubernetes.io/component: temporal-worker-autoscaling
+spec:
+  scaleTargetRef:
+    name: {{ $workerName }}
+  minReplicaCount: {{ $minReplicas }}
+  maxReplicaCount: {{ $maxReplicas }}
+  triggers:
+    - type: temporal
+      {{- if $tls.enabled }}
+      authenticationRef:
+        name: {{ $workerName }}-temporal-auth
+      {{- end }}
+      metadata:
+        endpoint: {{ include "nv-config-manager.temporalGrpcAddress" $ | quote }}
+        namespace: {{ $.Values.temporal.client.namespace | default "default" | quote }}
+        # Must match the task queue the worker polls (temporal/worker/main.py).
+        taskQueue: "default-task-queue"
+        queueTypes: {{ join "," $queueTypes | quote }}
+        targetQueueSize: {{ $targetQueueSize | quote }}
+        {{- with (include "nv-config-manager.temporalTLSServerName" $) }}
+        tlsServerName: {{ . | quote }}
+        {{- end }}
+  advanced:
+    horizontalPodAutoscalerConfig:
+      name: {{ $hpaName }}
+      behavior:
+        scaleUp:
+          stabilizationWindowSeconds: {{ $scaleUpWindow }}
+          policies:
+            - type: Percent
+              value: {{ $policies.scaleUp.percent }}
+              periodSeconds: {{ $policies.scaleUp.periodSeconds }}
+            - type: Pods
+              value: {{ $policies.scaleUp.pods }}
+              periodSeconds: {{ $policies.scaleUp.periodSeconds }}
+          selectPolicy: Max
+        scaleDown:
+          stabilizationWindowSeconds: {{ $scaleDownWindow }}
+          policies:
+            - type: Percent
+              value: {{ $policies.scaleDown.percent }}
+              periodSeconds: {{ $policies.scaleDown.periodSeconds }}
+            - type: Pods
+              value: {{ $policies.scaleDown.pods }}
+              periodSeconds: {{ $policies.scaleDown.periodSeconds }}
+          selectPolicy: Min
+{{- if $tls.enabled }}
+---
+apiVersion: keda.sh/v1alpha1
+kind: TriggerAuthentication
+metadata:
+  name: {{ $workerName }}-temporal-auth
+  namespace: {{ $namespace }}
+  labels:
+    app.kubernetes.io/name: nv-config-manager
+    app.kubernetes.io/component: temporal-worker-autoscaling
+spec:
+  secretTargetRef:
+    - parameter: ca
+      name: {{ required "temporal.client.tls.secretName is required when TLS is enabled" $tls.secretName }}
+      key: ca.crt
+    - parameter: cert
+      name: {{ $tls.secretName }}
+      key: tls.crt
+    - parameter: key
+      name: {{ $tls.secretName }}
+      key: tls.key
+{{- end }}
+{{- end }}

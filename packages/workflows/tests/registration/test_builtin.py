@@ -61,6 +61,7 @@ from nv_config_manager_workflows.workflows.builtin import BUILTIN_WORKFLOWS
 from nv_config_manager_workflows.workflows.hello_world import (
     LOCAL_TEST_WORKFLOWS,
     HelloWorldRunning,
+    HelloWorldSlowActivity,
 )
 
 
@@ -111,8 +112,8 @@ def test_builtin_workflow_catalog_is_complete_unique_and_excludes_local_fixture(
     assert len(set(BUILTIN_WORKFLOWS)) == 33
     assert len(set(names)) == 33
     assert None not in names
-    assert LOCAL_TEST_WORKFLOWS == (HelloWorldRunning,)
-    assert HelloWorldRunning not in BUILTIN_WORKFLOWS
+    assert LOCAL_TEST_WORKFLOWS == (HelloWorldRunning, HelloWorldSlowActivity)
+    assert not set(LOCAL_TEST_WORKFLOWS) & set(BUILTIN_WORKFLOWS)
 
 
 def test_builtin_workflow_catalog_preserves_the_frozen_temporal_names() -> None:

@@ -18,6 +18,7 @@ from nv_config_manager_workflows.activities.hello_world.activities import (
     hello_world_activity,
     hello_world_prompt_activity,
     hello_world_reject_activity,
+    hello_world_slow_activity,
 )
 
 HELLO_WORLD_ACTIVITIES = (
@@ -26,9 +27,14 @@ HELLO_WORLD_ACTIVITIES = (
     hello_world_reject_activity,
 )
 
+# Registered only with NVCM_ENABLE_LOCAL_TEST_WORKFLOWS, alongside LOCAL_TEST_WORKFLOWS.
+LOCAL_TEST_ACTIVITIES = (hello_world_slow_activity,)
+
 __all__ = [
     "HELLO_WORLD_ACTIVITIES",
+    "LOCAL_TEST_ACTIVITIES",
     "hello_world_activity",
     "hello_world_prompt_activity",
     "hello_world_reject_activity",
+    "hello_world_slow_activity",
 ]
