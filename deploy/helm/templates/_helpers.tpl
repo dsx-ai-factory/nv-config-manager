@@ -2649,3 +2649,17 @@ Renders nothing when the probe is disabled.
 {{- printf "%sProbe:\n%s" .kind (toYaml $probe | indent 2) | nindent (int .indent) -}}
 {{- end -}}
 {{- end -}}
+
+{{/*
+Spell a values entry as plain decimal digits for a whole-number check. Helm reads
+numbers in values files as float64, which print in exponent form from 1e+06, so
+a valid maxReplicas: 1000000 would otherwise fail a digits-only check. Floats
+with a fraction, and anything that is not a float, print as they are.
+*/}}
+{{- define "nv-config-manager.wholeNumberString" -}}
+{{- if and (kindIs "float64" .) (eq (floor .) .) (lt . 1e15) (gt . -1e15) -}}
+{{- printf "%.0f" . -}}
+{{- else -}}
+{{- toString . -}}
+{{- end -}}
+{{- end -}}

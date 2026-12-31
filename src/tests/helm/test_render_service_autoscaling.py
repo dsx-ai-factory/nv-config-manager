@@ -31,6 +31,8 @@ _TEMPLATE = "templates/render-service-scaledobject.yaml"
 _DEVICE = "renderService.autoscaling.consumers.device"
 # 3000000000 overflows the HPA's int32 fields; 2**63 overflows `int`, which returns 0.
 _OVERSIZED = ["3000000000", "9223372036854775808"]
+# `int` reads a leading zero as octal, so 08 and 090 would silently become 0.
+_LEADING_ZERO = ["08", "090"]
 _DNS_SUBDOMAIN = re.compile(r"[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*")
 
 
@@ -38,6 +40,7 @@ def _helm_template(
     *set_args: str,
     release: str = "test",
     set_string: tuple[str, ...] = (),
+    values: tuple[Path, ...] = (),
     templates: tuple[str, ...] = (_TEMPLATE,),
 ) -> subprocess.CompletedProcess[str]:
     """Render with the CI and observability values and any ``--set`` overrides.
@@ -61,6 +64,8 @@ def _helm_template(
         "--values",
         str(_CHART_DIR / "values-observability.yaml"),
     ]
+    for values_file in values:
+        command += ["--values", str(values_file)]
     for template in templates:
         command += ["--show-only", template]
     for set_arg in set_args:
@@ -143,7 +148,11 @@ def test_values_render_as_configured() -> None:
         ("periodSeconds", "1801"),
         ("periodSeconds", "3600"),
         ("periodSeconds", "2m"),
-        *((field, value) for field in ("percent", "pods", "periodSeconds") for value in _OVERSIZED),
+        *(
+            (field, value)
+            for field in ("percent", "pods", "periodSeconds")
+            for value in (*_OVERSIZED, *_LEADING_ZERO)
+        ),
     ],
 )
 def test_rejects_invalid_scaling_policy(direction: str, field: str, value: str) -> None:
@@ -166,7 +175,9 @@ def test_scaling_policies_are_emitted_as_set() -> None:
 
 
 @pytest.mark.parametrize("direction", ["scaleUp", "scaleDown"])
-@pytest.mark.parametrize("value", ["-1", "3601", "1.5", "5m", "99999999999999999999"])
+@pytest.mark.parametrize(
+    "value", ["-1", "3601", "1.5", "5m", "99999999999999999999", *_LEADING_ZERO]
+)
 def test_rejects_invalid_stabilization_window(direction: str, value: str) -> None:
     """A window outside 0 to 3600 whole seconds fails the render."""
     _rejected(
@@ -182,7 +193,7 @@ def test_zero_stabilization_window_is_kept() -> None:
     assert _behavior(device)["scaleDown"]["stabilizationWindowSeconds"] == 0
 
 
-@pytest.mark.parametrize("value", ["-1", "1.5", "two", *_OVERSIZED])
+@pytest.mark.parametrize("value", ["-1", "1.5", "two", *_OVERSIZED, *_LEADING_ZERO])
 def test_rejects_invalid_min_replicas(value: str) -> None:
     _rejected("minReplicas must be a whole number of 0 or more", f"{_DEVICE}.minReplicas={value}")
 
@@ -196,7 +207,7 @@ def test_scale_to_zero_is_allowed() -> None:
     assert device["spec"]["cooldownPeriod"] == 300
 
 
-@pytest.mark.parametrize("value", ["0", "-1", "1.5", "30s", *_OVERSIZED])
+@pytest.mark.parametrize("value", ["0", "-1", "1.5", "30s", *_OVERSIZED, *_LEADING_ZERO])
 def test_rejects_invalid_polling_interval(value: str) -> None:
     _rejected(
         "renderService.autoscaling.pollingInterval must be a positive whole number",
@@ -205,7 +216,7 @@ def test_rejects_invalid_polling_interval(value: str) -> None:
     )
 
 
-@pytest.mark.parametrize("value", ["-1", "1.5", "5m", *_OVERSIZED])
+@pytest.mark.parametrize("value", ["-1", "1.5", "5m", *_OVERSIZED, *_LEADING_ZERO])
 def test_rejects_invalid_cooldown_period(value: str) -> None:
     _rejected(
         "renderService.autoscaling.cooldownPeriod must be a whole number of seconds of 0 or more",
@@ -237,9 +248,32 @@ def test_scale_from_zero_settings_are_ignored_above_zero() -> None:
     assert "cooldownPeriod" not in device["spec"]
 
 
-@pytest.mark.parametrize("value", ["0", "-1", "2.5", *_OVERSIZED])
+@pytest.mark.parametrize("value", ["0", "-1", "2.5", *_OVERSIZED, *_LEADING_ZERO])
 def test_rejects_invalid_max_replicas(value: str) -> None:
     _rejected("maxReplicas must be a positive whole number", f"{_DEVICE}.maxReplicas={value}")
+
+
+def test_large_whole_numbers_from_values_files_are_accepted(tmp_path: Path) -> None:
+    """Values files decode numbers as float64, which print as 1e+06 unless respelled."""
+    values = tmp_path / "values.yaml"
+    values.write_text(
+        "renderService:\n"
+        "  autoscaling:\n"
+        "    cooldownPeriod: 1000000\n"
+        "    consumers:\n"
+        "      device:\n"
+        "        minReplicas: 0\n"
+        "        maxReplicas: 1000000\n"
+        "        behavior:\n"
+        "          scaleUp:\n"
+        "            policies:\n"
+        "              pods: 1000000\n"
+    )
+    device = _device(values=(values,))
+
+    assert device["spec"]["maxReplicaCount"] == 1000000
+    assert device["spec"]["cooldownPeriod"] == 1000000
+    assert _behavior(device)["scaleUp"]["policies"][1]["value"] == 1000000
 
 
 def test_rejects_max_replicas_below_min_replicas() -> None:
@@ -250,7 +284,9 @@ def test_rejects_max_replicas_below_min_replicas() -> None:
     )
 
 
-@pytest.mark.parametrize("value", ["0", "0.0", "-5", "ten", ".5", "5.", "05", "1e999", "0e5"])
+@pytest.mark.parametrize(
+    "value", ["0", "0.0", "-5", "ten", ".5", "5.", "05", "1e999", "0e5", "1e-4", "0.0009"]
+)
 def test_rejects_invalid_target_pending_per_pod(value: str) -> None:
     """KEDA decodes the threshold as a JSON number, so other spellings fail at render time."""
     result = _helm_template(set_string=(f"{_DEVICE}.targetPendingPerPod={value}",))
@@ -259,7 +295,7 @@ def test_rejects_invalid_target_pending_per_pod(value: str) -> None:
     assert "targetPendingPerPod must be a positive number" in result.stderr, result.stderr
 
 
-@pytest.mark.parametrize("value", ["25", "2.5", "1e1", "2.5E-1"])
+@pytest.mark.parametrize("value", ["25", "2.5", "1e1", "2.5E-1", "0.001"])
 def test_target_pending_per_pod_is_emitted_as_set(value: str) -> None:
     """Valid JSON numbers, including fractions and exponents, reach KEDA as written."""
     device = _device(set_string=(f"{_DEVICE}.targetPendingPerPod={value}",))

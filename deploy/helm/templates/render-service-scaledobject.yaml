@@ -58,18 +58,19 @@ hasKey, not `default`, throughout: sprig treats 0 as empty, so an explicit 0 wou
 quietly become the default instead of being checked. minReplicas may be 0, since
 the consumers support scale-to-zero. Whole-number checks allow at most 9 digits: the
 HPA fields are int32, and `int` turns a value past int64 into 0 instead of failing.
+They also reject leading zeros, which `int` reads as octal: 08 and 090 become 0.
 */}}
 {{- $minReplicas := 1 }}
 {{- if hasKey $consumerConfig "minReplicas" }}
-{{- $raw := toString $consumerConfig.minReplicas }}
-{{- if not (regexMatch "^[0-9]{1,9}$" $raw) }}
+{{- $raw := include "nv-config-manager.wholeNumberString" $consumerConfig.minReplicas }}
+{{- if not (regexMatch "^(0|[1-9][0-9]{0,8})$" $raw) }}
 {{- fail (printf "%s.minReplicas must be a whole number of 0 or more, got %q" $path $raw) }}
 {{- end }}
 {{- $minReplicas = int $raw }}
 {{- end }}
 {{- $maxReplicas := 10 }}
 {{- if hasKey $consumerConfig "maxReplicas" }}
-{{- $raw := toString $consumerConfig.maxReplicas }}
+{{- $raw := include "nv-config-manager.wholeNumberString" $consumerConfig.maxReplicas }}
 {{- if not (regexMatch "^[1-9][0-9]{0,8}$" $raw) }}
 {{- fail (printf "%s.maxReplicas must be a positive whole number, got %q" $path $raw) }}
 {{- end }}
@@ -81,13 +82,15 @@ HPA fields are int32, and `int` turns a value past int64 into 0 instead of faili
 {{- /*
 KEDA's Prometheus scaler decodes the threshold as a JSON number, so it must use that
 syntax: fractions and exponents are allowed, but not a leading zero, a bare leading or
-trailing dot, or a value too large for a float64 (which sprig reads as 0).
+trailing dot, or a value too large for a float64 (which sprig reads as 0). KEDA
+truncates the threshold to thousandths, so anything below 0.001 becomes a 0 target
+that Kubernetes rejects.
 */}}
 {{- $threshold := "10" }}
 {{- if hasKey $consumerConfig "targetPendingPerPod" }}
 {{- $raw := toString $consumerConfig.targetPendingPerPod }}
-{{- if or (not (regexMatch "^(0|[1-9][0-9]*)(\\.[0-9]+)?([eE][+-]?[0-9]+)?$" $raw)) (le (float64 $raw) 0.0) }}
-{{- fail (printf "%s.targetPendingPerPod must be a positive number, got %q" $path $raw) }}
+{{- if or (not (regexMatch "^(0|[1-9][0-9]*)(\\.[0-9]+)?([eE][+-]?[0-9]+)?$" $raw)) (lt (float64 $raw) 0.001) }}
+{{- fail (printf "%s.targetPendingPerPod must be a positive number of at least 0.001, got %q" $path $raw) }}
 {{- end }}
 {{- $threshold = $raw }}
 {{- end }}
@@ -97,8 +100,8 @@ trailing dot, or a value too large for a float64 (which sprig reads as 0).
 {{- $windows := dict "scaleUp" 0 "scaleDown" 300 }}
 {{- range $direction, $settings := dict "scaleUp" $scaleUp "scaleDown" $scaleDown }}
 {{- if hasKey $settings "stabilizationWindowSeconds" }}
-{{- $raw := toString $settings.stabilizationWindowSeconds }}
-{{- if or (not (regexMatch "^[0-9]{1,4}$" $raw)) (gt (int $raw) 3600) }}
+{{- $raw := include "nv-config-manager.wholeNumberString" $settings.stabilizationWindowSeconds }}
+{{- if or (not (regexMatch "^(0|[1-9][0-9]{0,3})$" $raw)) (gt (int $raw) 3600) }}
 {{- fail (printf "%s.behavior.%s.stabilizationWindowSeconds must be a whole number of seconds from 0 to 3600, got %q" $path $direction $raw) }}
 {{- end }}
 {{- $_ := set $windows $direction (int $raw) }}
@@ -115,7 +118,7 @@ and periodSeconds is at most 1800, and KEDA then never creates the HPA.
 {{- $resolved := dict }}
 {{- range $field, $value := index $policyDefaults $direction }}
 {{- if hasKey $given $field }}
-{{- $raw := toString (index $given $field) }}
+{{- $raw := include "nv-config-manager.wholeNumberString" (index $given $field) }}
 {{- $limit := ternary 1800 0 (eq $field "periodSeconds") }}
 {{- if or (not (regexMatch "^[1-9][0-9]{0,8}$" $raw)) (and $limit (gt (int $raw) $limit)) }}
 {{- fail (printf "%s.behavior.%s.policies.%s must be a positive whole number%s, got %q" $path $direction $field (ternary " of at most 1800" "" (gt $limit 0)) $raw) }}
@@ -135,15 +138,15 @@ scales to zero as soon as the trigger goes inactive.
 {{- $cooldownPeriod := 300 }}
 {{- if eq $minReplicas 0 }}
 {{- if hasKey $autoscaling "pollingInterval" }}
-{{- $raw := toString $autoscaling.pollingInterval }}
+{{- $raw := include "nv-config-manager.wholeNumberString" $autoscaling.pollingInterval }}
 {{- if not (regexMatch "^[1-9][0-9]{0,8}$" $raw) }}
 {{- fail (printf "renderService.autoscaling.pollingInterval must be a positive whole number of seconds, got %q" $raw) }}
 {{- end }}
 {{- $pollingInterval = int $raw }}
 {{- end }}
 {{- if hasKey $autoscaling "cooldownPeriod" }}
-{{- $raw := toString $autoscaling.cooldownPeriod }}
-{{- if not (regexMatch "^[0-9]{1,9}$" $raw) }}
+{{- $raw := include "nv-config-manager.wholeNumberString" $autoscaling.cooldownPeriod }}
+{{- if not (regexMatch "^(0|[1-9][0-9]{0,8})$" $raw) }}
 {{- fail (printf "renderService.autoscaling.cooldownPeriod must be a whole number of seconds of 0 or more, got %q" $raw) }}
 {{- end }}
 {{- $cooldownPeriod = int $raw }}
