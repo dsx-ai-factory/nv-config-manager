@@ -83,8 +83,9 @@ They also reject leading zeros, which `int` reads as octal: 08 and 090 become 0.
 KEDA's Prometheus scaler decodes the threshold as a JSON number, so it must use that
 syntax: fractions and exponents are allowed, but not a leading zero, a bare leading or
 trailing dot, or a value too large for a float64 (which sprig reads as 0). KEDA
-truncates the threshold to thousandths, so anything below 0.001 becomes a 0 target
-that Kubernetes rejects.
+stores the threshold in thousandths: before 2.20 it truncates, so anything below
+0.001 becomes a 0 target that Kubernetes rejects, while 2.20 rounds. The chart
+also supports a KEDA it does not install, so 0.001 is the floor for both.
 */}}
 {{- $threshold := "10" }}
 {{- if hasKey $consumerConfig "targetPendingPerPod" }}

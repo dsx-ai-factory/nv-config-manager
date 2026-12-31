@@ -274,9 +274,10 @@ The promotion workflow extracts GitHub release notes from that commit.
   fractional `minReplicas`, a `maxReplicas` that is not a positive whole number
   or is below `minReplicas`, and a `targetPendingPerPod` below 0.001 or not in
   plain decimal or exponent form (KEDA rejects forms such as `.5`, `5.` and
-  `05`, and truncates smaller values to a 0 target). It also fails when the
-  `template` consumer is enabled: template updates run as a Job, so there is no
-  Deployment for KEDA to scale. With a consumer scaling to zero, it fails for a
+  `05`, and KEDA before 2.20 truncates smaller values to a 0 target). It also
+  fails when the `template` consumer is enabled: template updates run as a Job,
+  so there is no Deployment for KEDA to scale. With a consumer scaling to zero,
+  it fails for a
   `pollingInterval` that is not a positive whole number or a `cooldownPeriod`
   that is not a whole number. Whole numbers with a leading zero, such as `08`,
   fail instead of being read as 0. An explicit 0 is no longer replaced by the
