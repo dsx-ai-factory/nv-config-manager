@@ -468,6 +468,26 @@ class TestBundledNATSDataVolumeUsesPVCHelper:
             _bundled_nats_data_volume_uses_pvc(namespace="ns", release_name="rel")
 
     @patch("nv_config_manager_installer.deployer._run")
+    def test_raises_when_stdout_is_empty(self, mock_run):
+        """A returncode-0 kubectl with empty stdout should not fall through to
+        the first-install branch — real `kubectl get ... -o json` always emits
+        a List envelope, so empty output is an unexpected shape, not a signal
+        the workload doesn't exist."""
+        mock_run.return_value = MagicMock(returncode=0, stdout="", stderr="")
+        with pytest.raises(RuntimeError, match="returned empty output"):
+            _bundled_nats_data_volume_uses_pvc(namespace="ns", release_name="rel")
+
+    @patch("nv_config_manager_installer.deployer._run")
+    def test_raises_when_json_has_no_items_key(self, mock_run):
+        """Valid JSON with no `items` key (or a non-list `items`) is an
+        unexpected shape from `kubectl -o json`, not a first-install signal —
+        must raise rather than silently take the None path and bypass the
+        drift safeguard."""
+        mock_run.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
+        with pytest.raises(RuntimeError, match="without an `items` list"):
+            _bundled_nats_data_volume_uses_pvc(namespace="ns", release_name="rel")
+
+    @patch("nv_config_manager_installer.deployer._run")
     def test_returns_none_when_query_succeeds_with_no_workloads(self, mock_run):
         """The one case still allowed to return None: query succeeded, no
         matching workload — the true first-install path."""
@@ -664,7 +684,7 @@ class TestStepSequencing:
                     stdout="",
                     stderr="Cannot connect to the Docker daemon at unix:///var/run/docker.sock",
                 )
-            return MagicMock(returncode=0, stdout="", stderr="")
+            return MagicMock(returncode=0, stdout='{"items": []}', stderr="")
 
         monkeypatch.setattr("nv_config_manager_installer.deployer._run", fake_run)
 
@@ -687,7 +707,7 @@ class TestStepSequencing:
         self, mock_which, mock_k8s_cls, mock_run, mock_run_logged
     ):
         mock_k8s_cls.return_value = _mock_k8s()
-        mock_result = MagicMock(returncode=0, stdout="", stderr="")
+        mock_result = MagicMock(returncode=0, stdout='{"items": []}', stderr="")
         mock_run.return_value = mock_result
         mock_run_logged.return_value = mock_result
         config = _make_config()
@@ -736,11 +756,11 @@ class TestInstallCrds:
 
         def fake_run(cmd, **kwargs):
             run_commands.append(cmd)
-            return MagicMock(returncode=0, stdout="", stderr="")
+            return MagicMock(returncode=0, stdout='{"items": []}', stderr="")
 
         def fake_run_logged(cmd, step, callback, **kwargs):
             logged_commands.append(cmd)
-            return MagicMock(returncode=0, stdout="", stderr="")
+            return MagicMock(returncode=0, stdout='{"items": []}', stderr="")
 
         monkeypatch.setattr("nv_config_manager_installer.deployer._run", fake_run)
         monkeypatch.setattr("nv_config_manager_installer.deployer._run_logged", fake_run_logged)
@@ -775,11 +795,11 @@ class TestInstallCrds:
 
         def fake_run(cmd, **kwargs):
             run_commands.append(cmd)
-            return MagicMock(returncode=0, stdout="", stderr="")
+            return MagicMock(returncode=0, stdout='{"items": []}', stderr="")
 
         def fake_run_logged(cmd, step, callback, **kwargs):
             logged_commands.append(cmd)
-            return MagicMock(returncode=0, stdout="", stderr="")
+            return MagicMock(returncode=0, stdout='{"items": []}', stderr="")
 
         monkeypatch.setattr("nv_config_manager_installer.deployer._run", fake_run)
         monkeypatch.setattr("nv_config_manager_installer.deployer._run_logged", fake_run_logged)
@@ -826,11 +846,11 @@ class TestInstallCrds:
             run_commands.append(cmd)
             if cmd[:3] == ["helm", "show", "crds"]:
                 return MagicMock(returncode=0, stdout=_ENVOY_GATEWAY_CRDS, stderr="")
-            return MagicMock(returncode=0, stdout="", stderr="")
+            return MagicMock(returncode=0, stdout='{"items": []}', stderr="")
 
         def fake_run_logged(cmd, step, callback, **kwargs):
             logged_commands.append(cmd)
-            return MagicMock(returncode=0, stdout="", stderr="")
+            return MagicMock(returncode=0, stdout='{"items": []}', stderr="")
 
         monkeypatch.setattr("nv_config_manager_installer.deployer._run", fake_run)
         monkeypatch.setattr("nv_config_manager_installer.deployer._run_logged", fake_run_logged)
@@ -1087,7 +1107,7 @@ class TestImageBuilds:
 
         def fake_run(cmd, **kwargs):
             run_commands.append(cmd)
-            return MagicMock(returncode=0, stdout="", stderr="")
+            return MagicMock(returncode=0, stdout='{"items": []}', stderr="")
 
         monkeypatch.setenv("NVCM_DOCKER_BUILD_PARALLELISM", "2")
         monkeypatch.delenv("BUILDX_BUILDER", raising=False)
@@ -1285,15 +1305,17 @@ class TestKindImageLoading:
                 return MagicMock(returncode=0, stdout="linux/amd64\n", stderr="")
             if cmd[:4] == ["docker", "image", "inspect", "--format"]:
                 return MagicMock(returncode=0, stdout="sha256:busyboxid\n", stderr="")
-            return MagicMock(returncode=0, stdout="", stderr="")
+            if cmd[:3] == ["kind", "get", "nodes"]:
+                return MagicMock(returncode=0, stdout="test-cluster-control-plane\n", stderr="")
+            return MagicMock(returncode=0, stdout='{"items": []}', stderr="")
 
         def fake_run_logged(cmd, step, callback, **kwargs):
             logged_commands.append(cmd)
-            return MagicMock(returncode=0, stdout="", stderr="")
+            return MagicMock(returncode=0, stdout='{"items": []}', stderr="")
 
         def fake_run_logged_pipe(source_cmd, sink_cmd, step, callback, **kwargs):
             pipe_commands.append((source_cmd, sink_cmd))
-            return MagicMock(returncode=0, stdout="", stderr="")
+            return MagicMock(returncode=0, stdout='{"items": []}', stderr="")
 
         monkeypatch.delenv("CI", raising=False)
         monkeypatch.setattr("nv_config_manager_installer.deployer._run", fake_run)
@@ -1377,15 +1399,17 @@ class TestKindImageLoading:
                 return MagicMock(returncode=0, stdout="linux/amd64\n", stderr="")
             if cmd[:4] == ["docker", "image", "inspect", "--format"]:
                 return MagicMock(returncode=0, stdout="sha256:redisid\n", stderr="")
-            return MagicMock(returncode=0, stdout="", stderr="")
+            if cmd[:3] == ["kind", "get", "nodes"]:
+                return MagicMock(returncode=0, stdout="test-cluster-control-plane\n", stderr="")
+            return MagicMock(returncode=0, stdout='{"items": []}', stderr="")
 
         def fake_run_logged(cmd, step, callback, **kwargs):
             logged_commands.append(cmd)
-            return MagicMock(returncode=0, stdout="", stderr="")
+            return MagicMock(returncode=0, stdout='{"items": []}', stderr="")
 
         def fake_run_logged_pipe(source_cmd, sink_cmd, step, callback, **kwargs):
             pipe_commands.append((source_cmd, sink_cmd))
-            return MagicMock(returncode=0, stdout="", stderr="")
+            return MagicMock(returncode=0, stdout='{"items": []}', stderr="")
 
         monkeypatch.delenv("NVCM_KIND_PRELOAD_IMAGES", raising=False)
         monkeypatch.setattr("nv_config_manager_installer.deployer._run", fake_run)
@@ -1451,7 +1475,7 @@ class TestHelmInstall:
 
         def fake_run_logged(cmd, step, callback, **kwargs):
             logged_commands.append(cmd)
-            return MagicMock(returncode=0, stdout="", stderr="")
+            return MagicMock(returncode=0, stdout='{"items": []}', stderr="")
 
         monkeypatch.setattr("nv_config_manager_installer.deployer._run_logged", fake_run_logged)
 
@@ -1477,7 +1501,7 @@ class TestHelmInstall:
 
         def fake_run_logged(cmd, step, callback, **kwargs):
             logged_commands.append(cmd)
-            return MagicMock(returncode=0, stdout="", stderr="")
+            return MagicMock(returncode=0, stdout='{"items": []}', stderr="")
 
         monkeypatch.setattr("nv_config_manager_installer.deployer._run_logged", fake_run_logged)
 
@@ -1503,7 +1527,7 @@ class TestHelmInstall:
 
         def fake_run_logged(cmd, step, callback, **kwargs):
             logged_commands.append(cmd)
-            return MagicMock(returncode=0, stdout="", stderr="")
+            return MagicMock(returncode=0, stdout='{"items": []}', stderr="")
 
         monkeypatch.setattr("nv_config_manager_installer.deployer._run_logged", fake_run_logged)
 
@@ -1526,11 +1550,11 @@ class TestHelmInstall:
 
         def fake_run_logged(cmd, step, callback, **kwargs):
             logged_commands.append(cmd)
-            return MagicMock(returncode=0, stdout="", stderr="")
+            return MagicMock(returncode=0, stdout='{"items": []}', stderr="")
 
         def fake_run_logged_with_pod_summary(cmd, k8s, namespace, step, callback, **kwargs):
             watched_commands.append((cmd, namespace))
-            return MagicMock(returncode=0, stdout="", stderr="")
+            return MagicMock(returncode=0, stdout='{"items": []}', stderr="")
 
         monkeypatch.setattr("nv_config_manager_installer.deployer._run_logged", fake_run_logged)
         monkeypatch.setattr(
@@ -1560,11 +1584,11 @@ class TestHelmInstall:
         watched_commands: list[tuple[list[str], str]] = []
 
         def fake_run_logged(cmd, step, callback, **kwargs):
-            return MagicMock(returncode=0, stdout="", stderr="")
+            return MagicMock(returncode=0, stdout='{"items": []}', stderr="")
 
         def fake_run_logged_with_pod_summary(cmd, k8s, namespace, step, callback, **kwargs):
             watched_commands.append((cmd, namespace))
-            return MagicMock(returncode=0, stdout="", stderr="")
+            return MagicMock(returncode=0, stdout='{"items": []}', stderr="")
 
         monkeypatch.setattr("nv_config_manager_installer.deployer._run_logged", fake_run_logged)
         monkeypatch.setattr(
@@ -1823,7 +1847,7 @@ class TestConditionalRestart:
 
     @patch("nv_config_manager_installer.deployer._run_logged")
     def test_restart_nautobot_on_rerun_with_changed_jobs(self, mock_run_logged):
-        mock_run_logged.return_value = MagicMock(returncode=0, stdout="", stderr="")
+        mock_run_logged.return_value = MagicMock(returncode=0, stdout='{"items": []}', stderr="")
         deployer, cb = self._make_deployer(jobs=True)
         deployer._rerun = _RerunState(is_rerun=True, jobs_changed=True)
         deployer._k8s.list_deployment_names.side_effect = [
@@ -1851,7 +1875,7 @@ class TestConditionalRestart:
 
     @patch("nv_config_manager_installer.deployer._run_logged")
     def test_restart_render_on_rerun_with_changed_templates(self, mock_run_logged):
-        mock_run_logged.return_value = MagicMock(returncode=0, stdout="", stderr="")
+        mock_run_logged.return_value = MagicMock(returncode=0, stdout='{"items": []}', stderr="")
         deployer, cb = self._make_deployer(templates=True)
         deployer._rerun = _RerunState(is_rerun=True, templates_changed=True)
         deployer._k8s.list_deployment_names.return_value = [
@@ -2585,7 +2609,7 @@ class TestK8sClientIntegration:
         )
         monkeypatch.setattr(
             "nv_config_manager_installer.deployer._run",
-            lambda cmd, **kwargs: MagicMock(returncode=0, stdout="", stderr=""),
+            lambda cmd, **kwargs: MagicMock(returncode=0, stdout='{"items": []}', stderr=""),
         )
         deployer = Deployer(
             _make_config(),
@@ -2604,8 +2628,8 @@ class TestK8sClientIntegration:
         mock_k8s = _mock_k8s()
         mock_k8s.ensure_namespace.return_value = True
         mock_k8s_cls.return_value = mock_k8s
-        mock_run.return_value = MagicMock(returncode=0, stdout="", stderr="")
-        mock_run_logged.return_value = MagicMock(returncode=0, stdout="", stderr="")
+        mock_run.return_value = MagicMock(returncode=0, stdout='{"items": []}', stderr="")
+        mock_run_logged.return_value = MagicMock(returncode=0, stdout='{"items": []}', stderr="")
 
         config = _make_config()
         cb = RecordingCallback()
@@ -2626,8 +2650,8 @@ class TestK8sClientIntegration:
     ):
         mock_k8s = _mock_k8s()
         mock_k8s_cls.return_value = mock_k8s
-        mock_run.return_value = MagicMock(returncode=0, stdout="", stderr="")
-        mock_run_logged.return_value = MagicMock(returncode=0, stdout="", stderr="")
+        mock_run.return_value = MagicMock(returncode=0, stdout='{"items": []}', stderr="")
+        mock_run_logged.return_value = MagicMock(returncode=0, stdout='{"items": []}', stderr="")
 
         config = _make_config()
         cb = RecordingCallback()
@@ -2659,8 +2683,8 @@ class TestK8sClientIntegration:
     ):
         mock_k8s = _mock_k8s()
         mock_k8s_cls.return_value = mock_k8s
-        mock_run.return_value = MagicMock(returncode=0, stdout="", stderr="")
-        mock_run_logged.return_value = MagicMock(returncode=0, stdout="", stderr="")
+        mock_run.return_value = MagicMock(returncode=0, stdout='{"items": []}', stderr="")
+        mock_run_logged.return_value = MagicMock(returncode=0, stdout='{"items": []}', stderr="")
         config = _make_config()
         config.dcim = DCIMConfig(
             provider="synthetic",
@@ -2696,8 +2720,8 @@ class TestK8sClientIntegration:
     ):
         mock_k8s = _mock_k8s()
         mock_k8s_class.return_value = mock_k8s
-        mock_run.return_value = MagicMock(returncode=0, stdout="", stderr="")
-        mock_run_logged.return_value = MagicMock(returncode=0, stdout="", stderr="")
+        mock_run.return_value = MagicMock(returncode=0, stdout='{"items": []}', stderr="")
+        mock_run_logged.return_value = MagicMock(returncode=0, stdout='{"items": []}', stderr="")
 
         config = _make_config()
         config.secrets = SecretsConfig(
@@ -2731,8 +2755,8 @@ class TestK8sClientIntegration:
     ):
         mock_k8s = _mock_k8s()
         mock_k8s_class.return_value = mock_k8s
-        mock_run.return_value = MagicMock(returncode=0, stdout="", stderr="")
-        mock_run_logged.return_value = MagicMock(returncode=0, stdout="", stderr="")
+        mock_run.return_value = MagicMock(returncode=0, stdout='{"items": []}', stderr="")
+        mock_run_logged.return_value = MagicMock(returncode=0, stdout='{"items": []}', stderr="")
 
         config = _make_config()
         config.infrastructure = InfrastructureConfig(
@@ -2855,8 +2879,8 @@ class TestK8sClientIntegration:
     ):
         mock_k8s = _mock_k8s()
         mock_k8s_cls.return_value = mock_k8s
-        mock_run.return_value = MagicMock(returncode=0, stdout="", stderr="")
-        mock_run_logged.return_value = MagicMock(returncode=0, stdout="", stderr="")
+        mock_run.return_value = MagicMock(returncode=0, stdout='{"items": []}', stderr="")
+        mock_run_logged.return_value = MagicMock(returncode=0, stdout='{"items": []}', stderr="")
 
         config = _make_config()
         config.images = ImagesConfig(
@@ -2890,8 +2914,8 @@ class TestK8sClientIntegration:
     ):
         mock_k8s = _mock_k8s()
         mock_k8s_cls.return_value = mock_k8s
-        mock_run.return_value = MagicMock(returncode=0, stdout="", stderr="")
-        mock_run_logged.return_value = MagicMock(returncode=0, stdout="", stderr="")
+        mock_run.return_value = MagicMock(returncode=0, stdout='{"items": []}', stderr="")
+        mock_run_logged.return_value = MagicMock(returncode=0, stdout='{"items": []}', stderr="")
 
         config = _make_config()
         config.images = ImagesConfig(
@@ -2912,8 +2936,8 @@ class TestK8sClientIntegration:
     def test_git_token_secrets_created(self, mock_which, mock_k8s_cls, mock_run, mock_run_logged):
         mock_k8s = _mock_k8s()
         mock_k8s_cls.return_value = mock_k8s
-        mock_run.return_value = MagicMock(returncode=0, stdout="", stderr="")
-        mock_run_logged.return_value = MagicMock(returncode=0, stdout="", stderr="")
+        mock_run.return_value = MagicMock(returncode=0, stdout='{"items": []}', stderr="")
+        mock_run_logged.return_value = MagicMock(returncode=0, stdout='{"items": []}', stderr="")
 
         config = _make_config()
         config.git_tokens = [
@@ -2948,8 +2972,8 @@ class TestK8sClientIntegration:
     ):
         mock_k8s = _mock_k8s()
         mock_k8s_cls.return_value = mock_k8s
-        mock_run.return_value = MagicMock(returncode=0, stdout="", stderr="")
-        mock_run_logged.return_value = MagicMock(returncode=0, stdout="", stderr="")
+        mock_run.return_value = MagicMock(returncode=0, stdout='{"items": []}', stderr="")
+        mock_run_logged.return_value = MagicMock(returncode=0, stdout='{"items": []}', stderr="")
 
         config = _make_config()
         cb = RecordingCallback()
@@ -3046,8 +3070,8 @@ class TestRedfishSecrets:
     ):
         mock_k8s = _mock_k8s()
         mock_k8s_cls.return_value = mock_k8s
-        mock_run.return_value = MagicMock(returncode=0, stdout="", stderr="")
-        mock_run_logged.return_value = MagicMock(returncode=0, stdout="", stderr="")
+        mock_run.return_value = MagicMock(returncode=0, stdout='{"items": []}', stderr="")
+        mock_run_logged.return_value = MagicMock(returncode=0, stdout='{"items": []}', stderr="")
 
         config = _make_config()
         config.redfish = RedfishConfig(
@@ -3080,8 +3104,8 @@ class TestRedfishSecrets:
     ):
         mock_k8s = _mock_k8s()
         mock_k8s_cls.return_value = mock_k8s
-        mock_run.return_value = MagicMock(returncode=0, stdout="", stderr="")
-        mock_run_logged.return_value = MagicMock(returncode=0, stdout="", stderr="")
+        mock_run.return_value = MagicMock(returncode=0, stdout='{"items": []}', stderr="")
+        mock_run_logged.return_value = MagicMock(returncode=0, stdout='{"items": []}', stderr="")
 
         config = _make_config()
         cb = RecordingCallback()
@@ -3101,8 +3125,8 @@ class TestRedfishSecrets:
     ):
         mock_k8s = _mock_k8s()
         mock_k8s_cls.return_value = mock_k8s
-        mock_run.return_value = MagicMock(returncode=0, stdout="", stderr="")
-        mock_run_logged.return_value = MagicMock(returncode=0, stdout="", stderr="")
+        mock_run.return_value = MagicMock(returncode=0, stdout='{"items": []}', stderr="")
+        mock_run_logged.return_value = MagicMock(returncode=0, stdout='{"items": []}', stderr="")
 
         config = _make_config()
         config.services = ServicesConfig(temporal=False)

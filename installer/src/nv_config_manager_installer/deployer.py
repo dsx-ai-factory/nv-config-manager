@@ -368,18 +368,38 @@ def _bundled_nats_data_volume_uses_pvc(namespace: str, release_name: str) -> boo
             "`infrastructure.bundled_nats.persistence.enabled` explicitly in the "
             "installer config to skip this check."
         )
+    stdout = result.stdout or ""
+    if not stdout.strip():
+        raise RuntimeError(
+            f"`kubectl get deploy,sts -n {namespace} -l ...component=nats -o json` "
+            "returned empty output despite a zero exit code. "
+            "Fix cluster access, or set "
+            "`infrastructure.bundled_nats.persistence.enabled` explicitly in the "
+            "installer config to skip this check."
+        )
     try:
-        data = json.loads(result.stdout or "{}")
+        data = json.loads(stdout)
     except json.JSONDecodeError as exc:
         raise RuntimeError(
             f"`kubectl get deploy,sts -n {namespace} -l ...component=nats -o json` "
             f"returned unparseable JSON ({exc}): "
-            f"{(result.stdout or '')[:200]!r}. "
+            f"{stdout[:200]!r}. "
             "Fix cluster access, or set "
             "`infrastructure.bundled_nats.persistence.enabled` explicitly in the "
             "installer config to skip this check."
         ) from exc
-    items = data.get("items", [])
+    items = data.get("items")
+    if not isinstance(items, list):
+        raise RuntimeError(
+            f"`kubectl get deploy,sts -n {namespace} -l ...component=nats -o json` "
+            f"returned a payload without an `items` list (got {type(items).__name__}): "
+            f"{stdout[:200]!r}. Real `kubectl get … -o json` always emits a List "
+            "envelope with an `items` array — a missing or non-list `items` key is "
+            "an unexpected shape, not a first-install signal. "
+            "Fix cluster access, or set "
+            "`infrastructure.bundled_nats.persistence.enabled` explicitly in the "
+            "installer config to skip this check."
+        )
     if not items:
         return None
     for item in items:
