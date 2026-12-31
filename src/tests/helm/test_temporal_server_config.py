@@ -12,7 +12,7 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""Helm rendering contracts for the Temporal server log level."""
+"""Helm rendering contracts for the Temporal server log level and memory bounds."""
 
 from __future__ import annotations
 
@@ -27,9 +27,11 @@ from ruamel.yaml import YAML
 
 _CHART_DIR = Path(__file__).resolve().parents[3] / "deploy" / "helm"
 _CONFIG_MAP = "test-nv-config-manager-temporal-config"
+_DYNAMIC_CONFIG_MAP = "test-nv-config-manager-temporal-dynamic-config"
+_MEMORY_UNITS = {"Ki": 2**10, "Mi": 2**20, "Gi": 2**30}
 
 
-def _helm_template(*set_args: str) -> subprocess.CompletedProcess[str]:
+def _helm_template(*set_args: str, unset: tuple[str, ...] = ()) -> subprocess.CompletedProcess[str]:
     if shutil.which("helm") is None:
         pytest.skip("helm binary not available")
     if not (_CHART_DIR / "charts").is_dir():
@@ -46,11 +48,13 @@ def _helm_template(*set_args: str) -> subprocess.CompletedProcess[str]:
     ]
     for set_arg in set_args:
         command += ["--set-string", set_arg]
+    for key in unset:
+        command += ["--set", f"{key}=null"]
     return subprocess.run(command, capture_output=True, text=True, check=False)
 
 
-def _docs(*set_args: str) -> list[dict[str, Any]]:
-    result = _helm_template(*set_args)
+def _docs(*set_args: str, unset: tuple[str, ...] = ()) -> list[dict[str, Any]]:
+    result = _helm_template(*set_args, unset=unset)
     if result.returncode != 0:
         pytest.fail(f"helm template failed:\n{result.stderr.strip()}")
     yaml = YAML(typ="safe", pure=True)
@@ -69,13 +73,34 @@ def _server_log_config(*set_args: str) -> dict[str, Any]:
     return YAML(typ="safe", pure=True).load(log_block)["log"]
 
 
-def _config_checksum(*set_args: str) -> str:
+def _history_deployment(*set_args: str) -> dict[str, Any]:
     [history] = [
         doc
         for doc in _docs(*set_args)
         if doc["kind"] == "Deployment" and doc["metadata"]["name"].endswith("-temporal-history")
     ]
+    return history
+
+
+def _config_checksum(*set_args: str) -> str:
+    history = _history_deployment(*set_args)
     return history["spec"]["template"]["metadata"]["annotations"]["checksum/temporal-config"]
+
+
+def _dynamic_config() -> dict[str, Any]:
+    [config_map] = [
+        doc
+        for doc in _docs()
+        if doc["kind"] == "ConfigMap" and doc["metadata"]["name"] == _DYNAMIC_CONFIG_MAP
+    ]
+    return YAML(typ="safe", pure=True).load(config_map["data"]["dynamic_config.yaml"])
+
+
+def _memory_bytes(quantity: str) -> int:
+    for suffix, factor in _MEMORY_UNITS.items():
+        if quantity.endswith(suffix):
+            return int(quantity.removesuffix(suffix)) * factor
+    return int(quantity)
 
 
 def test_server_logs_at_info_by_default() -> None:
@@ -99,3 +124,59 @@ def test_rejects_unknown_log_level(value: str) -> None:
 def test_changing_log_level_restarts_server_pods() -> None:
     """The level is read at startup, so a change must roll the server pods."""
     assert _config_checksum() != _config_checksum("temporal.logLevel=debug")
+
+
+def _server_containers(*set_args: str, unset: tuple[str, ...] = ()) -> dict[str, dict[str, Any]]:
+    return {
+        container["name"]: container
+        for doc in _docs(*set_args, unset=unset)
+        if doc["kind"] == "Deployment"
+        for container in doc["spec"]["template"]["spec"]["containers"]
+        if container["name"].startswith("temporal-")
+    }
+
+
+def _env(container: dict[str, Any]) -> dict[str, str]:
+    return {var["name"]: var.get("value", "") for var in container["env"]}
+
+
+def test_history_cache_is_capped_by_workflow_count() -> None:
+    """Temporal's size-based cap undercounts in-memory state and never triggers."""
+    dynamic_config = _dynamic_config()
+    assert dynamic_config["history.hostLevelCacheMaxSize"] == [{"value": 4000}]
+    assert "history.cacheSizeBasedLimit" not in dynamic_config
+
+
+def test_server_go_memory_limit_is_80_percent_of_container_limit() -> None:
+    containers = _server_containers()
+    assert set(containers) == {
+        "temporal-frontend",
+        "temporal-history",
+        "temporal-matching",
+        "temporal-worker",
+    }
+    for container in containers.values():
+        limit = _memory_bytes(container["resources"]["limits"]["memory"])
+        assert int(_env(container)["GOMEMLIMIT"]) == limit * 4 // 5
+
+
+@pytest.mark.parametrize(("limit", "expected"), [("256Mi", 214748364), ("3Gi", 2576980377)])
+def test_go_memory_limit_follows_overridden_limit(limit: str, expected: int) -> None:
+    history = _server_containers(f"temporal.services.history.resources.limits.memory={limit}")[
+        "temporal-history"
+    ]
+    assert int(_env(history)["GOMEMLIMIT"]) == expected
+
+
+def test_no_go_memory_limit_without_container_limit() -> None:
+    history = _server_containers(unset=("temporal.services.history.resources.limits",))[
+        "temporal-history"
+    ]
+    assert "GOMEMLIMIT" not in _env(history)
+
+
+@pytest.mark.parametrize("limit", ["2G", "1.5Gi", "lots"])
+def test_rejects_memory_limit_go_cannot_be_derived_from(limit: str) -> None:
+    result = _helm_template(f"temporal.services.history.resources.limits.memory={limit}")
+    assert result.returncode != 0
+    assert "must be a whole number of bytes, Ki, Mi or Gi" in result.stderr

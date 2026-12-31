@@ -231,6 +231,10 @@ spec:
         # Temporal server only supports OTLP/gRPC; disable injected http/protobuf tracing.
         - name: OTEL_TRACES_EXPORTER
           value: "none"
+        {{- with (($serviceValues.resources).limits).memory }}
+        - name: GOMEMLIMIT
+          value: {{ include "nv-config-manager.temporalGoMemLimit" . | quote }}
+        {{- end }}
         # Temporal database credentials
         - name: POSTGRES_HOST
           value: {{ tpl $.Values.externalServices.postgres.temporal.host $ | quote }}

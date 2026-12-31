@@ -47,6 +47,17 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ### Changed
 
+- Temporal history pods no longer run out of memory under sustained workflow
+  load. The chart caps each history pod's workflow cache at 4,000 workflows
+  (`history.hostLevelCacheMaxSize` in `temporal.dynamicConfig`) instead of
+  Temporal's default of 128,000, which kept completed workflows in memory for
+  up to an hour until the pod hit its 2Gi limit. In load tests the cap cut
+  history heap by about a third with no failed workflows. Raise it with the
+  history memory limit if your workflows revisit old executions often.
+- Temporal server containers set `GOMEMLIMIT` to 80% of their memory limit, so
+  Go's garbage collector works harder near the limit instead of letting the
+  heap grow until the pod is OOM-killed. A memory limit that is not a whole
+  number of bytes, `Ki`, `Mi` or `Gi` now fails the render.
 - The bundled Temporal server now logs at `info` instead of `debug`, which the
   chart had hardcoded. Debug logs every task the server processes, multiplying
   log volume under load. Set `temporal.logLevel` to `debug`, `warn` or `error`

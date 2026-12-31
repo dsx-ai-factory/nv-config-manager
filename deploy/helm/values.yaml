@@ -2298,6 +2298,16 @@ temporal:
     # chart rolls the Temporal server pods when dynamicConfig changes.
     history.cacheNonUserContextLockTimeout:
       - value: 5s
+    # Number of workflows each history pod keeps in its workflow cache.
+    # Temporal's default of 128,000 kept completed workflows in memory for up
+    # to an hour and grew past the 2Gi limit under sustained load. Raise it
+    # with temporal.services.history.resources.limits.memory; a smaller cache
+    # costs a database read when an evicted workflow runs again. Leave
+    # history.cacheSizeBasedLimit off: it estimates each workflow from its
+    # persisted size, far below its in-memory size, so the cap never triggers.
+    # Read only at startup.
+    history.hostLevelCacheMaxSize:
+      - value: 4000
   # Redfish / BMC workflows
   # Enable only if Redfish provisioning workflows are in use.
   # When disabled, redfish-creds secret is not required.
