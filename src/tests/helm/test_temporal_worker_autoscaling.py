@@ -160,16 +160,33 @@ def test_scales_worker_on_its_task_queue_backlog() -> None:
 
 
 def _hpa_name(release: str, *set_args: str) -> tuple[str, str]:
-    """Return the worker ScaledObject's name and the HPA name it asks KEDA for."""
+    """Return the worker Deployment the ScaledObject targets and the HPA name it asks KEDA for."""
     [scaled_object] = [
         doc
         for doc in _render(_ENABLED, *set_args, release=release)
         if doc.get("kind") == "ScaledObject"
     ]
     return (
-        scaled_object["metadata"]["name"],
+        scaled_object["spec"]["scaleTargetRef"]["name"],
         scaled_object["spec"]["advanced"]["horizontalPodAutoscalerConfig"]["name"],
     )
+
+
+@pytest.mark.parametrize("release", ["test", "kiwi-platform-a-much-longer-release-name", "x" * 40])
+def test_scaled_object_name_fits_label_limit(release: str) -> None:
+    """KEDA uses the ScaledObject name as a label value, so it must fit 63 characters too.
+
+    The worker name helper truncates to 63, which keeps this true for long release names.
+    """
+    docs = _render(_ENABLED, release=release)
+    [scaled_object] = [doc for doc in docs if doc.get("kind") == "ScaledObject"]
+    name = scaled_object["metadata"]["name"]
+    target = scaled_object["spec"]["scaleTargetRef"]["name"]
+
+    assert len(name) <= 63
+    assert _DNS_SUBDOMAIN.fullmatch(name), name
+    assert _find(docs, "Deployment", target) is not None
+    assert name == target
 
 
 def test_hpa_keeps_keda_default_name_when_it_fits() -> None:
