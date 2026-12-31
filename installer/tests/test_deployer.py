@@ -38,6 +38,7 @@ from nv_config_manager_installer.deployer import (
     DeployOptions,
     DeployStep,
     StepStatus,
+    _bundled_nats_data_volume_uses_pvc,
     _get_image_digest_tag,
     _hash_content_dir,
     _kind_api_server,
@@ -53,9 +54,13 @@ from nv_config_manager_installer.deployer import (
 from nv_config_manager_installer.k8s import LOADER_POD_IMAGE, PodExecError, RolloutTarget
 from nv_config_manager_installer.nautobot_jobs import NautobotJobRunner
 from nv_config_manager_installer.schema import (
+    BundledNATSConfig,
+    BundledNATSPersistenceConfig,
     ClusterConfig,
     ContentConfig,
     DCIMConfig,
+    ExternalNATSConfig,
+    ExternalServicesConfig,
     GatewayType,
     GitTokenEntry,
     ImagePullSecret,
@@ -328,6 +333,270 @@ class TestGatewayClassReuse:
         mock_owner.assert_not_called()
 
 
+class TestBundledNATSPersistenceDrift:
+    """`_check_bundled_nats_persistence_drift` catches the scenario Ryan flagged
+    on #711: operator enables persistence by hand, then runs an installer whose
+    config says nothing about persistence — Helm would silently roll NATS back
+    to `emptyDir` and the kept PVC would sit unmounted until a later re-enable."""
+
+    @patch(
+        "nv_config_manager_installer.deployer._bundled_nats_data_volume_uses_pvc",
+        return_value=True,
+    )
+    def test_raises_when_live_is_pvc_backed_and_config_is_unset(self, mock_live):
+        """Default config (persistence key absent) against a live PVC-backed
+        workload must fail loud rather than silently revert to emptyDir."""
+        config = _make_config()
+        deployer = Deployer(config, DeployOptions(), RecordingCallback())
+        with pytest.raises(RuntimeError, match="bundled_nats.persistence.enabled"):
+            deployer._check_bundled_nats_persistence_drift()
+        mock_live.assert_called_once()
+
+    @patch(
+        "nv_config_manager_installer.deployer._bundled_nats_data_volume_uses_pvc",
+        return_value=True,
+    )
+    def test_passes_when_live_is_pvc_backed_and_config_explicitly_disables(self, mock_live):
+        """An operator who explicitly sets `enabled: false` is deliberately
+        moving back to emptyDir and accepting the data loss; the drift check
+        must let that through. The tri-state `enabled: bool | None` sentinel
+        distinguishes an explicit `False` from the unset default (None)."""
+        config = _make_config()
+        config.infrastructure = InfrastructureConfig(
+            bundled_nats=BundledNATSConfig(
+                persistence=BundledNATSPersistenceConfig(enabled=False),
+            ),
+        )
+        deployer = Deployer(config, DeployOptions(), RecordingCallback())
+        deployer._check_bundled_nats_persistence_drift()
+        mock_live.assert_not_called()
+
+    @patch(
+        "nv_config_manager_installer.deployer._bundled_nats_data_volume_uses_pvc",
+        return_value=True,
+    )
+    def test_passes_when_live_is_pvc_backed_and_config_explicitly_enables(self, mock_live):
+        """Explicit `enabled: true` matches the live state — drift check is
+        a no-op."""
+        config = _make_config()
+        config.infrastructure = InfrastructureConfig(
+            bundled_nats=BundledNATSConfig(
+                persistence=BundledNATSPersistenceConfig(enabled=True),
+            ),
+        )
+        deployer = Deployer(config, DeployOptions(), RecordingCallback())
+        deployer._check_bundled_nats_persistence_drift()
+        mock_live.assert_not_called()
+
+    @patch(
+        "nv_config_manager_installer.deployer._bundled_nats_data_volume_uses_pvc",
+        return_value=False,
+    )
+    def test_passes_when_live_is_emptydir(self, mock_live):
+        """Live workload exists but mounts emptyDir — no drift to report."""
+        config = _make_config()
+        deployer = Deployer(config, DeployOptions(), RecordingCallback())
+        deployer._check_bundled_nats_persistence_drift()
+        mock_live.assert_called_once()
+
+    @patch(
+        "nv_config_manager_installer.deployer._bundled_nats_data_volume_uses_pvc",
+        return_value=None,
+    )
+    def test_passes_on_first_install(self, mock_live):
+        """No live workload (first install) — nothing to drift from."""
+        config = _make_config()
+        deployer = Deployer(config, DeployOptions(), RecordingCallback())
+        deployer._check_bundled_nats_persistence_drift()
+        mock_live.assert_called_once()
+
+    @patch(
+        "nv_config_manager_installer.deployer._bundled_nats_data_volume_uses_pvc",
+        return_value=True,
+    )
+    def test_skips_entirely_when_external_nats_configured(self, mock_live):
+        """External NATS means the chart emits no bundled workload at all —
+        the drift check doesn't apply and should not even hit the cluster."""
+        config = _make_config()
+        config.external_services = ExternalServicesConfig(
+            nats=ExternalNATSConfig(enabled=True, server="nats://ext.example:4222"),
+        )
+        deployer = Deployer(config, DeployOptions(), RecordingCallback())
+        deployer._check_bundled_nats_persistence_drift()
+        mock_live.assert_not_called()
+
+    @patch(
+        "nv_config_manager_installer.deployer._bundled_nats_data_volume_uses_pvc",
+        side_effect=RuntimeError("kubectl is broken"),
+    )
+    def test_propagates_when_helper_raises(self, mock_live):
+        """A kubectl failure or unparseable JSON from the helper must stop the
+        installer rather than fall through to the `live_uses_pvc is True`
+        branch's silent skip — the finding CodeRabbit flagged on #711
+        (deployer.py:356-361)."""
+        config = _make_config()
+        deployer = Deployer(config, DeployOptions(), RecordingCallback())
+        with pytest.raises(RuntimeError, match="kubectl is broken"):
+            deployer._check_bundled_nats_persistence_drift()
+        mock_live.assert_called_once()
+
+
+class TestBundledNATSDataVolumeUsesPVCHelper:
+    """`_bundled_nats_data_volume_uses_pvc` raises on kubectl failure and on
+    unparseable JSON instead of returning None — so the drift-prereq caller
+    cannot silently skip the safeguard when the cluster query itself breaks.
+    An operator can bypass by setting `persistence.enabled` explicitly."""
+
+    @patch("nv_config_manager_installer.deployer._run")
+    def test_raises_when_kubectl_returncode_nonzero(self, mock_run):
+        mock_run.return_value = MagicMock(
+            returncode=1,
+            stdout="",
+            stderr="error: You must be logged in to the server (Unauthorized)",
+        )
+        with pytest.raises(RuntimeError, match=r"returncode 1.*Unauthorized"):
+            _bundled_nats_data_volume_uses_pvc(namespace="ns", release_name="rel")
+
+    @patch("nv_config_manager_installer.deployer._run")
+    def test_raises_when_stdout_is_not_json(self, mock_run):
+        mock_run.return_value = MagicMock(
+            returncode=0,
+            stdout="not json at all",
+            stderr="",
+        )
+        with pytest.raises(RuntimeError, match="unparseable JSON"):
+            _bundled_nats_data_volume_uses_pvc(namespace="ns", release_name="rel")
+
+    @patch("nv_config_manager_installer.deployer._run")
+    def test_raises_when_stdout_is_empty(self, mock_run):
+        """A returncode-0 kubectl with empty stdout should not fall through to
+        the first-install branch — real `kubectl get ... -o json` always emits
+        a List envelope, so empty output is an unexpected shape, not a signal
+        the workload doesn't exist."""
+        mock_run.return_value = MagicMock(returncode=0, stdout="", stderr="")
+        with pytest.raises(RuntimeError, match="returned empty output"):
+            _bundled_nats_data_volume_uses_pvc(namespace="ns", release_name="rel")
+
+    @patch("nv_config_manager_installer.deployer._run")
+    def test_raises_when_json_has_no_items_key(self, mock_run):
+        """Valid JSON with no `items` key (or a non-list `items`) is an
+        unexpected shape from `kubectl -o json`, not a first-install signal —
+        must raise rather than silently take the None path and bypass the
+        drift safeguard."""
+        mock_run.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
+        with pytest.raises(RuntimeError, match="without an `items` list"):
+            _bundled_nats_data_volume_uses_pvc(namespace="ns", release_name="rel")
+
+    @patch("nv_config_manager_installer.deployer._run")
+    def test_raises_when_json_payload_is_not_a_dict(self, mock_run):
+        """A top-level JSON array (or any non-dict) must raise cleanly instead
+        of blowing up on `data.get(...)` — the error message stays the same
+        RuntimeError the drift-prereq caller expects."""
+        mock_run.return_value = MagicMock(returncode=0, stdout="[]", stderr="")
+        with pytest.raises(RuntimeError, match="without an `items` list"):
+            _bundled_nats_data_volume_uses_pvc(namespace="ns", release_name="rel")
+
+    @patch("nv_config_manager_installer.deployer._run")
+    def test_returns_none_when_query_succeeds_with_no_workloads(self, mock_run):
+        """The one case still allowed to return None: query succeeded, no
+        matching workload — the true first-install path."""
+        mock_run.return_value = MagicMock(
+            returncode=0,
+            stdout=json.dumps({"items": []}),
+            stderr="",
+        )
+        assert _bundled_nats_data_volume_uses_pvc(namespace="ns", release_name="rel") is None
+
+    @patch("nv_config_manager_installer.deployer._run")
+    def test_returns_true_for_deployment_with_pvc_data_volume(self, mock_run):
+        """#707's chart shape: a Deployment whose pod template mounts `data`
+        from a PVC. Exercises the inline-volume parsing branch."""
+        mock_run.return_value = MagicMock(
+            returncode=0,
+            stdout=json.dumps(
+                {
+                    "items": [
+                        {
+                            "kind": "Deployment",
+                            "spec": {
+                                "template": {
+                                    "spec": {
+                                        "volumes": [
+                                            {
+                                                "name": "data",
+                                                "persistentVolumeClaim": {
+                                                    "claimName": "rel-nats-data",
+                                                },
+                                            },
+                                        ],
+                                    },
+                                },
+                            },
+                        },
+                    ],
+                },
+            ),
+            stderr="",
+        )
+        assert _bundled_nats_data_volume_uses_pvc(namespace="ns", release_name="rel") is True
+
+    @patch("nv_config_manager_installer.deployer._run")
+    def test_returns_true_for_statefulset_with_data_claim_template(self, mock_run):
+        """#708's chart shape: a StatefulSet whose `data` PVC comes from a
+        volumeClaimTemplate (the controller renders it, so the pod template's
+        `volumes` list does not carry it). Exercises the STS-template branch."""
+        mock_run.return_value = MagicMock(
+            returncode=0,
+            stdout=json.dumps(
+                {
+                    "items": [
+                        {
+                            "kind": "StatefulSet",
+                            "spec": {
+                                "volumeClaimTemplates": [
+                                    {"metadata": {"name": "data"}},
+                                ],
+                                "template": {"spec": {"volumes": []}},
+                            },
+                        },
+                    ],
+                },
+            ),
+            stderr="",
+        )
+        assert _bundled_nats_data_volume_uses_pvc(namespace="ns", release_name="rel") is True
+
+    @patch("nv_config_manager_installer.deployer._run")
+    def test_returns_false_for_deployment_with_emptydir_data_volume(self, mock_run):
+        """Chart default (persistence off): a Deployment whose pod template
+        mounts `data` from an emptyDir. Exercises the fall-through return
+        False — the regression CodeRabbit flagged that stub-based drift tests
+        could not catch."""
+        mock_run.return_value = MagicMock(
+            returncode=0,
+            stdout=json.dumps(
+                {
+                    "items": [
+                        {
+                            "kind": "Deployment",
+                            "spec": {
+                                "template": {
+                                    "spec": {
+                                        "volumes": [
+                                            {"name": "data", "emptyDir": {}},
+                                        ],
+                                    },
+                                },
+                            },
+                        },
+                    ],
+                },
+            ),
+            stderr="",
+        )
+        assert _bundled_nats_data_volume_uses_pvc(namespace="ns", release_name="rel") is False
+
+
 class TestStepSequencing:
     def test_derived_provider_hooks_wrap_helm_install(self, monkeypatch, tmp_path):
         calls: list[str] = []
@@ -424,7 +693,7 @@ class TestStepSequencing:
                     stdout="",
                     stderr="Cannot connect to the Docker daemon at unix:///var/run/docker.sock",
                 )
-            return MagicMock(returncode=0, stdout="", stderr="")
+            return MagicMock(returncode=0, stdout='{"items": []}', stderr="")
 
         monkeypatch.setattr("nv_config_manager_installer.deployer._run", fake_run)
 
@@ -447,7 +716,7 @@ class TestStepSequencing:
         self, mock_which, mock_k8s_cls, mock_run, mock_run_logged
     ):
         mock_k8s_cls.return_value = _mock_k8s()
-        mock_result = MagicMock(returncode=0, stdout="", stderr="")
+        mock_result = MagicMock(returncode=0, stdout='{"items": []}', stderr="")
         mock_run.return_value = mock_result
         mock_run_logged.return_value = mock_result
         config = _make_config()
@@ -496,7 +765,7 @@ class TestInstallCrds:
 
         def fake_run(cmd, **kwargs):
             run_commands.append(cmd)
-            return MagicMock(returncode=0, stdout="", stderr="")
+            return MagicMock(returncode=0, stdout='{"items": []}', stderr="")
 
         def fake_run_logged(cmd, step, callback, **kwargs):
             logged_commands.append(cmd)
@@ -535,7 +804,7 @@ class TestInstallCrds:
 
         def fake_run(cmd, **kwargs):
             run_commands.append(cmd)
-            return MagicMock(returncode=0, stdout="", stderr="")
+            return MagicMock(returncode=0, stdout='{"items": []}', stderr="")
 
         def fake_run_logged(cmd, step, callback, **kwargs):
             logged_commands.append(cmd)
@@ -586,7 +855,7 @@ class TestInstallCrds:
             run_commands.append(cmd)
             if cmd[:3] == ["helm", "show", "crds"]:
                 return MagicMock(returncode=0, stdout=_ENVOY_GATEWAY_CRDS, stderr="")
-            return MagicMock(returncode=0, stdout="", stderr="")
+            return MagicMock(returncode=0, stdout='{"items": []}', stderr="")
 
         def fake_run_logged(cmd, step, callback, **kwargs):
             logged_commands.append(cmd)
@@ -847,7 +1116,7 @@ class TestImageBuilds:
 
         def fake_run(cmd, **kwargs):
             run_commands.append(cmd)
-            return MagicMock(returncode=0, stdout="", stderr="")
+            return MagicMock(returncode=0, stdout='{"items": []}', stderr="")
 
         monkeypatch.setenv("NVCM_DOCKER_BUILD_PARALLELISM", "2")
         monkeypatch.delenv("BUILDX_BUILDER", raising=False)
@@ -1045,7 +1314,9 @@ class TestKindImageLoading:
                 return MagicMock(returncode=0, stdout="linux/amd64\n", stderr="")
             if cmd[:4] == ["docker", "image", "inspect", "--format"]:
                 return MagicMock(returncode=0, stdout="sha256:busyboxid\n", stderr="")
-            return MagicMock(returncode=0, stdout="", stderr="")
+            if cmd[:3] == ["kind", "get", "nodes"]:
+                return MagicMock(returncode=0, stdout="test-cluster-control-plane\n", stderr="")
+            return MagicMock(returncode=0, stdout='{"items": []}', stderr="")
 
         def fake_run_logged(cmd, step, callback, **kwargs):
             logged_commands.append(cmd)
@@ -1137,7 +1408,9 @@ class TestKindImageLoading:
                 return MagicMock(returncode=0, stdout="linux/amd64\n", stderr="")
             if cmd[:4] == ["docker", "image", "inspect", "--format"]:
                 return MagicMock(returncode=0, stdout="sha256:redisid\n", stderr="")
-            return MagicMock(returncode=0, stdout="", stderr="")
+            if cmd[:3] == ["kind", "get", "nodes"]:
+                return MagicMock(returncode=0, stdout="test-cluster-control-plane\n", stderr="")
+            return MagicMock(returncode=0, stdout='{"items": []}', stderr="")
 
         def fake_run_logged(cmd, step, callback, **kwargs):
             logged_commands.append(cmd)
@@ -2345,7 +2618,7 @@ class TestK8sClientIntegration:
         )
         monkeypatch.setattr(
             "nv_config_manager_installer.deployer._run",
-            lambda cmd, **kwargs: MagicMock(returncode=0, stdout="", stderr=""),
+            lambda cmd, **kwargs: MagicMock(returncode=0, stdout='{"items": []}', stderr=""),
         )
         deployer = Deployer(
             _make_config(),
@@ -2364,7 +2637,7 @@ class TestK8sClientIntegration:
         mock_k8s = _mock_k8s()
         mock_k8s.ensure_namespace.return_value = True
         mock_k8s_cls.return_value = mock_k8s
-        mock_run.return_value = MagicMock(returncode=0, stdout="", stderr="")
+        mock_run.return_value = MagicMock(returncode=0, stdout='{"items": []}', stderr="")
         mock_run_logged.return_value = MagicMock(returncode=0, stdout="", stderr="")
 
         config = _make_config()
@@ -2386,7 +2659,7 @@ class TestK8sClientIntegration:
     ):
         mock_k8s = _mock_k8s()
         mock_k8s_cls.return_value = mock_k8s
-        mock_run.return_value = MagicMock(returncode=0, stdout="", stderr="")
+        mock_run.return_value = MagicMock(returncode=0, stdout='{"items": []}', stderr="")
         mock_run_logged.return_value = MagicMock(returncode=0, stdout="", stderr="")
 
         config = _make_config()
@@ -2419,7 +2692,7 @@ class TestK8sClientIntegration:
     ):
         mock_k8s = _mock_k8s()
         mock_k8s_cls.return_value = mock_k8s
-        mock_run.return_value = MagicMock(returncode=0, stdout="", stderr="")
+        mock_run.return_value = MagicMock(returncode=0, stdout='{"items": []}', stderr="")
         mock_run_logged.return_value = MagicMock(returncode=0, stdout="", stderr="")
         config = _make_config()
         config.dcim = DCIMConfig(
@@ -2456,7 +2729,7 @@ class TestK8sClientIntegration:
     ):
         mock_k8s = _mock_k8s()
         mock_k8s_class.return_value = mock_k8s
-        mock_run.return_value = MagicMock(returncode=0, stdout="", stderr="")
+        mock_run.return_value = MagicMock(returncode=0, stdout='{"items": []}', stderr="")
         mock_run_logged.return_value = MagicMock(returncode=0, stdout="", stderr="")
 
         config = _make_config()
@@ -2491,7 +2764,7 @@ class TestK8sClientIntegration:
     ):
         mock_k8s = _mock_k8s()
         mock_k8s_class.return_value = mock_k8s
-        mock_run.return_value = MagicMock(returncode=0, stdout="", stderr="")
+        mock_run.return_value = MagicMock(returncode=0, stdout='{"items": []}', stderr="")
         mock_run_logged.return_value = MagicMock(returncode=0, stdout="", stderr="")
 
         config = _make_config()
@@ -2615,7 +2888,7 @@ class TestK8sClientIntegration:
     ):
         mock_k8s = _mock_k8s()
         mock_k8s_cls.return_value = mock_k8s
-        mock_run.return_value = MagicMock(returncode=0, stdout="", stderr="")
+        mock_run.return_value = MagicMock(returncode=0, stdout='{"items": []}', stderr="")
         mock_run_logged.return_value = MagicMock(returncode=0, stdout="", stderr="")
 
         config = _make_config()
@@ -2650,7 +2923,7 @@ class TestK8sClientIntegration:
     ):
         mock_k8s = _mock_k8s()
         mock_k8s_cls.return_value = mock_k8s
-        mock_run.return_value = MagicMock(returncode=0, stdout="", stderr="")
+        mock_run.return_value = MagicMock(returncode=0, stdout='{"items": []}', stderr="")
         mock_run_logged.return_value = MagicMock(returncode=0, stdout="", stderr="")
 
         config = _make_config()
@@ -2672,7 +2945,7 @@ class TestK8sClientIntegration:
     def test_git_token_secrets_created(self, mock_which, mock_k8s_cls, mock_run, mock_run_logged):
         mock_k8s = _mock_k8s()
         mock_k8s_cls.return_value = mock_k8s
-        mock_run.return_value = MagicMock(returncode=0, stdout="", stderr="")
+        mock_run.return_value = MagicMock(returncode=0, stdout='{"items": []}', stderr="")
         mock_run_logged.return_value = MagicMock(returncode=0, stdout="", stderr="")
 
         config = _make_config()
@@ -2708,7 +2981,7 @@ class TestK8sClientIntegration:
     ):
         mock_k8s = _mock_k8s()
         mock_k8s_cls.return_value = mock_k8s
-        mock_run.return_value = MagicMock(returncode=0, stdout="", stderr="")
+        mock_run.return_value = MagicMock(returncode=0, stdout='{"items": []}', stderr="")
         mock_run_logged.return_value = MagicMock(returncode=0, stdout="", stderr="")
 
         config = _make_config()
@@ -2806,7 +3079,7 @@ class TestRedfishSecrets:
     ):
         mock_k8s = _mock_k8s()
         mock_k8s_cls.return_value = mock_k8s
-        mock_run.return_value = MagicMock(returncode=0, stdout="", stderr="")
+        mock_run.return_value = MagicMock(returncode=0, stdout='{"items": []}', stderr="")
         mock_run_logged.return_value = MagicMock(returncode=0, stdout="", stderr="")
 
         config = _make_config()
@@ -2840,7 +3113,7 @@ class TestRedfishSecrets:
     ):
         mock_k8s = _mock_k8s()
         mock_k8s_cls.return_value = mock_k8s
-        mock_run.return_value = MagicMock(returncode=0, stdout="", stderr="")
+        mock_run.return_value = MagicMock(returncode=0, stdout='{"items": []}', stderr="")
         mock_run_logged.return_value = MagicMock(returncode=0, stdout="", stderr="")
 
         config = _make_config()
@@ -2861,7 +3134,7 @@ class TestRedfishSecrets:
     ):
         mock_k8s = _mock_k8s()
         mock_k8s_cls.return_value = mock_k8s
-        mock_run.return_value = MagicMock(returncode=0, stdout="", stderr="")
+        mock_run.return_value = MagicMock(returncode=0, stdout='{"items": []}', stderr="")
         mock_run_logged.return_value = MagicMock(returncode=0, stdout="", stderr="")
 
         config = _make_config()
