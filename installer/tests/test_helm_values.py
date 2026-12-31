@@ -20,6 +20,7 @@ import tempfile
 from itertools import product
 from pathlib import Path
 
+import pydantic
 import pytest
 import yaml
 
@@ -361,8 +362,6 @@ class TestGenerateHelmValues:
         filesystems (RWX/NFS) do not guarantee, so the chart documents only
         ReadWriteOnce and ReadWriteOncePod as supported. Pydantic's Literal
         catches the typo before the config leaves the installer."""
-        import pydantic
-
         with pytest.raises(pydantic.ValidationError):
             BundledNATSPersistenceConfig(enabled=True, access_mode="ReadWriteMany")
 
@@ -371,8 +370,6 @@ class TestGenerateHelmValues:
         or a suffix the chart doesn't take (Mi, G) should fail validation at
         the installer so operators don't ship a values file the PVC API will
         reject later."""
-        import pydantic
-
         for bad in ("20", "1.5Gi", "500Mi", "20G", "20gi"):
             with pytest.raises(pydantic.ValidationError, match="size"):
                 BundledNATSPersistenceConfig(enabled=True, size=bad)
@@ -382,8 +379,6 @@ class TestGenerateHelmValues:
         at the chart level because the chart skips the bundled workload entirely
         when external NATS is on. A top-level validator fails the config at
         install time so operators notice at the terminal, not in production."""
-        import pydantic
-
         with pytest.raises(pydantic.ValidationError, match="bundled_nats.persistence.enabled"):
             _make_config(
                 external_services=ExternalServicesConfig(
