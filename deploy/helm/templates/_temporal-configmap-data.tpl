@@ -54,10 +54,14 @@ rbac.yaml: |
 Temporal server ConfigMap data (PostgreSQL configuration)
 */}}
 {{- define "nv-config-manager.configmap.temporal-config" -}}
+{{- $logLevel := lower (toString (.Values.temporal.logLevel | default "info")) }}
+{{- if not (has $logLevel (list "debug" "info" "warn" "error")) }}
+{{- fail (printf "temporal.logLevel must be one of debug, info, warn or error, got %q" (toString .Values.temporal.logLevel)) }}
+{{- end }}
 config_template.yaml: |-
   log:
     stdout: true
-    level: DEBUG
+    level: {{ $logLevel }}
 
   persistence:
     numHistoryShards: {{ include "nv-config-manager.temporalShardCount" . }}
@@ -167,10 +171,16 @@ config_template.yaml: |-
 Temporal Dynamic Config ConfigMap data
 */}}
 {{- define "nv-config-manager.configmap.temporal-dynamic-config" -}}
+{{- /*
+Repeats the history cache cap from values.yaml for helm upgrade --reuse-values
+from an older chart, whose stored dynamicConfig lacks it; keep both in sync.
+*/}}
+{{- $dynamicConfig := deepCopy (.Values.temporal.dynamicConfig | default dict) }}
+{{- if not (hasKey $dynamicConfig "history.hostLevelCacheMaxSize") }}
+{{- $_ := set $dynamicConfig "history.hostLevelCacheMaxSize" (list (dict "value" 4000)) }}
+{{- end }}
 dynamic_config.yaml: |-
   # Dynamic configuration for Temporal
   # See: https://docs.temporal.io/references/dynamic-configuration
-  {{- if .Values.temporal.dynamicConfig }}
-  {{- toYaml .Values.temporal.dynamicConfig | nindent 2 }}
-  {{- end }}
+  {{- toYaml $dynamicConfig | nindent 2 }}
 {{- end -}}
