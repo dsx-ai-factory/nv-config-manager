@@ -2184,7 +2184,9 @@ temporal:
     # count running activities, so scaling to zero is not supported:
     # minReplicas must be at least 1. Scale-down uses the highest replica
     # recommendation from the last stabilizationWindowSeconds (10 minutes), so
-    # a short lull does not remove workers, then removes one worker at a time.
+    # a short lull does not remove workers, then removes at most one worker
+    # every two minutes. Each removed worker drains for up to
+    # gracefulShutdownSeconds, so several can be draining at once.
     # It can remove workers while a backlog smaller than targetQueueSize per
     # remaining worker is still queued, and it never sees running activities.
     #

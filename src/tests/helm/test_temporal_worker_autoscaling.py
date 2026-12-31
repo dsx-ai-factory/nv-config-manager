@@ -377,6 +377,66 @@ def test_rejects_invalid_stabilization_window(window: str) -> None:
     assert "stabilizationWindowSeconds must be a whole number of seconds" in result.stderr
 
 
+@pytest.mark.parametrize("direction", ["scaleUp", "scaleDown"])
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("percent", "0"),
+        ("percent", "-10"),
+        ("pods", "0"),
+        ("pods", "-1"),
+        ("pods", "1.5"),
+        ("periodSeconds", "0"),
+        ("periodSeconds", "1801"),
+        ("periodSeconds", "3600"),
+        ("periodSeconds", "2m"),
+    ],
+)
+def test_rejects_invalid_scaling_policy(direction: str, field: str, value: str) -> None:
+    """A policy Kubernetes would reject fails the render, or KEDA never creates the HPA."""
+    result = _helm_template(
+        _ENABLED,
+        f"temporal.configManagerWorker.autoscaling.behavior.{direction}.policies.{field}={value}",
+    )
+
+    assert result.returncode != 0
+    assert f"behavior.{direction}.policies.{field} must be a positive whole number" in result.stderr
+
+
+def test_scaling_policies_are_emitted_as_set() -> None:
+    """Valid policy values, including the 1800-second period limit, reach the HPA unchanged."""
+    prefix = "temporal.configManagerWorker.autoscaling.behavior.scaleDown.policies"
+    docs = _render(
+        _ENABLED, f"{prefix}.percent=25", f"{prefix}.pods=2", f"{prefix}.periodSeconds=1800"
+    )
+
+    scaled_object = _find(docs, "ScaledObject", _WORKER)
+    assert scaled_object is not None
+    behavior = scaled_object["spec"]["advanced"]["horizontalPodAutoscalerConfig"]["behavior"]
+    assert behavior["scaleDown"]["policies"] == [
+        {"type": "Percent", "value": 25, "periodSeconds": 1800},
+        {"type": "Pods", "value": 2, "periodSeconds": 1800},
+    ]
+
+
+@pytest.mark.parametrize("size", ["0", "-5", "2.5", "ten"])
+def test_rejects_invalid_target_queue_size(size: str) -> None:
+    """An explicit zero is rejected rather than quietly replaced by the default of 10."""
+    result = _helm_template(
+        _ENABLED, f"temporal.configManagerWorker.autoscaling.targetQueueSize={size}"
+    )
+
+    assert result.returncode != 0
+    assert "targetQueueSize must be a positive whole number" in result.stderr
+
+
+def test_target_queue_size_is_emitted_as_set() -> None:
+    """A valid target reaches the scaler as KEDA's quoted string."""
+    docs = _render(_ENABLED, "temporal.configManagerWorker.autoscaling.targetQueueSize=25")
+
+    assert _trigger(docs)["metadata"]["targetQueueSize"] == "25"
+
+
 def test_external_temporal_uses_client_address_without_network_rule() -> None:
     """A user-managed server is dialed at its client address; nothing in this namespace needs opening."""
     docs = _render(_ENABLED, *_EXTERNAL_TEMPORAL)

@@ -90,9 +90,11 @@ The package exposes its 33 built-in workflows and built-in activities through th
 `nv_config_manager.workflows` entry point declared in `pyproject.toml`.
 `WorkflowRegistry` discovers all installed entries in that group and merges
 their workflow and activity catalogs. The NVIDIA Config Manager worker registers
-the registry's workflows and activities. The local-only `HelloWorldRunning`
-latency fixture is kept out of the built-in plugin; the worker appends it only
-when `NVCM_ENABLE_LOCAL_TEST_WORKFLOWS` is enabled.
+the registry's workflows and activities. The local-only test fixtures, the
+`HelloWorldRunning` latency workflow and the `HelloWorldSlowActivity` workflow
+with its `hello_world_slow_activity` activity, are kept out of the built-in
+plugin; the worker appends them only when `NVCM_ENABLE_LOCAL_TEST_WORKFLOWS` is
+enabled.
 
 ### Workflow module imports
 
