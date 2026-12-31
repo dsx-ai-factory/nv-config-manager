@@ -29,6 +29,8 @@ from ruamel.yaml import YAML
 _CHART_DIR = Path(__file__).resolve().parents[3] / "deploy" / "helm"
 _TEMPLATE = "templates/render-service-scaledobject.yaml"
 _DEVICE = "renderService.autoscaling.consumers.device"
+# 3000000000 overflows the HPA's int32 fields; 2**63 overflows `int`, which returns 0.
+_OVERSIZED = ["3000000000", "9223372036854775808"]
 _DNS_SUBDOMAIN = re.compile(r"[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*")
 
 
@@ -124,6 +126,7 @@ def test_values_render_as_configured() -> None:
         ("periodSeconds", "1801"),
         ("periodSeconds", "3600"),
         ("periodSeconds", "2m"),
+        *((field, value) for field in ("percent", "pods", "periodSeconds") for value in _OVERSIZED),
     ],
 )
 def test_rejects_invalid_scaling_policy(direction: str, field: str, value: str) -> None:
@@ -146,7 +149,7 @@ def test_scaling_policies_are_emitted_as_set() -> None:
 
 
 @pytest.mark.parametrize("direction", ["scaleUp", "scaleDown"])
-@pytest.mark.parametrize("value", ["-1", "3601", "1.5", "5m"])
+@pytest.mark.parametrize("value", ["-1", "3601", "1.5", "5m", "99999999999999999999"])
 def test_rejects_invalid_stabilization_window(direction: str, value: str) -> None:
     """A window outside 0 to 3600 whole seconds fails the render."""
     _rejected(
@@ -162,7 +165,7 @@ def test_zero_stabilization_window_is_kept() -> None:
     assert _behavior(device)["scaleDown"]["stabilizationWindowSeconds"] == 0
 
 
-@pytest.mark.parametrize("value", ["-1", "1.5", "two"])
+@pytest.mark.parametrize("value", ["-1", "1.5", "two", *_OVERSIZED])
 def test_rejects_invalid_min_replicas(value: str) -> None:
     _rejected("minReplicas must be a whole number of 0 or more", f"{_DEVICE}.minReplicas={value}")
 
@@ -176,7 +179,7 @@ def test_scale_to_zero_is_allowed() -> None:
     assert device["spec"]["cooldownPeriod"] == 300
 
 
-@pytest.mark.parametrize("value", ["0", "-1", "2.5"])
+@pytest.mark.parametrize("value", ["0", "-1", "2.5", *_OVERSIZED])
 def test_rejects_invalid_max_replicas(value: str) -> None:
     _rejected("maxReplicas must be a positive whole number", f"{_DEVICE}.maxReplicas={value}")
 
