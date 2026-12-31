@@ -127,6 +127,29 @@ and periodSeconds is at most 1800, and KEDA then never creates the HPA.
 {{- $_ := set $policies $direction $resolved }}
 {{- end }}
 {{- /*
+pollingInterval and cooldownPeriod render only for scale-to-zero, so check them only
+then. KEDA polls on a ticker, which cannot have a zero interval; a cooldownPeriod of 0
+scales to zero as soon as the trigger goes inactive.
+*/}}
+{{- $pollingInterval := 30 }}
+{{- $cooldownPeriod := 300 }}
+{{- if eq $minReplicas 0 }}
+{{- if hasKey $autoscaling "pollingInterval" }}
+{{- $raw := toString $autoscaling.pollingInterval }}
+{{- if not (regexMatch "^[1-9][0-9]{0,8}$" $raw) }}
+{{- fail (printf "renderService.autoscaling.pollingInterval must be a positive whole number of seconds, got %q" $raw) }}
+{{- end }}
+{{- $pollingInterval = int $raw }}
+{{- end }}
+{{- if hasKey $autoscaling "cooldownPeriod" }}
+{{- $raw := toString $autoscaling.cooldownPeriod }}
+{{- if not (regexMatch "^[0-9]{1,9}$" $raw) }}
+{{- fail (printf "renderService.autoscaling.cooldownPeriod must be a whole number of seconds of 0 or more, got %q" $raw) }}
+{{- end }}
+{{- $cooldownPeriod = int $raw }}
+{{- end }}
+{{- end }}
+{{- /*
 KEDA's webhook rejects a ScaledObject whose name, used as a label value, is over 63
 characters, and likewise its HPA name, which defaults to keda-hpa-<ScaledObject name>.
 Keep each default while it fits, so existing resources are not replaced; otherwise
@@ -167,9 +190,9 @@ spec:
   available for scale-to-zero deployments without emitting settings that do
   nothing.
   */}}
-  {{- if eq (int $minReplicas) 0 }}
-  pollingInterval: {{ $autoscaling.pollingInterval | default 30 }}
-  cooldownPeriod: {{ $autoscaling.cooldownPeriod | default 300 }}
+  {{- if eq $minReplicas 0 }}
+  pollingInterval: {{ $pollingInterval }}
+  cooldownPeriod: {{ $cooldownPeriod }}
   {{- end }}
   triggers:
     - type: prometheus

@@ -1421,6 +1421,8 @@ renderService:
     # stabilizationWindowSeconds 0 to 3600, and each policy's percent, pods and
     # periodSeconds positive whole numbers, periodSeconds at most 1800. The
     # template consumer cannot be enabled: template updates run as a Job.
+    # pollingInterval (positive) and cooldownPeriod (0 or more) are whole
+    # seconds, used and checked only by consumers with minReplicas: 0.
     # ---------------------------------------------------------------------------
     consumers:
       device:

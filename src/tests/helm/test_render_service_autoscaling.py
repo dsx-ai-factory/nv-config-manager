@@ -196,6 +196,47 @@ def test_scale_to_zero_is_allowed() -> None:
     assert device["spec"]["cooldownPeriod"] == 300
 
 
+@pytest.mark.parametrize("value", ["0", "-1", "1.5", "30s", *_OVERSIZED])
+def test_rejects_invalid_polling_interval(value: str) -> None:
+    _rejected(
+        "renderService.autoscaling.pollingInterval must be a positive whole number",
+        f"{_DEVICE}.minReplicas=0",
+        f"renderService.autoscaling.pollingInterval={value}",
+    )
+
+
+@pytest.mark.parametrize("value", ["-1", "1.5", "5m", *_OVERSIZED])
+def test_rejects_invalid_cooldown_period(value: str) -> None:
+    _rejected(
+        "renderService.autoscaling.cooldownPeriod must be a whole number of seconds of 0 or more",
+        f"{_DEVICE}.minReplicas=0",
+        f"renderService.autoscaling.cooldownPeriod={value}",
+    )
+
+
+def test_scale_from_zero_settings_are_emitted_as_set() -> None:
+    """An explicit cooldownPeriod of 0 is kept rather than replaced by the 300-second default."""
+    device = _device(
+        f"{_DEVICE}.minReplicas=0",
+        "renderService.autoscaling.pollingInterval=5",
+        "renderService.autoscaling.cooldownPeriod=0",
+    )
+
+    assert device["spec"]["pollingInterval"] == 5
+    assert device["spec"]["cooldownPeriod"] == 0
+
+
+def test_scale_from_zero_settings_are_ignored_above_zero() -> None:
+    """Above zero replicas the settings do not render, so they are not checked either."""
+    device = _device(
+        "renderService.autoscaling.pollingInterval=0",
+        "renderService.autoscaling.cooldownPeriod=-1",
+    )
+
+    assert "pollingInterval" not in device["spec"]
+    assert "cooldownPeriod" not in device["spec"]
+
+
 @pytest.mark.parametrize("value", ["0", "-1", "2.5", *_OVERSIZED])
 def test_rejects_invalid_max_replicas(value: str) -> None:
     _rejected("maxReplicas must be a positive whole number", f"{_DEVICE}.maxReplicas={value}")
