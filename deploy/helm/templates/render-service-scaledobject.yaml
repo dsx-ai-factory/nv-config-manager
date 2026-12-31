@@ -32,7 +32,11 @@ so the two cannot disagree about which Prometheus KEDA queries.
 
 {{- /* Iterate over each consumer type */ -}}
 {{- if $autoscaling.consumers }}
-{{- range $consumerType := list "device" "template" "nautobot" }}
+{{- /* Template updates run as a Job, so there is no Deployment for KEDA to scale. */}}
+{{- if dig "template" "enabled" false $autoscaling.consumers }}
+{{- fail "renderService.autoscaling.consumers.template cannot be enabled: template updates run as a Job, not a consumer Deployment KEDA can scale" }}
+{{- end }}
+{{- range $consumerType := list "device" "nautobot" }}
 {{- $consumerConfig := index $autoscaling.consumers $consumerType }}
 {{- $dcimStreamName := $.Values.dcim.events.stream | default $.Values.externalServices.nats.streams.nautobot.name }}
 {{- $streamName := ternary $dcimStreamName $.Values.externalServices.nats.streams.configManager.name (eq $consumerType "nautobot") }}
@@ -74,11 +78,15 @@ HPA fields are int32, and `int` turns a value past int64 into 0 instead of faili
 {{- if lt $maxReplicas $minReplicas }}
 {{- fail (printf "%s.maxReplicas (%d) must be at least minReplicas (%d)" $path $maxReplicas $minReplicas) }}
 {{- end }}
-{{- /* The Prometheus scaler's threshold is a decimal, so fractions are allowed. */}}
+{{- /*
+KEDA's Prometheus scaler decodes the threshold as a JSON number, so it must use that
+syntax: fractions and exponents are allowed, but not a leading zero, a bare leading or
+trailing dot, or a value too large for a float64 (which sprig reads as 0).
+*/}}
 {{- $threshold := "10" }}
 {{- if hasKey $consumerConfig "targetPendingPerPod" }}
 {{- $raw := toString $consumerConfig.targetPendingPerPod }}
-{{- if or (not (regexMatch "^([0-9]+(\\.[0-9]*)?|\\.[0-9]+)$" $raw)) (le (float64 $raw) 0.0) }}
+{{- if or (not (regexMatch "^(0|[1-9][0-9]*)(\\.[0-9]+)?([eE][+-]?[0-9]+)?$" $raw)) (le (float64 $raw) 0.0) }}
 {{- fail (printf "%s.targetPendingPerPod must be a positive number, got %q" $path $raw) }}
 {{- end }}
 {{- $threshold = $raw }}
@@ -119,16 +127,22 @@ and periodSeconds is at most 1800, and KEDA then never creates the HPA.
 {{- $_ := set $policies $direction $resolved }}
 {{- end }}
 {{- /*
-KEDA names the HPA keda-hpa-<ScaledObject name> and its webhook rejects names over 63
-characters. Keep that default while it fits, so an existing HPA is not replaced;
-otherwise shorten the name and add a hash of the full one to keep it unique. The kept
-prefix must not end in a dot or hyphen, or the part before the hash would not start
-with a letter or digit.
+KEDA's webhook rejects a ScaledObject whose name, used as a label value, is over 63
+characters, and likewise its HPA name, which defaults to keda-hpa-<ScaledObject name>.
+Keep each default while it fits, so existing resources are not replaced; otherwise
+shorten it and add a hash of the Deployment name to keep it unique. The kept prefix
+must not end in a dot or hyphen, or the part before the hash would not start with a
+letter or digit. scaleTargetRef keeps the full Deployment name.
 */}}
-{{- $scaledObjectName := printf "%s-consumer-%s" $serviceName $consumerType }}
+{{- $deploymentName := printf "%s-consumer-%s" $serviceName $consumerType }}
+{{- $nameHash := $deploymentName | sha256sum | trunc 8 }}
+{{- $scaledObjectName := $deploymentName }}
+{{- if gt (len $scaledObjectName) 63 }}
+{{- $scaledObjectName = printf "%s-%s" ($deploymentName | trunc 54 | trimAll "-.") $nameHash }}
+{{- end }}
 {{- $hpaName := "" }}
 {{- if gt (len (printf "keda-hpa-%s" $scaledObjectName)) 63 }}
-{{- $hpaName = printf "keda-hpa-%s-%s" ($scaledObjectName | trunc 45 | trimAll "-.") ($scaledObjectName | sha256sum | trunc 8) }}
+{{- $hpaName = printf "keda-hpa-%s-%s" ($deploymentName | trunc 45 | trimAll "-.") $nameHash }}
 {{- end }}
 ---
 apiVersion: keda.sh/v1alpha1
@@ -143,7 +157,7 @@ metadata:
     app.kubernetes.io/component: render-service-autoscaling
 spec:
   scaleTargetRef:
-    name: {{ $serviceName }}-consumer-{{ $consumerType }}
+    name: {{ $deploymentName }}
   minReplicaCount: {{ $minReplicas }}
   maxReplicaCount: {{ $maxReplicas }}
   {{- /*

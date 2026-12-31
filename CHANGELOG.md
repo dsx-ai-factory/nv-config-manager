@@ -273,12 +273,16 @@ The promotion workflow extracts GitHub release notes from that commit.
   also fails for a `stabilizationWindowSeconds` outside 0 to 3600, a negative or
   fractional `minReplicas`, a `maxReplicas` that is not a positive whole number
   or is below `minReplicas`, and a `targetPendingPerPod` that is not a positive
-  number. An explicit 0 is no longer replaced by the default: a
+  number in plain decimal or exponent form (KEDA rejects forms such as `.5`,
+  `5.` and `05`). It also fails when the `template` consumer is enabled:
+  template updates run as a Job, so there is no Deployment for KEDA to scale.
+  An explicit 0 is no longer replaced by the default: a
   `stabilizationWindowSeconds: 0` now takes effect, and a 0 elsewhere fails. A
   consumer enabled without `behavior` settings now renders with the defaults
-  instead of failing, and when KEDA's default HPA name would exceed its
-  63-character limit, as with longer release names, the chart sets a shortened
-  unique name. Releases with valid values render unchanged.
+  instead of failing. KEDA also rejects a ScaledObject name, or its default HPA
+  name, longer than 63 characters, as happens with longer release names; the
+  chart now shortens either name and adds a hash to keep it unique. Releases
+  with valid values render unchanged.
 - The bundled Temporal server now sets `history.cacheNonUserContextLockTimeout`
   to 5 seconds (Temporal's default is 500 ms). Workflows that schedule an
   activity or child workflow per device, such as multi-device deploys, hand

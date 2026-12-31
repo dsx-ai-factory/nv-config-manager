@@ -34,11 +34,17 @@ _OVERSIZED = ["3000000000", "9223372036854775808"]
 _DNS_SUBDOMAIN = re.compile(r"[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*")
 
 
-def _helm_template(*set_args: str, release: str = "test") -> subprocess.CompletedProcess[str]:
-    """Render the ScaledObjects with the CI and observability values and any ``--set`` overrides.
+def _helm_template(
+    *set_args: str,
+    release: str = "test",
+    set_string: tuple[str, ...] = (),
+    templates: tuple[str, ...] = (_TEMPLATE,),
+) -> subprocess.CompletedProcess[str]:
+    """Render with the CI and observability values and any ``--set`` overrides.
 
     The observability values turn render-service autoscaling on against the in-cluster
-    Prometheus, as an observability-enabled install does.
+    Prometheus, as an observability-enabled install does. ``set_string`` values reach the
+    template exactly as written, where ``--set`` would turn ``05`` into 5.
     """
     if shutil.which("helm") is None:
         pytest.skip("helm binary not available")
@@ -54,31 +60,42 @@ def _helm_template(*set_args: str, release: str = "test") -> subprocess.Complete
         str(_CHART_DIR / "values-ci.yaml"),
         "--values",
         str(_CHART_DIR / "values-observability.yaml"),
-        "--show-only",
-        _TEMPLATE,
     ]
+    for template in templates:
+        command += ["--show-only", template]
     for set_arg in set_args:
         command += ["--set", set_arg]
+    for set_arg in set_string:
+        command += ["--set-string", set_arg]
     return subprocess.run(command, capture_output=True, text=True, check=False)
 
 
-def _scaled_objects(*set_args: str, release: str = "test") -> dict[str, dict[str, Any]]:
-    """Render the chart and return its ScaledObjects keyed by consumer type."""
-    result = _helm_template(*set_args, release=release)
+def _docs(*set_args: str, **kwargs: Any) -> list[dict[str, Any]]:
+    """Render the chart and return its resources."""
+    result = _helm_template(*set_args, **kwargs)
     if result.returncode != 0:
         pytest.fail(f"helm template failed:\n{result.stderr.strip()}")
     yaml = YAML(typ="safe", pure=True)
-    docs = [doc for doc in yaml.load_all(io.StringIO(result.stdout)) if isinstance(doc, dict)]
+    # Unrelated templates repeat a label key; this suite only inspects its own resources.
+    yaml.allow_duplicate_keys = True
+    return [doc for doc in yaml.load_all(io.StringIO(result.stdout)) if isinstance(doc, dict)]
+
+
+def _scaled_objects(*set_args: str, **kwargs: Any) -> dict[str, dict[str, Any]]:
+    """Return the ScaledObjects keyed by consumer type, read from the Deployment they target.
+
+    A shortened ScaledObject name may no longer end in the consumer type.
+    """
     return {
-        doc["metadata"]["name"].rsplit("-consumer-", 1)[1]: doc
-        for doc in docs
+        doc["spec"]["scaleTargetRef"]["name"].rsplit("-consumer-", 1)[1]: doc
+        for doc in _docs(*set_args, **kwargs)
         if doc.get("kind") == "ScaledObject"
     }
 
 
-def _device(*set_args: str, release: str = "test") -> dict[str, Any]:
+def _device(*set_args: str, **kwargs: Any) -> dict[str, Any]:
     """Return the device consumer's ScaledObject."""
-    return _scaled_objects(*set_args, release=release)["device"]
+    return _scaled_objects(*set_args, **kwargs)["device"]
 
 
 def _behavior(scaled_object: dict[str, Any]) -> dict[str, Any]:
@@ -192,45 +209,76 @@ def test_rejects_max_replicas_below_min_replicas() -> None:
     )
 
 
-@pytest.mark.parametrize("value", ["0", "0.0", "-5", "ten"])
+@pytest.mark.parametrize("value", ["0", "0.0", "-5", "ten", ".5", "5.", "05", "1e999", "0e5"])
 def test_rejects_invalid_target_pending_per_pod(value: str) -> None:
-    _rejected(
-        "targetPendingPerPod must be a positive number", f"{_DEVICE}.targetPendingPerPod={value}"
-    )
+    """KEDA decodes the threshold as a JSON number, so other spellings fail at render time."""
+    result = _helm_template(set_string=(f"{_DEVICE}.targetPendingPerPod={value}",))
+
+    assert result.returncode != 0
+    assert "targetPendingPerPod must be a positive number" in result.stderr, result.stderr
 
 
-@pytest.mark.parametrize(("value", "threshold"), [("25", "25"), ("2.5", "2.5")])
-def test_target_pending_per_pod_is_emitted_as_set(value: str, threshold: str) -> None:
-    """The Prometheus scaler's threshold is a decimal, so fractions pass through too."""
-    [trigger] = _device(f"{_DEVICE}.targetPendingPerPod={value}")["spec"]["triggers"]
+@pytest.mark.parametrize("value", ["25", "2.5", "1e1", "2.5E-1"])
+def test_target_pending_per_pod_is_emitted_as_set(value: str) -> None:
+    """Valid JSON numbers, including fractions and exponents, reach KEDA as written."""
+    device = _device(set_string=(f"{_DEVICE}.targetPendingPerPod={value}",))
+    [trigger] = device["spec"]["triggers"]
 
-    assert trigger["metadata"]["threshold"] == threshold
+    assert trigger["metadata"]["threshold"] == value
 
 
 def test_consumer_without_behavior_renders_defaults() -> None:
-    """A consumer enabled without behavior settings gets the template's defaults, not an error."""
-    template = _scaled_objects("renderService.autoscaling.consumers.template.enabled=true")[
-        "template"
-    ]
+    """A consumer without behavior settings gets the template's defaults, not an error."""
+    behavior = _behavior(_device(f"{_DEVICE}.behavior=null"))
 
-    assert template["spec"]["minReplicaCount"] == 1
-    assert template["spec"]["maxReplicaCount"] == 10
-    assert _behavior(template)["scaleUp"]["policies"] == [
+    assert behavior["scaleUp"]["stabilizationWindowSeconds"] == 0
+    assert behavior["scaleUp"]["policies"] == [
         {"type": "Percent", "value": 100, "periodSeconds": 15},
         {"type": "Pods", "value": 10, "periodSeconds": 15},
     ]
+    assert behavior["scaleDown"]["stabilizationWindowSeconds"] == 300
+    assert behavior["scaleDown"]["policies"] == [
+        {"type": "Percent", "value": 50, "periodSeconds": 60},
+        {"type": "Pods", "value": 5, "periodSeconds": 60},
+    ]
+
+
+def test_rejects_template_consumer() -> None:
+    """Template updates run as a Job, so a ScaledObject for them would target nothing."""
+    _rejected(
+        "renderService.autoscaling.consumers.template cannot be enabled",
+        "renderService.autoscaling.consumers.template.enabled=true",
+    )
+
+
+@pytest.mark.parametrize("release", ["test", "x" * 40])
+def test_scaled_objects_target_rendered_deployments(release: str) -> None:
+    """Every ScaledObject targets a consumer Deployment the chart renders, even when shortened."""
+    docs = _docs(release=release, templates=(_TEMPLATE, "templates/render-service.yaml"))
+    deployments = {doc["metadata"]["name"] for doc in docs if doc.get("kind") == "Deployment"}
+    targets = [
+        doc["spec"]["scaleTargetRef"]["name"] for doc in docs if doc.get("kind") == "ScaledObject"
+    ]
+
+    assert len(targets) == 2
+    assert set(targets) <= deployments
 
 
 @pytest.mark.parametrize("release", ["kiwi-platform-a-much-longer-release-name", "x" * 40])
 def test_hpa_name_fits_kedas_limit_for_long_release_names(release: str) -> None:
     """KEDA's webhook rejects HPA names over 63 characters, which keda-hpa-<name> exceeds here."""
     for consumer, scaled_object in _scaled_objects(release=release).items():
+        target = scaled_object["spec"]["scaleTargetRef"]["name"]
         name = scaled_object["metadata"]["name"]
         hpa = scaled_object["spec"]["advanced"]["horizontalPodAutoscalerConfig"]["name"]
-        assert len(f"keda-hpa-{name}") > 63, consumer
+        assert len(f"keda-hpa-{target}") > 63, consumer
         assert len(hpa) <= 63
         assert hpa.startswith("keda-hpa-")
         assert _DNS_SUBDOMAIN.fullmatch(hpa), hpa
+        # KEDA also uses the ScaledObject name as a label value.
+        assert len(name) <= 63
+        assert _DNS_SUBDOMAIN.fullmatch(name), name
+        assert name == target if len(target) <= 63 else name != target
 
 
 def test_shortened_hpa_names_stay_unique() -> None:
