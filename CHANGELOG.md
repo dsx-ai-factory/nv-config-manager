@@ -265,6 +265,20 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ### Fixed
 
+- The render-service consumer autoscaling settings under
+  `renderService.autoscaling.consumers` are now checked when the chart renders.
+  Kubernetes rejects an HPA whose scaling policy value or `periodSeconds` is not
+  positive, or whose `periodSeconds` is above 1800, and KEDA then never creates
+  it, so the consumer silently stops scaling; the chart now fails instead. It
+  also fails for a `stabilizationWindowSeconds` outside 0 to 3600, a negative or
+  fractional `minReplicas`, a `maxReplicas` that is not a positive whole number
+  or is below `minReplicas`, and a `targetPendingPerPod` that is not a positive
+  number. An explicit 0 is no longer replaced by the default: a
+  `stabilizationWindowSeconds: 0` now takes effect, and a 0 elsewhere fails. A
+  consumer enabled without `behavior` settings now renders with the defaults
+  instead of failing, and when KEDA's default HPA name would exceed its
+  63-character limit, as with longer release names, the chart sets a shortened
+  unique name. Releases with valid values render unchanged.
 - The bundled Temporal server now sets `history.cacheNonUserContextLockTimeout`
   to 5 seconds (Temporal's default is 500 ms). Workflows that schedule an
   activity or child workflow per device, such as multi-device deploys, hand

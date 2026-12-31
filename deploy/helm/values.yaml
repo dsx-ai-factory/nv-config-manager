@@ -1413,6 +1413,13 @@ renderService:
     # ---------------------------------------------------------------------------
     # Each consumer can be independently configured for autoscaling.
     # Consumer names in Prometheus: {nats.queue}-{consumer_type}
+    #
+    # The chart fails the render for values Kubernetes or KEDA would reject:
+    # minReplicas must be a whole number (0 enables scale-to-zero), maxReplicas
+    # a positive whole number no lower than minReplicas, targetPendingPerPod a
+    # positive number, stabilizationWindowSeconds 0 to 3600, and each policy's
+    # percent, pods and periodSeconds positive whole numbers, periodSeconds at
+    # most 1800.
     # ---------------------------------------------------------------------------
     consumers:
       device:

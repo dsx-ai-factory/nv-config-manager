@@ -48,11 +48,92 @@ natsMetricsLabels to identify the NATS exporter using the backend's label names.
 {{- if and $prometheus.serverAddress (not $prometheus.natsMetricsNamespace) }}
 {{- fail (printf "renderService.autoscaling.prometheus.natsMetricsNamespace is required for the %s consumer when serverAddress points at an external Prometheus, otherwise the trigger query can match NATS series from another environment." $consumerType) }}
 {{- end }}
+{{- $path := printf "renderService.autoscaling.consumers.%s" $consumerType }}
+{{- /*
+hasKey, not `default`, throughout: sprig treats 0 as empty, so an explicit 0 would
+quietly become the default instead of being checked. minReplicas may be 0, since
+the consumers support scale-to-zero.
+*/}}
+{{- $minReplicas := 1 }}
+{{- if hasKey $consumerConfig "minReplicas" }}
+{{- $raw := toString $consumerConfig.minReplicas }}
+{{- if not (regexMatch "^[0-9]+$" $raw) }}
+{{- fail (printf "%s.minReplicas must be a whole number of 0 or more, got %q" $path $raw) }}
+{{- end }}
+{{- $minReplicas = int $raw }}
+{{- end }}
+{{- $maxReplicas := 10 }}
+{{- if hasKey $consumerConfig "maxReplicas" }}
+{{- $raw := toString $consumerConfig.maxReplicas }}
+{{- if not (regexMatch "^[1-9][0-9]*$" $raw) }}
+{{- fail (printf "%s.maxReplicas must be a positive whole number, got %q" $path $raw) }}
+{{- end }}
+{{- $maxReplicas = int $raw }}
+{{- end }}
+{{- if lt $maxReplicas $minReplicas }}
+{{- fail (printf "%s.maxReplicas (%d) must be at least minReplicas (%d)" $path $maxReplicas $minReplicas) }}
+{{- end }}
+{{- /* The Prometheus scaler's threshold is a decimal, so fractions are allowed. */}}
+{{- $threshold := "10" }}
+{{- if hasKey $consumerConfig "targetPendingPerPod" }}
+{{- $raw := toString $consumerConfig.targetPendingPerPod }}
+{{- if or (not (regexMatch "^([0-9]+(\\.[0-9]*)?|\\.[0-9]+)$" $raw)) (le (float64 $raw) 0.0) }}
+{{- fail (printf "%s.targetPendingPerPod must be a positive number, got %q" $path $raw) }}
+{{- end }}
+{{- $threshold = $raw }}
+{{- end }}
+{{- $behavior := $consumerConfig.behavior | default dict }}
+{{- $scaleUp := $behavior.scaleUp | default dict }}
+{{- $scaleDown := $behavior.scaleDown | default dict }}
+{{- $windows := dict "scaleUp" 0 "scaleDown" 300 }}
+{{- range $direction, $settings := dict "scaleUp" $scaleUp "scaleDown" $scaleDown }}
+{{- if hasKey $settings "stabilizationWindowSeconds" }}
+{{- $raw := toString $settings.stabilizationWindowSeconds }}
+{{- if or (not (regexMatch "^[0-9]+$" $raw)) (gt (int $raw) 3600) }}
+{{- fail (printf "%s.behavior.%s.stabilizationWindowSeconds must be a whole number of seconds from 0 to 3600, got %q" $path $direction $raw) }}
+{{- end }}
+{{- $_ := set $windows $direction (int $raw) }}
+{{- end }}
+{{- end }}
+{{- /*
+Kubernetes rejects a scaling policy unless its value and periodSeconds are positive
+and periodSeconds is at most 1800, and KEDA then never creates the HPA.
+*/}}
+{{- $policies := dict }}
+{{- $policyDefaults := dict "scaleUp" (dict "percent" 100 "pods" 10 "periodSeconds" 15) "scaleDown" (dict "percent" 50 "pods" 5 "periodSeconds" 60) }}
+{{- range $direction, $settings := dict "scaleUp" $scaleUp "scaleDown" $scaleDown }}
+{{- $given := $settings.policies | default dict }}
+{{- $resolved := dict }}
+{{- range $field, $value := index $policyDefaults $direction }}
+{{- if hasKey $given $field }}
+{{- $raw := toString (index $given $field) }}
+{{- $limit := ternary 1800 0 (eq $field "periodSeconds") }}
+{{- if or (not (regexMatch "^[1-9][0-9]*$" $raw)) (and $limit (gt (int $raw) $limit)) }}
+{{- fail (printf "%s.behavior.%s.policies.%s must be a positive whole number%s, got %q" $path $direction $field (ternary " of at most 1800" "" (gt $limit 0)) $raw) }}
+{{- end }}
+{{- $value = int $raw }}
+{{- end }}
+{{- $_ := set $resolved $field $value }}
+{{- end }}
+{{- $_ := set $policies $direction $resolved }}
+{{- end }}
+{{- /*
+KEDA names the HPA keda-hpa-<ScaledObject name> and its webhook rejects names over 63
+characters. Keep that default while it fits, so an existing HPA is not replaced;
+otherwise shorten the name and add a hash of the full one to keep it unique. The kept
+prefix must not end in a dot or hyphen, or the part before the hash would not start
+with a letter or digit.
+*/}}
+{{- $scaledObjectName := printf "%s-consumer-%s" $serviceName $consumerType }}
+{{- $hpaName := "" }}
+{{- if gt (len (printf "keda-hpa-%s" $scaledObjectName)) 63 }}
+{{- $hpaName = printf "keda-hpa-%s-%s" ($scaledObjectName | trunc 45 | trimAll "-.") ($scaledObjectName | sha256sum | trunc 8) }}
+{{- end }}
 ---
 apiVersion: keda.sh/v1alpha1
 kind: ScaledObject
 metadata:
-  name: {{ $serviceName }}-consumer-{{ $consumerType }}
+  name: {{ $scaledObjectName }}
   namespace: {{ $namespace }}
   labels:
     app: {{ $serviceName }}
@@ -62,17 +143,8 @@ metadata:
 spec:
   scaleTargetRef:
     name: {{ $serviceName }}-consumer-{{ $consumerType }}
-{{- /*
-  Not `default 1`: sprig treats 0 as empty, so an explicit minReplicas: 0 would
-  silently become 1 and scale-to-zero -- the one mode pollingInterval and
-  cooldownPeriod below exist for -- could never be configured.
-  */}}
-{{- $minReplicas := 1 }}
-{{- if hasKey $consumerConfig "minReplicas" }}
-{{- $minReplicas = $consumerConfig.minReplicas }}
-{{- end }}
   minReplicaCount: {{ $minReplicas }}
-  maxReplicaCount: {{ $consumerConfig.maxReplicas | default 10 }}
+  maxReplicaCount: {{ $maxReplicas }}
   {{- /*
   Only meaningful when scaling from zero: above zero the HPA drives scaling off
   KEDA's metrics adapter and both knobs are inert, which KEDA reports as an
@@ -103,7 +175,7 @@ spec:
         # namespace and optional extra labels distinguish sites with fixed durables.
         query: |
           max(nats_consumer_num_pending{is_consumer_leader="true", stream_name="{{ $streamName }}", consumer_name="{{ $consumerName }}"{{- if $prometheus.natsMetricsNamespace }}, namespace="{{ $prometheus.natsMetricsNamespace }}"{{- end }}{{- range $label, $value := $prometheus.natsMetricsLabels }}, {{ $label }}={{ $value | toString | toJson }}{{- end }}})
-        threshold: {{ $consumerConfig.targetPendingPerPod | default 10 | quote }}
+        threshold: {{ $threshold | quote }}
         {{- if $prometheus.ignoreNullValues }}
         ignoreNullValues: {{ $prometheus.ignoreNullValues | quote }}
         {{- end }}
@@ -115,26 +187,29 @@ spec:
         {{- end }}
   advanced:
     horizontalPodAutoscalerConfig:
+      {{- with $hpaName }}
+      name: {{ . }}
+      {{- end }}
       behavior:
         scaleUp:
-          stabilizationWindowSeconds: {{ $consumerConfig.behavior.scaleUp.stabilizationWindowSeconds | default 0 }}
+          stabilizationWindowSeconds: {{ $windows.scaleUp }}
           policies:
             - type: Percent
-              value: {{ $consumerConfig.behavior.scaleUp.policies.percent | default 100 }}
-              periodSeconds: {{ $consumerConfig.behavior.scaleUp.policies.periodSeconds | default 15 }}
+              value: {{ $policies.scaleUp.percent }}
+              periodSeconds: {{ $policies.scaleUp.periodSeconds }}
             - type: Pods
-              value: {{ $consumerConfig.behavior.scaleUp.policies.pods | default 10 }}
-              periodSeconds: {{ $consumerConfig.behavior.scaleUp.policies.periodSeconds | default 15 }}
+              value: {{ $policies.scaleUp.pods }}
+              periodSeconds: {{ $policies.scaleUp.periodSeconds }}
           selectPolicy: Max
         scaleDown:
-          stabilizationWindowSeconds: {{ $consumerConfig.behavior.scaleDown.stabilizationWindowSeconds | default 300 }}
+          stabilizationWindowSeconds: {{ $windows.scaleDown }}
           policies:
             - type: Percent
-              value: {{ $consumerConfig.behavior.scaleDown.policies.percent | default 50 }}
-              periodSeconds: {{ $consumerConfig.behavior.scaleDown.policies.periodSeconds | default 60 }}
+              value: {{ $policies.scaleDown.percent }}
+              periodSeconds: {{ $policies.scaleDown.periodSeconds }}
             - type: Pods
-              value: {{ $consumerConfig.behavior.scaleDown.policies.pods | default 5 }}
-              periodSeconds: {{ $consumerConfig.behavior.scaleDown.policies.periodSeconds | default 60 }}
+              value: {{ $policies.scaleDown.pods }}
+              periodSeconds: {{ $policies.scaleDown.periodSeconds }}
           selectPolicy: Min
 {{- end }}
 {{- end }}
