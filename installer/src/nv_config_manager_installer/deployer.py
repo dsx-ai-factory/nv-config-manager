@@ -388,14 +388,15 @@ def _bundled_nats_data_volume_uses_pvc(namespace: str, release_name: str) -> boo
             "`infrastructure.bundled_nats.persistence.enabled` explicitly in the "
             "installer config to skip this check."
         ) from exc
-    items = data.get("items")
+    # `kubectl get -o json` always emits a `List` envelope (an object with an
+    # `items` array), even when nothing matches. A non-dict payload or a
+    # missing / non-list `items` key is an unexpected shape, not a first-install
+    # signal, so it must raise rather than fall through to `return None`.
+    items = data.get("items") if isinstance(data, dict) else None
     if not isinstance(items, list):
         raise RuntimeError(
             f"`kubectl get deploy,sts -n {namespace} -l ...component=nats -o json` "
-            f"returned a payload without an `items` list (got {type(items).__name__}): "
-            f"{stdout[:200]!r}. Real `kubectl get … -o json` always emits a List "
-            "envelope with an `items` array — a missing or non-list `items` key is "
-            "an unexpected shape, not a first-install signal. "
+            f"returned a payload without an `items` list: {stdout[:200]!r}. "
             "Fix cluster access, or set "
             "`infrastructure.bundled_nats.persistence.enabled` explicitly in the "
             "installer config to skip this check."
