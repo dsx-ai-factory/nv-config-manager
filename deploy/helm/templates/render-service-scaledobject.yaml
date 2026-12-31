@@ -32,7 +32,11 @@ so the two cannot disagree about which Prometheus KEDA queries.
 
 {{- /* Iterate over each consumer type */ -}}
 {{- if $autoscaling.consumers }}
-{{- range $consumerType := list "device" "template" "nautobot" }}
+{{- /* Template updates run as a Job, so there is no Deployment for KEDA to scale. */}}
+{{- if dig "template" "enabled" false $autoscaling.consumers }}
+{{- fail "renderService.autoscaling.consumers.template cannot be enabled: template updates run as a Job, not a consumer Deployment KEDA can scale" }}
+{{- end }}
+{{- range $consumerType := list "device" "nautobot" }}
 {{- $consumerConfig := index $autoscaling.consumers $consumerType }}
 {{- $dcimStreamName := $.Values.dcim.events.stream | default $.Values.externalServices.nats.streams.nautobot.name }}
 {{- $streamName := ternary $dcimStreamName $.Values.externalServices.nats.streams.configManager.name (eq $consumerType "nautobot") }}
@@ -48,11 +52,130 @@ natsMetricsLabels to identify the NATS exporter using the backend's label names.
 {{- if and $prometheus.serverAddress (not $prometheus.natsMetricsNamespace) }}
 {{- fail (printf "renderService.autoscaling.prometheus.natsMetricsNamespace is required for the %s consumer when serverAddress points at an external Prometheus, otherwise the trigger query can match NATS series from another environment." $consumerType) }}
 {{- end }}
+{{- $path := printf "renderService.autoscaling.consumers.%s" $consumerType }}
+{{- /*
+hasKey, not `default`, throughout: sprig treats 0 as empty, so an explicit 0 would
+quietly become the default instead of being checked. minReplicas may be 0, since
+the consumers support scale-to-zero. Whole-number checks allow at most 9 digits: the
+HPA fields are int32, and `int` turns a value past int64 into 0 instead of failing.
+They also reject leading zeros, which `int` reads as octal: 08 and 090 become 0.
+*/}}
+{{- $minReplicas := 1 }}
+{{- if hasKey $consumerConfig "minReplicas" }}
+{{- $raw := include "nv-config-manager.wholeNumberString" $consumerConfig.minReplicas }}
+{{- if not (regexMatch "^(0|[1-9][0-9]{0,8})$" $raw) }}
+{{- fail (printf "%s.minReplicas must be a whole number of 0 or more, got %q" $path $raw) }}
+{{- end }}
+{{- $minReplicas = int $raw }}
+{{- end }}
+{{- $maxReplicas := 10 }}
+{{- if hasKey $consumerConfig "maxReplicas" }}
+{{- $raw := include "nv-config-manager.wholeNumberString" $consumerConfig.maxReplicas }}
+{{- if not (regexMatch "^[1-9][0-9]{0,8}$" $raw) }}
+{{- fail (printf "%s.maxReplicas must be a positive whole number, got %q" $path $raw) }}
+{{- end }}
+{{- $maxReplicas = int $raw }}
+{{- end }}
+{{- if lt $maxReplicas $minReplicas }}
+{{- fail (printf "%s.maxReplicas (%d) must be at least minReplicas (%d)" $path $maxReplicas $minReplicas) }}
+{{- end }}
+{{- /*
+KEDA's Prometheus scaler decodes the threshold as a JSON number, so it must use that
+syntax: fractions and exponents are allowed, but not a leading zero, a bare leading or
+trailing dot, or a value too large for a float64 (which sprig reads as 0). KEDA
+stores the threshold in thousandths: before 2.20 it truncates, so anything below
+0.001 becomes a 0 target that Kubernetes rejects, while 2.20 rounds. The chart
+also supports a KEDA it does not install, so 0.001 is the floor for both.
+*/}}
+{{- $threshold := "10" }}
+{{- if hasKey $consumerConfig "targetPendingPerPod" }}
+{{- $raw := toString $consumerConfig.targetPendingPerPod }}
+{{- if or (not (regexMatch "^(0|[1-9][0-9]*)(\\.[0-9]+)?([eE][+-]?[0-9]+)?$" $raw)) (lt (float64 $raw) 0.001) }}
+{{- fail (printf "%s.targetPendingPerPod must be a positive number of at least 0.001, got %q" $path $raw) }}
+{{- end }}
+{{- $threshold = $raw }}
+{{- end }}
+{{- $behavior := $consumerConfig.behavior | default dict }}
+{{- $scaleUp := $behavior.scaleUp | default dict }}
+{{- $scaleDown := $behavior.scaleDown | default dict }}
+{{- $windows := dict "scaleUp" 0 "scaleDown" 300 }}
+{{- range $direction, $settings := dict "scaleUp" $scaleUp "scaleDown" $scaleDown }}
+{{- if hasKey $settings "stabilizationWindowSeconds" }}
+{{- $raw := include "nv-config-manager.wholeNumberString" $settings.stabilizationWindowSeconds }}
+{{- if or (not (regexMatch "^(0|[1-9][0-9]{0,3})$" $raw)) (gt (int $raw) 3600) }}
+{{- fail (printf "%s.behavior.%s.stabilizationWindowSeconds must be a whole number of seconds from 0 to 3600, got %q" $path $direction $raw) }}
+{{- end }}
+{{- $_ := set $windows $direction (int $raw) }}
+{{- end }}
+{{- end }}
+{{- /*
+Kubernetes rejects a scaling policy unless its value and periodSeconds are positive
+and periodSeconds is at most 1800, and KEDA then never creates the HPA.
+*/}}
+{{- $policies := dict }}
+{{- $policyDefaults := dict "scaleUp" (dict "percent" 100 "pods" 10 "periodSeconds" 15) "scaleDown" (dict "percent" 50 "pods" 5 "periodSeconds" 60) }}
+{{- range $direction, $settings := dict "scaleUp" $scaleUp "scaleDown" $scaleDown }}
+{{- $given := $settings.policies | default dict }}
+{{- $resolved := dict }}
+{{- range $field, $value := index $policyDefaults $direction }}
+{{- if hasKey $given $field }}
+{{- $raw := include "nv-config-manager.wholeNumberString" (index $given $field) }}
+{{- $limit := ternary 1800 0 (eq $field "periodSeconds") }}
+{{- if or (not (regexMatch "^[1-9][0-9]{0,8}$" $raw)) (and $limit (gt (int $raw) $limit)) }}
+{{- fail (printf "%s.behavior.%s.policies.%s must be a positive whole number%s, got %q" $path $direction $field (ternary " of at most 1800" "" (gt $limit 0)) $raw) }}
+{{- end }}
+{{- $value = int $raw }}
+{{- end }}
+{{- $_ := set $resolved $field $value }}
+{{- end }}
+{{- $_ := set $policies $direction $resolved }}
+{{- end }}
+{{- /*
+pollingInterval and cooldownPeriod render only for scale-to-zero, so check them only
+then. KEDA polls on a ticker, which cannot have a zero interval; a cooldownPeriod of 0
+scales to zero as soon as the trigger goes inactive.
+*/}}
+{{- $pollingInterval := 30 }}
+{{- $cooldownPeriod := 300 }}
+{{- if eq $minReplicas 0 }}
+{{- if hasKey $autoscaling "pollingInterval" }}
+{{- $raw := include "nv-config-manager.wholeNumberString" $autoscaling.pollingInterval }}
+{{- if not (regexMatch "^[1-9][0-9]{0,8}$" $raw) }}
+{{- fail (printf "renderService.autoscaling.pollingInterval must be a positive whole number of seconds, got %q" $raw) }}
+{{- end }}
+{{- $pollingInterval = int $raw }}
+{{- end }}
+{{- if hasKey $autoscaling "cooldownPeriod" }}
+{{- $raw := include "nv-config-manager.wholeNumberString" $autoscaling.cooldownPeriod }}
+{{- if not (regexMatch "^(0|[1-9][0-9]{0,8})$" $raw) }}
+{{- fail (printf "renderService.autoscaling.cooldownPeriod must be a whole number of seconds of 0 or more, got %q" $raw) }}
+{{- end }}
+{{- $cooldownPeriod = int $raw }}
+{{- end }}
+{{- end }}
+{{- /*
+KEDA's webhook rejects a ScaledObject whose name, used as a label value, is over 63
+characters, and likewise its HPA name, which defaults to keda-hpa-<ScaledObject name>.
+Keep each default while it fits, so existing resources are not replaced; otherwise
+shorten it and add a hash of the Deployment name to keep it unique. The kept prefix
+must not end in a dot or hyphen, or the part before the hash would not start with a
+letter or digit. scaleTargetRef keeps the full Deployment name.
+*/}}
+{{- $deploymentName := printf "%s-consumer-%s" $serviceName $consumerType }}
+{{- $nameHash := $deploymentName | sha256sum | trunc 8 }}
+{{- $scaledObjectName := $deploymentName }}
+{{- if gt (len $scaledObjectName) 63 }}
+{{- $scaledObjectName = printf "%s-%s" ($deploymentName | trunc 54 | trimAll "-.") $nameHash }}
+{{- end }}
+{{- $hpaName := "" }}
+{{- if gt (len (printf "keda-hpa-%s" $scaledObjectName)) 63 }}
+{{- $hpaName = printf "keda-hpa-%s-%s" ($deploymentName | trunc 45 | trimAll "-.") $nameHash }}
+{{- end }}
 ---
 apiVersion: keda.sh/v1alpha1
 kind: ScaledObject
 metadata:
-  name: {{ $serviceName }}-consumer-{{ $consumerType }}
+  name: {{ $scaledObjectName }}
   namespace: {{ $namespace }}
   labels:
     app: {{ $serviceName }}
@@ -61,18 +184,9 @@ metadata:
     app.kubernetes.io/component: render-service-autoscaling
 spec:
   scaleTargetRef:
-    name: {{ $serviceName }}-consumer-{{ $consumerType }}
-{{- /*
-  Not `default 1`: sprig treats 0 as empty, so an explicit minReplicas: 0 would
-  silently become 1 and scale-to-zero -- the one mode pollingInterval and
-  cooldownPeriod below exist for -- could never be configured.
-  */}}
-{{- $minReplicas := 1 }}
-{{- if hasKey $consumerConfig "minReplicas" }}
-{{- $minReplicas = $consumerConfig.minReplicas }}
-{{- end }}
+    name: {{ $deploymentName }}
   minReplicaCount: {{ $minReplicas }}
-  maxReplicaCount: {{ $consumerConfig.maxReplicas | default 10 }}
+  maxReplicaCount: {{ $maxReplicas }}
   {{- /*
   Only meaningful when scaling from zero: above zero the HPA drives scaling off
   KEDA's metrics adapter and both knobs are inert, which KEDA reports as an
@@ -80,9 +194,9 @@ spec:
   available for scale-to-zero deployments without emitting settings that do
   nothing.
   */}}
-  {{- if eq (int $minReplicas) 0 }}
-  pollingInterval: {{ $autoscaling.pollingInterval | default 30 }}
-  cooldownPeriod: {{ $autoscaling.cooldownPeriod | default 300 }}
+  {{- if eq $minReplicas 0 }}
+  pollingInterval: {{ $pollingInterval }}
+  cooldownPeriod: {{ $cooldownPeriod }}
   {{- end }}
   triggers:
     - type: prometheus
@@ -103,7 +217,7 @@ spec:
         # namespace and optional extra labels distinguish sites with fixed durables.
         query: |
           max(nats_consumer_num_pending{is_consumer_leader="true", stream_name="{{ $streamName }}", consumer_name="{{ $consumerName }}"{{- if $prometheus.natsMetricsNamespace }}, namespace="{{ $prometheus.natsMetricsNamespace }}"{{- end }}{{- range $label, $value := $prometheus.natsMetricsLabels }}, {{ $label }}={{ $value | toString | toJson }}{{- end }}})
-        threshold: {{ $consumerConfig.targetPendingPerPod | default 10 | quote }}
+        threshold: {{ $threshold | quote }}
         {{- if $prometheus.ignoreNullValues }}
         ignoreNullValues: {{ $prometheus.ignoreNullValues | quote }}
         {{- end }}
@@ -115,26 +229,29 @@ spec:
         {{- end }}
   advanced:
     horizontalPodAutoscalerConfig:
+      {{- with $hpaName }}
+      name: {{ . }}
+      {{- end }}
       behavior:
         scaleUp:
-          stabilizationWindowSeconds: {{ $consumerConfig.behavior.scaleUp.stabilizationWindowSeconds | default 0 }}
+          stabilizationWindowSeconds: {{ $windows.scaleUp }}
           policies:
             - type: Percent
-              value: {{ $consumerConfig.behavior.scaleUp.policies.percent | default 100 }}
-              periodSeconds: {{ $consumerConfig.behavior.scaleUp.policies.periodSeconds | default 15 }}
+              value: {{ $policies.scaleUp.percent }}
+              periodSeconds: {{ $policies.scaleUp.periodSeconds }}
             - type: Pods
-              value: {{ $consumerConfig.behavior.scaleUp.policies.pods | default 10 }}
-              periodSeconds: {{ $consumerConfig.behavior.scaleUp.policies.periodSeconds | default 15 }}
+              value: {{ $policies.scaleUp.pods }}
+              periodSeconds: {{ $policies.scaleUp.periodSeconds }}
           selectPolicy: Max
         scaleDown:
-          stabilizationWindowSeconds: {{ $consumerConfig.behavior.scaleDown.stabilizationWindowSeconds | default 300 }}
+          stabilizationWindowSeconds: {{ $windows.scaleDown }}
           policies:
             - type: Percent
-              value: {{ $consumerConfig.behavior.scaleDown.policies.percent | default 50 }}
-              periodSeconds: {{ $consumerConfig.behavior.scaleDown.policies.periodSeconds | default 60 }}
+              value: {{ $policies.scaleDown.percent }}
+              periodSeconds: {{ $policies.scaleDown.periodSeconds }}
             - type: Pods
-              value: {{ $consumerConfig.behavior.scaleDown.policies.pods | default 5 }}
-              periodSeconds: {{ $consumerConfig.behavior.scaleDown.policies.periodSeconds | default 60 }}
+              value: {{ $policies.scaleDown.pods }}
+              periodSeconds: {{ $policies.scaleDown.periodSeconds }}
           selectPolicy: Min
 {{- end }}
 {{- end }}

@@ -265,6 +265,30 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ### Fixed
 
+- The render-service consumer autoscaling settings under
+  `renderService.autoscaling.consumers` are now checked when the chart renders.
+  Kubernetes rejects an HPA whose scaling policy value or `periodSeconds` is not
+  positive, or whose `periodSeconds` is above 1800, and KEDA then never creates
+  it, so the consumer silently stops scaling; the chart now fails instead. It
+  also fails for a `stabilizationWindowSeconds` outside 0 to 3600, a negative or
+  fractional `minReplicas`, a `maxReplicas` that is not a positive whole number
+  or is below `minReplicas`, and a `targetPendingPerPod` below 0.001 or not in
+  plain decimal or exponent form (KEDA rejects forms such as `.5`, `5.` and
+  `05`, and KEDA before 2.20 truncates smaller values to a 0 target). It also
+  fails when the `template` consumer is enabled: template updates run as a Job,
+  so there is no Deployment for KEDA to scale. With a consumer scaling to zero,
+  it fails for a
+  `pollingInterval` that is not a positive whole number or a `cooldownPeriod`
+  that is not a whole number. Whole numbers with a leading zero, such as `08`,
+  fail instead of being read as 0. An explicit 0 is no longer replaced by the
+  default: `minReplicas: 0` (scale-to-zero), `stabilizationWindowSeconds: 0`
+  and `cooldownPeriod: 0` take effect, and a 0 for `maxReplicas`, a scaling
+  policy or `pollingInterval` fails. A
+  consumer enabled without `behavior` settings now renders with the defaults
+  instead of failing. KEDA also rejects a ScaledObject name, or its default HPA
+  name, longer than 63 characters, as happens with longer release names; the
+  chart now shortens either name and adds a hash to keep it unique. Releases
+  with valid values render unchanged.
 - The bundled Temporal server now sets `history.cacheNonUserContextLockTimeout`
   to 5 seconds (Temporal's default is 500 ms). Workflows that schedule an
   activity or child workflow per device, such as multi-device deploys, hand
