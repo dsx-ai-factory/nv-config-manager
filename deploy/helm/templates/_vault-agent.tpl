@@ -52,6 +52,8 @@ Vault Agent Injector annotations (merge under pod template metadata.annotations)
 {{- if eq .Values.secrets.method "vault-agent" }}
 {{- /* The injector reads the agent ConfigMap at pod admission, so INI template changes need a rollout. */}}
 checksum/vault-agent-ini: {{ include "nv-config-manager.vaultAgent.configManagerIniTplFile" . | sha256sum }}
+{{- /* A running agent never rereads its own configuration, so changes to it also need a rollout. */}}
+checksum/vault-agent-config: {{ include "nv-config-manager.vaultAgent.agentHcl" . | sha256sum }}
 vault.hashicorp.com/agent-inject: "true"
 vault.hashicorp.com/agent-configmap: {{ printf "%s-vault-agent" (include "nv-config-manager.fullname" .) }}
 vault.hashicorp.com/agent-pre-populate: {{ .Values.secrets.vaultAgent.prePopulate | default true | toString | quote }}
@@ -761,6 +763,10 @@ auto_auth {
       path = "/home/vault/.vault-token"
     }
   }
+}
+
+template_config {
+  static_secret_render_interval = {{ .Values.secrets.vaultAgent.staticSecretRenderInterval | default "5m" | quote }}
 }
 
 template {

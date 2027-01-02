@@ -12,11 +12,11 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""Helm rendering tests for the vault-agent INI checksum annotation.
+"""Helm rendering tests for the vault-agent configuration and its checksums.
 
 The Vault Agent Injector reads the agent ConfigMap at pod admission. Pods that
-use it must carry a checksum of the rendered INI template so a change to that
-template rolls them. Tests skip cleanly when ``helm`` is unavailable or chart
+use it must carry checksums of the rendered INI template and agent configuration
+so a change to either rolls them. Tests skip cleanly when ``helm`` is unavailable or chart
 dependencies have not been vendored (``helm dependency build``).
 """
 
@@ -34,11 +34,14 @@ from ruamel.yaml import YAML
 _CHART_DIR = Path(__file__).resolve().parents[3] / "deploy" / "helm"
 _RELEASE = "test"
 _CHECKSUM_KEY = "checksum/vault-agent-ini"
+_CONFIG_CHECKSUM_KEY = "checksum/vault-agent-config"
 _INJECT_KEY = "vault.hashicorp.com/agent-inject"
 _POD_OWNER_KINDS = {"Deployment", "StatefulSet", "DaemonSet", "Job"}
 
 
-def _render(secrets_method: str, mock_devices: bool = False) -> list[dict[str, Any]]:
+def _render(
+    secrets_method: str, mock_devices: bool = False, render_interval: str | None = None
+) -> list[dict[str, Any]]:
     """Render the chart with values-ci.yaml, or skip if unrenderable."""
     if shutil.which("helm") is None:
         pytest.skip("helm binary not available")
@@ -57,6 +60,8 @@ def _render(secrets_method: str, mock_devices: bool = False) -> list[dict[str, A
         "--set",
         f"localDev.mockDevices={str(mock_devices).lower()}",
     ]
+    if render_interval is not None:
+        cmd += ["--set", f"secrets.vaultAgent.staticSecretRenderInterval={render_interval}"]
     result = subprocess.run(cmd, capture_output=True, text=True, check=False)
     if result.returncode != 0:
         pytest.fail(f"helm template failed:\n{result.stderr.strip()}")
@@ -79,10 +84,12 @@ def _pod_annotations(docs: list[dict[str, Any]]) -> dict[str, dict[str, str]]:
     return annotations
 
 
-def _injected_checksums(docs: list[dict[str, Any]]) -> dict[str, str | None]:
-    """Return the INI checksum of every pod template that uses the vault-agent injector."""
+def _injected_checksums(
+    docs: list[dict[str, Any]], key: str = _CHECKSUM_KEY
+) -> dict[str, str | None]:
+    """Return one checksum of every pod template that uses the vault-agent injector."""
     return {
-        name: annotations.get(_CHECKSUM_KEY)
+        name: annotations.get(key)
         for name, annotations in _pod_annotations(docs).items()
         if annotations.get(_INJECT_KEY) == "true"
     }
@@ -120,3 +127,34 @@ def test_ini_checksum_is_absent_without_the_injector(secrets_method: str) -> Non
     annotations = _pod_annotations(_render(secrets_method))
 
     assert not any(_CHECKSUM_KEY in pod for pod in annotations.values())
+    assert not any(_CONFIG_CHECKSUM_KEY in pod for pod in annotations.values())
+
+
+# ``null`` removes the key, as in an upgrade with --reuse-values from an older chart.
+@pytest.mark.parametrize(
+    ("render_interval", "expected"), [(None, "5m"), ("null", "5m"), ("90s", "90s")]
+)
+def test_agent_rereads_static_secrets_on_an_interval(
+    render_interval: str | None, expected: str
+) -> None:
+    docs = _render("vault-agent", render_interval=render_interval)
+    data = next(
+        doc["data"]
+        for doc in docs
+        if doc.get("kind") == "ConfigMap" and doc["metadata"]["name"].endswith("-vault-agent")
+    )
+
+    for name in ("config.hcl", "config-init.hcl"):
+        assert f'static_secret_render_interval = "{expected}"' in data[name]
+
+
+def test_agent_config_change_rolls_every_injected_pod() -> None:
+    default = _injected_checksums(_render("vault-agent"), _CONFIG_CHECKSUM_KEY)
+    changed = _injected_checksums(
+        _render("vault-agent", render_interval="90s"), _CONFIG_CHECKSUM_KEY
+    )
+
+    assert default
+    assert all(default.values()), f"pods without checksum: {default}"
+    assert default.keys() == changed.keys()
+    assert all(default[name] != changed[name] for name in default)

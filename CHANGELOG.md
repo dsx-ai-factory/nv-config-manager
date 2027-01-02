@@ -265,6 +265,15 @@ The promotion workflow extracts GitHub release notes from that commit.
 
 ### Fixed
 
+- With `secrets.method: vault-agent`, pods now reread Vault secrets every 5
+  minutes, so a rotated credential reaches running services without a manual
+  restart. The chart previously left this to the agent's own default, which is
+  24 hours in some builds; services there kept using a revoked Nautobot token
+  until the next read. Change the interval with
+  `secrets.vaultAgent.staticSecretRenderInterval`. To avoid failed requests
+  during a rotation, keep the old credential valid for longer than the interval.
+  Pods also carry a `checksum/vault-agent-config` annotation and restart when
+  the agent configuration changes. The upgrade rolls these pods once.
 - The bundled Temporal server now sets `history.cacheNonUserContextLockTimeout`
   to 5 seconds (Temporal's default is 500 ms). Workflows that schedule an
   activity or child workflow per device, such as multi-device deploys, hand
