@@ -394,6 +394,10 @@ secrets:
     logLevel: "info"
     # Pre-populate secrets in an init container before the app container starts
     prePopulate: true
+    # How often the agent rereads KV secrets, which have no lease of their own. A rotated
+    # credential reaches running pods within about this long. Some agent builds default to
+    # 24h, so the chart always sets it. Shorter values send more reads to Vault.
+    staticSecretRenderInterval: "5m"
     # kubernetes: default pod SA token. jwt: same Vault *Kubernetes* auth mount but read the
     # projected SA token (custom audience); matches ESO kubernetesServiceAccountToken — not the Vault JWT engine.
     autoAuthMethod: kubernetes
